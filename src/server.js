@@ -206,8 +206,24 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Internal server error' });
 });
 
+// One-time Creative Playbook refresh (v1.9.8, see lib/playbookRefresh.js). Runs once, guarded by app_one_time_changes. A failure is logged
+// and never stops the app starting; the next start-up retries, and every step is safe to repeat.
+async function runPlaybookRefresh() {
+  try {
+    const { pool } = require('./db');
+    const result = await require('./lib/playbookRefresh').applyPlaybookRefresh(pool);
+    if (!result.already) {
+      console.log('Creative Playbook refresh applied:', JSON.stringify(result));
+      require('./lib/referencePreview').backfill(pool).catch(() => {}); // fetch the new references' pictures in the background
+    }
+  } catch (err) {
+    console.error('Creative Playbook refresh failed (will retry on the next start-up):', err);
+  }
+}
+
 async function start() {
   await runMigrations();
+  await runPlaybookRefresh();
   warmAmCache(); // fire-and-forget -- don't block server startup on a multi-minute AM crawl
   warmPipelineCache(); // fire-and-forget -- same reasoning, for the Report Pipeline's tier CSV
   warmMetaAdsCache(); // fire-and-forget -- same reasoning, for Meta's live ad list

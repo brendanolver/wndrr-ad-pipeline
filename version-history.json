@@ -2,6 +2,17 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "1.9.8",
+      "date": "2026-12-01",
+      "title": "Creative Playbook: evidence-backed concepts",
+      "changes": [
+        "The Creative Playbook now holds the five concepts WNDRR's Meta results support, ranked: In the Wild, Concrete Flatlay, Concrete Drop, Rug Drop, Styling. Each has its best-performing Meta ad as the reference link.",
+        "The eight placeholder concepts are deactivated, not deleted (Flatlay Photo and Flaylay Video become Concrete Flatlay and Concrete Drop).",
+        "Upcoming Drop products: placeholder concepts nobody has started are archived, so each product refills from the new Playbook the next time it is opened. Anything assigned, booked, written up or in production stays as it is. Launched drops are not touched.",
+        "Runs once on deploy and never again, so later Settings edits are kept."
+      ]
+    },
+    {
       "version": "1.9.7",
       "date": "2026-11-25",
       "title": "Send to Warehouse: real colour names",
