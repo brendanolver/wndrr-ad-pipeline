@@ -2,6 +2,17 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.0.3",
+      "date": "2026-12-02",
+      "title": "Core: Best Sellers simplified",
+      "changes": [
+        "One line per best seller with stock to shoot: units sold, stock and how many ads are active (active campaigns only)",
+        "Open a product to see its active ads: preview, ad name, concept, and every campaign it is in, linked to the ad in Ads Manager",
+        "The same ad in more than one campaign counts once, with each campaign listed",
+        "Concept alerts (never tried, not running) removed"
+      ]
+    },
+    {
       "version": "2.0.2",
       "date": "2026-12-02",
       "title": "Core: Best Sellers shows what we have",

@@ -33,8 +33,8 @@ router.get('/', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-// GET /api/opportunities/best-sellers (v2.0.0): the top product families by ApparelMagic online units in 30 days (Core or not), with their unique LIVE Meta creatives split by the active
-// Creative Playbook concepts, so missing concepts on products that sell show as gaps. Read-only (cached ApparelMagic data + this app's own Meta tables); never calls Meta; writes nothing.
+// GET /api/opportunities/best-sellers (v2.0.0; simplified v2.0.3): the top shootable product families by ApparelMagic online units in 30 days (Core or not), each with the ads it has
+// ACTIVE on Meta (active campaigns only) and the campaigns they sit in. Read-only (cached ApparelMagic data + this app's own Meta tables); never calls Meta; writes nothing.
 // Memoised for 5 minutes, like the Planning result; ?fresh=1 rebuilds.
 let bestSellersMemo = null;
 const BEST_SELLERS_MEMO_MS = 5 * 60 * 1000;
@@ -42,7 +42,7 @@ router.get('/best-sellers', async (req, res, next) => {
   try {
     const deps = req.app && req.app.locals && req.app.locals.opportunityDeps ? req.app.locals.opportunityDeps : undefined;
     if (!deps && !req.query.fresh && bestSellersMemo && Date.now() - bestSellersMemo.at < BEST_SELLERS_MEMO_MS) return res.json(bestSellersMemo.value);
-    const value = await require('../lib/bestSellerConcepts').loadBestSellerConcepts({ deps: deps || {} });
+    const value = await require('../lib/bestSellerAds').loadBestSellerAds({ deps: deps || {} });
     if (!deps && value.available) bestSellersMemo = { at: Date.now(), value };
     res.json(value);
   } catch (err) { next(err); }

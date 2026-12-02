@@ -514,7 +514,7 @@ function plApplyCoreTab() {
   if (a) a.textContent = o && o.available && o.core && o.core.actionable !== undefined ? String(o.core.actionable) : '';
   if (c) c.textContent = Array.isArray(state.coreProducts) && state.coreProducts.length ? String(state.coreProducts.length) : '';
   const bs = state.bestSellers; const bc = document.getElementById('core-tab-count-bestsellers');
-  if (bc) bc.textContent = bs && bs.available && bs.summary ? String(bs.summary.with_alerts) : ''; // best sellers with a winning concept never made, or made but not active
+  if (bc) bc.textContent = bs && bs.available && bs.summary ? String(bs.summary.no_active) : ''; // best sellers with no active ads
   if (tab === 'bestsellers' && !state.bestSellers && !state.bestSellersLoading) plLoadBestSellers(); // loaded the first time the tab is opened, never on every Core visit
 }
 function plSetCoreTab(tab, focus) {
@@ -530,10 +530,10 @@ document.addEventListener('keydown', (ev) => {
   else if (ev.key === 'Home') { ev.preventDefault(); plSetCoreTab(PL_CORE_TABS[0], true); } else if (ev.key === 'End') { ev.preventDefault(); plSetCoreTab(PL_CORE_TABS[PL_CORE_TABS.length - 1], true); }
 });
 
-// ── Core page, "Best Sellers" tab (v2.0.0): the top products by online units in 30 days (Core or not) x the active Creative Playbook concepts ───────────────────────────────────────
-// Read-only (GET /api/opportunities/best-sellers). One line per shootable best seller: how many ads are active, a plain "what to do" sentence, what it HAS running, and winning concepts
-// NEVER TRIED or MADE BUT NOT RUNNING. Sold-out / nearly sold-out best sellers are left out (counted in the summary).
-// "Active" is Planning's own Active Ads count, so it agrees with Creative Opportunities. A dash means Meta delivery is too old to judge (never shown as zero or as "not active").
+// ── Core page, "Best Sellers" tab (v2.0.0; simplified v2.0.3): the top shootable products by online units in 30 days (Core or not) and their ACTIVE Meta ads ─────────────────────────
+// Read-only (GET /api/opportunities/best-sellers). One line per best seller with stock to shoot: units sold, stock, how many ads are active. Opening a line lists those ads: a preview tile
+// (opens the app's Ad Preview, which links to the ad on Meta), the ad name, its concept, and every active campaign it sits in (each links to that ad in Ads Manager).
+// Sold-out / nearly sold-out best sellers are left out (counted and named in the summary). Thumbnails load only when a line is opened.
 async function plLoadBestSellers(fresh) {
   if (state.bestSellersLoading) return;
   state.bestSellersLoading = true; plRenderBestSellers();
@@ -541,45 +541,48 @@ async function plLoadBestSellers(fresh) {
   state.bestSellersLoading = false;
   plRenderBestSellers(); plApplyCoreTab();
 }
-function plBestSellersHtml(d, { onlyAlerts = false } = {}) {
+function plBestSellerAdHtml(a, spendDays) {
+  const tile = typeof ccThumbHtml === 'function' ? ccThumbHtml(a.ad_id) : '';
+  const tags = [];
+  if (a.concept) tags.push(`<span class="bsa-tag-concept">${plEsc(a.concept)}</span>`);
+  if (a.media) tags.push(`<span>${plEsc(a.media.charAt(0).toUpperCase() + a.media.slice(1))}</span>`);
+  if (a.awaiting_review) tags.push('<span class="bsa-tag-pending" title="Running on Meta, not yet confirmed for this product in Ad Matching">Awaiting review</span>');
+  if (a.spending === false) tags.push(`<span class="bsa-tag-idle" title="Active on Meta but no spend or impressions in the last ${plNum(spendDays)} days">No spend in ${plNum(spendDays)} days</span>`);
+  const camps = (a.campaigns || []).map((c) => {
+    const label = plEsc(c.name || 'Campaign not synced yet');
+    return c.url ? `<a class="bsa-camp" href="${plEsc(c.url)}" target="_blank" rel="noopener noreferrer" title="Open this ad in Ads Manager">${label} <span aria-hidden="true">&#8599;</span></a>` : `<span class="bsa-camp">${label}</span>`;
+  }).join('');
+  return `<li class="bsa-ad">${tile}<div class="bsa-ad-main"><button type="button" class="bsa-ad-name" data-cc-open="${plEsc(a.ad_id)}" title="Preview this ad">${plEsc(a.name)}</button>`
+    + `${tags.length ? `<div class="bsa-ad-tags">${tags.join('')}</div>` : ''}<div class="bsa-camps">${camps}</div></div></li>`;
+}
+function plBestSellersHtml(d) {
   if (!d) return '<p class="pl-empty">Loading best sellers…</p>';
   if (!d.available) return `<p class="pl-empty">${plEsc(d.reason || 'Best sellers could not be loaded.')}</p>`;
-  const alertOf = (r) => r.not_made.length > 0 || r.made_not_active.length > 0;
-  const rows = (d.rows || []).filter((r) => !onlyAlerts || alertOf(r));
-  const s = d.summary || {};
-  const chip = (label, cls, examples) => `<span class="bsa-chip ${cls}"${examples && examples.length ? ` title="${plEsc(examples.join('\n'))}"` : ''}>${label}</span>`;
-  const body = rows.map((r) => {
+  const s = d.summary || {}; const spendDays = d.spend_days || 7;
+  const body = (d.rows || []).map((r) => {
     const thumb = plThumb(r.image_url) || `<span class="pt-thumb-none">${PL_NOIMG}</span>`;
-    const active = r.live === null ? '<b class="bsa-na" title="Meta delivery data is too old to tell what is active">&ndash;</b>' : `<b${r.live === 0 ? ' class="bsa-zero"' : ''}>${plNum(r.live)}</b>`;
-    const pending = r.pending_live ? `<small class="bsa-pending" title="Running on Meta but not yet confirmed in Ad Matching">incl. ${plNum(r.pending_live)} awaiting review</small>` : '';
-    const byState = (st) => r.concepts.filter((c) => c.state === st);
-    const have = byState('live').map((c) => chip(`${plEsc(c.name)}${c.live > 1 ? ` ×${c.live}` : ''}`, 'bsa-chip-green', c.examples))
-      .concat((r.other_live || []).map((o) => chip(`${plEsc(o.name)}${o.count > 1 ? ` ×${o.count}` : ''}`, 'bsa-chip-grey')));
-    const lines = [];
-    lines.push(`<p class="bsa-advice">${plEsc(r.advice || '')}</p>`);
-    if (have.length) lines.push(`<div class="bsa-line"><span class="bsa-tag bsa-tag-green">Running</span>${have.join('')}</div>`);
-    if (byState('not_made').length) lines.push(`<div class="bsa-line"><span class="bsa-tag bsa-tag-red">Never tried</span>${byState('not_made').map((c) => chip(plEsc(c.name), 'bsa-chip-red')).join('')}</div>`);
-    if (byState('made_not_active').length) lines.push(`<div class="bsa-line"><span class="bsa-tag bsa-tag-amber">Made, not running</span>${byState('made_not_active').map((c) => chip(plEsc(c.name), 'bsa-chip-amber', c.examples)).join('')}</div>`);
-    if (byState('made').length) lines.push(`<div class="bsa-line"><span class="bsa-tag bsa-tag-grey">Made</span>${byState('made').map((c) => chip(plEsc(c.name), 'bsa-chip-grey', c.examples)).join('')}<small class="bsa-hint">Can't tell what's running: Meta delivery data is too old.</small></div>`);
-    if (r.not_made.length && r.unclassified_ads) lines.push(`<small class="bsa-hint">${plNum(r.unclassified_ads)} of its ${plNum(r.matched_ads)} ads ${r.unclassified_ads === 1 ? 'has' : 'have'} no concept recorded (in Ad Matching or the ad name), so "never tried" may be wrong.</small>`);
-    return `<div class="bsa-row${alertOf(r) ? ' bsa-row-alert' : ''}"><span class="bsa-rank">${r.rank}</span><span class="pt-thumb bsa-thumb">${thumb}</span>`
+    const extra = [];
+    if (r.awaiting_review) extra.push(`<small class="bsa-pending">incl. ${plNum(r.awaiting_review)} awaiting review</small>`);
+    if (r.not_spending) extra.push(`<small class="bsa-idle">${plNum(r.not_spending)} not spending</small>`);
+    const head = `<span class="bsa-rank">${r.rank}</span><span class="pt-thumb bsa-thumb">${thumb}</span>`
       + `<span class="bsa-name"><b>${plEsc(r.name)}</b><small>${r.is_core ? 'Core' : 'Not Core'}${r.category ? ` · ${plEsc(r.category)}` : ''}</small><small>${plNum(r.units30)} sold in 30 days${r.stock !== null && r.stock !== undefined ? ` · ${plNum(r.stock)} in stock` : ''}</small></span>`
-      + `<span class="bsa-active">${active}<small>active ad${r.live === 1 ? '' : 's'}</small>${pending}</span><div class="bsa-status">${lines.join('')}</div></div>`;
+      + `<span class="bsa-active"><b${r.active === 0 ? ' class="bsa-zero"' : ''}>${plNum(r.active)}</b><small>active ad${r.active === 1 ? '' : 's'}</small>${extra.join('')}${r.active === 0 ? '<small class="bsa-none-note">None in an active campaign</small>' : ''}</span>`;
+    if (!r.active) return `<div class="bsa-row bsa-row-none">${head}<span></span></div>`;
+    return `<details class="bsa-row"><summary>${head}<span class="bsa-chev" aria-hidden="true"></span></summary><ul class="bsa-ads">${r.ads.map((a) => plBestSellerAdHtml(a, spendDays)).join('')}</ul></details>`;
   }).join('');
-  const parts = [];
-  if (s.with_not_made) parts.push(`<b>${plNum(s.with_not_made)}</b> ${s.with_not_made === 1 ? 'has' : 'have'} a winning concept we've never tried`);
-  if (s.with_inactive) parts.push(`<b>${plNum(s.with_inactive)}</b> ${s.with_inactive === 1 ? 'has' : 'have'} one that isn't running`);
   const hidden = s.hidden_low_stock ? ` <span class="bsa-hidden" title="${plEsc((s.hidden || []).map((h) => `${h.name}: ${h.stock === null ? 'stock unknown' : `${h.stock} in stock`}, ${h.units30} sold in 30 days`).join('\n'))}">${plNum(s.hidden_low_stock)} other best seller${s.hidden_low_stock === 1 ? ' is' : 's are'} hidden: sold out or under ${plNum(s.min_stock)} in stock, so no new content can be shot.</span>` : '';
-  const summary = `<p class="bsa-summary">Of your top ${plNum(s.products || 0)} sellers with stock to shoot, ${parts.length ? parts.join(', and ') : 'none is missing a winning concept'}.${s.all_live ? ` ${plNum(s.all_live)} ${s.all_live === 1 ? 'has' : 'have'} every winning concept running.` : ''}${hidden}</p>`;
-  const note = `<p class="bsa-note">Active ads = unique creatives delivering on Meta in the last ${plNum(d.live_window_days || 7)} days (copies counted once, Dynamic Product Ads left out), including ads still awaiting review in Ad Matching that it suggests for this product. "Made" means an ad with that concept exists for the product, live or paused. Concepts come from Ad Matching, or the concept in the ad name; a Concrete Flatlay video counts as Concrete Drop. Gift-with-purchase items are left out. Hover a concept to see the ads.${d.sales_note ? ` ${plEsc(d.sales_note)}` : ''}</p>`;
-  return `${summary}<div class="bsa-list">${body || '<p class="pl-empty">No best seller has an alert.</p>'}</div>${note}`;
+  const none = s.no_active ? ` <b class="bsa-zero">${plNum(s.no_active)}</b> ${s.no_active === 1 ? 'has' : 'have'} no active ads.` : ' Every one has at least one active ad.';
+  const summary = `<p class="bsa-summary">Your top ${plNum(s.products || 0)} sellers with stock to shoot have <b>${plNum(s.active_ads || 0)}</b> active ad${s.active_ads === 1 ? '' : 's'} between them.${none}${hidden}</p>`;
+  const asOf = d.status_as_of ? ` Ad status from Meta as of ${plEsc(new Date(d.status_as_of).toLocaleString('en-AU', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}.` : '';
+  const note = `<p class="bsa-note">Active = the ad is on in Meta and so are its ad set and campaign. The same ad in more than one campaign counts once, with each campaign listed. Includes ads still awaiting review in Ad Matching; Dynamic Product Ads and gift-with-purchase items are left out. Click a preview or ad name to see the ad (with a link to it on Meta); click a campaign to open the ad in Ads Manager.${asOf}${d.sales_note ? ` ${plEsc(d.sales_note)}` : ''}</p>`;
+  return `${summary}<div class="bsa-list">${body || '<p class="pl-empty">No best sellers with stock to shoot.</p>'}</div>${note}`;
 }
 function plRenderBestSellers() {
   const host = document.getElementById('core-bestsellers'); if (!host) return;
-  const only = document.getElementById('bsc-only-alerts');
-  host.innerHTML = state.bestSellersLoading && !state.bestSellers ? plBestSellersHtml(null) : plBestSellersHtml(state.bestSellers, { onlyAlerts: !!(only && only.checked) });
+  host.innerHTML = plBestSellersHtml(state.bestSellersLoading && !state.bestSellers ? null : state.bestSellers);
 }
-document.addEventListener('change', (ev) => { if (ev.target && ev.target.id === 'bsc-only-alerts') plRenderBestSellers(); });
+// thumbnails are fetched only for the line that is opened ('toggle' does not bubble, so listen in the capture phase)
+document.addEventListener('toggle', (ev) => { const el = ev.target; if (el && el.matches && el.matches('#core-bestsellers details.bsa-row') && el.open && typeof ccHydrateThumbs === 'function') ccHydrateThumbs(el); }, true);
 document.addEventListener('click', (ev) => { if (ev.target && ev.target.closest && ev.target.closest('#bsc-refresh')) plLoadBestSellers(true); });
 
 function plRenderCore() {
