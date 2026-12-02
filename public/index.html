@@ -28,6 +28,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="aiBuilder.css">
 <!-- the Meta-native ad preview loads in an iframe from here: open the connection before it is needed -->
 <link rel="preconnect" href="https://business.facebook.com" crossorigin>
 </head>
@@ -103,6 +104,7 @@
         <div class="sidebar-group-items" id="sidebar-group-items-production">
           <button class="tab-btn" data-tab="shooting"><span class="sidebar-nav-icon"><svg class=ic aria-hidden=true focusable=false><use href=#i-film></use></svg></span>Shooting</button>
           <button class="tab-btn" data-tab="editing"><span class="sidebar-nav-icon"><svg class=ic aria-hidden=true focusable=false><use href=#i-scissors></use></svg></span>Editing</button>
+          <button class="tab-btn" data-tab="ai-builder"><span class="sidebar-nav-icon"><svg class=ic aria-hidden=true focusable=false><use href=#i-rocket></use></svg></span>AI Ads Builder</button>
           <button class="tab-btn" data-tab="final-approval"><span class="sidebar-nav-icon"><svg class=ic aria-hidden=true focusable=false><use href=#i-check-circle></use></svg></span>Final Approval</button>
         </div>
       </div>
@@ -1178,6 +1180,24 @@
          existing 'qc' Kanban status, the natural place a future Ad
          Template/Meta-prep stage would build from -- no Meta automation
          here yet. -->
+    <section id="tab-ai-builder" class="tab-panel">
+      <div class="ux-page-header">
+        <div class="ux-page-header-text">
+          <h1 class="ux-page-title">AI Ads Builder</h1>
+          <p class="ux-page-desc">Turn raw footage from Dropbox into ads. The AI sorts the clips, plans the concepts, uses your hooks (or writes its own) and makes 5 videos per concept.</p>
+        </div>
+        <div class="ux-page-header-actions"><span class="aib-mac" id="aib-mac-pill"></span></div>
+      </div>
+      <div id="aib-root" class="aib-root"></div>
+      <div class="aib-player" id="aib-player" hidden>
+        <div class="aib-player-box" role="dialog" aria-modal="true" aria-label="Video preview">
+          <button type="button" class="aib-player-close" id="aib-player-close" aria-label="Close">&times;</button>
+          <video id="aib-player-video" controls playsinline></video>
+          <div class="aib-player-caption" id="aib-player-caption"></div>
+        </div>
+      </div>
+    </section>
+
     <section id="tab-final-approval" class="tab-panel">
       <div class="ux-page-header">
         <div class="ux-page-header-text">
@@ -4239,5 +4259,6 @@
 <script src="app.js"></script>
 <script src="planningExplain.js"></script>
 <script src="planning.js"></script>
+<script src="aiBuilder.js"></script>
 </body>
 </html>

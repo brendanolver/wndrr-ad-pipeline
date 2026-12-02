@@ -68,6 +68,10 @@ const PORT = process.env.PORT || 3000;
 app.use('/api/reference-library', cookieParser(), requireAuth, express.json({ limit: '12mb' }));
 app.use('/api/update-requests', cookieParser(), requireAuth, express.json({ limit: '40mb' }), updateRequestRoutes);
 app.use('/api/copy-library', cookieParser(), requireAuth, express.json({ limit: '8mb' })); // CSV import of the copy reference tabs
+// AI Ads Builder: the Video Engine on a Mac sends small video previews as base64, so its own routes get a larger
+// JSON limit and their own token (no cookie). See docs/ai-ads-builder.md.
+const aiBuilderRoutes = require('./routes/aiBuilder');
+app.use('/api/ai-builder/machine', express.json({ limit: '20mb' }), aiBuilderRoutes.machineRouter);
 app.use(express.json());
 app.use(cookieParser());
 
@@ -150,6 +154,7 @@ app.use('/api/customer-avatars', requireAuth, customerAvatarRoutes);
 app.use('/api/reference-library', requireAuth, requireModuleAccess('reference-library'), referenceLibraryRoutes);
 app.use('/api/users', requireAuth, userRoutes);
 app.use('/api/editing', requireAuth, requireModuleAccess('editing'), editingRoutes);
+app.use('/api/ai-builder', requireAuth, requireModuleAccess('editing'), aiBuilderRoutes.userRouter);
 app.use('/api/final-approval', requireAuth, requireModuleAccess('final-approval'), finalApprovalRoutes);
 // Ad Setup/Approved (see Part C brief) stay inside Final Approval's own
 // existing module key for this first version -- no new permission key,

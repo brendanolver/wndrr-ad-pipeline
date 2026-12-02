@@ -214,6 +214,9 @@ function applySidebarModuleAccess() {
   document.querySelectorAll('.tab-btn[data-tab]').forEach((btn) => {
     btn.style.display = restricted.has(btn.dataset.tab) ? 'none' : '';
   });
+  // AI Ads Builder lives under the Editing module (same people, same API gate).
+  const aiBuilderBtn = document.querySelector('.tab-btn[data-tab="ai-builder"]');
+  if (aiBuilderBtn && restricted.has('editing')) aiBuilderBtn.style.display = 'none';
   document.querySelectorAll('.dash-quick-card[data-go-tab]').forEach((card) => {
     card.style.display = restricted.has(card.dataset.goTab) ? 'none' : '';
   });
@@ -317,7 +320,7 @@ function toast(message, isError = false) {
 // sidebar brief: "Promotions/Upcoming Drops should remain standalone").
 const SIDEBAR_GROUP_TABS = {
   'create-review': ['concept-dev', 'tuesday-review'],
-  production: ['shooting', 'editing', 'final-approval'],
+  production: ['shooting', 'editing', 'ai-builder', 'final-approval'],
   library: ['board', 'admin', 'reference-library'],
 };
 
@@ -383,6 +386,7 @@ function switchTab(name) {
   // consumer of Shooting's Mark as Shot action, so it needs a fresh fetch
   // on every visit too.
   if (name === 'editing') refreshCurrentEditingView();
+  if (name === 'ai-builder' && typeof loadAiBuilderPage === 'function') loadAiBuilderPage();
   // Final Approval is the direct downstream consumer of Editing's Mark as
   // Edited action, so it needs a fresh fetch on every visit too. Loads
   // whichever of its 3 sub-tabs is currently active (see

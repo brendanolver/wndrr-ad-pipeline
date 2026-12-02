@@ -1384,6 +1384,76 @@ CREATE TABLE IF NOT EXISTS final_edits (
 CREATE INDEX IF NOT EXISTS idx_final_edits_creative_asset_id ON final_edits(creative_asset_id);
 CREATE INDEX IF NOT EXISTS idx_final_edits_status ON final_edits(status);
 
+-- ---------------------------------------------------------------------------
+-- AI Ads Builder (v2.0.4): the team presses "Make ads" here, and the Video
+-- Engine on a Mac (which holds the Dropbox footage and does the rendering)
+-- picks the job up, makes the videos and sends small previews back. Nothing
+-- here talks to Meta; picking an ad only records the choice. All additive.
+--
+-- A connected Mac. Only a SHA-256 of its token is kept (the token is shown
+-- once, when an admin connects the Mac). folders = the footage folders the
+-- Mac last reported from "AI ADS BUILDER/1. FOOTAGE IN"; activity = what it
+-- is doing right now, in plain words.
+CREATE TABLE IF NOT EXISTS ai_builder_machines (
+  id SERIAL PRIMARY KEY,
+  name VARCHAR(120) NOT NULL DEFAULT 'Mac',
+  token_hash CHAR(64) UNIQUE NOT NULL,
+  folders JSONB NOT NULL DEFAULT '[]'::jsonb,
+  activity TEXT,
+  last_seen_at TIMESTAMPTZ,
+  created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  revoked_at TIMESTAMPTZ
+);
+
+-- One "make ads from this footage folder" request. brief = the team concepts
+-- (with their hooks) to use, whether the AI may add its own ideas, and notes.
+-- result = what the Mac reported back (concepts, why, cost).
+CREATE TABLE IF NOT EXISTS ai_builder_jobs (
+  id SERIAL PRIMARY KEY,
+  folder_name TEXT NOT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'working', 'done', 'failed', 'cancelled')),
+  brief JSONB NOT NULL DEFAULT '{}'::jsonb,
+  remake BOOLEAN NOT NULL DEFAULT false,
+  progress TEXT,
+  error TEXT,
+  result JSONB,
+  machine_id INTEGER REFERENCES ai_builder_machines(id) ON DELETE SET NULL,
+  requested_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  started_at TIMESTAMPTZ,
+  finished_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_ai_builder_jobs_status ON ai_builder_jobs(status);
+CREATE INDEX IF NOT EXISTS idx_ai_builder_jobs_folder ON ai_builder_jobs(folder_name);
+
+-- One finished video. The full-size file stays in Dropbox ("2. ADS OUT",
+-- file_path is relative to the product's folder there); only a small preview
+-- (about 1 MB) and a thumbnail are stored here so the team can watch and pick.
+CREATE TABLE IF NOT EXISTS ai_builder_videos (
+  id SERIAL PRIMARY KEY,
+  job_id INTEGER NOT NULL REFERENCES ai_builder_jobs(id) ON DELETE CASCADE,
+  file_path TEXT NOT NULL,
+  concept_name TEXT,
+  concept_source VARCHAR(20),
+  concept_format VARCHAR(30),
+  creative_asset_id INTEGER REFERENCES creative_assets(id) ON DELETE SET NULL,
+  video_number INTEGER,
+  hook TEXT,
+  song TEXT,
+  seconds NUMERIC(6,2),
+  size VARCHAR(10),
+  preview BYTEA,
+  thumb BYTEA,
+  picked BOOLEAN NOT NULL DEFAULT false,
+  picked_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  picked_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (job_id, file_path)
+);
+CREATE INDEX IF NOT EXISTS idx_ai_builder_videos_job ON ai_builder_videos(job_id);
+
 -- Editing workflow revision: Ready for Approval is now a Concept-level
 -- action (submit once every required Final Edit is complete) rather than a
 -- per-Final-Edit one -- final_edits.status above still derives to_edit/
