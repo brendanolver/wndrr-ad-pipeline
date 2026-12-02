@@ -2,6 +2,18 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.0.4",
+      "date": "2026-12-02",
+      "title": "Production: AI Ads Builder",
+      "changes": [
+        "New page under Production: every product folder in Dropbox (AI ADS BUILDER / 1. FOOTAGE IN) shows up, with a Make ads button",
+        "Tick the team's concepts for that product (best matches are ticked for you); the AI uses their hooks word for word, and can add its own ideas if you let it",
+        "The connected Mac makes 5 videos per concept and sends back previews to watch on the page; tick Pick on the ones you want",
+        "Full-size videos land in Dropbox (2. ADS OUT); Make again plans the folder from scratch with different songs",
+        "An admin connects the Mac once with Connect a Mac; uploading picked ads to Meta comes in a later update"
+      ]
+    },
+    {
       "version": "2.0.3",
       "date": "2026-12-02",
       "title": "Core: Best Sellers simplified",
