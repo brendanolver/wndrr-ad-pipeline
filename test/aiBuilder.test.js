@@ -118,3 +118,37 @@ test('wiring: Production menu entry, page, script after app.js, styles, Editing 
   ['ai_builder_machines', 'ai_builder_jobs', 'ai_builder_videos'].forEach((t) => assert.match(schema, new RegExp(`CREATE TABLE IF NOT EXISTS ${t} \\(`)));
   assert.doesNotMatch(read('src/routes/aiBuilder.js'), /graph\.facebook\.com|metaAds|META_ACCESS_TOKEN/, 'nothing here talks to Meta');
 });
+
+// v2.0.5: the AI Ads section on Upcoming Drops product pages.
+test('a drop product finds its own footage folder, not a generic one', () => {
+  const folders = [{ name: 'BOX FIT TEE', videos: 3 }, { name: 'STREAM PANEL TEE', videos: 9 }, { name: 'CHOP CHOP TEE', videos: 7 }, { name: '../x', videos: 1 }];
+  const ranked = ab.foldersForProduct(folders, 'STREAM PANEL BOX FIT TEE');
+  assert.deepEqual(ranked.map((f) => [f.name, f.match]), [['STREAM PANEL TEE', true], ['BOX FIT TEE', true], ['CHOP CHOP TEE', false]]);
+  assert.equal(ab.suggestedFolder(ranked, []), 'STREAM PANEL TEE');
+  assert.equal(ab.foldersForProduct([{ name: 'STREAM PANEL BOX FIT TEE' }, { name: 'STREAM PANEL TEE' }], 'Stream Panel Box Fit Tee')[0].name, 'STREAM PANEL BOX FIT TEE', 'the exact name wins');
+  // once a job used a folder, the product keeps it (while the Mac still sees it)
+  assert.equal(ab.suggestedFolder(ranked, [{ folder_name: 'CHOP CHOP TEE' }]), 'CHOP CHOP TEE');
+  assert.equal(ab.suggestedFolder(ranked, [{ folder_name: 'GONE' }]), 'STREAM PANEL TEE');
+  assert.equal(ab.suggestedFolder(ab.foldersForProduct(folders, 'RAIDER HEAVYWEIGHT TEE'), []), null, 'no match, no guess');
+});
+
+test('wiring: AI Ads section under Creative Production, player at page level, jobs remember the drop product', () => {
+  const html = read('public/index.html');
+  const product = html.indexOf('id="planning-product-view"');
+  const section = html.indexOf('id="aibp-section"');
+  assert.ok(product > 0 && section > html.indexOf('id="product-plan-slots"') && section < html.indexOf('id="product-view-other-concepts-section"'));
+  // the player sits outside every tab panel, so it opens on Upcoming Drops too
+  const player = html.indexOf('id="aib-player"');
+  assert.ok(player > html.lastIndexOf('</section>') && player < html.indexOf('<script src="aiBuilder.js"></script>'));
+  const app = read('public/app.js');
+  assert.match(app, /if \(typeof loadProductAiAds === 'function'\) loadProductAiAds\(dropId, group\);/);
+  assert.match(app, /<span class="aibp-chip-slot" data-asset-id="\$\{s\.asset_id \|\| ''\}"><\/span>/);
+  assert.match(app, /if \(typeof aibpFillChips === 'function'\) aibpFillChips\(\);/);
+  const schema = read('db/schema.sql');
+  assert.match(schema, /ALTER TABLE ai_builder_jobs ADD COLUMN IF NOT EXISTS drop_id INTEGER REFERENCES drops\(id\) ON DELETE SET NULL;/);
+  assert.match(schema, /ALTER TABLE ai_builder_jobs ADD COLUMN IF NOT EXISTS product_code VARCHAR\(64\);/);
+  const routes = read('src/routes/aiBuilder.js');
+  assert.match(routes, /userRouter\.get\('\/product', safe\(async/);
+  // the page's 30-second refresh never wipes a form someone is typing in
+  assert.match(read('public/aiBuilder.js'), /!aibState\.openFolder\) loadAiBuilderPage\(\)/);
+});

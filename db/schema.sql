@@ -1427,6 +1427,12 @@ CREATE TABLE IF NOT EXISTS ai_builder_jobs (
 );
 CREATE INDEX IF NOT EXISTS idx_ai_builder_jobs_status ON ai_builder_jobs(status);
 CREATE INDEX IF NOT EXISTS idx_ai_builder_jobs_folder ON ai_builder_jobs(folder_name);
+-- v2.0.5: a job started from an Upcoming Drops product page remembers that product, so the page
+-- shows its own AI ads and finds the same footage folder next time. Additive; both stay NULL for jobs
+-- started from the AI Ads Builder page.
+ALTER TABLE ai_builder_jobs ADD COLUMN IF NOT EXISTS drop_id INTEGER REFERENCES drops(id) ON DELETE SET NULL;
+ALTER TABLE ai_builder_jobs ADD COLUMN IF NOT EXISTS product_code VARCHAR(64);
+CREATE INDEX IF NOT EXISTS idx_ai_builder_jobs_product ON ai_builder_jobs(product_code);
 
 -- One finished video. The full-size file stays in Dropbox ("2. ADS OUT",
 -- file_path is relative to the product's folder there); only a small preview

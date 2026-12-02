@@ -79,7 +79,33 @@
 .aib-player-caption{color:white;font-size:var(--fs-md);font-weight:600;text-align:center;max-width:420px;}
 .aib-player-close{position:absolute;top:-14px;right:-14px;width:32px;height:32px;border-radius:50%;border:none;background:white;font-size:20px;line-height:1;cursor:pointer;box-shadow:var(--shadow);}
 
+/* Upcoming Drops product page: the AI Ads section (v2.0.5) */
+.aibp{margin-top:var(--sp-5);display:flex;flex-direction:column;gap:var(--sp-3);}
+.aibp[hidden]{display:none;}
+.aibp-head{align-items:center;padding-bottom:0;}
+.aibp-head .aib-mac{margin-left:auto;}
+.aibp-root{display:flex;flex-direction:column;gap:var(--sp-3);}
+.aibp-card .aib-form{margin:var(--sp-3) 0 0;}
+.aibp-card p{margin:0 0 var(--sp-2);}
+.aibp-footage{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1.4fr) auto;align-items:center;gap:var(--sp-3);}
+.aibp-footage-name{font-size:var(--fs-md);min-width:0;overflow:hidden;text-overflow:ellipsis;}
+.aibp-change{margin:0 0 0 var(--sp-2);}
+.aibp-nofootage{display:flex;flex-direction:column;gap:var(--sp-2);font-size:var(--fs-md);}
+.aibp-nofootage .aib-steps{margin:0;}
+.aibp-nofootage .aib-link{margin-top:0;align-self:flex-start;}
+.aibp-code{background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:1px 6px;font-size:var(--fs-sm);user-select:all;}
+.aibp-copy{margin:0 0 0 6px;}
+.aibp-choose{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap;color:var(--text-secondary);}
+.aibp-choose select{font:inherit;font-size:var(--fs-md);padding:5px 8px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);max-width:100%;}
+.aibp-tip{margin:0;}
+.aibp .aib-job{margin:0;}
+.aibp-chip-slot:empty{display:none;}
+.aibp-chip{flex:0 0 auto;padding:2px 8px;border-radius:99px;border:none;background:var(--accent-soft);color:var(--accent-text);font:inherit;font-size:10.5px;font-weight:700;letter-spacing:.03em;white-space:nowrap;cursor:pointer;}
+.aibp-chip:hover{text-decoration:underline;}
+
 @media (max-width:760px){
+  .aibp-footage{grid-template-columns:1fr;gap:6px;}
   .aib-folder-row{grid-template-columns:1fr;gap:6px;}
   .aib-folder-action{text-align:left;}
 }
+.aib-missing{margin:0 0 var(--sp-2);}

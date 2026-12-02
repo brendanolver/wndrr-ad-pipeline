@@ -118,6 +118,33 @@ function decodeMedia(b64, maxBytes) {
   return buf.length && buf.length <= maxBytes ? buf : null;
 }
 
+// The footage folders for one Upcoming Drops product, best first. A folder "matches" when most of the
+// shorter name's words are shared. Among matches, the one covering more of both names wins, then the one
+// sharing the product's FIRST words (its own name, like "STREAM PANEL", rather than the cut, "BOX FIT").
+function foldersForProduct(folders, productName) {
+  const productWords = [...new Set(words(productName))];
+  return (folders || []).filter((f) => validFolderName(f && f.name)).map((f) => {
+    const a = new Set(words(f.name));
+    const shared = productWords.filter((w) => a.has(w));
+    const smaller = Math.min(a.size, productWords.length);
+    const bigger = Math.max(a.size, productWords.length);
+    const score = smaller ? shared.length / smaller : 0;
+    const cover = bigger ? shared.length / bigger : 0;
+    const lead = shared.reduce((sum, w) => sum + 1 / (productWords.indexOf(w) + 1), 0);
+    return { name: f.name, videos: Number(f.videos) || 0, made: Boolean(f.made), match: score >= 0.75, cover, lead };
+  }).sort((x, y) => (y.match - x.match) || (y.cover - x.cover) || (y.lead - x.lead) || x.name.localeCompare(y.name))
+    .map(({ cover, lead, ...f }) => f);
+}
+
+// Which folder a product page should use: the one its last job used (if the Mac still sees it),
+// otherwise the best match, otherwise none.
+function suggestedFolder(productFolders, productJobs) {
+  const used = (productJobs || []).map((j) => j.folder_name).find((name) => productFolders.some((f) => f.name === name));
+  if (used) return used;
+  const best = productFolders.find((f) => f.match);
+  return best ? best.name : null;
+}
+
 // A route id from the URL: a positive whole number, or 0 (which matches no row) for anything else.
 function positiveId(value) {
   const n = Number(value);
@@ -137,5 +164,5 @@ function catchErrors(handler) {
 module.exports = {
   ONLINE_WINDOW_MS, MAX_PREVIEW_BYTES, MAX_THUMB_BYTES, MAX_TEAM_CONCEPTS,
   newToken, hashToken, connectionCode, isOnline, validFolderName, matchScore, hooksOf,
-  buildBrief, parseRange, folderStatuses, decodeMedia, positiveId, catchErrors,
+  buildBrief, parseRange, folderStatuses, decodeMedia, positiveId, catchErrors, foldersForProduct, suggestedFolder,
 };

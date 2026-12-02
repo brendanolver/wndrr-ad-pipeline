@@ -6209,6 +6209,8 @@ async function loadProductView(dropId, productCode) {
     // Re-render now that state.currentProductAssets is fresh (it feeds the
     // fallback "Link existing" list on any still-unfulfilled slot).
     renderRequiredConcepts(currentProductPlan);
+    // The AI Ads section under Creative Production (aiBuilder.js): its own request, so a slow or refused one never holds up the page.
+    if (typeof loadProductAiAds === 'function') loadProductAiAds(dropId, group);
   } catch (e) {
     toast(e.message, true);
   }
@@ -6407,7 +6409,7 @@ function renderRequiredConcepts(data) {
     return `
     <div class="dpv-row${complete ? ' dpv-row-complete' : ''}">
       <span class="dpv-c-rank">${s.slot_rank}</span>
-      <span class="dpv-c-concept"><span class="dpv-name" title="${escapeHtml(s.concept_name)}">${escapeHtml(s.concept_name)}</span>${sourceBadge}</span>
+      <span class="dpv-c-concept"><span class="dpv-name" title="${escapeHtml(s.concept_name)}">${escapeHtml(s.concept_name)}</span>${sourceBadge}<span class="aibp-chip-slot" data-asset-id="${s.asset_id || ''}"></span></span>
       <span class="dpv-c-ref">${dropReferenceHtml(s)}</span>
       <span class="dpv-c-assign">${assigneeControl}</span>
       ${dropMilestonesHtml(s)}
@@ -6433,6 +6435,8 @@ function renderRequiredConcepts(data) {
   list.querySelectorAll('.pw-slot-editing-select').forEach((sel) => {
     sel.addEventListener('change', () => updateConceptEditingOwner(Number(sel.dataset.assetId), sel.value || null));
   });
+  // "AI ads" count on each concept that has AI-made videos (aiBuilder.js)
+  if (typeof aibpFillChips === 'function') aibpFillChips();
 }
 
 document.getElementById('product-plan-playbook-link').addEventListener('click', (e) => { e.preventDefault(); const tab = document.querySelector('.tab-btn[data-tab="settings"]'); if (tab) tab.click(); switchSettingsPanel('creative-playbook'); });

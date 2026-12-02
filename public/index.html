@@ -676,6 +676,16 @@
           </div>
         </div>
 
+        <!-- AI ads for this product (v2.0.5): its Dropbox footage folder, "Make ads with AI" using the concepts above, and the finished
+             videos to watch and pick. Filled by loadProductAiAds() in aiBuilder.js; hidden for anyone without the Editing module. -->
+        <section id="aibp-section" class="aibp">
+          <div class="dpv-prod-head aibp-head">
+            <h2>AI Ads <span class="dpv-count" id="aibp-count"></span></h2>
+            <span class="aib-mac" id="aibp-mac"></span>
+          </div>
+          <div id="aibp-root" class="aibp-root"></div>
+        </section>
+
         <!-- Only for assets not already represented as a Required Concepts
              row above -- e.g. a legacy asset from before Required Concepts
              existed, or one whose slot was later removed. Hidden entirely
@@ -1189,13 +1199,6 @@
         <div class="ux-page-header-actions"><span class="aib-mac" id="aib-mac-pill"></span></div>
       </div>
       <div id="aib-root" class="aib-root"></div>
-      <div class="aib-player" id="aib-player" hidden>
-        <div class="aib-player-box" role="dialog" aria-modal="true" aria-label="Video preview">
-          <button type="button" class="aib-player-close" id="aib-player-close" aria-label="Close">&times;</button>
-          <video id="aib-player-video" controls playsinline></video>
-          <div class="aib-player-caption" id="aib-player-caption"></div>
-        </div>
-      </div>
     </section>
 
     <section id="tab-final-approval" class="tab-panel">
@@ -4255,6 +4258,14 @@
   </div>
 </div>
 
+<!-- AI ads video player: at page level, used by the AI Ads Builder page and Upcoming Drops product pages -->
+<div class="aib-player" id="aib-player" hidden>
+  <div class="aib-player-box" role="dialog" aria-modal="true" aria-label="Video preview">
+    <button type="button" class="aib-player-close" id="aib-player-close" aria-label="Close">&times;</button>
+    <video id="aib-player-video" controls playsinline></video>
+    <div class="aib-player-caption" id="aib-player-caption"></div>
+  </div>
+</div>
 <script src="ux.js"></script>
 <script src="app.js"></script>
 <script src="planningExplain.js"></script>

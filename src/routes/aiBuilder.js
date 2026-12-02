@@ -26,31 +26,39 @@ async function activeMachine() {
   return r.rows[0] || null;
 }
 
+// Jobs (newest first) with their videos' details, never the media itself.
+async function jobsWithVideos(where, params, limit) {
+  const jobs = (await pool.query(
+    `SELECT j.id, j.folder_name, j.status, j.brief, j.remake, j.progress, j.error, j.result, j.drop_id, j.product_code,
+            j.created_at, j.started_at, j.finished_at, u.name AS requested_by
+     FROM ai_builder_jobs j LEFT JOIN users u ON u.id = j.requested_by_user_id
+     ${where} ORDER BY j.created_at DESC LIMIT ${Number(limit)}`, params
+  )).rows;
+  const ids = jobs.map((j) => j.id);
+  const videos = ids.length
+    ? (await pool.query(`SELECT ${VIDEO_META_COLUMNS} FROM ai_builder_videos v WHERE v.job_id = ANY($1::int[]) ORDER BY v.job_id, v.id`, [ids])).rows
+    : [];
+  const byJob = new Map(ids.map((id) => [id, []]));
+  videos.forEach((v) => byJob.get(v.job_id).push(v));
+  jobs.forEach((j) => { j.videos = byJob.get(j.id); });
+  return jobs;
+}
+
+const machineSummary = (machine) => machine && {
+  name: machine.name,
+  online: ab.isOnline(machine.last_seen_at),
+  last_seen_at: machine.last_seen_at,
+  activity: machine.activity,
+};
+
 // ---------- The page ----------
 
 userRouter.get('/', safe(async (req, res) => {
   try {
     const machine = await activeMachine();
-    const jobs = (await pool.query(
-      `SELECT j.id, j.folder_name, j.status, j.brief, j.remake, j.progress, j.error, j.result,
-              j.created_at, j.started_at, j.finished_at, u.name AS requested_by
-       FROM ai_builder_jobs j LEFT JOIN users u ON u.id = j.requested_by_user_id
-       ORDER BY j.created_at DESC LIMIT 40`
-    )).rows;
-    const ids = jobs.map((j) => j.id);
-    const videos = ids.length
-      ? (await pool.query(`SELECT ${VIDEO_META_COLUMNS} FROM ai_builder_videos v WHERE v.job_id = ANY($1::int[]) ORDER BY v.job_id, v.id`, [ids])).rows
-      : [];
-    const byJob = new Map(ids.map((id) => [id, []]));
-    videos.forEach((v) => byJob.get(v.job_id).push(v));
-    jobs.forEach((j) => { j.videos = byJob.get(j.id); });
+    const jobs = await jobsWithVideos('', [], 40);
     res.json({
-      machine: machine && {
-        name: machine.name,
-        online: ab.isOnline(machine.last_seen_at),
-        last_seen_at: machine.last_seen_at,
-        activity: machine.activity,
-      },
+      machine: machineSummary(machine),
       folders: machine ? ab.folderStatuses(machine.folders, jobs) : [],
       jobs,
       can_connect: req.user.role === 'admin',
@@ -59,6 +67,38 @@ userRouter.get('/', safe(async (req, res) => {
     console.error('ai-builder state failed', err);
     res.status(500).json({ error: 'Could not load the AI Ads Builder.' });
   }
+}));
+
+// ---------- One Upcoming Drops product ----------
+// The product page's "AI ads" section: the product's Creative Production concepts (from its drop plan),
+// the footage folder that matches it, and the AI jobs started from this product.
+userRouter.get('/product', safe(async (req, res) => {
+  const dropId = ab.positiveId(req.query.drop_id);
+  const productCode = String(req.query.product_code || '').trim().slice(0, 64);
+  const productName = String(req.query.product_name || '').slice(0, 200);
+  if (!dropId || !productCode) return res.status(400).json({ error: 'Pick a drop product.' });
+  const machine = await activeMachine();
+  const concepts = (await pool.query(
+    `SELECT s.slot_rank, s.source, ca.id, ca.concept_name, ca.format, ca.status, ca.hook_variations
+       FROM drop_product_plans p
+       JOIN drop_product_plan_slots s ON s.plan_id = p.id
+       JOIN creative_assets ca ON ca.id = s.fulfilled_by_asset_id
+      WHERE p.drop_id = $1 AND p.product_code = $2 AND ca.archived_at IS NULL AND ca.concept_dev_status <> 'killed'
+      ORDER BY s.slot_rank`, [dropId, productCode]
+  )).rows.map((c) => ({
+    id: c.id, rank: c.slot_rank, concept_name: c.concept_name, format: c.format, status: c.status,
+    proven: c.source === 'proven', hooks: ab.hooksOf(c),
+  }));
+  const jobs = await jobsWithVideos('WHERE j.drop_id = $1 AND j.product_code = $2', [dropId, productCode], 10);
+  const folders = machine ? ab.foldersForProduct(machine.folders, productName) : [];
+  res.json({
+    machine: machineSummary(machine),
+    concepts,
+    folders,
+    suggested_folder: ab.suggestedFolder(folders, jobs),
+    jobs,
+    max_concepts: ab.MAX_TEAM_CONCEPTS,
+  });
 }));
 
 // The team's concepts with hooks, best match to the footage folder first.
@@ -89,8 +129,12 @@ userRouter.get('/concepts', safe(async (req, res) => {
 
 userRouter.post('/jobs', safe(async (req, res) => {
   try {
-    const { folder_name: folderName, concept_ids: conceptIds = [], allow_new_ideas: allowNewIdeas = true, notes = '', remake = false } = req.body || {};
+    const body = req.body || {};
+    const { folder_name: folderName, concept_ids: conceptIds = [], allow_new_ideas: allowNewIdeas = true, notes = '', remake = false } = body;
     if (!ab.validFolderName(folderName)) return res.status(400).json({ error: 'Pick a footage folder.' });
+    // Started from an Upcoming Drops product page: remember which one.
+    const dropId = ab.positiveId(body.drop_id) || null;
+    const productCode = dropId && typeof body.product_code === 'string' ? body.product_code.trim().slice(0, 64) || null : null;
     const machine = await activeMachine();
     if (!machine) return res.status(409).json({ error: 'No Mac is connected yet.' });
     if (!(machine.folders || []).some((f) => f && f.name === folderName)) {
@@ -107,12 +151,23 @@ userRouter.post('/jobs', safe(async (req, res) => {
          LEFT JOIN styles s ON s.id = ca.style_id
          WHERE ca.id = ANY($1::int[]) AND ca.archived_at IS NULL`, [ids])).rows
       : [];
+    if (dropId && productCode && concepts.length) {
+      // A drop concept's own description (from Creative Production) tells the AI what it is when there's no angle.
+      const notesBySlot = (await pool.query(
+        `SELECT s.fulfilled_by_asset_id AS id, s.description FROM drop_product_plans p
+           JOIN drop_product_plan_slots s ON s.plan_id = p.id
+          WHERE p.drop_id = $1 AND p.product_code = $2 AND s.description IS NOT NULL`, [dropId, productCode])).rows;
+      concepts.forEach((c) => {
+        const slot = notesBySlot.find((n) => n.id === c.id);
+        if (!c.angle && slot) c.angle = slot.description;
+      });
+    }
     if (!allowNewIdeas && !concepts.length) return res.status(400).json({ error: 'Pick at least one team concept, or let the AI add its own ideas.' });
     const brief = ab.buildBrief({ concepts: ids.map((id) => concepts.find((c) => c.id === id)).filter(Boolean), allowNewIdeas, notes });
     const job = (await pool.query(
-      `INSERT INTO ai_builder_jobs (folder_name, brief, remake, requested_by_user_id, progress)
-       VALUES ($1, $2, $3, $4, 'Waiting for the Mac to pick it up') RETURNING *`,
-      [folderName, JSON.stringify(brief), Boolean(remake), req.user.id]
+      `INSERT INTO ai_builder_jobs (folder_name, brief, remake, requested_by_user_id, progress, drop_id, product_code)
+       VALUES ($1, $2, $3, $4, 'Waiting for the Mac to pick it up', $5, $6) RETURNING *`,
+      [folderName, JSON.stringify(brief), Boolean(remake), req.user.id, dropId, productCode]
     )).rows[0];
     res.status(201).json({ job });
   } catch (err) {
