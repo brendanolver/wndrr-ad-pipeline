@@ -2,6 +2,19 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.0.5",
+      "date": "2026-12-02",
+      "title": "Upcoming Drops: AI Ads on each product",
+      "changes": [
+        "Each product page in Upcoming Drops has an AI Ads section under Creative Production",
+        "It finds the product's footage folder in Dropbox (or shows the folder name to make), and Make ads with AI uses that product's own concepts and hooks",
+        "The finished videos show right there to watch and Pick; each concept row shows how many AI ads it has",
+        "If a ticked concept wasn't made (usually the footage has no shots for it), the page says so",
+        "Fix: a broken link or a database hiccup on the AI Ads Builder no longer restarts the whole app",
+        "Fix: the AI Ads Builder page no longer clears notes you're typing when it refreshes"
+      ]
+    },
+    {
       "version": "2.0.4",
       "date": "2026-12-02",
       "title": "Production: AI Ads Builder",
