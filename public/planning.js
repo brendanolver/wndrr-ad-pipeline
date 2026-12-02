@@ -531,7 +531,8 @@ document.addEventListener('keydown', (ev) => {
 });
 
 // ── Core page, "Best Sellers" tab (v2.0.0): the top products by online units in 30 days (Core or not) x the active Creative Playbook concepts ───────────────────────────────────────
-// Read-only (GET /api/opportunities/best-sellers). One line per product: how many ads are active, then alerts only: winning concepts NEVER MADE for it, and ones MADE BUT NOT ACTIVE.
+// Read-only (GET /api/opportunities/best-sellers). One line per shootable best seller: how many ads are active, a plain "what to do" sentence, what it HAS running, and winning concepts
+// NEVER TRIED or MADE BUT NOT RUNNING. Sold-out / nearly sold-out best sellers are left out (counted in the summary).
 // "Active" is Planning's own Active Ads count, so it agrees with Creative Opportunities. A dash means Meta delivery is too old to judge (never shown as zero or as "not active").
 async function plLoadBestSellers(fresh) {
   if (state.bestSellersLoading) return;
@@ -543,30 +544,34 @@ async function plLoadBestSellers(fresh) {
 function plBestSellersHtml(d, { onlyAlerts = false } = {}) {
   if (!d) return '<p class="pl-empty">Loading best sellers…</p>';
   if (!d.available) return `<p class="pl-empty">${plEsc(d.reason || 'Best sellers could not be loaded.')}</p>`;
-  const nConcepts = (d.columns || []).filter((c) => c.concept).length;
   const alertOf = (r) => r.not_made.length > 0 || r.made_not_active.length > 0;
   const rows = (d.rows || []).filter((r) => !onlyAlerts || alertOf(r));
   const s = d.summary || {};
-  const chip = (c, cls) => `<span class="bsa-chip ${cls}"${c.examples && c.examples.length ? ` title="${plEsc(c.examples.join('\n'))}"` : ''}>${plEsc(c.name)}</span>`;
+  const chip = (label, cls, examples) => `<span class="bsa-chip ${cls}"${examples && examples.length ? ` title="${plEsc(examples.join('\n'))}"` : ''}>${label}</span>`;
   const body = rows.map((r) => {
     const thumb = plThumb(r.image_url) || `<span class="pt-thumb-none">${PL_NOIMG}</span>`;
     const active = r.live === null ? '<b class="bsa-na" title="Meta delivery data is too old to tell what is active">&ndash;</b>' : `<b${r.live === 0 ? ' class="bsa-zero"' : ''}>${plNum(r.live)}</b>`;
+    const pending = r.pending_live ? `<small class="bsa-pending" title="Running on Meta but not yet confirmed in Ad Matching">incl. ${plNum(r.pending_live)} awaiting review</small>` : '';
     const byState = (st) => r.concepts.filter((c) => c.state === st);
+    const have = byState('live').map((c) => chip(`${plEsc(c.name)}${c.live > 1 ? ` ×${c.live}` : ''}`, 'bsa-chip-green', c.examples))
+      .concat((r.other_live || []).map((o) => chip(`${plEsc(o.name)}${o.count > 1 ? ` ×${o.count}` : ''}`, 'bsa-chip-grey')));
     const lines = [];
-    if (byState('not_made').length) lines.push(`<div class="bsa-line"><span class="bsa-tag bsa-tag-red">Never made</span>${byState('not_made').map((c) => chip(c, 'bsa-chip-red')).join('')}</div>`);
-    if (byState('made_not_active').length) lines.push(`<div class="bsa-line"><span class="bsa-tag bsa-tag-amber">Made, not active</span>${byState('made_not_active').map((c) => chip(c, 'bsa-chip-amber')).join('')}</div>`);
-    if (byState('made').length) lines.push(`<div class="bsa-line"><span class="bsa-tag bsa-tag-grey">Made</span>${byState('made').map((c) => chip(c, 'bsa-chip-grey')).join('')}<small class="bsa-hint">Can't tell what's active: Meta delivery data is too old.</small></div>`);
-    if (!lines.length && nConcepts) lines.push(`<div class="bsa-line"><span class="bsa-ok">All ${nConcepts} winning concepts live</span></div>`);
-    if (r.not_made.length && r.unclassified_ads) lines.push(`<small class="bsa-hint">${plNum(r.unclassified_ads)} of its ${plNum(r.matched_ads)} matched ads ${r.unclassified_ads === 1 ? 'has' : 'have'} no concept recorded in Ad Matching, so "never made" may be wrong.</small>`);
+    lines.push(`<p class="bsa-advice">${plEsc(r.advice || '')}</p>`);
+    if (have.length) lines.push(`<div class="bsa-line"><span class="bsa-tag bsa-tag-green">Running</span>${have.join('')}</div>`);
+    if (byState('not_made').length) lines.push(`<div class="bsa-line"><span class="bsa-tag bsa-tag-red">Never tried</span>${byState('not_made').map((c) => chip(plEsc(c.name), 'bsa-chip-red')).join('')}</div>`);
+    if (byState('made_not_active').length) lines.push(`<div class="bsa-line"><span class="bsa-tag bsa-tag-amber">Made, not running</span>${byState('made_not_active').map((c) => chip(plEsc(c.name), 'bsa-chip-amber', c.examples)).join('')}</div>`);
+    if (byState('made').length) lines.push(`<div class="bsa-line"><span class="bsa-tag bsa-tag-grey">Made</span>${byState('made').map((c) => chip(plEsc(c.name), 'bsa-chip-grey', c.examples)).join('')}<small class="bsa-hint">Can't tell what's running: Meta delivery data is too old.</small></div>`);
+    if (r.not_made.length && r.unclassified_ads) lines.push(`<small class="bsa-hint">${plNum(r.unclassified_ads)} of its ${plNum(r.matched_ads)} ads ${r.unclassified_ads === 1 ? 'has' : 'have'} no concept recorded (in Ad Matching or the ad name), so "never tried" may be wrong.</small>`);
     return `<div class="bsa-row${alertOf(r) ? ' bsa-row-alert' : ''}"><span class="bsa-rank">${r.rank}</span><span class="pt-thumb bsa-thumb">${thumb}</span>`
-      + `<span class="bsa-name"><b>${plEsc(r.name)}</b><small>${r.is_core ? 'Core' : 'Not Core'}${r.category ? ` · ${plEsc(r.category)}` : ''} · ${plNum(r.units30)} sold in 30 days</small></span>`
-      + `<span class="bsa-active">${active}<small>active ad${r.live === 1 ? '' : 's'}</small></span><div class="bsa-status">${lines.join('')}</div></div>`;
+      + `<span class="bsa-name"><b>${plEsc(r.name)}</b><small>${r.is_core ? 'Core' : 'Not Core'}${r.category ? ` · ${plEsc(r.category)}` : ''}</small><small>${plNum(r.units30)} sold in 30 days${r.stock !== null && r.stock !== undefined ? ` · ${plNum(r.stock)} in stock` : ''}</small></span>`
+      + `<span class="bsa-active">${active}<small>active ad${r.live === 1 ? '' : 's'}</small>${pending}</span><div class="bsa-status">${lines.join('')}</div></div>`;
   }).join('');
   const parts = [];
-  if (s.with_not_made) parts.push(`<b>${plNum(s.with_not_made)}</b> ${s.with_not_made === 1 ? 'has' : 'have'} a winning concept that was never made`);
-  if (s.with_inactive) parts.push(`<b>${plNum(s.with_inactive)}</b> ${s.with_inactive === 1 ? 'has' : 'have'} one made but not active`);
-  const summary = `<p class="bsa-summary">Of your top ${plNum(s.products || 0)} sellers, ${parts.length ? parts.join(', and ') : 'none is missing a winning concept'}.${s.all_live ? ` ${plNum(s.all_live)} ${s.all_live === 1 ? 'has' : 'have'} every winning concept live.` : ''}${s.no_live_ads ? ` ${plNum(s.no_live_ads)} ${s.no_live_ads === 1 ? 'has' : 'have'} no active ads at all.` : ''}</p>`;
-  const note = `<p class="bsa-note">Active ads = unique creatives delivering on Meta in the last ${plNum(d.live_window_days || 7)} days (copies counted once, Dynamic Product Ads left out), the same count as Creative Opportunities. "Made" means an ad with that concept has been matched to the product in Ad Matching, live or paused. A Concrete Flatlay video counts as Concrete Drop. Hover a concept to see the ads.${d.sales_note ? ` ${plEsc(d.sales_note)}` : ''}</p>`;
+  if (s.with_not_made) parts.push(`<b>${plNum(s.with_not_made)}</b> ${s.with_not_made === 1 ? 'has' : 'have'} a winning concept we've never tried`);
+  if (s.with_inactive) parts.push(`<b>${plNum(s.with_inactive)}</b> ${s.with_inactive === 1 ? 'has' : 'have'} one that isn't running`);
+  const hidden = s.hidden_low_stock ? ` <span class="bsa-hidden" title="${plEsc((s.hidden || []).map((h) => `${h.name}: ${h.stock === null ? 'stock unknown' : `${h.stock} in stock`}, ${h.units30} sold in 30 days`).join('\n'))}">${plNum(s.hidden_low_stock)} other best seller${s.hidden_low_stock === 1 ? ' is' : 's are'} hidden: sold out or under ${plNum(s.min_stock)} in stock, so no new content can be shot.</span>` : '';
+  const summary = `<p class="bsa-summary">Of your top ${plNum(s.products || 0)} sellers with stock to shoot, ${parts.length ? parts.join(', and ') : 'none is missing a winning concept'}.${s.all_live ? ` ${plNum(s.all_live)} ${s.all_live === 1 ? 'has' : 'have'} every winning concept running.` : ''}${hidden}</p>`;
+  const note = `<p class="bsa-note">Active ads = unique creatives delivering on Meta in the last ${plNum(d.live_window_days || 7)} days (copies counted once, Dynamic Product Ads left out), including ads still awaiting review in Ad Matching that it suggests for this product. "Made" means an ad with that concept exists for the product, live or paused. Concepts come from Ad Matching, or the concept in the ad name; a Concrete Flatlay video counts as Concrete Drop. Gift-with-purchase items are left out. Hover a concept to see the ads.${d.sales_note ? ` ${plEsc(d.sales_note)}` : ''}</p>`;
   return `${summary}<div class="bsa-list">${body || '<p class="pl-empty">No best seller has an alert.</p>'}</div>${note}`;
 }
 function plRenderBestSellers() {

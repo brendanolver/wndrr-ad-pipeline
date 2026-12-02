@@ -5802,13 +5802,18 @@ body{background:var(--bg);color:var(--text);}
 .bsa-thumb img{width:100%;height:100%;object-fit:contain;}
 .bsa-name b{display:block;font-weight:600;color:var(--text);font-size:14px;}
 .bsa-name small,.bsa-active small{display:block;font-size:11px;color:var(--text-muted);font-weight:500;}
+.bsa-active small.bsa-pending{color:var(--amber);font-weight:600;}
 .bsa-active b{font-size:18px;color:var(--text);}
 .bsa-active b.bsa-zero{color:var(--red);}
 .bsa-active b.bsa-na{color:var(--text-muted);}
 .bsa-status{display:flex;flex-direction:column;gap:6px;}
 .bsa-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px;}
 .bsa-tag{font-size:10px;letter-spacing:.06em;text-transform:uppercase;font-weight:700;margin-right:2px;}
-.bsa-tag-red{color:var(--red);}.bsa-tag-amber{color:var(--amber);}.bsa-tag-grey{color:var(--text-muted);}
+.bsa-tag-red{color:var(--red);}.bsa-tag-amber{color:var(--amber);}.bsa-tag-grey{color:var(--text-muted);}.bsa-tag-green{color:var(--green);}
+.bsa-chip-green{background:var(--green-light);color:var(--green);}
+.bsa-advice{margin:0 0 2px;font-size:13px;font-weight:600;color:var(--text);}
+.bsa-pending{display:block;font-size:11px;color:var(--amber);font-weight:600;}
+.bsa-hidden{color:var(--text-muted);cursor:help;}
 .bsa-chip{display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;cursor:help;}
 .bsa-chip-red{background:var(--red-light);color:var(--red);}
 .bsa-chip-amber{background:var(--amber-light);color:var(--amber);}

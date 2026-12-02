@@ -2,6 +2,18 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.0.2",
+      "date": "2026-12-02",
+      "title": "Core: Best Sellers shows what we have",
+      "changes": [
+        "Hides best sellers that are sold out or under 40 in stock (no new content can be shot) and names them in the summary",
+        "Shows the concepts each best seller already has running, plus never tried and made but not running, with a plain-English line on what to make next",
+        "Counts running ads still awaiting review in Ad Matching, so a product no longer reads 0 while it is spending",
+        "Reads the concept from the ad name when Ad Matching has none; a copy of an ad takes its concept",
+        "Leaves gift-with-purchase items out"
+      ]
+    },
+    {
       "version": "2.0.1",
       "date": "2026-12-02",
       "title": "Core: Best Sellers alerts",
