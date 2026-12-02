@@ -81,6 +81,26 @@ test('media from the Mac is size-checked before it is stored', () => {
   assert.equal(ab.decodeMedia(null, 100), null);
 });
 
+test('a failing route answers 500 instead of crashing the app, and odd ids match nothing', async () => {
+  const res = { headersSent: false, code: 0, body: null, status(c) { this.code = c; return this; }, json(b) { this.body = b; return this; } };
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    await ab.catchErrors(async () => { throw new Error('db down'); })({ method: 'POST', url: '/x' }, res, () => {});
+  } finally {
+    console.error = quiet;
+  }
+  assert.equal(res.code, 500);
+  assert.match(res.body.error, /went wrong/);
+  ['abc', '-1', '0', '1.5', '', '99999999999'].forEach((bad) => assert.equal(ab.positiveId(bad), 0, bad));
+  assert.equal(ab.positiveId('42'), 42);
+  // every async route in the file is wrapped
+  read('src/routes/aiBuilder.js').split('\n')
+    .filter((line) => /^(userRouter|machineRouter)\.\w+\(/.test(line) && /async \(req/.test(line))
+    .forEach((line) => assert.match(line, /safe\(async \(req/, line));
+  assert.doesNotMatch(read('src/routes/aiBuilder.js'), /Number\(req\.params\.id\)/);
+});
+
 test('wiring: Production menu entry, page, script after app.js, styles, Editing gate, Mac routes before the default JSON parser', () => {
   const html = read('public/index.html');
   assert.match(html, /data-tab="ai-builder"[^>]*>.*AI Ads Builder<\/button>/);

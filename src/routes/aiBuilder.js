@@ -7,6 +7,10 @@ const express = require('express');
 const { pool } = require('../db');
 const ab = require('../lib/aiBuilder');
 
+// Express 4 doesn't catch a failed promise in a route: without safe() one bad query would crash the whole app.
+const safe = ab.catchErrors;
+const idOf = (req) => ab.positiveId(req.params.id);
+
 const userRouter = express.Router();
 const machineRouter = express.Router();
 
@@ -24,7 +28,7 @@ async function activeMachine() {
 
 // ---------- The page ----------
 
-userRouter.get('/', async (req, res) => {
+userRouter.get('/', safe(async (req, res) => {
   try {
     const machine = await activeMachine();
     const jobs = (await pool.query(
@@ -55,10 +59,10 @@ userRouter.get('/', async (req, res) => {
     console.error('ai-builder state failed', err);
     res.status(500).json({ error: 'Could not load the AI Ads Builder.' });
   }
-});
+}));
 
 // The team's concepts with hooks, best match to the footage folder first.
-userRouter.get('/concepts', async (req, res) => {
+userRouter.get('/concepts', safe(async (req, res) => {
   try {
     const folder = String(req.query.folder || '');
     const rows = (await pool.query(
@@ -81,9 +85,9 @@ userRouter.get('/concepts', async (req, res) => {
     console.error('ai-builder concepts failed', err);
     res.status(500).json({ error: 'Could not load the concepts.' });
   }
-});
+}));
 
-userRouter.post('/jobs', async (req, res) => {
+userRouter.post('/jobs', safe(async (req, res) => {
   try {
     const { folder_name: folderName, concept_ids: conceptIds = [], allow_new_ideas: allowNewIdeas = true, notes = '', remake = false } = req.body || {};
     if (!ab.validFolderName(folderName)) return res.status(400).json({ error: 'Pick a footage folder.' });
@@ -115,30 +119,30 @@ userRouter.post('/jobs', async (req, res) => {
     console.error('ai-builder create job failed', err);
     res.status(500).json({ error: 'Could not start the job.' });
   }
-});
+}));
 
-userRouter.post('/jobs/:id/cancel', async (req, res) => {
+userRouter.post('/jobs/:id/cancel', safe(async (req, res) => {
   const r = await pool.query(
     `UPDATE ai_builder_jobs SET status = 'cancelled', progress = NULL, finished_at = now(), updated_at = now()
-     WHERE id = $1 AND status = 'queued' RETURNING id`, [Number(req.params.id)]
+     WHERE id = $1 AND status = 'queued' RETURNING id`, [idOf(req)]
   );
   if (!r.rows.length) return res.status(409).json({ error: 'Only a job that has not started yet can be cancelled.' });
   res.json({ ok: true });
-});
+}));
 
-userRouter.patch('/videos/:id', async (req, res) => {
+userRouter.patch('/videos/:id', safe(async (req, res) => {
   const picked = Boolean(req.body && req.body.picked);
   const r = await pool.query(
     `UPDATE ai_builder_videos SET picked = $2, picked_by_user_id = CASE WHEN $2 THEN $3::int ELSE NULL END,
        picked_at = CASE WHEN $2 THEN now() ELSE NULL END
-     WHERE id = $1 RETURNING id, picked`, [Number(req.params.id), picked, req.user.id]
+     WHERE id = $1 RETURNING id, picked`, [idOf(req), picked, req.user.id]
   );
   if (!r.rows.length) return res.status(404).json({ error: 'Video not found.' });
   res.json(r.rows[0]);
-});
+}));
 
 async function sendMedia(req, res, column, type) {
-  const r = await pool.query(`SELECT ${column} AS data FROM ai_builder_videos WHERE id = $1`, [Number(req.params.id)]);
+  const r = await pool.query(`SELECT ${column} AS data FROM ai_builder_videos WHERE id = $1`, [idOf(req)]);
   const data = r.rows[0] && r.rows[0].data;
   if (!data) return res.status(404).end();
   res.set('Cache-Control', 'private, max-age=86400');
@@ -160,7 +164,7 @@ userRouter.get('/videos/:id/thumb', (req, res) => sendMedia(req, res, 'thumb', '
 
 // Connecting a Mac (admin only). The token is returned once; only its hash is stored.
 // Connecting a new Mac disconnects the old one (one builder at a time).
-userRouter.post('/machines', async (req, res) => {
+userRouter.post('/machines', safe(async (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Only an admin can connect a Mac.' });
   const token = ab.newToken();
   const name = String((req.body && req.body.name) || 'Mac').trim().slice(0, 120) || 'Mac';
@@ -178,17 +182,17 @@ userRouter.post('/machines', async (req, res) => {
   } finally {
     client.release();
   }
-});
+}));
 
-userRouter.delete('/machines/current', async (req, res) => {
+userRouter.delete('/machines/current', safe(async (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Only an admin can disconnect the Mac.' });
   await pool.query(`UPDATE ai_builder_machines SET revoked_at = now() WHERE revoked_at IS NULL`);
   res.json({ ok: true });
-});
+}));
 
 // ---------- The Mac ----------
 
-machineRouter.use(async (req, res, next) => {
+machineRouter.use(safe(async (req, res, next) => {
   const m = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || '');
   if (!m) return res.status(401).json({ error: 'Missing token' });
   try {
@@ -200,10 +204,10 @@ machineRouter.use(async (req, res, next) => {
     console.error('ai-builder machine auth failed', err);
     res.status(500).json({ error: 'Server error' });
   }
-});
+}));
 
 async function machineJob(req, res) {
-  const r = await pool.query(`SELECT * FROM ai_builder_jobs WHERE id = $1`, [Number(req.params.id)]);
+  const r = await pool.query(`SELECT * FROM ai_builder_jobs WHERE id = $1`, [idOf(req)]);
   const job = r.rows[0];
   if (!job || job.machine_id !== req.machine.id) {
     res.status(404).json({ error: 'Job not found for this Mac' });
@@ -213,7 +217,7 @@ async function machineJob(req, res) {
 }
 
 // Every ~20 seconds: the folders it can see and what it's doing. Answers with the next job to make.
-machineRouter.post('/heartbeat', async (req, res) => {
+machineRouter.post('/heartbeat', safe(async (req, res) => {
   try {
     const body = req.body || {};
     const folders = (Array.isArray(body.folders) ? body.folders : [])
@@ -234,25 +238,25 @@ machineRouter.post('/heartbeat', async (req, res) => {
     console.error('ai-builder heartbeat failed', err);
     res.status(500).json({ error: 'Server error' });
   }
-});
+}));
 
-machineRouter.post('/jobs/:id/start', async (req, res) => {
+machineRouter.post('/jobs/:id/start', safe(async (req, res) => {
   const r = await pool.query(
     `UPDATE ai_builder_jobs SET status = 'working', machine_id = $2, started_at = now(), updated_at = now(), progress = 'Starting'
-     WHERE id = $1 AND status = 'queued' RETURNING *`, [Number(req.params.id), req.machine.id]
+     WHERE id = $1 AND status = 'queued' RETURNING *`, [idOf(req), req.machine.id]
   );
   if (!r.rows.length) return res.status(409).json({ error: 'Job is no longer waiting' });
   res.json({ job: r.rows[0] });
-});
+}));
 
-machineRouter.post('/jobs/:id/progress', async (req, res) => {
+machineRouter.post('/jobs/:id/progress', safe(async (req, res) => {
   const job = await machineJob(req, res);
   if (!job) return;
   await pool.query(`UPDATE ai_builder_jobs SET progress = $2, updated_at = now() WHERE id = $1`, [job.id, String((req.body && req.body.message) || '').slice(0, 300)]);
   res.json({ ok: true });
-});
+}));
 
-machineRouter.post('/jobs/:id/videos', async (req, res) => {
+machineRouter.post('/jobs/:id/videos', safe(async (req, res) => {
   try {
     const job = await machineJob(req, res);
     if (!job) return;
@@ -281,9 +285,9 @@ machineRouter.post('/jobs/:id/videos', async (req, res) => {
     console.error('ai-builder video upload failed', err);
     res.status(500).json({ error: 'Server error' });
   }
-});
+}));
 
-machineRouter.post('/jobs/:id/finish', async (req, res) => {
+machineRouter.post('/jobs/:id/finish', safe(async (req, res) => {
   const job = await machineJob(req, res);
   if (!job) return;
   const b = req.body || {};
@@ -293,6 +297,6 @@ machineRouter.post('/jobs/:id/finish', async (req, res) => {
     [job.id, status, status === 'failed' ? String(b.error || 'Something went wrong on the Mac.').slice(0, 1000) : null, b.result ? JSON.stringify(b.result) : null]
   );
   res.json({ ok: true });
-});
+}));
 
 module.exports = { userRouter, machineRouter };

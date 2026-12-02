@@ -118,8 +118,24 @@ function decodeMedia(b64, maxBytes) {
   return buf.length && buf.length <= maxBytes ? buf : null;
 }
 
+// A route id from the URL: a positive whole number, or 0 (which matches no row) for anything else.
+function positiveId(value) {
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n > 0 && n <= 2147483647 ? n : 0;
+}
+
+// Wraps an async Express 4 route so a failure answers 500 instead of crashing the process.
+function catchErrors(handler) {
+  return (req, res, next) => Promise.resolve()
+    .then(() => handler(req, res, next))
+    .catch((err) => {
+      console.error(`ai-builder ${req.method} ${req.originalUrl || req.url} failed`, err);
+      if (!res.headersSent) res.status(500).json({ error: 'Something went wrong. Try again in a moment.' });
+    });
+}
+
 module.exports = {
   ONLINE_WINDOW_MS, MAX_PREVIEW_BYTES, MAX_THUMB_BYTES, MAX_TEAM_CONCEPTS,
   newToken, hashToken, connectionCode, isOnline, validFolderName, matchScore, hooksOf,
-  buildBrief, parseRange, folderStatuses, decodeMedia,
+  buildBrief, parseRange, folderStatuses, decodeMedia, positiveId, catchErrors,
 };
