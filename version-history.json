@@ -2,6 +2,16 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.0.0",
+      "date": "2026-12-02",
+      "title": "Core: Best Sellers tab",
+      "changes": [
+        "New Core tab, Best Sellers: the top 30 products by online sales in the last 30 days (Core or not), with their live Meta ads split by the Creative Playbook concepts, so a missing concept on a product that sells shows as a gap.",
+        "Live ads use the same count as Creative Opportunities. A Concrete Flatlay video counts as Concrete Drop. Live ads without a concept in Ad Matching are shown separately, never guessed.",
+        "Read-only: uses cached ApparelMagic sales and the app's own Meta data; nothing is written."
+      ]
+    },
+    {
       "version": "1.9.9",
       "date": "2026-12-02",
       "title": "Creative Playbook: new references and preview tiles",

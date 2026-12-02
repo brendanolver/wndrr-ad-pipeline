@@ -501,17 +501,21 @@ function plPageHtml(mode, extra = '') {
 }
 // ── Core page: one tab bar, not two stacked sections: "Creative Opportunities" (the recommendations table) | "All Core Products" (every category and product) ────────────────────────────────
 // Only the selected view shows. Core always OPENS on Creative Opportunities (going to Core from anywhere resets it); a choice made on the page stays until you leave it. The counts come from the same results the views show.
-const PL_CORE_TABS = ['opportunities', 'catalogue'];
+const PL_CORE_TABS = ['opportunities', 'catalogue', 'bestsellers'];
 function plCoreTab() { return state.coreTab && PL_CORE_TABS.includes(state.coreTab) ? state.coreTab : 'opportunities'; }
 function plApplyCoreTab() {
   const tab = plCoreTab(); state.coreTab = tab;
   document.querySelectorAll('#core-tabs .core-tab').forEach((b) => { const on = b.dataset.coreTab === tab; b.classList.toggle('active', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1; });
-  const opp = document.getElementById('core-plan'); const cat = document.getElementById('core-view-catalogue');
+  const opp = document.getElementById('core-plan'); const cat = document.getElementById('core-view-catalogue'); const bsp = document.getElementById('core-view-bestsellers');
   if (opp) opp.hidden = tab !== 'opportunities';
   if (cat) cat.hidden = tab !== 'catalogue';
+  if (bsp) bsp.hidden = tab !== 'bestsellers';
   const o = state.opportunities; const a = document.getElementById('core-tab-count-opportunities'); const c = document.getElementById('core-tab-count-catalogue');
   if (a) a.textContent = o && o.available && o.core && o.core.actionable !== undefined ? String(o.core.actionable) : '';
   if (c) c.textContent = Array.isArray(state.coreProducts) && state.coreProducts.length ? String(state.coreProducts.length) : '';
+  const bs = state.bestSellers; const bc = document.getElementById('core-tab-count-bestsellers');
+  if (bc) bc.textContent = bs && bs.available && bs.summary ? String(bs.summary.missing_any) : ''; // best sellers with at least one Playbook concept missing
+  if (tab === 'bestsellers' && !state.bestSellers && !state.bestSellersLoading) plLoadBestSellers(); // loaded the first time the tab is opened, never on every Core visit
 }
 function plSetCoreTab(tab, focus) {
   if (!PL_CORE_TABS.includes(tab)) return;
@@ -525,6 +529,55 @@ document.addEventListener('keydown', (ev) => {
   if (ev.key === 'ArrowRight' || ev.key === 'ArrowLeft') { ev.preventDefault(); plSetCoreTab(PL_CORE_TABS[(i + (ev.key === 'ArrowRight' ? 1 : PL_CORE_TABS.length - 1)) % PL_CORE_TABS.length], true); }
   else if (ev.key === 'Home') { ev.preventDefault(); plSetCoreTab(PL_CORE_TABS[0], true); } else if (ev.key === 'End') { ev.preventDefault(); plSetCoreTab(PL_CORE_TABS[PL_CORE_TABS.length - 1], true); }
 });
+
+// ── Core page, "Best Sellers" tab (v2.0.0): the top products by online units in 30 days (Core or not) x the active Creative Playbook concepts ───────────────────────────────────────
+// Read-only (GET /api/opportunities/best-sellers). Each concept cell is the number of unique creatives LIVE on Meta for that product with that concept; a 0 is a gap ("Missing").
+// "Live" is Planning's own Active Ads count, so the totals agree with Creative Opportunities. A dash means Meta delivery is too old to judge (never shown as zero).
+async function plLoadBestSellers(fresh) {
+  if (state.bestSellersLoading) return;
+  state.bestSellersLoading = true; plRenderBestSellers();
+  try { state.bestSellers = await api(`/opportunities/best-sellers${fresh ? '?fresh=1' : ''}`); } catch (e) { state.bestSellers = { available: false, reason: e.message }; }
+  state.bestSellersLoading = false;
+  plRenderBestSellers(); plApplyCoreTab();
+}
+function plBestSellersCell(r, names) {
+  if (r.live === null) return '<td class="bsc-c"><span class="bsc-na" title="Meta delivery data is too old to judge what is live">&ndash;</span></td>';
+  const n = names.length;
+  if (!n) return '<td class="bsc-c"><span class="bsc-gap">Missing</span></td>';
+  return `<td class="bsc-c"><span class="bsc-n" title="${plEsc(names.join('\n'))}">${n}</span></td>`;
+}
+function plBestSellersHtml(d, { onlyGaps = false } = {}) {
+  if (!d) return '<p class="pl-empty">Loading best sellers…</p>';
+  if (!d.available) return `<p class="pl-empty">${plEsc(d.reason || 'Best sellers could not be loaded.')}</p>`;
+  const cols = d.columns || [];
+  const rows = (d.rows || []).filter((r) => !onlyGaps || r.live === null || r.missing.length > 0);
+  const s = d.summary || {};
+  const namesFor = (r, label) => (r.creatives || []).filter((c) => c.column === label).map((c) => c.name || 'Unnamed creative');
+  const head = `<tr><th class="bsc-rank">#</th><th class="bsc-prod">Product</th><th class="bsc-num">Sales 30D</th><th class="bsc-num">Live ads</th>${cols.map((c) => {
+    const miss = s.missing_by_column ? s.missing_by_column[c.id] : null;
+    return `<th class="bsc-c">${plEsc(c.name)}${c.concept ? (miss ? `<small>Missing on ${miss}</small>` : '<small>On every product</small>') : '<small>Not an approved concept</small>'}</th>`;
+  }).join('')}<th class="bsc-c bsc-other">Other concepts</th><th class="bsc-c bsc-other">No concept recorded</th></tr>`;
+  const body = rows.map((r) => {
+    const thumb = plThumb(r.image_url) || `<span class="pt-thumb-none">${PL_NOIMG}</span>`;
+    const live = r.live === null ? '<span class="bsc-na" title="Meta delivery data is too old to judge what is live">&ndash;</span>' : (r.live === 0 ? '<span class="bsc-gap">None</span>' : `<b>${plNum(r.live)}</b>`);
+    const other = namesFor(r, 'Other concepts'); const none = namesFor(r, 'No concept recorded');
+    const plain = (arr) => (r.live === null ? '<span class="bsc-na">&ndash;</span>' : (arr.length ? `<span class="bsc-n bsc-n-plain" title="${plEsc(arr.join('\n'))}">${arr.length}</span>` : '<span class="bsc-zero">0</span>'));
+    return `<tr><td class="bsc-rank">${r.rank}</td><td class="bsc-prod"><div class="bsc-pwrap"><span class="pt-thumb">${thumb}</span><span class="bsc-name"><b>${plEsc(r.name)}</b><small>${r.is_core ? 'Core' : 'Not Core'}${r.category ? ` · ${plEsc(r.category)}` : ''}</small></span></div></td>`
+      + `<td class="bsc-num"><b>${plNum(r.units30)}</b><small>${plNum(r.units7)} in 7 days</small></td><td class="bsc-num">${live}</td>`
+      + cols.map((c) => (c.concept ? plBestSellersCell(r, namesFor(r, c.name)) : '<td class="bsc-c"><span class="bsc-na">&ndash;</span></td>')).join('')
+      + `<td class="bsc-c bsc-other">${plain(other)}</td><td class="bsc-c bsc-other">${plain(none)}</td></tr>`;
+  }).join('');
+  const summary = `<p class="bsc-summary"><b>${plNum(s.missing_any || 0)} of ${plNum(s.judged || 0)}</b> best sellers are missing at least one Playbook concept${s.no_live_ads ? `, and <b>${plNum(s.no_live_ads)}</b> ${s.no_live_ads === 1 ? 'has' : 'have'} no live ads at all` : ''}.${s.judged < s.products ? ` ${plNum(s.products - s.judged)} could not be judged because Meta delivery data is too old.` : ''}</p>`;
+  const note = `<p class="bsc-note">Live ads = unique creatives delivering on Meta in the last ${plNum(d.live_window_days || 7)} days (copies counted once, Dynamic Product Ads left out), the same count as Creative Opportunities. Concepts come from Ad Matching; a Concrete Flatlay video counts as Concrete Drop. "No concept recorded" = live ads not given a concept in Ad Matching yet. Hover a number to see the creatives.${d.sales_note ? ` ${plEsc(d.sales_note)}` : ''}</p>`;
+  return `${summary}<div class="bsc-wrap"><table class="bsc-table"><thead>${head}</thead><tbody>${body || `<tr><td colspan="${cols.length + 6}" class="pl-empty">No best seller has a gap.</td></tr>`}</tbody></table></div>${note}`;
+}
+function plRenderBestSellers() {
+  const host = document.getElementById('core-bestsellers'); if (!host) return;
+  const only = document.getElementById('bsc-only-gaps');
+  host.innerHTML = state.bestSellersLoading && !state.bestSellers ? plBestSellersHtml(null) : plBestSellersHtml(state.bestSellers, { onlyGaps: !!(only && only.checked) });
+}
+document.addEventListener('change', (ev) => { if (ev.target && ev.target.id === 'bsc-only-gaps') plRenderBestSellers(); });
+document.addEventListener('click', (ev) => { if (ev.target && ev.target.closest && ev.target.closest('#bsc-refresh')) plLoadBestSellers(true); });
 
 function plRenderCore() {
   const host = document.getElementById('core-plan');
