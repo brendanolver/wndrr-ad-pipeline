@@ -2,6 +2,16 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.0.1",
+      "date": "2026-12-02",
+      "title": "Core: Best Sellers alerts",
+      "changes": [
+        "Best Sellers is now a simple list instead of a table: each top-selling product shows how many ads are active, then alerts only.",
+        "Never made: a winning Playbook concept that has never had an ad for that product. Made, not active: one that exists (live or paused) but has nothing live now. Hover to see the ads.",
+        "If some of a product's ads have no concept recorded in Ad Matching, the line says the never-made alert may be wrong until they're classified."
+      ]
+    },
+    {
       "version": "2.0.0",
       "date": "2026-12-02",
       "title": "Core: Best Sellers tab",

@@ -1,9 +1,10 @@
-// Best sellers x Creative Playbook concepts (v2.0.0). READ-ONLY: reads ApparelMagic's cached sales and catalogue and this app's own Meta tables; never calls Meta, never writes.
+// Best sellers x Creative Playbook concepts (v2.0.0; alerts v2.0.1). READ-ONLY: reads ApparelMagic's cached sales and catalogue and this app's own Meta tables; never calls Meta, never writes.
 //
 // Rows: the top product families (Planning's own families, Core or not) by ApparelMagic online units in the last 30 days.
-// Columns: the ACTIVE Creative Playbook entries in rank order (Settings > Creative Playbook), plus "Other concepts" and "No concept recorded".
-// Cells: unique creatives LIVE on Meta now for that product, by concept. "Live" and "unique" are exactly the Planning engine's own definitions (productAdPerformance groups copies
-// into one creative; creativeRecency.summarize: delivering inside live_delivery_days), so the totals agree with Core > Creative Opportunities' "Active Ads".
+// For each: how many unique creatives are LIVE on Meta now, and for every ACTIVE Creative Playbook concept (Settings > Creative Playbook) whether it is live, made but not active
+// (on Meta for this product before, nothing with it live now) or never made (no matched ad with it, live or paused). "Live" and "unique" are exactly the Planning engine's own
+// definitions (productAdPerformance groups copies into one creative; creativeRecency.summarize: delivering inside live_delivery_days), so the count agrees with Core >
+// Creative Opportunities' "Active Ads".
 // A creative's concept comes from Ad Matching (meta_ad_classifications), resolved through the approved vocabulary and its historical spellings. WNDRR's rule (2026-12): a
 // CONCRETE FLATLAY on a VIDEO is the Concrete Drop concept, so a video tagged Concrete Flatlay counts under Concrete Drop.
 // Nothing here changes a recommendation: it is a separate view over the same facts.
@@ -49,45 +50,74 @@ function creativeConcept(creative, classByAd, resolve) {
   return { concept, media };
 }
 
-// pure: the whole view. families [{ key, name, category, is_core, style_codes, codes }], salesOf(f) -> { units30, units7, available, complete }, perfByFamily Map<key, { creatives, insights_last_day }>,
-// classByAd Map<adId, { label, media_type }>, summarize = creativeRecency.summarize, imageOf(f) -> url|null
-function buildMatrix({ families, salesOf, perfByFamily, classByAd, resolve, playbookRows, summarize, today, cfg, imageOf = () => null, limit = DEFAULT_LIMIT }) {
+// pure: a matched ad's media: Ad Matching's own media type, else the media word in its name (Video / Image / Carousel / GIF), else unknown
+function adMedia(row) {
+  if (row.media_type && MEDIA_KINDS.has(row.media_type)) return row.media_type;
+  const m = require('./metaNameParsing').mediaTokensFromName(row.ad_name || '')[0];
+  return m && MEDIA_KINDS.has(m) ? m : null;
+}
+
+// pure: the whole view. families [{ key, name, category, is_core, style_codes, codes }], salesOf(f) -> { units30, units7, available, complete },
+// perfByFamily Map<key, { creatives, insights_last_day }> (LIVE identity), historyByFamily Map<key, [{ meta_ad_id, ad_name, effective_status, label, media_type }]> (every matched ad, any status),
+// summarize = creativeRecency.summarize, imageOf(f) -> url|null.
+// Per Playbook concept a product is: 'live' (a creative with it is delivering now), 'made_not_active' (it exists on Meta for this product but nothing with it is live),
+// 'made' (it exists, and what is live cannot be judged because Meta delivery is too old) or 'not_made' (no matched ad with it, ever).
+function buildMatrix({ families, salesOf, perfByFamily, historyByFamily = new Map(), resolve, playbookRows, summarize, today, cfg, imageOf = () => null, limit = DEFAULT_LIMIT }) {
   const columns = columnsFrom(playbookRows, resolve);
   const byConcept = new Map(columns.filter((c) => c.concept).map((c) => [c.concept, c]));
+  const approvedOf = (label) => { const r = label ? resolve(label) : null; return r && (r.status === 'approved' || r.status === 'alias') ? r.name : null; };
   const ranked = (families || [])
     .map((f) => ({ f, s: salesOf(f) }))
     .filter((x) => x.s && x.s.available && x.s.units30 > 0)
     .sort((a, b) => b.s.units30 - a.s.units30 || String(a.f.name).localeCompare(String(b.f.name)))
     .slice(0, limit);
   const rows = ranked.map(({ f, s }, i) => {
+    const history = historyByFamily.get(f.key) || [];
+    const classByAd = new Map(history.map((h) => [String(h.meta_ad_id), { label: h.label || null, media_type: adMedia(h) }]));
+    // ever made: every matched ad for the product, live or not
+    const made = new Map(columns.map((c) => [c.id, []]));
+    let unclassified = 0;
+    for (const h of history) {
+      let concept = approvedOf(h.label);
+      if (!concept) { unclassified += 1; continue; }
+      if (adMedia(h) === 'video' && VIDEO_CONCEPT_OF[concept]) concept = VIDEO_CONCEPT_OF[concept];
+      const col = byConcept.get(concept);
+      if (col) made.get(col.id).push(h.ad_name || String(h.meta_ad_id));
+    }
+    // live now: Planning's own identity and delivery window
     const ev = (perfByFamily && perfByFamily.get(f.key)) || { creatives: [], insights_last_day: null };
     const sum = summarize(ev.creatives || [], today, cfg, { insightsLastDay: ev.insights_last_day || null });
-    const live = sum.live; // null = delivery cannot be judged (stored Meta delivery too old): never shown as zero
-    const byColumn = Object.fromEntries(columns.map((c) => [c.id, 0]));
-    let other = 0; let none = 0;
-    const creatives = [];
+    const live = sum.live; // null = delivery cannot be judged: never shown as zero, never called "not active"
+    const liveBy = new Map(columns.map((c) => [c.id, []]));
+    let otherLive = 0; let noConceptLive = 0;
     if (live !== null) {
       for (const c of sum.list.filter((x) => x.live_status === 'delivering')) {
-        const { concept, media } = creativeConcept(c, classByAd, resolve);
+        const { concept } = creativeConcept(c, classByAd, resolve);
         const col = concept ? byConcept.get(concept) : null;
-        if (col) byColumn[col.id] += 1; else if (concept) other += 1; else none += 1;
-        creatives.push({ name: c.name || null, concept, media, column: col ? col.name : (concept ? 'Other concepts' : 'No concept recorded'), ads: c.ad_count || (c.ads || []).length || 1 });
+        if (col) liveBy.get(col.id).push(c.name || 'Unnamed creative'); else if (concept) otherLive += 1; else noConceptLive += 1;
       }
     }
-    const missing = live === null ? [] : columns.filter((c) => c.concept && byColumn[c.id] === 0).map((c) => c.name);
+    const concepts = columns.filter((c) => c.concept).map((c) => {
+      const nLive = liveBy.get(c.id).length; const madeNames = made.get(c.id);
+      const state = nLive > 0 ? 'live' : (madeNames.length ? (live === null ? 'made' : 'made_not_active') : 'not_made');
+      return { id: c.id, name: c.name, state, live: nLive, made: madeNames.length, examples: (nLive ? liveBy.get(c.id) : madeNames).slice(0, 5) };
+    });
     return {
       rank: i + 1, key: f.key, name: f.name, category: f.category || null, is_core: !!f.is_core, image_url: imageOf(f),
       units30: s.units30, units7: s.units7 === undefined ? null : s.units7, sales_complete: s.complete === undefined ? null : s.complete,
-      live, live_unknown: live === null, by_column: byColumn, other, no_concept: none, missing, creatives,
+      live, live_unknown: live === null, other_live: otherLive, no_concept_live: noConceptLive,
+      concepts, not_made: concepts.filter((c) => c.state === 'not_made').map((c) => c.name), made_not_active: concepts.filter((c) => c.state === 'made_not_active').map((c) => c.name),
+      unclassified_ads: unclassified, matched_ads: history.length,
     };
   });
-  const judged = rows.filter((r) => r.live !== null);
   const summary = {
     products: rows.length,
-    judged: judged.length,
-    no_live_ads: judged.filter((r) => r.live === 0).length,
-    missing_any: judged.filter((r) => r.missing.length > 0).length,
-    missing_by_column: Object.fromEntries(columns.map((c) => [c.id, c.concept ? judged.filter((r) => r.by_column[c.id] === 0).length : null])),
+    with_not_made: rows.filter((r) => r.not_made.length > 0).length,
+    with_inactive: rows.filter((r) => r.made_not_active.length > 0).length,
+    with_alerts: rows.filter((r) => r.not_made.length > 0 || r.made_not_active.length > 0).length,
+    all_live: rows.filter((r) => r.live !== null && r.concepts.length > 0 && r.concepts.every((c) => c.state === 'live')).length,
+    no_live_ads: rows.filter((r) => r.live === 0).length,
+    live_unknown: rows.filter((r) => r.live === null).length,
   };
   return { columns, rows, summary };
 }
@@ -127,14 +157,26 @@ async function loadBestSellerConcepts({ deps = {}, now = new Date(), limit = DEF
   const perfByFamily = deps.performance || (top.length ? await require('./productAdPerformance').loadProductAdPerformance(top.map((f) => ({ key: f.key, codes: f.codes })), {
     db, rules: benchmarks.rules, coded: benchmarks.coded, config: cfg, today, nameCopies: require('./metaNameCopies'),
   }) : new Map());
-  const adIds = [...new Set([...perfByFamily.values()].flatMap((ev) => (ev.creatives || []).flatMap((c) => (c.ads || []).map((a) => String(a.id)))))];
-  const classByAd = new Map();
-  if (adIds.length) {
-    const rows = (await db.query(
-      `SELECT mac.meta_ad_id, COALESCE(NULLIF(btrim(mac.concept_label), ''), ct.name) AS label, mac.media_type
-         FROM meta_ad_classifications mac LEFT JOIN concept_types ct ON ct.id = mac.concept_type_id
-        WHERE mac.meta_ad_id = ANY($1::text[])`, [adIds])).rows;
-    rows.forEach((r) => classByAd.set(String(r.meta_ad_id), { label: r.label || null, media_type: r.media_type || null }));
+  // every matched ad for these products, live or paused (catalogue ads and ads excluded from intelligence left out): what has EVER been made, and each ad's concept + media
+  const codeToFamily = new Map(); top.forEach((f) => (f.codes || []).forEach((c) => { if (!codeToFamily.has(c)) codeToFamily.set(c, []); codeToFamily.get(c).push(f.key); }));
+  const historyByFamily = new Map(top.map((f) => [f.key, []]));
+  if (codeToFamily.size) {
+    const dpa = require('./metaDpa');
+    const rows = deps.history || (await db.query(
+      `SELECT ma.meta_ad_id, ma.ad_name, ma.effective_status, mp.product_code, COALESCE(NULLIF(btrim(mac.concept_label), ''), ct.name) AS label, mac.media_type
+         FROM meta_ads ma
+         JOIN meta_ad_products mp ON mp.meta_ad_id = ma.meta_ad_id
+         LEFT JOIN meta_ad_classifications mac ON mac.meta_ad_id = ma.meta_ad_id
+         LEFT JOIN concept_types ct ON ct.id = mac.concept_type_id
+        WHERE mp.product_code = ANY($1::text[]) AND ma.match_status IN ('confirmed', 'auto_matched')
+          AND NOT COALESCE(mac.excluded_from_intelligence, false) AND ${dpa.notDpaStandalone('ma')}`, [[...codeToFamily.keys()]])).rows;
+    const seen = new Set();
+    for (const r of rows) {
+      for (const key of codeToFamily.get(r.product_code) || []) {
+        const k = `${key}|${r.meta_ad_id}`; if (seen.has(k)) continue; seen.add(k);
+        historyByFamily.get(key).push(r);
+      }
+    }
   }
   const resolve = deps.resolve || await require('./metaMatchingVocab').loadConceptResolver(db);
   const playbookRows = deps.playbookRows || (await db.query('SELECT id, name, default_format FROM proven_winners WHERE active ORDER BY rank ASC, id ASC')).rows;
@@ -144,7 +186,7 @@ async function loadBestSellerConcepts({ deps = {}, now = new Date(), limit = DEF
     const best = withImg.sort((a, b) => stockOf(b) - stockOf(a))[0];
     return best ? am.amDetails.get(best).imageUrl : null;
   };
-  const view = buildMatrix({ families: top, salesOf, perfByFamily, classByAd, resolve, playbookRows, summarize: require('./creativeRecency').summarize, today, cfg, imageOf, limit });
+  const view = buildMatrix({ families: top, salesOf, perfByFamily, historyByFamily, resolve, playbookRows, summarize: require('./creativeRecency').summarize, today, cfg, imageOf, limit });
   return {
     available: true, generated_at: new Date().toISOString(), today, limit,
     live_window_days: Number(cfg.live_delivery_days) || 7,
@@ -153,4 +195,4 @@ async function loadBestSellerConcepts({ deps = {}, now = new Date(), limit = DEF
   };
 }
 
-module.exports = { buildMatrix, columnsFrom, creativeConcept, loadBestSellerConcepts, VIDEO_CONCEPT_OF, DEFAULT_LIMIT, keyOf };
+module.exports = { buildMatrix, columnsFrom, creativeConcept, adMedia, loadBestSellerConcepts, VIDEO_CONCEPT_OF, DEFAULT_LIMIT, keyOf };

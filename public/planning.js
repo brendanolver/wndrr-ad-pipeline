@@ -514,7 +514,7 @@ function plApplyCoreTab() {
   if (a) a.textContent = o && o.available && o.core && o.core.actionable !== undefined ? String(o.core.actionable) : '';
   if (c) c.textContent = Array.isArray(state.coreProducts) && state.coreProducts.length ? String(state.coreProducts.length) : '';
   const bs = state.bestSellers; const bc = document.getElementById('core-tab-count-bestsellers');
-  if (bc) bc.textContent = bs && bs.available && bs.summary ? String(bs.summary.missing_any) : ''; // best sellers with at least one Playbook concept missing
+  if (bc) bc.textContent = bs && bs.available && bs.summary ? String(bs.summary.with_alerts) : ''; // best sellers with a winning concept never made, or made but not active
   if (tab === 'bestsellers' && !state.bestSellers && !state.bestSellersLoading) plLoadBestSellers(); // loaded the first time the tab is opened, never on every Core visit
 }
 function plSetCoreTab(tab, focus) {
@@ -531,8 +531,8 @@ document.addEventListener('keydown', (ev) => {
 });
 
 // ── Core page, "Best Sellers" tab (v2.0.0): the top products by online units in 30 days (Core or not) x the active Creative Playbook concepts ───────────────────────────────────────
-// Read-only (GET /api/opportunities/best-sellers). Each concept cell is the number of unique creatives LIVE on Meta for that product with that concept; a 0 is a gap ("Missing").
-// "Live" is Planning's own Active Ads count, so the totals agree with Creative Opportunities. A dash means Meta delivery is too old to judge (never shown as zero).
+// Read-only (GET /api/opportunities/best-sellers). One line per product: how many ads are active, then alerts only: winning concepts NEVER MADE for it, and ones MADE BUT NOT ACTIVE.
+// "Active" is Planning's own Active Ads count, so it agrees with Creative Opportunities. A dash means Meta delivery is too old to judge (never shown as zero or as "not active").
 async function plLoadBestSellers(fresh) {
   if (state.bestSellersLoading) return;
   state.bestSellersLoading = true; plRenderBestSellers();
@@ -540,43 +540,41 @@ async function plLoadBestSellers(fresh) {
   state.bestSellersLoading = false;
   plRenderBestSellers(); plApplyCoreTab();
 }
-function plBestSellersCell(r, names) {
-  if (r.live === null) return '<td class="bsc-c"><span class="bsc-na" title="Meta delivery data is too old to judge what is live">&ndash;</span></td>';
-  const n = names.length;
-  if (!n) return '<td class="bsc-c"><span class="bsc-gap">Missing</span></td>';
-  return `<td class="bsc-c"><span class="bsc-n" title="${plEsc(names.join('\n'))}">${n}</span></td>`;
-}
-function plBestSellersHtml(d, { onlyGaps = false } = {}) {
+function plBestSellersHtml(d, { onlyAlerts = false } = {}) {
   if (!d) return '<p class="pl-empty">Loading best sellers…</p>';
   if (!d.available) return `<p class="pl-empty">${plEsc(d.reason || 'Best sellers could not be loaded.')}</p>`;
-  const cols = d.columns || [];
-  const rows = (d.rows || []).filter((r) => !onlyGaps || r.live === null || r.missing.length > 0);
+  const nConcepts = (d.columns || []).filter((c) => c.concept).length;
+  const alertOf = (r) => r.not_made.length > 0 || r.made_not_active.length > 0;
+  const rows = (d.rows || []).filter((r) => !onlyAlerts || alertOf(r));
   const s = d.summary || {};
-  const namesFor = (r, label) => (r.creatives || []).filter((c) => c.column === label).map((c) => c.name || 'Unnamed creative');
-  const head = `<tr><th class="bsc-rank">#</th><th class="bsc-prod">Product</th><th class="bsc-num">Sales 30D</th><th class="bsc-num">Live ads</th>${cols.map((c) => {
-    const miss = s.missing_by_column ? s.missing_by_column[c.id] : null;
-    return `<th class="bsc-c">${plEsc(c.name)}${c.concept ? (miss ? `<small>Missing on ${miss}</small>` : '<small>On every product</small>') : '<small>Not an approved concept</small>'}</th>`;
-  }).join('')}<th class="bsc-c bsc-other">Other concepts</th><th class="bsc-c bsc-other">No concept recorded</th></tr>`;
+  const chip = (c, cls) => `<span class="bsa-chip ${cls}"${c.examples && c.examples.length ? ` title="${plEsc(c.examples.join('\n'))}"` : ''}>${plEsc(c.name)}</span>`;
   const body = rows.map((r) => {
     const thumb = plThumb(r.image_url) || `<span class="pt-thumb-none">${PL_NOIMG}</span>`;
-    const live = r.live === null ? '<span class="bsc-na" title="Meta delivery data is too old to judge what is live">&ndash;</span>' : (r.live === 0 ? '<span class="bsc-gap">None</span>' : `<b>${plNum(r.live)}</b>`);
-    const other = namesFor(r, 'Other concepts'); const none = namesFor(r, 'No concept recorded');
-    const plain = (arr) => (r.live === null ? '<span class="bsc-na">&ndash;</span>' : (arr.length ? `<span class="bsc-n bsc-n-plain" title="${plEsc(arr.join('\n'))}">${arr.length}</span>` : '<span class="bsc-zero">0</span>'));
-    return `<tr><td class="bsc-rank">${r.rank}</td><td class="bsc-prod"><div class="bsc-pwrap"><span class="pt-thumb">${thumb}</span><span class="bsc-name"><b>${plEsc(r.name)}</b><small>${r.is_core ? 'Core' : 'Not Core'}${r.category ? ` · ${plEsc(r.category)}` : ''}</small></span></div></td>`
-      + `<td class="bsc-num"><b>${plNum(r.units30)}</b><small>${plNum(r.units7)} in 7 days</small></td><td class="bsc-num">${live}</td>`
-      + cols.map((c) => (c.concept ? plBestSellersCell(r, namesFor(r, c.name)) : '<td class="bsc-c"><span class="bsc-na">&ndash;</span></td>')).join('')
-      + `<td class="bsc-c bsc-other">${plain(other)}</td><td class="bsc-c bsc-other">${plain(none)}</td></tr>`;
+    const active = r.live === null ? '<b class="bsa-na" title="Meta delivery data is too old to tell what is active">&ndash;</b>' : `<b${r.live === 0 ? ' class="bsa-zero"' : ''}>${plNum(r.live)}</b>`;
+    const byState = (st) => r.concepts.filter((c) => c.state === st);
+    const lines = [];
+    if (byState('not_made').length) lines.push(`<div class="bsa-line"><span class="bsa-tag bsa-tag-red">Never made</span>${byState('not_made').map((c) => chip(c, 'bsa-chip-red')).join('')}</div>`);
+    if (byState('made_not_active').length) lines.push(`<div class="bsa-line"><span class="bsa-tag bsa-tag-amber">Made, not active</span>${byState('made_not_active').map((c) => chip(c, 'bsa-chip-amber')).join('')}</div>`);
+    if (byState('made').length) lines.push(`<div class="bsa-line"><span class="bsa-tag bsa-tag-grey">Made</span>${byState('made').map((c) => chip(c, 'bsa-chip-grey')).join('')}<small class="bsa-hint">Can't tell what's active: Meta delivery data is too old.</small></div>`);
+    if (!lines.length && nConcepts) lines.push(`<div class="bsa-line"><span class="bsa-ok">All ${nConcepts} winning concepts live</span></div>`);
+    if (r.not_made.length && r.unclassified_ads) lines.push(`<small class="bsa-hint">${plNum(r.unclassified_ads)} of its ${plNum(r.matched_ads)} matched ads ${r.unclassified_ads === 1 ? 'has' : 'have'} no concept recorded in Ad Matching, so "never made" may be wrong.</small>`);
+    return `<div class="bsa-row${alertOf(r) ? ' bsa-row-alert' : ''}"><span class="bsa-rank">${r.rank}</span><span class="pt-thumb bsa-thumb">${thumb}</span>`
+      + `<span class="bsa-name"><b>${plEsc(r.name)}</b><small>${r.is_core ? 'Core' : 'Not Core'}${r.category ? ` · ${plEsc(r.category)}` : ''} · ${plNum(r.units30)} sold in 30 days</small></span>`
+      + `<span class="bsa-active">${active}<small>active ad${r.live === 1 ? '' : 's'}</small></span><div class="bsa-status">${lines.join('')}</div></div>`;
   }).join('');
-  const summary = `<p class="bsc-summary"><b>${plNum(s.missing_any || 0)} of ${plNum(s.judged || 0)}</b> best sellers are missing at least one Playbook concept${s.no_live_ads ? `, and <b>${plNum(s.no_live_ads)}</b> ${s.no_live_ads === 1 ? 'has' : 'have'} no live ads at all` : ''}.${s.judged < s.products ? ` ${plNum(s.products - s.judged)} could not be judged because Meta delivery data is too old.` : ''}</p>`;
-  const note = `<p class="bsc-note">Live ads = unique creatives delivering on Meta in the last ${plNum(d.live_window_days || 7)} days (copies counted once, Dynamic Product Ads left out), the same count as Creative Opportunities. Concepts come from Ad Matching; a Concrete Flatlay video counts as Concrete Drop. "No concept recorded" = live ads not given a concept in Ad Matching yet. Hover a number to see the creatives.${d.sales_note ? ` ${plEsc(d.sales_note)}` : ''}</p>`;
-  return `${summary}<div class="bsc-wrap"><table class="bsc-table"><thead>${head}</thead><tbody>${body || `<tr><td colspan="${cols.length + 6}" class="pl-empty">No best seller has a gap.</td></tr>`}</tbody></table></div>${note}`;
+  const parts = [];
+  if (s.with_not_made) parts.push(`<b>${plNum(s.with_not_made)}</b> ${s.with_not_made === 1 ? 'has' : 'have'} a winning concept that was never made`);
+  if (s.with_inactive) parts.push(`<b>${plNum(s.with_inactive)}</b> ${s.with_inactive === 1 ? 'has' : 'have'} one made but not active`);
+  const summary = `<p class="bsa-summary">Of your top ${plNum(s.products || 0)} sellers, ${parts.length ? parts.join(', and ') : 'none is missing a winning concept'}.${s.all_live ? ` ${plNum(s.all_live)} ${s.all_live === 1 ? 'has' : 'have'} every winning concept live.` : ''}${s.no_live_ads ? ` ${plNum(s.no_live_ads)} ${s.no_live_ads === 1 ? 'has' : 'have'} no active ads at all.` : ''}</p>`;
+  const note = `<p class="bsa-note">Active ads = unique creatives delivering on Meta in the last ${plNum(d.live_window_days || 7)} days (copies counted once, Dynamic Product Ads left out), the same count as Creative Opportunities. "Made" means an ad with that concept has been matched to the product in Ad Matching, live or paused. A Concrete Flatlay video counts as Concrete Drop. Hover a concept to see the ads.${d.sales_note ? ` ${plEsc(d.sales_note)}` : ''}</p>`;
+  return `${summary}<div class="bsa-list">${body || '<p class="pl-empty">No best seller has an alert.</p>'}</div>${note}`;
 }
 function plRenderBestSellers() {
   const host = document.getElementById('core-bestsellers'); if (!host) return;
-  const only = document.getElementById('bsc-only-gaps');
-  host.innerHTML = state.bestSellersLoading && !state.bestSellers ? plBestSellersHtml(null) : plBestSellersHtml(state.bestSellers, { onlyGaps: !!(only && only.checked) });
+  const only = document.getElementById('bsc-only-alerts');
+  host.innerHTML = state.bestSellersLoading && !state.bestSellers ? plBestSellersHtml(null) : plBestSellersHtml(state.bestSellers, { onlyAlerts: !!(only && only.checked) });
 }
-document.addEventListener('change', (ev) => { if (ev.target && ev.target.id === 'bsc-only-gaps') plRenderBestSellers(); });
+document.addEventListener('change', (ev) => { if (ev.target && ev.target.id === 'bsc-only-alerts') plRenderBestSellers(); });
 document.addEventListener('click', (ev) => { if (ev.target && ev.target.closest && ev.target.closest('#bsc-refresh')) plLoadBestSellers(true); });
 
 function plRenderCore() {

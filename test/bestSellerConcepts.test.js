@@ -64,7 +64,8 @@ test.before(async () => {
     [F_HOOD.key, await loadFam(F_HOOD, [])],
     [F_STALE.key, await loadFam(F_STALE, [ad('s1', 'W26DD004', { concept: 'STYLING', media: 'video', last: day(9) })], day(9))], // newest stored delivery 9 days old
   ]);
-  const classRows = teeAds.map((a) => ({ meta_ad_id: a.meta_ad_id, label: a.concept_label, media_type: a.media_type }));
+  const hist = (a, status = 'ACTIVE') => ({ meta_ad_id: a.meta_ad_id, ad_name: a.ad_name, effective_status: status, product_code: a.product_codes[0], label: a.concept_label, media_type: a.media_type });
+  const historyRows = [...teeAds.map((a) => hist(a, a.meta_ad_id === 't6' ? 'PAUSED' : 'ACTIVE')), hist(ad('s1', 'W26DD004', { concept: 'STYLING', media: 'video' }))];
   const salesByStyle = new Map([
     ['W26AA001BLK', { qty7: 20, qty30: 70 }], ['W26AA001WHI', { qty7: 10, qty30: 50 }],
     ['W26BB002BLK', { qty7: 50, qty30: 200 }],
@@ -74,7 +75,7 @@ test.before(async () => {
   const amDetails = new Map([['W26AA001BLK', { imageUrl: 'https://img/tee-blk.jpg' }], ['W26AA001WHI', { imageUrl: 'https://img/tee-whi.jpg' }]]);
   const amStock = new Map([['W26AA001BLK', 5], ['W26AA001WHI', 80]]);
   const queries = [];
-  const db = { query: async (sql, params) => { queries.push({ sql, params }); return /meta_ad_classifications/.test(sql) ? { rows: classRows } : { rows: [] }; } };
+  const db = { query: async (sql, params) => { queries.push({ sql, params }); return /FROM meta_ads ma/.test(sql) ? { rows: historyRows.filter((r) => params[0].includes(r.product_code)) } : { rows: [] }; } };
   const deps = { db, today: TODAY, am: { amConfigured: true, amDetails, amStock }, salesByStyle, settings: {}, families: [F_TEE, F_HOOD, F_ZERO, F_STALE], benchmarks: { rules: RULES, coded: CODED }, performance, resolve, playbookRows: PLAYBOOK };
   fixture = { view: await bsc.loadBestSellerConcepts({ deps }), deps, queries };
 });
@@ -88,36 +89,45 @@ test('rows: top products by 30-day online units, Core or not; products with no s
   assert.deepEqual(view.columns.map((c) => [c.name, c.concept]), [['In the Wild', 'IN THE WILD'], ['Concrete Flatlay', 'CONCRETE FLATLAY'], ['Concrete Drop', 'CONCRETE DROP'], ['Rug Drop', 'RUG DROP'], ['Styling', 'STYLING']]);
 });
 
-test('cells: unique LIVE creatives by Playbook concept; a Concrete Flatlay video is Concrete Drop; copies count once; stopped ads do not count', () => {
+test('per concept: live, made but not active, or never made; a Concrete Flatlay video is Concrete Drop; copies count once', () => {
   const tee = fixture.view.rows.find((r) => r.key === F_TEE.key);
-  assert.equal(tee.live, 5, 'ITW (with its copy as one), concrete static, concrete video, talk through, untagged');
-  assert.deepEqual(tee.by_column, { 11: 1, 12: 1, 13: 1, 14: 0, 15: 0 });
-  assert.equal(tee.other, 1, 'TALK THROUGH is an approved concept outside the Playbook');
-  assert.equal(tee.no_concept, 1);
-  assert.deepEqual(tee.missing, ['Rug Drop', 'Styling'], 'the old rug drop stopped delivering, so Rug Drop is a gap');
-  assert.equal(tee.creatives.find((c) => c.name === 'Concrete video').column, 'Concrete Drop');
-  assert.equal(tee.creatives.find((c) => c.name === 'Concrete static').column, 'Concrete Flatlay');
+  assert.equal(tee.live, 5, 'ITW (its copy counted once), concrete static, concrete video, talk through, untagged');
+  assert.deepEqual(tee.concepts.map((c) => [c.name, c.state]), [['In the Wild', 'live'], ['Concrete Flatlay', 'live'], ['Concrete Drop', 'live'], ['Rug Drop', 'made_not_active'], ['Styling', 'not_made']]);
+  assert.deepEqual(tee.not_made, ['Styling']); assert.deepEqual(tee.made_not_active, ['Rug Drop']);
+  assert.deepEqual(tee.concepts.find((c) => c.name === 'Rug Drop').examples, ['Old rug drop'], 'the paused ad is named, so the team can find it');
+  assert.equal(tee.unclassified_ads, 1, 'the untagged ad is counted as having no concept recorded'); assert.equal(tee.matched_ads, 7);
 });
 
-test('a best seller with no live ads is missing every concept; one whose Meta delivery is too old to judge shows no gaps, not zeros', () => {
+test('a best seller with no ads has every concept never made; one whose Meta delivery is too old shows what was made without calling it "not active"', () => {
   const hood = fixture.view.rows.find((r) => r.key === F_HOOD.key);
-  assert.equal(hood.live, 0); assert.deepEqual(hood.missing, PLAYBOOK.map((p) => p.name));
+  assert.equal(hood.live, 0); assert.deepEqual(hood.not_made, PLAYBOOK.map((p) => p.name)); assert.deepEqual(hood.made_not_active, []);
   const stale = fixture.view.rows.find((r) => r.key === F_STALE.key);
-  assert.equal(stale.live, null); assert.equal(stale.live_unknown, true); assert.deepEqual(stale.missing, []);
+  assert.equal(stale.live, null); assert.equal(stale.live_unknown, true);
+  assert.equal(stale.concepts.find((c) => c.name === 'Styling').state, 'made');
+  assert.deepEqual(stale.made_not_active, []); assert.equal(stale.not_made.length, 4, 'never made does not depend on delivery being fresh');
 });
 
-test('summary: gaps counted only over products that could be judged', () => {
-  const s = fixture.view.summary;
-  assert.deepEqual({ products: s.products, judged: s.judged, no_live_ads: s.no_live_ads, missing_any: s.missing_any }, { products: 3, judged: 2, no_live_ads: 1, missing_any: 2 });
-  assert.deepEqual(s.missing_by_column, { 11: 1, 12: 1, 13: 1, 14: 2, 15: 2 });
+test('summary', () => {
+  assert.deepEqual(fixture.view.summary, { products: 3, with_not_made: 3, with_inactive: 1, with_alerts: 3, all_live: 0, no_live_ads: 1, live_unknown: 1 });
 });
 
-test('the limit keeps only the top N; the classification query reads only the live creatives\' ads', async () => {
+test('the limit keeps only the top N; one read-only query reads every matched ad (any status), catalogue and excluded ads left out', async () => {
   const top1 = await bsc.loadBestSellerConcepts({ deps: fixture.deps, limit: 1 });
   assert.deepEqual(top1.rows.map((r) => r.name), ['Heavy Hood']);
-  const q = fixture.queries.find((x) => /meta_ad_classifications/.test(x.sql));
-  assert.ok(q && q.params[0].includes('t1') && q.params[0].includes('t3'));
+  const q = fixture.queries.find((x) => /FROM meta_ads ma/.test(x.sql));
+  assert.ok(q && q.params[0].includes('W26AA001'));
+  assert.match(q.sql, /match_status IN \('confirmed', 'auto_matched'\)/); assert.match(q.sql, /excluded_from_intelligence/); assert.match(q.sql, /DPA|dpmc/);
+  assert.doesNotMatch(q.sql, /effective_status\s*=/, 'paused ads count as made');
   assert.doesNotMatch(q.sql, /\b(INSERT|UPDATE|DELETE)\b/, 'read-only');
+});
+
+test('a video found only from its ad name still counts as Concrete Drop', () => {
+  const view = bsc.buildMatrix({ families: [F_HOOD], salesOf: () => ({ available: true, units30: 9, units7: 2 }), perfByFamily: new Map(),
+    historyByFamily: new Map([[F_HOOD.key, [{ meta_ad_id: 'h1', ad_name: '#300_26-WK20_HEAVY HOOD_SWEATS_*_Video_Single_*_CONCRETE FLAT LAY_Product', effective_status: 'PAUSED', label: 'CONCRETE FLAT LAY', media_type: null }]]]),
+    resolve, playbookRows: PLAYBOOK, summarize: require('../src/lib/creativeRecency').summarize, today: TODAY, cfg: CFG });
+  const r = view.rows[0];
+  assert.equal(r.concepts.find((c) => c.name === 'Concrete Drop').state, 'made_not_active');
+  assert.equal(r.concepts.find((c) => c.name === 'Concrete Flatlay').state, 'not_made');
 });
 
 test('a creative\'s concept: most common approved concept across its ads; unlisted text is no concept; falls back to the creative\'s own label', () => {
@@ -130,13 +140,13 @@ test('a creative\'s concept: most common approved concept across its ads; unlist
   assert.equal(bsc.creativeConcept(c(['x'], { concept: 'ITW', media: 'video' }), new Map(), resolve).concept, 'IN THE WILD');
 });
 
-test('a Playbook entry whose name is not an approved concept is shown but never claims a gap', () => {
+test('a Playbook entry whose name is not an approved concept never raises an alert', () => {
   const cols = bsc.columnsFrom([...PLAYBOOK, { id: 99, name: 'Sock Puppet Theatre', default_format: 'video' }], resolve);
   assert.equal(cols.find((c) => c.id === 99).concept, null);
   const view = bsc.buildMatrix({ families: [F_HOOD], salesOf: () => ({ available: true, units30: 5, units7: 1 }), perfByFamily: new Map(), classByAd: new Map(), resolve,
     playbookRows: [...PLAYBOOK, { id: 99, name: 'Sock Puppet Theatre' }], summarize: require('../src/lib/creativeRecency').summarize, today: TODAY, cfg: CFG });
-  assert.ok(!view.rows[0].missing.includes('Sock Puppet Theatre'));
-  assert.equal(view.summary.missing_by_column[99], null);
+  assert.ok(!view.rows[0].not_made.includes('Sock Puppet Theatre'));
+  assert.ok(!view.rows[0].concepts.some((c) => c.name === 'Sock Puppet Theatre'));
 });
 
 test('unavailable, never guessed: no ApparelMagic sales yet means no view (a cold sales crawl is never started from a page)', async () => {
@@ -149,7 +159,7 @@ test('unavailable, never guessed: no ApparelMagic sales yet means no view (a col
 const html = read('public/index.html'); const pl = read('public/planning.js'); const css = read('public/styles.css');
 const fnSrc = (src, name) => { const i = src.indexOf(`function ${name}(`); return src.slice(i, src.indexOf('\n}\n', i) + 2); };
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const render = new Function('plEsc', 'plNum', 'plThumb', 'PL_NOIMG', `${fnSrc(pl, 'plBestSellersCell')}\n${fnSrc(pl, 'plBestSellersHtml')}; return plBestSellersHtml;`)(
+const render = new Function('plEsc', 'plNum', 'plThumb', 'PL_NOIMG', `${fnSrc(pl, 'plBestSellersHtml')}; return plBestSellersHtml;`)(
   (v) => esc(v === null || v === undefined ? '' : v), (v) => Number(v || 0).toLocaleString('en-AU'), (u) => (u ? `<img src="${u}">` : ''), '<svg></svg>');
 
 test('page: a third Core tab "Best Sellers" with its own hidden panel, loaded the first time it is opened', () => {
@@ -163,18 +173,23 @@ test('page: a third Core tab "Best Sellers" with its own hidden panel, loaded th
   assert.match(css, /\.core-bestsellers-panel\[hidden\]\{display:none;\}/);
 });
 
-test('page: zero is "Missing", numbers list their creatives on hover, unknown delivery is a dash; the summary and the gaps filter', () => {
+test('page: one line per product with its active ads, then alerts only: never made, made but not active; the summary and the alerts filter', () => {
   const out = render(fixture.view);
-  assert.match(out, /<b>2 of 2<\/b> best sellers are missing at least one Playbook concept, and <b>1<\/b> has no live ads at all\. 1 could not be judged/);
-  assert.match(out, /<th class="bsc-c">Rug Drop<small>Missing on 2<\/small><\/th>/);
-  assert.match(out, /title="Concrete video">1<\/span>/);
-  assert.match(out, /<span class="bsc-gap">Missing<\/span>/);
-  assert.match(out, /<span class="bsc-gap">None<\/span>/, 'a best seller with no live ads');
-  assert.match(out, /Meta delivery data is too old to judge/);
-  assert.match(out, /a Concrete Flatlay video counts as Concrete Drop/);
-  const onlyGaps = render({ ...fixture.view, rows: fixture.view.rows.map((r) => (r.key === F_TEE.key ? { ...r, missing: [] } : r)) }, { onlyGaps: true });
-  assert.ok(!/Box Fit Tee/.test(onlyGaps), 'a product with every concept live is hidden by the filter');
+  assert.doesNotMatch(out, /<table/, 'a list, not a table');
+  assert.match(out, /Of your top 3 sellers, <b>3<\/b> have a winning concept that was never made, and <b>1<\/b> has one made but not active\. 1 has no active ads at all\./);
+  assert.match(out, /<span class="bsa-tag bsa-tag-red">Never made<\/span><span class="bsa-chip bsa-chip-red">Styling<\/span>/);
+  assert.match(out, /<span class="bsa-tag bsa-tag-amber">Made, not active<\/span><span class="bsa-chip bsa-chip-amber" title="Old rug drop">Rug Drop<\/span>/);
+  assert.match(out, /<b>5<\/b><small>active ads<\/small>/);
+  assert.match(out, /<b class="bsa-zero">0<\/b>/, 'a best seller with no active ads');
+  assert.match(out, /Can't tell what's active: Meta delivery data is too old/);
+  assert.match(out, /1 of its 7 matched ads has no concept recorded in Ad Matching, so "never made" may be wrong/);
+  assert.match(out, /A Concrete Flatlay video counts as Concrete Drop/);
+  const allLive = { ...fixture.view.rows[1], concepts: fixture.view.rows[1].concepts.map((c) => ({ ...c, state: 'live' })), not_made: [], made_not_active: [] };
+  assert.match(render({ ...fixture.view, rows: [allLive] }), /All 5 winning concepts live/);
+  assert.doesNotMatch(render({ ...fixture.view, rows: [allLive] }, { onlyAlerts: true }), /Box Fit Tee/, 'the filter hides a product with nothing to act on');
   assert.match(render({ available: false, reason: 'ApparelMagic sales are still loading.' }), /ApparelMagic sales are still loading/);
+  assert.match(fnSrc(pl, 'plApplyCoreTab'), /bs\.summary\.with_alerts/, 'the tab count is the number of best sellers with an alert');
+  assert.match(html, /id="bsc-only-alerts"> Only products with alerts/);
 });
 
 test('route: GET /api/opportunities/best-sellers is read-only and uses the test injection like the other Planning routes', () => {

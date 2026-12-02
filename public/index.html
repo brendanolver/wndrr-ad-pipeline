@@ -496,15 +496,15 @@
             <button type="button" class="core-tab" id="core-tab-catalogue" role="tab" aria-selected="false" aria-controls="core-view-catalogue" tabindex="-1" data-core-tab="catalogue"><span>All Core Products</span><span class="core-tab-count" id="core-tab-count-catalogue"></span></button>
             <button type="button" class="core-tab" id="core-tab-bestsellers" role="tab" aria-selected="false" aria-controls="core-view-bestsellers" tabindex="-1" data-core-tab="bestsellers"><span>Best Sellers</span><span class="core-tab-count" id="core-tab-count-bestsellers"></span></button>
           </div>
-          <!-- v2.0.0: the top 30 products by online units in 30 days (Core or not), with their live Meta creatives split by the Creative Playbook concepts, so missing concepts show as gaps -->
+          <!-- v2.0.0/2.0.1: the top 30 products by online units in 30 days (Core or not): active ads, and alerts for winning Creative Playbook concepts never made or made but not active -->
           <div class="core-bestsellers-panel" id="core-view-bestsellers" role="tabpanel" aria-labelledby="core-tab-bestsellers" hidden>
             <div class="cat2-top">
               <div class="cat2-titles">
                 <h2 class="cat2-title">Best Sellers</h2>
-                <p class="cat2-subtitle">Your top 30 products by online sales in the last 30 days, and which Creative Playbook concepts are live on Meta for each.</p>
+                <p class="cat2-subtitle">Your top 30 products by online sales in the last 30 days: how many ads are active, and which winning concepts are missing.</p>
               </div>
               <div class="cat2-tools">
-                <label class="bsc-only-gaps"><input type="checkbox" id="bsc-only-gaps"> Only products with gaps</label>
+                <label class="bsa-only-alerts"><input type="checkbox" id="bsc-only-alerts"> Only products with alerts</label>
                 <button type="button" class="btn btn-ghost btn-sm" id="bsc-refresh">Refresh</button>
               </div>
             </div>
