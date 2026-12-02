@@ -211,11 +211,12 @@ app.use((err, req, res, next) => {
 async function runPlaybookRefresh() {
   try {
     const { pool } = require('./db');
-    const result = await require('./lib/playbookRefresh').applyPlaybookRefresh(pool);
-    if (!result.already) {
-      console.log('Creative Playbook refresh applied:', JSON.stringify(result));
-      require('./lib/referencePreview').backfill(pool).catch(() => {}); // fetch the new references' pictures in the background
-    }
+    const refresh = require('./lib/playbookRefresh');
+    const first = await refresh.applyPlaybookRefresh(pool);
+    if (!first.already) console.log('Creative Playbook refresh applied:', JSON.stringify(first));
+    const second = await refresh.applyPlaybookReferenceUpdate(pool); // v1.9.9: new Rug Drop / Styling references, Meta ad covers, kept concepts renamed
+    if (!second.already) console.log('Creative Playbook references updated:', JSON.stringify(second));
+    if (!first.already || !second.already) require('./lib/referencePreview').backfill(pool).catch(() => {}); // fetch the references' pictures in the background
   } catch (err) {
     console.error('Creative Playbook refresh failed (will retry on the next start-up):', err);
   }

@@ -6323,7 +6323,8 @@ async function toggleDropMilestone(input) {
 // The Creative Playbook entry's reference: a thumbnail (a play mark for a video) and View video / View example, linked to the original Reference Library record; none set in the Playbook = a dash.
 function dropReferenceHtml(s) {
   if (s.reference_link) {
-    const isVideo = (s.asset_format || s.default_format) === 'video';
+    // the reference belongs to the Playbook entry, so its own format decides View video / View example (a slot kept from an older Playbook can carry a different format)
+    const isVideo = (s.reference_format || s.asset_format || s.default_format) === 'video';
     const play = '<svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>';
     const thumb = s.reference_has_thumb ? `<img src="/api/drop-product-plans/reference-thumb/${s.reference_id}?v=${s.reference_thumb_version || 0}" alt="" loading="lazy" decoding="async">` : '<span class="dpv-ref-none"><svg class=ic aria-hidden=true focusable=false><use href=#i-image></use></svg></span>';
     return `<a class="dpv-ref" href="${escapeHtml(s.reference_link)}" target="_blank" rel="noopener noreferrer" title="Open the reference"><span class="dpv-ref-thumb">${thumb}${isVideo ? `<span class="dpv-ref-play">${play}</span>` : ''}</span><span class="dpv-ref-btn">${isVideo ? `${play} View video` : 'View example'}</span></a>`;

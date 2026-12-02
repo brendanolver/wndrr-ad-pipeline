@@ -164,9 +164,25 @@ function decodeCover(c) {
 // ── storing + the background work ──
 const AUTO_ENABLED = () => process.env.REFERENCE_AUTO_PREVIEW !== '0';
 
+// A reference that is one of WNDRR's own Meta ads (reference_library.meta_ad_id / meta_creative_id, v1.9.9): its cover comes from that ad's creative thumbnail, because Instagram and Facebook
+// refuse the page preview. -> { buf, type, source: 'meta_ad' } or null (then the ordinary page preview is tried). Never throws.
+async function metaAdCover(pool, id, deps = {}) {
+  try {
+    const ref = (await pool.query('SELECT meta_ad_id, meta_creative_id FROM reference_library WHERE id = $1', [id])).rows[0];
+    if (!ref || (!ref.meta_ad_id && !ref.meta_creative_id)) return null;
+    let cid = ref.meta_creative_id;
+    if (!cid) cid = ((await pool.query('SELECT meta_creative_id FROM meta_ads WHERE meta_ad_id = $1', [ref.meta_ad_id])).rows[0] || {}).meta_creative_id;
+    if (!cid) return null;
+    const url = deps.metaCover ? await deps.metaCover(cid) : await require('./metaCreativeThumbs').largeCoverForCreative(cid);
+    if (!url) return null;
+    const img = await downloadImage(url, deps.get || httpGet);
+    return img ? { ...img, source: 'meta_ad' } : null;
+  } catch (_) { return null; }
+}
+
 async function storeAuto(pool, id, link, deps) {
-  let img = null;
-  try { img = await fetchPreview(link, deps); } catch (_) { img = null; }
+  let img = await metaAdCover(pool, id, deps || {});
+  if (!img) { try { img = await fetchPreview(link, deps); } catch (_) { img = null; } }
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -215,4 +231,4 @@ async function backfill(pool, { limit = 20, deps } = {}) {
   return rows.length;
 }
 
-module.exports = { isPrivateAddress, publicUrl, httpGet, youtubeId, platformOf, imageUrlsFromHtml, fetchPreview, decodeCover, storeAuto, enqueue, requestPreview, backfill, MAX_IMAGE_BYTES, IMAGE_TYPES };
+module.exports = { isPrivateAddress, publicUrl, httpGet, youtubeId, platformOf, imageUrlsFromHtml, fetchPreview, metaAdCover, decodeCover, storeAuto, enqueue, requestPreview, backfill, MAX_IMAGE_BYTES, IMAGE_TYPES };

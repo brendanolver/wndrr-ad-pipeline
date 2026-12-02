@@ -24,20 +24,47 @@ const ADDED_BY = 'Creative Playbook refresh (v1.9.8)';
 // In rank order. `reuse` lists existing Playbook names (case-insensitive) whose row becomes this concept, so drop concepts already linked
 // to that row pick up the new name's reference straight away. Reference = the concept's best ad in #081/#028 (most purchases at the
 // lowest CPA relative to its campaign's average).
+// v1.9.9: Rug Drop and Styling use a non-Mantra example (WNDRR's call: the Mantra launch was an outlier), and every reference carries its Meta ad + creative so its tile can show the ad's cover.
 const PLAYBOOK = [
-  { name: 'In the Wild', format: 'video', reuse: ['in the wild', 'itw'],
+  { name: 'In the Wild', format: 'video', reuse: ['in the wild', 'itw'], metaAdId: '120254048908770754', metaCreativeId: '943856858777314',
     link: 'https://www.instagram.com/p/Ddptp4tg5xL/', note: 'Genesis Heavy Weight Tee, #081: 68 purchases at $45.56' },
-  { name: 'Concrete Flatlay', format: 'static', reuse: ['concrete flatlay', 'concrete flat lay', 'flatlay photo', 'flat lay photo'],
+  { name: 'Concrete Flatlay', format: 'static', reuse: ['concrete flatlay', 'concrete flat lay', 'flatlay photo', 'flat lay photo'], metaAdId: '120251648056130754', metaCreativeId: '1472153184663221',
     link: 'https://www.instagram.com/p/DaMrmv_AtRS/', note: 'International Hood Sweat, #028: 102 purchases at $22.44' },
-  { name: 'Concrete Drop', format: 'video', reuse: ['concrete drop', 'flaylay video', 'flatlay video', 'flat lay video'],
+  { name: 'Concrete Drop', format: 'video', reuse: ['concrete drop', 'flaylay video', 'flatlay video', 'flat lay video'], metaAdId: '120251219502580754', metaCreativeId: '998642876054126',
     link: 'https://www.instagram.com/p/DXyO6c6APKd/', note: 'Havok Rugby, #028: 78 purchases at $24.13' },
-  { name: 'Rug Drop', format: 'video', reuse: ['rug drop'],
-    link: 'https://www.instagram.com/p/DW2368NAB2h/', note: 'Mantra Box Fit Tee, #028: 288 purchases at $24.15' },
-  { name: 'Styling', format: 'video', reuse: ['styling'],
-    link: 'https://www.instagram.com/p/DW25rSFgBmU/', note: 'Mantra Box Fit Tee, #028: 315 purchases at $25.72' },
+  { name: 'Rug Drop', format: 'video', reuse: ['rug drop'], metaAdId: '120254048908760754', metaCreativeId: '1346060350738570',
+    link: 'https://www.instagram.com/p/Ddz4Y7vA1xZ/', note: 'Doomsday Box Fit Tee, #081: 26 purchases at $60.20' },
+  { name: 'Styling', format: 'video', reuse: ['styling'], metaAdId: '120247792433590754', metaCreativeId: '1192553766179241',
+    link: 'https://www.instagram.com/p/DXdr2D7ACkZ/', note: 'Motif + Reaper Layered L/S Tees, #028: 56 purchases at $32.61' },
 ];
+// The links v1.9.8 set (Mantra) -- a reference still holding one of these was set by that release, not by a person, so v1.9.9 may replace it.
+const SUPERSEDED_LINKS = { 'Rug Drop': ['https://www.instagram.com/p/DW2368NAB2h/'], Styling: ['https://www.instagram.com/p/DW25rSFgBmU/'] };
+const CHANGE_KEY_2 = 'creative-playbook-references-2026-12b';
 
 const key = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+// A NEW Reference Library record for a Playbook concept (an existing one a person made is never edited). preview_status stays NULL so the preview backfill picks it up.
+async function insertReference(db, c, addedBy = ADDED_BY) {
+  return (await db.query(
+    `INSERT INTO reference_library (link, comment, idea_type, added_by, meta_ad_id, meta_creative_id) VALUES ($1, $2, 'bau', $3, $4, $5) RETURNING id`,
+    [c.link, `${c.name} (Creative Playbook reference): ${c.note}`, addedBy, c.metaAdId || null, c.metaCreativeId || null])).rows[0].id;
+}
+
+// Run `fn` once per database: advisory lock + app_one_time_changes marker (the marker is written only after `fn` finishes, so an interrupted run is finished by the next start-up).
+async function runOnce(pool, changeKey, lockKey, fn) {
+  const lockClient = await pool.connect();
+  try {
+    await lockClient.query('SELECT pg_advisory_lock($1)', [lockKey]);
+    const done = await lockClient.query('SELECT 1 FROM app_one_time_changes WHERE change_key = $1', [changeKey]);
+    if (done.rows.length) return { already: true };
+    const result = await fn(lockClient);
+    await lockClient.query('INSERT INTO app_one_time_changes (change_key) VALUES ($1) ON CONFLICT (change_key) DO NOTHING', [changeKey]);
+    return { already: false, ...result };
+  } finally {
+    await lockClient.query('SELECT pg_advisory_unlock($1)', [lockKey]).catch(() => {});
+    lockClient.release();
+  }
+}
 
 // Playbook step: one transaction. Returns { kept, added, deactivated } (names).
 async function refreshPlaybook(client) {
@@ -68,9 +95,7 @@ async function refreshPlaybook(client) {
     const cur = (await client.query(
       'SELECT rl.link FROM proven_winners pw LEFT JOIN reference_library rl ON rl.id = pw.reference_id WHERE pw.id = $1', [id])).rows[0];
     if (!cur || cur.link !== c.link) {
-      const refId = (await client.query(
-        `INSERT INTO reference_library (link, comment, idea_type, added_by) VALUES ($1, $2, 'bau', $3) RETURNING id`,
-        [c.link, `${c.name} (Creative Playbook reference): ${c.note}`, ADDED_BY])).rows[0].id;
+      const refId = await insertReference(client, c);
       await client.query('UPDATE proven_winners SET reference_id = $1, updated_at = now() WHERE id = $2', [refId, id]);
     }
   }
@@ -153,30 +178,93 @@ async function refreshUpcomingPlans(pool, lifecycle) {
   return { removed: stale.length, plans: plans.size };
 }
 
-// Entry point (called once at start-up, after the migrations). Returns a summary; { already: true } when it has run before.
-async function applyPlaybookRefresh(pool, { lifecycle = require('./conceptLifecycle') } = {}) {
-  const lockClient = await pool.connect();
+async function inTransaction(client, fn) {
+  await client.query('BEGIN');
   try {
-    await lockClient.query('SELECT pg_advisory_lock($1)', [LOCK_KEY]);
-    const done = await lockClient.query('SELECT 1 FROM app_one_time_changes WHERE change_key = $1', [CHANGE_KEY]);
-    if (done.rows.length) return { already: true };
-
-    await lockClient.query('BEGIN');
-    let playbook;
-    try {
-      playbook = await refreshPlaybook(lockClient);
-      await lockClient.query('COMMIT');
-    } catch (err) {
-      await lockClient.query('ROLLBACK').catch(() => {});
-      throw err;
-    }
-    const plans = await refreshUpcomingPlans(pool, lifecycle);
-    await lockClient.query('INSERT INTO app_one_time_changes (change_key) VALUES ($1) ON CONFLICT (change_key) DO NOTHING', [CHANGE_KEY]);
-    return { already: false, playbook, plans };
-  } finally {
-    await lockClient.query('SELECT pg_advisory_unlock($1)', [LOCK_KEY]).catch(() => {});
-    lockClient.release();
+    const out = await fn();
+    await client.query('COMMIT');
+    return out;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
   }
 }
 
-module.exports = { CHANGE_KEY, PLAYBOOK, UNTOUCHED_SLOTS_SQL, applyPlaybookRefresh, refreshPlaybook, refreshUpcomingPlans, renumberPlan };
+// Entry point (called once at start-up, after the migrations). Returns a summary; { already: true } when it has run before.
+async function applyPlaybookRefresh(pool, { lifecycle = require('./conceptLifecycle') } = {}) {
+  return runOnce(pool, CHANGE_KEY, LOCK_KEY, async (client) => {
+    const playbook = await inTransaction(client, () => refreshPlaybook(client));
+    const plans = await refreshUpcomingPlans(pool, lifecycle);
+    return { playbook, plans };
+  });
+}
+
+// ── v1.9.9 follow-up (approved by WNDRR on 2 Dec 2026) ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// 1. References: Rug Drop -> Doomsday, Styling -> Motif + Reaper; every Playbook reference gets its Meta ad + creative so its tile shows the ad's cover. A reference is only REPLACED
+//    when it still holds the link v1.9.8 set (or none); one a person has changed since is left alone. An entry renamed in Settings is skipped.
+// 2. Names: a Playbook concept KEPT on an Upcoming Drop by v1.9.8 (because someone had started it) still showed the old placeholder name ("Flatlay Photo"). It now shows the Playbook
+//    name; the asset's name follows only where it was still the old name. Its format follows the Playbook only if nobody has started it. Launched drops and published concepts keep theirs.
+const ADDED_BY_2 = 'Creative Playbook references (v1.9.9)';
+const LOCK_KEY_2 = 815002;
+
+async function updateReferences(client) {
+  const out = { replaced: [], linked: [], skipped: [] };
+  for (const c of PLAYBOOK) {
+    const pw = (await client.query(
+      `SELECT pw.id, pw.reference_id, rl.link
+         FROM proven_winners pw LEFT JOIN reference_library rl ON rl.id = pw.reference_id
+        WHERE pw.active AND lower(btrim(pw.name)) = $1 ORDER BY pw.rank LIMIT 1`, [key(c.name)])).rows[0];
+    if (!pw) { out.skipped.push(`${c.name}: not in the active Playbook under that name`); continue; }
+    if (pw.reference_id && pw.link === c.link) {
+      // the same ad: attach its Meta ad + creative; with no picture yet, the preview backfill tries again (now with the ad's own cover)
+      await client.query(
+        `UPDATE reference_library SET meta_ad_id = $1, meta_creative_id = $2, updated_at = now(),
+                preview_status = CASE WHEN EXISTS (SELECT 1 FROM reference_library_images i WHERE i.reference_id = reference_library.id) THEN preview_status ELSE NULL END
+          WHERE id = $3`, [c.metaAdId, c.metaCreativeId, pw.reference_id]);
+      out.linked.push(c.name);
+    } else if (!pw.reference_id || !pw.link || (SUPERSEDED_LINKS[c.name] || []).includes(pw.link)) {
+      const refId = await insertReference(client, c, ADDED_BY_2);
+      await client.query('UPDATE proven_winners SET reference_id = $1, updated_at = now() WHERE id = $2', [refId, pw.id]);
+      out.replaced.push(c.name);
+    } else {
+      out.skipped.push(`${c.name}: its reference was changed in Settings, left as it is`);
+    }
+  }
+  return out;
+}
+
+async function renameKeptSlots(client) {
+  const rows = (await client.query(
+    `SELECT s.id AS slot_id, s.concept_name AS old_name, pw.name AS new_name, pw.default_format, ca.id AS asset_id, ca.status
+       FROM drop_product_plan_slots s
+       JOIN proven_winners pw ON pw.id = s.proven_winner_id AND pw.active
+       JOIN drop_product_plans p ON p.id = s.plan_id
+       JOIN drops d ON d.id = p.drop_id
+       LEFT JOIN creative_assets ca ON ca.id = s.fulfilled_by_asset_id
+      WHERE s.source = 'proven' AND d.launch_date >= (now() AT TIME ZONE 'Australia/Sydney')::date
+        AND s.concept_name IS DISTINCT FROM pw.name AND lower(btrim(pw.name)) = ANY($1::text[])
+        AND (ca.id IS NULL OR (ca.archived_at IS NULL AND ca.status <> 'uploaded_live'))`,
+    [PLAYBOOK.map((c) => key(c.name))])).rows;
+  for (const r of rows) {
+    const fmt = !r.asset_id || r.status === 'not_started' ? r.default_format : null;
+    await client.query('UPDATE drop_product_plan_slots SET concept_name = $1, default_format = COALESCE($2, default_format) WHERE id = $3', [r.new_name, fmt, r.slot_id]);
+    if (r.asset_id) {
+      await client.query(
+        `UPDATE creative_assets SET concept_name = CASE WHEN concept_name = $1 THEN $2 ELSE concept_name END, format = COALESCE($3, format), updated_at = now() WHERE id = $4`,
+        [r.old_name, r.new_name, fmt, r.asset_id]);
+    }
+  }
+  return { renamed: rows.map((r) => `${r.old_name} -> ${r.new_name}`) };
+}
+
+async function applyPlaybookReferenceUpdate(pool) {
+  return runOnce(pool, CHANGE_KEY_2, LOCK_KEY_2, (client) => inTransaction(client, async () => ({
+    references: await updateReferences(client),
+    names: await renameKeptSlots(client),
+  })));
+}
+
+module.exports = {
+  CHANGE_KEY, CHANGE_KEY_2, PLAYBOOK, SUPERSEDED_LINKS, UNTOUCHED_SLOTS_SQL,
+  applyPlaybookRefresh, applyPlaybookReferenceUpdate, refreshPlaybook, refreshUpcomingPlans, renumberPlan, updateReferences, renameKeptSlots,
+};

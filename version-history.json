@@ -2,6 +2,16 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "1.9.9",
+      "date": "2026-12-02",
+      "title": "Creative Playbook: new references and preview tiles",
+      "changes": [
+        "Rug Drop's reference is now the Doomsday Box Fit Tee ad and Styling's is the Motif + Reaper Layered L/S Tees ad (the Mantra launch was an outlier).",
+        "Reference tiles on Upcoming Drop products now show the Meta ad's own cover, because Instagram blocks the page preview. Each Playbook reference is linked to its Meta ad.",
+        "A Playbook concept kept on an Upcoming Drop now shows its current Playbook name (Flatlay Photo becomes Concrete Flatlay), and the reference button says View example for a static reference instead of View video."
+      ]
+    },
+    {
       "version": "1.9.8",
       "date": "2026-12-01",
       "title": "Creative Playbook: evidence-backed concepts",

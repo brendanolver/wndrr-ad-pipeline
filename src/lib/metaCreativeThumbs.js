@@ -214,4 +214,41 @@ async function getLargeThumbs(adIds, { now = Date.now() } = {}, deps = {}) {
   return { thumbs: out, stats };
 }
 
-module.exports = { getLargeThumbs, LARGE_PARAMS, getThumbs, summarise, enabled, BATCH, MAX_ADS, FIELDS, THUMB_PARAMS };
+// ── One creative's larger cover, by creative id (v1.9.9: Creative Playbook reference tiles) ─────────────────────────────────────────────────────────────────────────
+// Same cache (meta_creative_thumbs.large_url) and the same rules as getLargeThumbs: a fresh cached cover is used as it is; otherwise ONE read-only Meta read for this creative, only
+// while automatic Meta refresh is allowed, and a rate limit or refusal just means "no cover yet". Keyed by creative id, so it works for an ad the sync has not listed. -> url or null.
+async function largeCoverForCreative(creativeId, { now = Date.now() } = {}, deps = {}) {
+  const cid = creativeId ? String(creativeId) : null;
+  if (!cid) return null;
+  const db = deps.db || pool;
+  const row = (await db.query('SELECT * FROM meta_creative_thumbs WHERE meta_creative_id = $1', [cid])).rows[0];
+  if (row && row.large_url && row.large_expires_at && new Date(row.large_expires_at).getTime() > now) return row.large_url;
+  if (row && row.state === 'unavailable' && now - new Date(row.fetched_at).getTime() < UNAVAILABLE_TTL_MS) return null;
+  const configured = deps.configured ? deps.configured() : metaAds.configured();
+  const autoOn = deps.autoEnabled ? deps.autoEnabled() : autoSync.enabled();
+  if (!configured || !enabled() || !autoOn) return null;
+  if (!lookupPlan([cid], 'thumb_large', {}, deps).length) return null; // the same low-priority budget as every cover lookup: never competes with the reporting sync
+  const getByIds = deps.metaGetByIds || metaAds.metaGetByIds;
+  let data;
+  try { data = await getByIds([cid], FIELDS, LARGE_PARAMS); } catch (err) {
+    if (err && err.rateLimited) guard.noteRateLimit(err);
+    else guard.negativeSet('thumb_large', cid, 'error');
+    return null;
+  }
+  if (!data) return null;
+  const failures = (metaAds.metaGetByIds && data[metaAds.metaGetByIds.FAILURES]) || {};
+  if (failures[cid]) { if (failures[cid].kind !== 'skipped') guard.negativeSet('thumb_large', cid, failures[cid].kind); return null; }
+  guard.negativeClear('thumb_large', cid);
+  const s = summarise(data[cid]);
+  const exp = s.thumb_url ? expiresAtFor([s.thumb_url], now) : null;
+  await db.query(
+    `INSERT INTO meta_creative_thumbs (meta_creative_id, kind, thumb_url, object_type, state, expires_at, fetched_at, large_url, large_expires_at)
+     VALUES ($1,$2,$3,$4,$5,$6, now(), $3, $6)
+     ON CONFLICT (meta_creative_id) DO UPDATE SET kind = EXCLUDED.kind, object_type = EXCLUDED.object_type, state = EXCLUDED.state, fetched_at = now(),
+            large_url = EXCLUDED.large_url, large_expires_at = EXCLUDED.large_expires_at,
+            thumb_url = COALESCE(meta_creative_thumbs.thumb_url, EXCLUDED.thumb_url), expires_at = COALESCE(meta_creative_thumbs.expires_at, EXCLUDED.expires_at)`,
+    [cid, s.kind, s.thumb_url, s.object_type || null, s.thumb_url ? 'ok' : 'unavailable', exp]);
+  return s.thumb_url || null;
+}
+
+module.exports = { getLargeThumbs, largeCoverForCreative, LARGE_PARAMS, getThumbs, summarise, enabled, BATCH, MAX_ADS, FIELDS, THUMB_PARAMS };
