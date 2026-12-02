@@ -2,6 +2,18 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.0.6",
+      "date": "2026-12-03",
+      "title": "Core: Best Sellers shows ads made and the last new ad",
+      "changes": [
+        "Each best seller shows how many ads we've ever made for it and how long since the last new one",
+        "Flags Needs fresh creative when the last new ad is 30 days or older (Planning's recent creative setting)",
+        "Copying an old ad into a new campaign doesn't count as a new ad",
+        "The drop-down lists the newest ads with their launch dates",
+        "Active ad counts removed"
+      ]
+    },
+    {
       "version": "2.0.5",
       "date": "2026-12-02",
       "title": "Upcoming Drops: AI Ads on each product",

@@ -33,8 +33,8 @@ router.get('/', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-// GET /api/opportunities/best-sellers (v2.0.0; simplified v2.0.3): the top shootable product families by ApparelMagic online units in 30 days (Core or not), each with the ads it has
-// ACTIVE on Meta (active campaigns only) and the campaigns they sit in. Read-only (cached ApparelMagic data + this app's own Meta tables); never calls Meta; writes nothing.
+// GET /api/opportunities/best-sellers (v2.0.0; v2.0.6): the top shootable product families by ApparelMagic online units in 30 days (Core or not), each with how many ads we have ever
+// made for it and when the newest one launched (flagged when it may need fresh creative). Read-only (cached ApparelMagic data + this app's own Meta tables); never calls Meta; writes nothing.
 // Memoised for 5 minutes, like the Planning result; ?fresh=1 rebuilds.
 let bestSellersMemo = null;
 const BEST_SELLERS_MEMO_MS = 5 * 60 * 1000;

@@ -196,21 +196,15 @@ Settings > Creative Playbook, below Proven Winners. It edits the stock ranges (`
 * The server validates the whole set (`validateCreativeTargetRules`: no gap, no overlap, first at 1, last open-ended, whole numbers, required 0-50, at most 12 ranges) and swaps it in one transaction (`PUT /api/creative-target-rules`); a refused set changes nothing. A gap would otherwise silently take the lowest range's number, which is why gaps are refused.
 * Saving applies to every Upcoming Drop straight away. Concepts already planned are never removed; a product that now needs more gets extra Required Concepts the next time it is opened. Core and High Stocks recommendations do not use these ranges.
 
-## Core > Best Sellers (v2.0.0; simplified v2.0.3)
+## Core > Best Sellers (v2.0.0; ads made + last new ad v2.0.6)
 
 A read-only third tab on the Core page: the **top 30 product families by ApparelMagic online units in the last 30 days that we can still shoot**, Core or not (Planning's own families, `planningContext.buildAllFamilies`). Shootable = available stock of at least Planning's `opp_min_stock_units` (40). Best sellers left out for stock are counted and named in the summary line (hover for stock and sales). Gift-with-purchase items (category `GWP`) are left out.
 
-One line per product: units sold, stock and **how many ads are active**. Opening a line lists those ads, newest first:
-
-* a preview tile and the ad name, both opening the app's Ad Preview (which links to the ad on Meta);
-* its concept and media as labels (Ad Matching, else its suggestion, else the concept slot of a current-format name; a Concrete Flatlay video counts as Concrete Drop), "Awaiting review" when Ad Matching has not confirmed it, "No spend in 7 days" when it is on but has not delivered (judged only when stored Meta delivery is under 3 days old);
-* every active campaign it sits in, each linking to that ad in Ads Manager (`adsmanager.facebook.com/adsmanager/manage/ads?act=<account>&selected_ad_ids=<ad>`, account from `meta_account_settings`).
+The point is to keep the team on guard for best sellers that may need fresh creative. One line per product: units sold, stock, **how many ads we have ever made for it**, and **how long since the last new one**. When that is `recent_creative_days` (30, Settings > Creative Planning, the same line Planning uses for "No recent creative") or more, or no ad is found, the line is flagged "Needs fresh creative" and counts toward the tab badge. Opening a line lists its newest 12 ads (preview tile and name open the app's Ad Preview; concept, media, launch date, "Awaiting review"), then "and N older ads".
 
 Rules:
 
-* **Active** = the ad's Meta `effective_status` is `ACTIVE` (so its ad set and campaign are on too) and its campaign, when this app has it, is `ACTIVE`. Status is as of the last successful Meta sync, shown under the list.
-* **Ads for a product** = ads Ad Matching has matched to it (`confirmed` / `auto_matched`) plus ads awaiting review (`unmatched` / `suggested`) whose top product suggestion is it. Dynamic Product Ads and ads excluded from intelligence are left out.
-* **One ad, several campaigns**: ads sharing a Meta creative, or the same name bar "- Copy", are one ad with each campaign listed, so a test ad copied into #081 and #028 counts once.
-* The tab count is the number of best sellers with no active ads.
-* v2.0.1 and v2.0.2 alerted on Creative Playbook concepts never tried or not running. Removed in v2.0.3 at the owner's request: the tab is a count and a list, nothing more.
+* **Ads for a product** = every ad Ad Matching has matched to it (`confirmed` / `auto_matched`, any status, any age) plus ads awaiting review (`unmatched` / `suggested`) whose top product suggestion is it. Dynamic Product Ads and ads excluded from intelligence are left out. A product with none shows "None found": that can mean Ad Matching has not linked its ads, not that none were made.
+* **One ad = one creative**: ads sharing a Meta creative, or the same name bar "- Copy", count once. Its **launch date is the earliest** `created_time` of its copies, so copying an old ad into a new campaign never makes a product look freshly served. `created_time` comes from Meta and does not go stale (unlike on/off status, which only refreshes on the full inventory refresh).
+* v2.0.1 to v2.0.3 showed concept alerts and then active ads; both were replaced at the owner's request.
 * Code: `src/lib/bestSellerAds.js` (pure `rankFamilies` / `groupAds` / `buildView` + loader), `GET /api/opportunities/best-sellers` (5-minute memo, `?fresh=1`), `public/planning.js` `plLoadBestSellers` / `plBestSellersHtml` (loaded the first time the tab is opened; thumbnails load only for the product that is opened). Cached ApparelMagic sales and stock only (a cold crawl is never started from the page); never calls Meta itself (the preview tiles use the existing thumbnail endpoint); writes nothing. Tests: `test/bestSellerAds.test.js`.

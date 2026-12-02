@@ -514,7 +514,7 @@ function plApplyCoreTab() {
   if (a) a.textContent = o && o.available && o.core && o.core.actionable !== undefined ? String(o.core.actionable) : '';
   if (c) c.textContent = Array.isArray(state.coreProducts) && state.coreProducts.length ? String(state.coreProducts.length) : '';
   const bs = state.bestSellers; const bc = document.getElementById('core-tab-count-bestsellers');
-  if (bc) bc.textContent = bs && bs.available && bs.summary ? String(bs.summary.no_active) : ''; // best sellers with no active ads
+  if (bc) bc.textContent = bs && bs.available && bs.summary ? String(bs.summary.needs_fresh) : ''; // best sellers with no new ad in recent_creative_days
   if (tab === 'bestsellers' && !state.bestSellers && !state.bestSellersLoading) plLoadBestSellers(); // loaded the first time the tab is opened, never on every Core visit
 }
 function plSetCoreTab(tab, focus) {
@@ -530,10 +530,10 @@ document.addEventListener('keydown', (ev) => {
   else if (ev.key === 'Home') { ev.preventDefault(); plSetCoreTab(PL_CORE_TABS[0], true); } else if (ev.key === 'End') { ev.preventDefault(); plSetCoreTab(PL_CORE_TABS[PL_CORE_TABS.length - 1], true); }
 });
 
-// ── Core page, "Best Sellers" tab (v2.0.0; simplified v2.0.3): the top shootable products by online units in 30 days (Core or not) and their ACTIVE Meta ads ─────────────────────────
-// Read-only (GET /api/opportunities/best-sellers). One line per best seller with stock to shoot: units sold, stock, how many ads are active. Opening a line lists those ads: a preview tile
-// (opens the app's Ad Preview, which links to the ad on Meta), the ad name, its concept, and every active campaign it sits in (each links to that ad in Ads Manager).
-// Sold-out / nearly sold-out best sellers are left out (counted and named in the summary). Thumbnails load only when a line is opened.
+// ── Core page, "Best Sellers" tab (v2.0.0; v2.0.6: ads made + last new ad): the top shootable products by online units in 30 days (Core or not) ─────────────────────────────────────
+// Read-only (GET /api/opportunities/best-sellers). One line per best seller with stock to shoot: units sold, stock, how many ads we have EVER made for it, and when the newest one was
+// first launched, flagged when that is longer ago than Planning's "recent creative" days, so it may need fresh creative. Opening a line lists its newest ads: a preview tile (opens the
+// app's Ad Preview, which links to the ad on Meta), the ad name, its concept and when it launched. Thumbnails load only when a line is opened.
 async function plLoadBestSellers(fresh) {
   if (state.bestSellersLoading) return;
   state.bestSellersLoading = true; plRenderBestSellers();
@@ -541,40 +541,37 @@ async function plLoadBestSellers(fresh) {
   state.bestSellersLoading = false;
   plRenderBestSellers(); plApplyCoreTab();
 }
-function plBestSellerAdHtml(a, spendDays) {
+function plBestSellerAdHtml(a) {
   const tile = typeof ccThumbHtml === 'function' ? ccThumbHtml(a.ad_id) : '';
   const tags = [];
   if (a.concept) tags.push(`<span class="bsa-tag-concept">${plEsc(a.concept)}</span>`);
   if (a.media) tags.push(`<span>${plEsc(a.media.charAt(0).toUpperCase() + a.media.slice(1))}</span>`);
-  if (a.awaiting_review) tags.push('<span class="bsa-tag-pending" title="Running on Meta, not yet confirmed for this product in Ad Matching">Awaiting review</span>');
-  if (a.spending === false) tags.push(`<span class="bsa-tag-idle" title="Active on Meta but no spend or impressions in the last ${plNum(spendDays)} days">No spend in ${plNum(spendDays)} days</span>`);
-  const camps = (a.campaigns || []).map((c) => {
-    const label = plEsc(c.name || 'Campaign not synced yet');
-    return c.url ? `<a class="bsa-camp" href="${plEsc(c.url)}" target="_blank" rel="noopener noreferrer" title="Open this ad in Ads Manager">${label} <span aria-hidden="true">&#8599;</span></a>` : `<span class="bsa-camp">${label}</span>`;
-  }).join('');
+  if (a.awaiting_review) tags.push('<span class="bsa-tag-pending" title="Not yet confirmed for this product in Ad Matching">Awaiting review</span>');
   return `<li class="bsa-ad">${tile}<div class="bsa-ad-main"><button type="button" class="bsa-ad-name" data-cc-open="${plEsc(a.ad_id)}" title="Preview this ad">${plEsc(a.name)}</button>`
-    + `${tags.length ? `<div class="bsa-ad-tags">${tags.join('')}</div>` : ''}<div class="bsa-camps">${camps}</div></div></li>`;
+    + `<div class="bsa-ad-tags">${a.launched ? `<span class="bsa-tag-date">Launched ${plEsc(PE.longDate(a.launched) || '')}</span>` : ''}${tags.join('')}</div></div></li>`;
 }
 function plBestSellersHtml(d) {
   if (!d) return '<p class="pl-empty">Loading best sellers…</p>';
   if (!d.available) return `<p class="pl-empty">${plEsc(d.reason || 'Best sellers could not be loaded.')}</p>`;
-  const s = d.summary || {}; const spendDays = d.spend_days || 7;
+  const s = d.summary || {}; const fresh = s.fresh_days || 30;
   const body = (d.rows || []).map((r) => {
     const thumb = plThumb(r.image_url) || `<span class="pt-thumb-none">${PL_NOIMG}</span>`;
-    const extra = [];
-    if (r.awaiting_review) extra.push(`<small class="bsa-pending">incl. ${plNum(r.awaiting_review)} awaiting review</small>`);
-    if (r.not_spending) extra.push(`<small class="bsa-idle">${plNum(r.not_spending)} not spending</small>`);
+    const made = `<span class="bsa-made"><b>${plNum(r.made)}</b><small>ad${r.made === 1 ? '' : 's'} made</small>${r.awaiting_review ? `<small class="bsa-pending">incl. ${plNum(r.awaiting_review)} awaiting review</small>` : ''}</span>`;
+    const last = !r.made ? '<span class="bsa-last bsa-stale"><b>None found</b><small>no ads matched to it in Ad Matching</small></span>'
+      : r.last_new_ad ? `<span class="bsa-last${r.needs_fresh ? ' bsa-stale' : ''}"><b>${plEsc(plAgo(r.days_since_new))}</b><small>last new ad · ${plEsc(PE.longDate(r.last_new_ad) || '')}</small>${r.needs_fresh ? '<small class="bsa-flag">Needs fresh creative</small>' : ''}</span>`
+        : '<span class="bsa-last"><b>&ndash;</b><small>launch dates unknown</small></span>';
     const head = `<span class="bsa-rank">${r.rank}</span><span class="pt-thumb bsa-thumb">${thumb}</span>`
       + `<span class="bsa-name"><b>${plEsc(r.name)}</b><small>${r.is_core ? 'Core' : 'Not Core'}${r.category ? ` · ${plEsc(r.category)}` : ''}</small><small>${plNum(r.units30)} sold in 30 days${r.stock !== null && r.stock !== undefined ? ` · ${plNum(r.stock)} in stock` : ''}</small></span>`
-      + `<span class="bsa-active"><b${r.active === 0 ? ' class="bsa-zero"' : ''}>${plNum(r.active)}</b><small>active ad${r.active === 1 ? '' : 's'}</small>${extra.join('')}${r.active === 0 ? '<small class="bsa-none-note">None in an active campaign</small>' : ''}</span>`;
-    if (!r.active) return `<div class="bsa-row bsa-row-none">${head}<span></span></div>`;
-    return `<details class="bsa-row"><summary>${head}<span class="bsa-chev" aria-hidden="true"></span></summary><ul class="bsa-ads">${r.ads.map((a) => plBestSellerAdHtml(a, spendDays)).join('')}</ul></details>`;
+      + `${made}${last}`;
+    if (!r.made) return `<div class="bsa-row bsa-row-stale">${head}<span></span></div>`;
+    const more = r.more_ads ? `<li class="bsa-more">and ${plNum(r.more_ads)} older ad${r.more_ads === 1 ? '' : 's'}</li>` : '';
+    return `<details class="bsa-row${r.needs_fresh ? ' bsa-row-stale' : ''}"><summary>${head}<span class="bsa-chev" aria-hidden="true"></span></summary><ul class="bsa-ads">${r.ads.map((a) => plBestSellerAdHtml(a)).join('')}${more}</ul></details>`;
   }).join('');
   const hidden = s.hidden_low_stock ? ` <span class="bsa-hidden" title="${plEsc((s.hidden || []).map((h) => `${h.name}: ${h.stock === null ? 'stock unknown' : `${h.stock} in stock`}, ${h.units30} sold in 30 days`).join('\n'))}">${plNum(s.hidden_low_stock)} other best seller${s.hidden_low_stock === 1 ? ' is' : 's are'} hidden: sold out or under ${plNum(s.min_stock)} in stock, so no new content can be shot.</span>` : '';
-  const none = s.no_active ? ` <b class="bsa-zero">${plNum(s.no_active)}</b> ${s.no_active === 1 ? 'has' : 'have'} no active ads.` : ' Every one has at least one active ad.';
-  const summary = `<p class="bsa-summary">Your top ${plNum(s.products || 0)} sellers with stock to shoot have <b>${plNum(s.active_ads || 0)}</b> active ad${s.active_ads === 1 ? '' : 's'} between them.${none}${hidden}</p>`;
-  const asOf = d.status_as_of ? ` Ad status from Meta as of ${plEsc(new Date(d.status_as_of).toLocaleString('en-AU', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}.` : '';
-  const note = `<p class="bsa-note">Active = the ad is on in Meta and so are its ad set and campaign. The same ad in more than one campaign counts once, with each campaign listed. Includes ads still awaiting review in Ad Matching; Dynamic Product Ads and gift-with-purchase items are left out. Click a preview or ad name to see the ad (with a link to it on Meta); click a campaign to open the ad in Ads Manager.${asOf}${d.sales_note ? ` ${plEsc(d.sales_note)}` : ''}</p>`;
+  const lead = s.needs_fresh ? `<b class="bsa-zero">${plNum(s.needs_fresh)}</b> of your top ${plNum(s.products || 0)} sellers with stock to shoot ${s.needs_fresh === 1 ? "hasn't" : "haven't"} had a new ad in ${plNum(fresh)} days or more.`
+    : `All of your top ${plNum(s.products || 0)} sellers with stock to shoot have had a new ad in the last ${plNum(fresh)} days.`;
+  const summary = `<p class="bsa-summary">${lead}${hidden}</p>`;
+  const note = `<p class="bsa-note">Ads made = every ad we've run for the product on Meta, ever, including ads still awaiting review in Ad Matching. The same ad copied into another campaign counts once, and its launch date is when it first went up, so copying an old ad doesn't count as fresh creative. "Needs fresh creative" = no new ad in ${plNum(fresh)} days (Planning's "recent creative" setting). Dynamic Product Ads and gift-with-purchase items are left out. Click a preview or ad name to see the ad.${d.sales_note ? ` ${plEsc(d.sales_note)}` : ''}</p>`;
   return `${summary}<div class="bsa-list">${body || '<p class="pl-empty">No best sellers with stock to shoot.</p>'}</div>${note}`;
 }
 function plRenderBestSellers() {
