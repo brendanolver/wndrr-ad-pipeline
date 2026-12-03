@@ -127,6 +127,34 @@ test('where songs and finished ads go in Dropbox', () => {
   ['song', 'notes.txt', '.mp3', ''].forEach((bad) => assert.equal(cloud.validMusicName(bad), false, bad));
 });
 
+test('each drop gets Drop › Style › Concept folders in FOOTAGE IN and ADS OUT, and the ads land in the drop folder', () => {
+  const base = '/KOH Industries/WNDRR';
+  const f = cloud.conceptFolders(base, 'December Drop 2', 'Stream Panel Box Fit Tee', 'Rug Drop');
+  assert.equal(f.footage, '/KOH Industries/WNDRR/AI ADS BUILDER/1. FOOTAGE IN/DECEMBER DROP 2/STREAM PANEL BOX FIT TEE/RUG DROP');
+  assert.equal(f.out, '/KOH Industries/WNDRR/AI ADS BUILDER/2. ADS OUT/DECEMBER DROP 2/STREAM PANEL BOX FIT TEE/RUG DROP');
+  assert.equal(cloud.outputRoot(base, 'Stream Panel Box Fit Tee', 'Rug Drop', 'December Drop 2'), f.out);
+  assert.equal(cloud.shortLabel(base, f.footage), '1. FOOTAGE IN › DECEMBER DROP 2 › STREAM PANEL BOX FIT TEE › RUG DROP');
+  // a slash in a name can't make an extra level
+  assert.equal(cloud.conceptFolders(base, 'Drop 1/2', 'Tee', 'ITW').footage.split('/').length, f.footage.split('/').length);
+  const list = cloud.dropFolderPaths(base, 'December Drop 2', [
+    { name: 'Stream Panel Box Fit Tee', concepts: ['Rug Drop', 'In the Wild', 'rug drop'] },
+    { name: 'Chop Chop Box Fit Tee', concepts: ['Rug Drop'] },
+  ]);
+  assert.equal(list.length, 6, 'three concept folders x two roots, the repeated "rug drop" once');
+  assert.ok(list.includes(f.footage) && list.includes(f.out));
+  assert.ok(list.every((p) => p.includes('/DECEMBER DROP 2/')));
+  assert.ok(cloud.SONG_FILE.test('team pick.m4a') && cloud.SONG_FILE.test('x.MP3') && !cloud.SONG_FILE.test('clip.mov'));
+});
+
+test('the local test Dropbox makes folders, and only counts the new ones', async () => {
+  const root = fs.mkdtempSync(path.join(require('os').tmpdir(), 'aic-'));
+  const box = new dbx.LocalDropbox(root);
+  assert.deepEqual(await box.createFolders(['/WNDRR/A/B/C', '/WNDRR/A/D']), { created: 2 });
+  assert.deepEqual(await box.createFolders(['/WNDRR/A/B/C', '/WNDRR/A/E']), { created: 1 });
+  assert.ok(fs.statSync(path.join(root, 'WNDRR/A/B/C')).isDirectory());
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
 test('the cloud video maker gets in only with a long VIDEO_WORKER_TOKEN', () => {
   const secret = 'x'.repeat(40);
   assert.equal(ab.isCloudToken(secret, secret), true);

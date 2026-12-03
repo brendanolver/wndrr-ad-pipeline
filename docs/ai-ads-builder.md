@@ -4,14 +4,23 @@
 
 ## Make ads in the cloud (v2.0.7)
 
-Any laptop can make ads now: nothing has to be open on a Mac. Every **video** concept in a product's Creative Production list (Upcoming Drops → a product) has a **✨ Make ads** button.
+Any laptop can make ads now: nothing has to be open on a Mac. Every **video** concept in a product's Creative Production list (Upcoming Drops → a product) has a **✨ Make ads** button in the **AI Ads** column (between Reference and Assigned To; photo concepts show a dash).
 
-1. **Footage, found for you.** The app looks through the newest 16 week folders of `MARK WORKING FOLDER/RAW FOOTAGE` (`<year> WK<n>/<shoot>/…`) and picks the shoot whose folder name matches the product and the concept ("rug drop - stream panel box fit tee" for Rug Drop on STREAM PANEL BOX FIT TEE). The product's first word has to match, so a different "panel" tee never wins. A list shows every other shoot, best first, and **Look again** re-reads Dropbox. With no clear match nothing is chosen and the person picks.
-2. **Music, optional.** Upload up to 5 songs (MP3/M4A/WAV/AAC, 60 MB each). They're saved to `AI ADS BUILDER/3. MUSIC` and one goes on each ad. With no upload, it uses the songs from the example ads of that concept, then songs from WNDRR's older ads.
+**Folders, made for you.** When a drop product's page opens, the app makes a folder for every video concept in that drop's plan, in two places:
+
+```
+AI ADS BUILDER/1. FOOTAGE IN/DECEMBER DROP 2/STREAM PANEL BOX FIT TEE/RUG DROP   ← put the footage and a song here
+AI ADS BUILDER/2. ADS OUT/DECEMBER DROP 2/STREAM PANEL BOX FIT TEE/RUG DROP      ← the ads land here
+```
+
+Names are the drop's name, the product's style name and the concept's name, in capitals. Folders that already exist are left alone, and a new concept gets its folders the next time the page opens. The team only has to put the footage (and a song, if they want one) in the concept's folder and press Make ads.
+
+1. **Footage.** The concept's own folder in `1. FOOTAGE IN` is used once it has videos in it. Until then the app looks through the newest 16 week folders of `MARK WORKING FOLDER/RAW FOOTAGE` (`<year> WK<n>/<shoot>/…`) and picks the shoot whose folder name matches the product and the concept ("rug drop - stream panel box fit tee" for Rug Drop on STREAM PANEL BOX FIT TEE). The product's first word has to match, so a different "panel" tee never wins. A list shows every other shoot, best first, and **Look again** re-reads Dropbox. With no clear match nothing is chosen and the person picks. The window says where the concept's folder is (with **Copy path**) while it's empty.
+2. **Music, optional.** Songs in the footage folder (MP3/M4A/WAV/AAC…) are used, and up to 5 can be uploaded in the window as well (60 MB each, saved to `AI ADS BUILDER/3. MUSIC`). One song goes on each ad, taking turns. With no song, it uses the songs from the example ads of that concept, then songs from WNDRR's older ads.
 3. **Hooks.** The concept's hooks are used word for word; the AI writes the rest (5 in all). Notes go to the AI as written.
-4. **Generate 5 ads.** The cloud video maker downloads the shoot, looks at the clips and at up to 3 example ads from `AI ADS BUILDER/EXAMPLES/<CONCEPT>` (for example `EXAMPLES/RUG DROP`), plans the edit, and renders 5 videos. They're saved to `AI ADS BUILDER/2. ADS OUT/<PRODUCT>/<CONCEPT>/Run <n> - <date>` with an `AI NOTES.txt`, and show in the product's AI Ads section to watch and **Pick**. It takes about 10 minutes.
+4. **Generate 5 ads.** The cloud video maker downloads the shoot, looks at the clips and at up to 3 example ads from `AI ADS BUILDER/EXAMPLES/<CONCEPT>` (for example `EXAMPLES/RUG DROP`), plans the edit, and renders 5 videos. They're saved to `AI ADS BUILDER/2. ADS OUT/<DROP>/<STYLE>/<CONCEPT>/Run <n> - <date>` with an `AI NOTES.txt`, and show in the product's AI Ads section to watch and **Pick**. It takes about 10 minutes.
 
-The row's button turns into "⏳ Making ads…", then "AI · 5 ads · 2 picked". If the AI decides the footage can't make that concept (for example no landing shot for a drop), the job fails with the reason instead of making poor ads.
+The row's button turns into "⏳ Making ads…", then "▶ 5 ads" (with a ✨ to make 5 more, and how many are picked). If the AI decides the footage can't make that concept (for example no landing shot for a drop), the job fails with the reason instead of making poor ads.
 
 **Example folders.** One folder per concept type in `AI ADS BUILDER/EXAMPLES`, named like the concept (`RUG DROP`, `IN THE WILD`, `FLAT LAY`, `STYLED`, `FIT CHECK`). Put 2–3 of the best past ads of that type in each; the newest are used first, and their songs become the fallback music. A concept without a folder still works; it just has no examples to copy.
 
@@ -46,12 +55,13 @@ No app secret is needed (PKCE). Only the refresh token is kept, encrypted with a
 Signed-in users with the **Editing** module (`/api/ai-cloud`):
 
 * `GET /product?drop_id=&product_code=` the Dropbox and video maker status, the product's Creative Production concepts, and its cloud jobs with videos
-* `GET /footage?product_name=&concept_name=&refresh=` shoot folders best match first (top 60, video count each) and the suggested one; cached 10 minutes
+* `POST /folders` `{ drop_id }` makes the drop's `1. FOOTAGE IN` and `2. ADS OUT` folders (drop › style › concept, video concepts only); skipped for 10 minutes once made with the same concepts
+* `GET /footage?drop_id=&product_code=&product_name=&concept_name=&refresh=` the concept's own folder first (with its video count and songs), then shoot folders in RAW FOOTAGE best match first (top 60) and the suggested one; RAW FOOTAGE is cached 10 minutes
 * `POST /music?file_name=` (raw file body, 60 MB) saves a song to `3. MUSIC` and returns its path
-* `POST /jobs` `{ drop_id, product_code, product_name, asset_id, footage_path, music_paths, notes }`; the concept must be in that product's drop plan, the footage must be inside the WNDRR folder, songs must be inside `3. MUSIC`, and one job per concept at a time
+* `POST /jobs` `{ drop_id, product_code, product_name, asset_id, footage_path, music_paths, notes }`; the concept must be in that product's drop plan, the footage must be inside the WNDRR folder, uploaded songs must be inside `3. MUSIC` (songs in the footage folder are added after them, up to 5), and one job per concept at a time. Folder names use the product's style name from the database, so footage and ADS OUT folders always match.
 * Admins only: `POST /dropbox/start` `{ app_key }` → `{ url }`, `POST /dropbox/finish` `{ code }`, `POST /dropbox/base` `{ base_path }`, `DELETE /dropbox`
 
-The v2.0.5 folder-based AI Ads section on product pages is replaced by this; the AI Ads Builder page (below) is unchanged.
+The v2.0.5 folder-based AI Ads section on product pages is replaced by this. The AI Ads Builder page (below) is unchanged, but note it lists the top-level folders of `1. FOOTAGE IN`, which are now drop folders.
 
 ## Who does what
 

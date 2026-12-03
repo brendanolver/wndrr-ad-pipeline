@@ -185,6 +185,22 @@ class DropboxClient {
     return (r.matches || []).map((m) => m.metadata && m.metadata.metadata).filter(Boolean);
   }
 
+  // Makes folders (and any missing parents) in one call; ones that already exist are left alone.
+  // Returns how many were new. Dropbox may finish a big batch in the background, so it's checked for up to ~30s.
+  async createFolders(list) {
+    if (!list.length) return { created: 0 };
+    let r = await this.rpc('files/create_folder_batch', { paths: list.slice(0, 10000), autorename: false, force_async: false });
+    if (r['.tag'] === 'async_job_id') {
+      const id = r.async_job_id;
+      for (let i = 0; i < 30 && (r['.tag'] === 'async_job_id' || r['.tag'] === 'in_progress'); i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        r = await this.rpc('files/create_folder_batch/check', { async_job_id: id });
+      }
+    }
+    if (r['.tag'] === 'failed') throw new DropboxError("Dropbox said: couldn't make the folders", 409, JSON.stringify(r.failed || {}));
+    return { created: (r.entries || []).filter((e) => e['.tag'] === 'success').length };
+  }
+
   // Up to 150 MB in one go (songs and finished ads are far smaller). Never overwrites: a clash gets " (1)".
   async upload(p, buffer) {
     const res = await fetch(`${CONTENT}/2/files/upload`, {
@@ -260,6 +276,15 @@ class LocalDropbox {
     };
     walk('/', 0);
     return hits;
+  }
+
+  async createFolders(list) {
+    let created = 0;
+    list.forEach((p) => {
+      const full = this.local(p);
+      if (!fs.existsSync(full)) { fs.mkdirSync(full, { recursive: true }); created += 1; }
+    });
+    return { created };
   }
 
   async upload(p, buffer) {

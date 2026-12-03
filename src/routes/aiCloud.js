@@ -1,6 +1,7 @@
 // Cloud ads maker (v2.0.7): /api/ai-cloud, behind the Editing module.
 // Each Creative Production concept on an Upcoming Drops product gets a Generate button: the app finds the
-// raw footage in Dropbox, takes optional songs, and queues a job that the cloud video maker (its own
+// footage in Dropbox (the concept's own folder, 1. FOOTAGE IN/<DROP>/<STYLE>/<CONCEPT>, which the app makes
+// for every drop; else the best shoot in RAW FOOTAGE), takes songs, and queues a job that the cloud video maker (its own
 // Railway service, see docs/ai-ads-builder.md) picks up through /api/ai-builder/machine. Videos, picks
 // and previews use the same tables and endpoints as the AI Ads Builder.
 const express = require('express');
@@ -9,6 +10,7 @@ const ab = require('../lib/aiBuilder');
 const cloud = require('../lib/aiCloud');
 const dbx = require('../lib/dropbox');
 const store = require('../lib/dropboxStore');
+const { deriveProductCode } = require('../lib/apparelmagic');
 const { jobsWithVideos } = require('./aiBuilder');
 
 const router = express.Router();
@@ -34,7 +36,7 @@ function route(handler) {
 }
 
 const isAdmin = (req) => req.user && req.user.role === 'admin';
-const VIDEO_FILE = /\.(mp4|mov|m4v|mkv|webm|avi)$/i;
+const VIDEO_FILE = cloud.VIDEO_FILE;
 
 async function workerSummary() {
   const m = (await pool.query(
@@ -55,6 +57,47 @@ async function productConcepts(dropId, productCode, assetId = null) {
       ORDER BY s.slot_rank`, [dropId, productCode, assetId]
   )).rows;
 }
+
+// ---------- A drop's folder names ----------
+async function dropName(dropId) {
+  const r = (await pool.query('SELECT name FROM drops WHERE id = $1', [dropId])).rows[0];
+  if (!r) throw Object.assign(new Error("That drop isn't there any more."), { status: 404 });
+  return r.name;
+}
+
+// product code -> the name its folders use (its first colourway's style name, the same name the drop page shows
+// without ApparelMagic), so the footage folder and the ADS OUT folder always agree.
+async function productNames(dropId) {
+  const names = new Map();
+  (await pool.query('SELECT style_code, name FROM styles WHERE drop_id = $1 ORDER BY style_code', [dropId])).rows.forEach((s) => {
+    const code = deriveProductCode(s.style_code);
+    if (!names.has(code) && s.name) names.set(code, s.name);
+  });
+  return names;
+}
+
+// One concept's folders and what's in its footage folder so far (it may not exist yet).
+async function conceptFolder(client, base, drop, productName, conceptName) {
+  const f = cloud.conceptFolders(base, drop, productName, conceptName);
+  let entries = [];
+  try {
+    entries = await client.listFolder(f.footage, { recursive: true });
+  } catch (err) {
+    if (err.status !== 409) throw err; // not made yet
+  }
+  const files = entries.filter((e) => e['.tag'] === 'file' && !e.name.startsWith('.'));
+  return {
+    path: f.footage,
+    label: cloud.shortLabel(base, f.footage),
+    out_label: cloud.shortLabel(base, f.out),
+    videos: files.filter((e) => VIDEO_FILE.test(e.name)).length,
+    songs: files.filter((e) => cloud.SONG_FILE.test(e.name)).map((e) => ({ name: e.name, path: e.path_display })),
+  };
+}
+
+// The folders were made for these drops in the last few minutes (and with the same concepts): skip Dropbox.
+const foldersMade = new Map(); // drop id -> { key, at }
+const FOLDERS_FRESH_MS = 10 * 60 * 1000;
 
 function productKey(req, source) {
   const dropId = ab.positiveId(source.drop_id);
@@ -78,6 +121,46 @@ router.get('/product', route(async (req, res) => {
     jobs,
     max_songs: cloud.MAX_SONGS,
     max_song_mb: Math.floor(cloud.MAX_MUSIC_BYTES / 1024 / 1024),
+  });
+}));
+
+// ---------- A drop's folders, made for the team ----------
+// 1. FOOTAGE IN/<DROP>/<STYLE>/<CONCEPT> and 2. ADS OUT/<DROP>/<STYLE>/<CONCEPT> for every video concept in the
+// drop's plan. The page asks for this whenever a drop product's AI Ads section opens; it's quick when they exist.
+router.post('/folders', route(async (req, res) => {
+  const dropId = ab.positiveId(req.body && req.body.drop_id);
+  if (!dropId) return res.status(400).json({ error: 'Pick a drop.' });
+  const drop = await dropName(dropId);
+  const { client, base } = await store.connected();
+  const names = await productNames(dropId);
+  const rows = (await pool.query(
+    `SELECT p.product_code, ca.concept_name
+       FROM drop_product_plans p
+       JOIN drop_product_plan_slots s ON s.plan_id = p.id
+       JOIN creative_assets ca ON ca.id = s.fulfilled_by_asset_id
+      WHERE p.drop_id = $1 AND ca.format = 'video' AND ca.archived_at IS NULL AND ca.concept_dev_status <> 'killed'
+      ORDER BY p.product_code, s.slot_rank`, [dropId]
+  )).rows;
+  const byProduct = new Map();
+  rows.forEach((r) => {
+    const name = names.get(r.product_code) || r.product_code;
+    if (!byProduct.has(name)) byProduct.set(name, []);
+    byProduct.get(name).push(r.concept_name);
+  });
+  const list = cloud.dropFolderPaths(base, drop, [...byProduct].map(([name, concepts]) => ({ name, concepts })));
+  const key = `${base}|${list.join('|')}`;
+  const last = foldersMade.get(dropId);
+  let created = 0;
+  if (!last || last.key !== key || Date.now() - last.at > FOLDERS_FRESH_MS) {
+    ({ created } = await client.createFolders(list));
+    foldersMade.set(dropId, { key, at: Date.now() });
+  }
+  const top = cloud.conceptFolders(base, drop, 'x', 'x');
+  res.json({
+    created,
+    folders: list.length,
+    footage_root: cloud.shortLabel(base, top.footage.split('/').slice(0, -2).join('/')),
+    out_root: cloud.shortLabel(base, top.out.split('/').slice(0, -2).join('/')),
   });
 }));
 
@@ -143,16 +226,31 @@ async function footageIndex(client, base, refresh) {
   return list;
 }
 
+// The concept's own folder in 1. FOOTAGE IN comes first (and is the pick once it has videos); the recent shoots
+// in RAW FOOTAGE follow, best match first, for footage that never got moved across.
 router.get('/footage', route(async (req, res) => {
-  const productName = String(req.query.product_name || '').slice(0, 200);
+  let productName = String(req.query.product_name || '').slice(0, 200);
   const conceptName = String(req.query.concept_name || '').slice(0, 200);
   const { client, base } = await store.connected();
+  let folder = null;
+  const dropId = ab.positiveId(req.query.drop_id);
+  const productCode = String(req.query.product_code || '').trim().slice(0, 64);
+  if (dropId && productCode && conceptName) {
+    const drop = await dropName(dropId);
+    productName = (await productNames(dropId)).get(productCode) || productName || productCode;
+    folder = await conceptFolder(client, base, drop, productName, conceptName);
+  }
   const list = await footageIndex(client, base, req.query.refresh === '1');
   const ranked = cloud.rankFootage(list, productName, conceptName);
   const videos = new Map(list.map((f) => [f.path, f.videos]));
+  const folders = ranked.folders.slice(0, 60).map((f) => ({ ...f, videos: videos.get(f.path) || 0 }));
+  const own = folder && folder.videos
+    ? { path: folder.path, name: conceptName, label: folder.label, videos: folder.videos, product_match: true, concept_folder: true }
+    : null;
   res.json({
-    folders: ranked.folders.slice(0, 60).map((f) => ({ ...f, videos: videos.get(f.path) || 0 })),
-    suggested: ranked.suggested,
+    folders: own ? [own, ...folders] : folders,
+    suggested: own ? own.path : ranked.suggested,
+    concept_folder: folder,
     weeks_searched: cloud.WEEKS_TO_SEARCH,
   });
 }));
@@ -177,7 +275,8 @@ router.post('/jobs', route(async (req, res) => {
   const assetId = ab.positiveId(b.asset_id);
   const concept = assetId ? (await productConcepts(dropId, productCode, assetId))[0] : null;
   if (!concept) return res.status(404).json({ error: "That concept isn't on this product's Creative Production list any more." });
-  const productName = dbx.safeName(b.product_name, 200) || productCode;
+  const drop = await dropName(dropId);
+  const productName = (await productNames(dropId)).get(productCode) || dbx.safeName(b.product_name, 200) || productCode;
   const { client, base } = await store.connected();
   const footagePath = typeof b.footage_path === 'string' ? b.footage_path.trim() : '';
   if (!dbx.isInside(footagePath, base) || footagePath.toLowerCase() === base.toLowerCase()) return res.status(400).json({ error: 'Pick the footage folder.' });
@@ -187,6 +286,11 @@ router.post('/jobs', route(async (req, res) => {
   const musicPaths = (Array.isArray(b.music_paths) ? b.music_paths : []).filter((p) => typeof p === 'string');
   if (musicPaths.length > cloud.MAX_SONGS) return res.status(400).json({ error: `Up to ${cloud.MAX_SONGS} songs.` });
   if (musicPaths.some((p) => !dbx.isInside(p, where.music))) return res.status(400).json({ error: 'Upload the songs again.' });
+  // songs dropped in beside the footage count too (after any uploaded here)
+  const beside = (await client.listFolder(footage.path_display, { recursive: true }))
+    .filter((e) => e['.tag'] === 'file' && cloud.SONG_FILE.test(e.name) && !e.name.startsWith('.'))
+    .map((e) => e.path_display).sort();
+  beside.forEach((p) => { if (musicPaths.length < cloud.MAX_SONGS && !musicPaths.includes(p)) musicPaths.push(p); });
   const busy = await pool.query(
     `SELECT id FROM ai_builder_jobs WHERE runner = 'cloud' AND status IN ('queued', 'working') AND drop_id = $1 AND product_code = $2
        AND brief->'team_concepts'->0->>'creative_asset_id' = $3`, [dropId, productCode, String(concept.id)]
@@ -204,7 +308,7 @@ router.post('/jobs', route(async (req, res) => {
     footage_path: footage.path_display,
     music_paths: musicPaths,
     examples_root: where.examples,
-    output_root: cloud.outputRoot(base, productName, concept.concept_name),
+    output_root: cloud.outputRoot(base, productName, concept.concept_name, drop),
     videos: 5,
   };
   const job = (await pool.query(

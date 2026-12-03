@@ -365,6 +365,7 @@ const aibpState = {
   showEarlier: new Set(), // concept ids whose earlier runs are open
   connect: { url: null }, // Dropbox connect, step 2
   modal: null, // the Make ads panel: { assetId, footage, chosen, songs: [], notes }
+  folders: {}, // drop id -> { footage_root, out_root } once its Dropbox folders are made (or 'making')
 };
 
 function aibpVisible() {
@@ -401,6 +402,21 @@ async function loadProductAiAds(dropId, group) {
   renderProductAiAds();
   if (aibpState.modal) aicRenderModal(true);
   aibpSchedule();
+  if (data.dropbox.connected && data.dropbox.base_path) aicMakeFolders(dropId);
+}
+
+// The drop's Dropbox folders (1. FOOTAGE IN and 2. ADS OUT › drop › style › concept), made by the app so the team
+// only drops in footage and a song. Quiet: a problem here never gets in the way of the page.
+async function aicMakeFolders(dropId) {
+  if (aibpState.folders[dropId]) return;
+  aibpState.folders[dropId] = 'making';
+  try {
+    aibpState.folders[dropId] = await api('/ai-cloud/folders', { method: 'POST', body: JSON.stringify({ drop_id: dropId }) });
+    if (String(aibpState.dropId) === String(dropId)) renderProductAiAds();
+  } catch (err) {
+    delete aibpState.folders[dropId]; // try again next time
+    console.warn('Could not make the Dropbox folders:', err.message);
+  }
 }
 
 const aicBusy = (job) => job && (job.status === 'queued' || job.status === 'working');
@@ -459,12 +475,17 @@ function aicSectionHtml(d, latest) {
   const parts = [];
   if (!d.dropbox.connected || !d.dropbox.base_path) parts.push(aicConnectHtml(d));
   else if (!d.worker.online && d.jobs.some(aicBusy)) parts.push('<div class="aib-banner warn">The cloud video maker is offline right now. Ads you asked for are made as soon as it\'s back.</div>');
+  const f = aibpState.folders[aibpState.dropId];
+  const where = f && f.footage_root
+    ? `<div class="aib-muted aibp-where">📁 Each concept has a folder in Dropbox: <b>AI ADS BUILDER › ${escapeHtml(f.footage_root)} › style › concept</b>. Put the footage and a song in it, then press ✨ Make ads. The ads land in <b>${escapeHtml(f.out_root)}</b>.</div>`
+    : '';
   if (!latest.length) {
     if (d.dropbox.connected && d.dropbox.base_path) {
-      parts.push('<div class="aib-card aibp-card aib-muted">Press <b>✨ Make ads</b> on a concept above. The app finds its raw footage in Dropbox and makes 5 ads you can watch and pick here.</div>');
+      parts.push(`<div class="aib-card aibp-card aib-muted">Press <b>✨ Make ads</b> on a concept above. The app finds its footage in Dropbox and makes 5 ads you can watch and pick here.</div>${where}`);
     }
     return parts.join('');
   }
+  if (where) parts.push(where);
   parts.push(`<div class="aib-banner aibp-tip">Tick <b>Pick</b> on the ads you want. The full-size files are saved in Dropbox: <b>AI ADS BUILDER › 2. ADS OUT</b>.</div>`);
   latest.forEach((job) => parts.push(aicJobHtml(job, aicJobsFor(aicAssetOf(job)).filter((j) => j.id !== job.id))));
   return parts.join('');
@@ -606,13 +627,15 @@ async function aicLoadFootage(refresh) {
   m.loading = true;
   aicRenderModal();
   try {
-    const q = `product_name=${encodeURIComponent(aibpState.product.product_name || '')}&concept_name=${encodeURIComponent(concept.concept_name)}${refresh ? '&refresh=1' : ''}`;
+    const q = `drop_id=${encodeURIComponent(aibpState.dropId)}&product_code=${encodeURIComponent(aibpState.product.product_code)}&product_name=${encodeURIComponent(aibpState.product.product_name || '')}&concept_name=${encodeURIComponent(concept.concept_name)}${refresh ? '&refresh=1' : ''}`;
     const data = await api(`/ai-cloud/footage?${q}`);
     if (aibpState.modal !== m) return;
     m.footage = data;
-    // the last folder this concept used, if it's still there; otherwise the suggestion
+    // the concept's own folder once it has footage; else the last folder this concept used, if it's still there;
+    // else the suggestion. A folder someone picked by hand in this window stays picked.
+    const own = data.folders.find((f) => f.concept_folder);
     const last = aicJobsFor(m.assetId).map((j) => j.brief && j.brief.cloud && j.brief.cloud.footage_path).find((p) => p && data.folders.some((f) => f.path === p));
-    if (!m.chosen || !data.folders.some((f) => f.path === m.chosen)) m.chosen = last || data.suggested || null;
+    if (!m.handPicked || !data.folders.some((f) => f.path === m.chosen)) m.chosen = (own && own.path) || last || data.suggested || null;
   } catch (err) {
     if (aibpState.modal !== m) return;
     m.footageError = err.message;
@@ -667,6 +690,11 @@ function aicModalHtml(m, concept, job) {
     : 'No hooks written for this concept yet, so the AI writes 5.';
   const uploading = m.songs.some((s) => s.uploading);
   const ready = m.chosen && !uploading;
+  const cf = m.footage && m.footage.concept_folder;
+  const beside = cf && m.chosen === cf.path ? cf.songs : [];
+  const songNote = m.songs.length || beside.length
+    ? (m.songs.length + beside.length === 1 ? 'All 5 ads use this song.' : 'The ads take turns with these songs.')
+    : `No song? It uses songs from older ${escapeHtml(concept.concept_name)} ads (a different one per ad).`;
   return `<div class="aic-product">${product}</div>
     ${failed}${done}
     <div class="aic-step"><div class="aic-num">1</div><div class="aic-step-body">
@@ -674,10 +702,11 @@ function aicModalHtml(m, concept, job) {
     </div></div>
     <div class="aic-step"><div class="aic-num">2</div><div class="aic-step-body">
       <div class="aic-step-title">Music <span class="aib-muted">(optional)</span></div>
+      ${beside.map((s) => `<div class="aic-song">🎵 ${escapeHtml(s.name)} <span class="aib-muted">· in the folder</span></div>`).join('')}
       ${m.songs.map((s, i) => `<div class="aic-song">${s.uploading ? '⏳' : s.error ? '⚠️' : '🎵'} ${escapeHtml(s.name)}${s.error ? ` <span class="aic-err">${escapeHtml(s.error)}</span>` : ''}
         ${s.uploading ? '' : `<button type="button" class="aib-link aic-x" onclick="aicRemoveSong(${i})" aria-label="Remove">✕</button>`}</div>`).join('')}
-      ${m.songs.length < d.max_songs ? `<label class="btn btn-ghost btn-sm aic-upload">⬆ Upload song${m.songs.length ? ' (another)' : ''}<input type="file" accept="audio/*,video/mp4,video/quicktime,.mp3,.m4a,.wav,.aac" multiple hidden onchange="aicAddSongs(this.files); this.value = ''"></label>` : ''}
-      <div class="aib-muted">${m.songs.length ? (m.songs.length === 1 ? 'All 5 ads use this song.' : 'The ads take turns with these songs.') : `No song? It uses songs from older ${escapeHtml(concept.concept_name)} ads (a different one per ad).`}</div>
+      ${m.songs.length + beside.length < d.max_songs ? `<label class="btn btn-ghost btn-sm aic-upload">⬆ Upload song${m.songs.length ? ' (another)' : ''}<input type="file" accept="audio/*,video/mp4,video/quicktime,.mp3,.m4a,.wav,.aac" multiple hidden onchange="aicAddSongs(this.files); this.value = ''"></label>` : ''}
+      <div class="aib-muted">${songNote}</div>
     </div></div>
     <div class="aic-step"><div class="aic-num">3</div><div class="aic-step-body">
       <div class="aic-step-title">Hooks</div>
@@ -694,28 +723,41 @@ function aicModalHtml(m, concept, job) {
 function aicFootageHtml(m) {
   if (m.footageError) return `<div class="aic-err">${escapeHtml(m.footageError)}</div><button type="button" class="aib-link" onclick="aicLoadFootage(true)">Try again</button>`;
   if (!m.footage) return '<div class="aib-muted">Looking in Dropbox…</div>';
-  const { folders, weeks_searched: weeks } = m.footage;
+  const { folders, weeks_searched: weeks, concept_folder: cf } = m.footage;
   const chosen = folders.find((f) => f.path === m.chosen);
-  const matches = folders.filter((f) => f.product_match);
+  const matches = folders.filter((f) => f.product_match && !f.concept_folder);
+  const own = folders.find((f) => f.concept_folder);
   const options = (list) => list.map((f) => `<option value="${aibAttr(f.path)}"${f.path === m.chosen ? ' selected' : ''}>${escapeHtml(f.label)} (${f.videos} video${f.videos === 1 ? '' : 's'})</option>`).join('');
   const select = `<select class="aic-select" onchange="aicChoose(this.value)">
       <option value="">${chosen ? 'Use a different folder…' : 'Choose the footage folder…'}</option>
+      ${own ? `<optgroup label="This concept's folder">${options([own])}</optgroup>` : ''}
       ${matches.length ? `<optgroup label="This product">${options(matches)}</optgroup>` : ''}
       <optgroup label="Other recent shoots">${options(folders.filter((f) => !f.product_match))}</optgroup>
     </select>`;
   const refresh = '<button type="button" class="aib-link aic-refresh" onclick="aicLoadFootage(true)">Look again</button>';
+  // the concept's own folder is still empty: say where it is (the RAW FOOTAGE match below is the fallback)
+  const empty = cf && !cf.videos
+    ? `<div class="aic-where">Put the footage${cf.songs.length ? '' : ' (and a song)'} in <b>AI ADS BUILDER › ${escapeHtml(cf.label)}</b> <button type="button" class="aib-link" onclick="aicCopyPath(this, ${aibAttr(JSON.stringify(cf.path))})">Copy path</button>, then press Look again.${chosen ? ' Or use this shoot from RAW FOOTAGE:' : ''}</div>`
+    : '';
   if (chosen) {
-    return `<div class="aic-found">📁 <b>${escapeHtml(chosen.label)}</b> <span class="aib-muted">· ${chosen.videos} video${chosen.videos === 1 ? '' : 's'}</span></div>
+    return `${empty}<div class="aic-found">📁 <b>${escapeHtml(chosen.label)}</b> <span class="aib-muted">· ${chosen.videos} video${chosen.videos === 1 ? '' : 's'}</span></div>
       ${chosen.concept_match === 'no' ? '<div class="aib-muted">This shoot looks like a different concept. Fine if it has the shots you need.</div>' : ''}
       <div class="aic-inline">${select}${refresh}</div>`;
   }
-  return `<div class="aib-muted">I couldn't find a shoot for this concept and product in the last ${weeks} weeks of <b>RAW FOOTAGE</b>. Pick one, or add it to Dropbox and press Look again.</div>
+  return `${empty || `<div class="aib-muted">I couldn't find a shoot for this concept and product in the last ${weeks} weeks of <b>RAW FOOTAGE</b>. Pick one, or add it to Dropbox and press Look again.</div>`}
     <div class="aic-inline">${select}${refresh}</div>`;
+}
+
+// The full Dropbox path, for pasting into Dropbox's search or Go to folder.
+function aicCopyPath(btn, path) {
+  navigator.clipboard.writeText(path).then(() => { btn.textContent = 'Copied'; setTimeout(() => { btn.textContent = 'Copy path'; }, 1500); })
+    .catch(() => toast(path));
 }
 
 function aicChoose(path) {
   if (!path || !aibpState.modal) return;
   aibpState.modal.chosen = path;
+  aibpState.modal.handPicked = true;
   aicRenderModal();
 }
 

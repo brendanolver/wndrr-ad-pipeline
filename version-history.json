@@ -6,9 +6,10 @@
       "date": "2026-12-03",
       "title": "Make ads in the cloud from any laptop",
       "changes": [
-        "Each video concept on an Upcoming Drops product has a ✨ Make ads button: the app finds the shoot's raw footage in Dropbox, you can add songs, and 5 ads are made in the cloud",
-        "No song uploaded? It uses the songs from example ads of that concept, then from older WNDRR ads",
-        "Ads are saved to Dropbox (AI ADS BUILDER › 2. ADS OUT › product › concept) and show on the product to watch and pick",
+        "Each video concept on an Upcoming Drops product has a ✨ Make ads button in a new AI Ads column (between Reference and Assigned To): 5 ads are made in the cloud, from any laptop",
+        "The app makes the Dropbox folders for each drop: AI ADS BUILDER › 1. FOOTAGE IN › drop › style › concept. Put the footage and a song in, press Make ads",
+        "The ads land in the matching folder: 2. ADS OUT › drop › style › concept, and show on the product to watch and pick",
+        "No footage in the folder yet? It finds the shoot in RAW FOOTAGE instead. No song? It uses songs from example ads of that concept, then from older WNDRR ads",
         "An admin connects Dropbox once from the AI Ads section"
       ]
     },

@@ -142,3 +142,6 @@
 .aic-again{margin-left:auto;}
 .aic-connect .aib-steps a{color:var(--accent-text);font-weight:600;}
 
+/* v2.0.7: where a concept's Dropbox folder is (1. FOOTAGE IN › drop › style › concept) */
+.aibp-where{margin:var(--sp-2) 0 0;font-size:var(--fs-sm, 12.5px);}
+.aic-where{margin:0 0 6px;padding:8px 10px;border:1px dashed var(--accent-border);border-radius:var(--r);background:var(--accent-soft);color:var(--text);font-size:12.5px;line-height:1.45;}

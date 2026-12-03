@@ -1,12 +1,15 @@
 // The cloud ads maker (v2.0.7): pure helpers, unit tested without Dropbox or a database.
 // A Creative Production concept (e.g. "Rug Drop") + its drop product -> the raw footage folder in Dropbox,
 // where uploaded songs go, and where the finished ads are saved. See docs/ai-ads-builder.md.
+// Each drop gets ready-made folders: 1. FOOTAGE IN/<DROP>/<STYLE>/<CONCEPT> (the team drops footage and a
+// song in) and the same path under 2. ADS OUT (where the ads land).
 const dbx = require('./dropbox');
 
 // Inside the WNDRR folder in Dropbox.
 const FOLDERS = {
   rawFootage: process.env.DROPBOX_RAW_FOOTAGE || 'MARK WORKING FOLDER/RAW FOOTAGE',
   builder: 'AI ADS BUILDER',
+  footageIn: 'AI ADS BUILDER/1. FOOTAGE IN',
   examples: 'AI ADS BUILDER/EXAMPLES',
   music: 'AI ADS BUILDER/3. MUSIC',
   out: 'AI ADS BUILDER/2. ADS OUT',
@@ -15,6 +18,8 @@ const WEEKS_TO_SEARCH = 16;
 const MAX_SONGS = 5;
 const MAX_MUSIC_BYTES = 60 * 1024 * 1024;
 const MUSIC_EXTENSIONS = ['.mp3', '.m4a', '.wav', '.aac', '.ogg', '.flac', '.mp4', '.mov'];
+const VIDEO_FILE = /\.(mp4|mov|m4v|mkv|webm|avi)$/i;
+const SONG_FILE = /\.(mp3|m4a|wav|aac|ogg|flac)$/i; // a song dropped in beside the footage (videos are footage)
 
 // "2026 WK48" -> { key: 202648, label: '2026 WK48' }
 function weekOf(name) {
@@ -156,6 +161,7 @@ const upperName = (text) => dbx.safeName(text).toUpperCase() || 'UNNAMED';
 function paths(base) {
   return {
     rawFootage: dbx.joinPath(base, FOLDERS.rawFootage),
+    footageIn: dbx.joinPath(base, FOLDERS.footageIn),
     examples: dbx.joinPath(base, FOLDERS.examples),
     music: dbx.joinPath(base, FOLDERS.music),
     out: dbx.joinPath(base, FOLDERS.out),
@@ -163,8 +169,35 @@ function paths(base) {
 }
 
 // "2. ADS OUT/STREAM PANEL BOX FIT TEE/RUG DROP" (each run gets its own folder inside).
-function outputRoot(base, productName, conceptName) {
+// One concept's two folders: 1. FOOTAGE IN/DECEMBER DROP 2/STREAM PANEL BOX FIT TEE/RUG DROP, and the same under 2. ADS OUT.
+function conceptFolders(base, dropName, productName, conceptName) {
+  const tail = [upperName(dropName), upperName(productName), upperName(conceptName)];
+  const where = paths(base);
+  return { footage: dbx.joinPath(where.footageIn, ...tail), out: dbx.joinPath(where.out, ...tail) };
+}
+
+// Every folder a drop needs, from its plan: products = [{ name, concepts: ['Rug Drop', …] }] (video concepts).
+// Duplicates (two slots with the same concept, or names that clean up the same) appear once.
+function dropFolderPaths(base, dropName, products) {
+  const seen = new Map();
+  products.forEach((p) => (p.concepts || []).forEach((c) => {
+    const f = conceptFolders(base, dropName, p.name, c);
+    [f.footage, f.out].forEach((x) => { if (!seen.has(x.toLowerCase())) seen.set(x.toLowerCase(), x); });
+  }));
+  return [...seen.values()].sort();
+}
+
+// Where a concept's ads are saved: inside its drop's folder when the drop is known.
+function outputRoot(base, productName, conceptName, dropName = null) {
+  if (dropName) return conceptFolders(base, dropName, productName, conceptName).out;
   return dbx.joinPath(paths(base).out, upperName(productName), upperName(conceptName));
+}
+
+// "/…/AI ADS BUILDER/1. FOOTAGE IN/DECEMBER DROP 2/…" -> "1. FOOTAGE IN › DECEMBER DROP 2 › …" (for people)
+function shortLabel(base, p) {
+  const builder = dbx.joinPath(base, FOLDERS.builder);
+  const rest = dbx.isInside(p, builder) ? p.slice(builder.length + 1) : p;
+  return rest.split('/').filter(Boolean).join(' › ');
 }
 
 function validMusicName(name) {
@@ -179,7 +212,7 @@ function musicPath(base, fileName, now = new Date()) {
 }
 
 module.exports = {
-  FOLDERS, WEEKS_TO_SEARCH, MAX_SONGS, MAX_MUSIC_BYTES, MUSIC_EXTENSIONS,
+  FOLDERS, WEEKS_TO_SEARCH, MAX_SONGS, MAX_MUSIC_BYTES, MUSIC_EXTENSIONS, VIDEO_FILE, SONG_FILE,
   weekOf, conceptWords, conceptScore, formatHint, productMatch, splitFolderName, rankFootage,
-  paths, outputRoot, validMusicName, musicPath,
+  paths, conceptFolders, dropFolderPaths, outputRoot, shortLabel, validMusicName, musicPath,
 };
