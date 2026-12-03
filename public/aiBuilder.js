@@ -972,7 +972,7 @@ function aimSetupHtml() {
     <ol class="aib-steps">
       <li>In <b>business.facebook.com → Settings → Users → System users</b>, open <b>WNDRR Pipeline</b>.</li>
       <li>Give it the <b>WNDRR ad account</b> (Manage campaigns), the <b>WNDRR Page</b> and the <b>Instagram account</b>.</li>
-      <li><b>Generate token</b> for <b>WNDRR Creative App</b>, never expiring, with <code>ads_management</code>, <code>ads_read</code>, <code>business_management</code>, <code>pages_show_list</code>, <code>pages_read_engagement</code>, <code>pages_manage_ads</code>, <code>instagram_basic</code>.</li>
+      <li><b>Generate token</b> for <b>WNDRR Creative App</b>, never expiring, with <code>ads_management</code>, <code>ads_read</code>, <code>business_management</code>, <code>pages_read_engagement</code> and <code>pages_show_list</code>. (<code>ads_management</code> is the one that matters.)</li>
       <li>In <b>Railway → wndrr-ad-pipeline → Variables</b>, add it as <code>META_WRITE_TOKEN</code>. Don't press “Revoke tokens”: the app's current key would stop working.</li>
     </ol>
     <div class="aib-form-actions"><button type="button" class="btn btn-primary btn-sm" onclick="aimClose()">OK</button></div>`;

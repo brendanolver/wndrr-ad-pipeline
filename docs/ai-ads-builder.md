@@ -28,7 +28,7 @@ Without `META_WRITE_TOKEN` the window shows these steps instead of the form.
 
 1. Meta Business Settings → **Users → System users** → the **WNDRR Pipeline** system user.
 2. **Assign assets**: the WNDRR ad account with **Manage campaigns** on, the WNDRR Facebook page and the Instagram account.
-3. **Generate new token** for the WNDRR Creative App, with `ads_management`, `ads_read`, `business_management`, `pages_show_list`, `pages_read_engagement`, `pages_manage_ads` and `instagram_basic`, set to never expire.
+3. **Generate new token** for the WNDRR Creative App, with `ads_management`, `ads_read`, `business_management`, `pages_read_engagement` and `pages_show_list`, set to never expire. `ads_management` is the one that lets it make ads; the others let it read the Creative Library and the Page. (`pages_manage_ads` and `instagram_basic` aren't offered for this app and aren't needed: without them the preview shows the Page and Instagram account by id instead of name.)
 4. Paste it straight into Railway (wndrr-ad-pipeline → Variables) as `META_WRITE_TOKEN`. Never in chat or email. Don't press **Revoke tokens**: it would also break the read key.
 
 Optional variables: `META_CREATIVE_LIBRARY_CAMPAIGN_ID` (use this campaign instead of the newest Creative Library), `META_PAGE_ID`, `META_INSTAGRAM_USER_ID` and `META_URL_TAGS` (instead of copying them from the newest ads). `META_AD_ACCOUNT_ID` is shared with the read side.
