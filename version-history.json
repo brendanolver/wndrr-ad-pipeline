@@ -2,6 +2,15 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.1.1",
+      "date": "2026-12-03",
+      "title": "AI Ads → Meta: stop sending the enhancements setting Meta retired",
+      "changes": [
+        "Meta now refuses any ad that uses its old all-in-one 'standard enhancements' switch, so the app no longer sends it and switches each enhancement off one by one",
+        "When Meta refuses one setting by name (written either way), the app drops just that one and tries again, and the tile lists anything Meta left on"
+      ]
+    },
+    {
       "version": "2.1.0",
       "date": "2026-12-03",
       "title": "AI Ads → Meta: fixes from the first live test",

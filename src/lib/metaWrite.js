@@ -21,8 +21,9 @@ const PAUSED = 'PAUSED';
 
 // Advantage+ creative enhancements, all switched off on every new creative (Meta's names). Meta changes this list between
 // versions, so a key it no longer accepts is dropped and the creative is tried again (see createCreative).
+// standard_enhancements is not here: Meta deprecated that bundle and refuses any creative that names it (live test, 2026-12-03).
 const ENHANCEMENTS_OFF = [
-  'advantage_plus_creative', 'standard_enhancements', 'enhance_cta', 'text_optimizations', 'inline_comment',
+  'advantage_plus_creative', 'enhance_cta', 'text_optimizations', 'inline_comment',
   'video_auto_crop', 'video_filtering', 'video_uncrop', 'ig_video_native_subtitle', 'text_translation', 'translate_voiceover',
   'creative_stickers', 'product_extensions', 'site_extensions', 'image_animation', 'cv_transformation',
   'show_destination_blurbs', 'ads_with_benefits', 'adapt_to_placement', 'description_automation',
@@ -271,7 +272,8 @@ function creativeParams(ad, defaults, videoId, thumbUrl, enhancements) {
 // Which enhancement (if any) a Meta error is about, so it can be left out and the creative tried again.
 function rejectedEnhancement(err, keys) {
   const text = `${err && err.message}`.toLowerCase();
-  return keys.find((k) => text.includes(k.toLowerCase())) || null;
+  // Meta names a refused feature either as its key ("standard_enhancements") or in words ("standard enhancements field").
+  return keys.find((k) => text.includes(k.toLowerCase()) || text.includes(k.toLowerCase().replace(/_/g, ' '))) || null;
 }
 
 async function createCreative(ad, defaults, videoId, thumbUrl, opts = {}) {

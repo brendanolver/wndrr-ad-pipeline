@@ -158,14 +158,16 @@ test('the creative: the video, text, headline, link and Shop Now, the team\'s Pa
     const { calls, fetchImpl } = fakeMeta((method, p, params) => {
       tries += 1;
       const spec = JSON.parse(params.degrees_of_freedom_spec || '{}').creative_features_spec || {};
-      if (spec.standard_enhancements) return { error: { code: 100, message: 'Invalid parameter: standard_enhancements is deprecated' } };
+      // Meta's real wording (2026-12-03): the feature in words, not its key.
+      if (spec.advantage_plus_creative) return { error: { code: 100, message: 'Including advantage plus creative field in creative has been deprecated. Please choose to set individual features instead.' } };
       return { id: 'cr_1' };
     });
     const ad = { name: '#348_x', primary_text: 'Text', headline: 'STREAM PANEL BOX FIT TEE', link: 'https://www.wndrr.com/products/s', cta: 'SHOP_NOW' };
     const defaults = { page_id: '924660210951156', instagram_user_id: '17841402035169814', url_tags: 'tw_source={{site_source_name}}&tw_adid={{ad.id}}' };
     const r = await meta.createCreative(ad, defaults, 'vid_1', 'https://thumb', { fetchImpl });
     assert.equal(r.id, 'cr_1');
-    assert.deepEqual(r.enhancements_not_set, ['standard_enhancements'], 'a key Meta no longer takes is dropped and reported');
+    assert.deepEqual(r.enhancements_not_set, ['advantage_plus_creative'], 'a feature Meta no longer takes is dropped and reported, even when Meta names it in words');
+    assert.ok(calls.every((c) => !JSON.parse(c.params.degrees_of_freedom_spec || '{}').creative_features_spec.standard_enhancements), 'the deprecated standard_enhancements bundle is never sent');
     assert.equal(tries, 2);
     const p = calls[1].params;
     const oss = JSON.parse(p.object_story_spec);
@@ -178,7 +180,7 @@ test('the creative: the video, text, headline, link and Shop Now, the team\'s Pa
     assert.deepEqual(oss.video_data.call_to_action, { type: 'SHOP_NOW', value: { link: 'https://www.wndrr.com/products/s' } });
     assert.equal(p.url_tags, 'tw_source={{site_source_name}}&tw_adid={{ad.id}}');
     const spec = JSON.parse(p.degrees_of_freedom_spec).creative_features_spec;
-    assert.ok(spec.advantage_plus_creative && spec.text_optimizations && spec.enhance_cta);
+    assert.ok(!spec.advantage_plus_creative && spec.text_optimizations && spec.enhance_cta && spec.video_auto_crop);
     assert.ok(Object.values(spec).every((v) => v.enroll_status === 'OPT_OUT'), 'every enhancement is off');
   });
 });
@@ -294,6 +296,13 @@ test('Meta refusing because the Meta app is in Development mode becomes a plain 
     });
     assert.equal(calls.length, 1, 'tried once, not once per enhancement');
   });
+});
+
+test("Meta's real \"standard enhancements … deprecated\" refusal is recognised, and that bundle is never in the list", () => {
+  const real = { message: "Including standard enhancements field in creative has been deprecated. Please choose to set individual features instead. Learn more here:" };
+  assert.equal(meta.rejectedEnhancement(real, ["enhance_cta", "standard_enhancements"]), "standard_enhancements");
+  assert.equal(meta.rejectedEnhancement({ message: "Ads creative post was created by an app that is in development mode." }, meta.ENHANCEMENTS_OFF), null);
+  assert.ok(!meta.ENHANCEMENTS_OFF.includes("standard_enhancements"));
 });
 
 // ---------- guards and wiring ----------
