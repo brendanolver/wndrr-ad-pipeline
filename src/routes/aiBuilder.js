@@ -6,6 +6,7 @@
 const express = require('express');
 const { pool } = require('../db');
 const ab = require('../lib/aiBuilder');
+const dropboxStore = require('../lib/dropboxStore');
 
 // Express 4 doesn't catch a failed promise in a route: without safe() one bad query would crash the whole app.
 const safe = ab.catchErrors;
@@ -21,7 +22,7 @@ const VIDEO_META_COLUMNS = `v.id, v.job_id, v.file_path, v.concept_name, v.conce
 async function activeMachine() {
   const r = await pool.query(
     `SELECT id, name, folders, activity, last_seen_at, created_at FROM ai_builder_machines
-     WHERE revoked_at IS NULL ORDER BY created_at DESC LIMIT 1`
+     WHERE revoked_at IS NULL AND kind = 'mac' ORDER BY created_at DESC LIMIT 1`
   );
   return r.rows[0] || null;
 }
@@ -29,7 +30,7 @@ async function activeMachine() {
 // Jobs (newest first) with their videos' details, never the media itself.
 async function jobsWithVideos(where, params, limit) {
   const jobs = (await pool.query(
-    `SELECT j.id, j.folder_name, j.status, j.brief, j.remake, j.progress, j.error, j.result, j.drop_id, j.product_code,
+    `SELECT j.id, j.folder_name, j.status, j.brief, j.remake, j.progress, j.error, j.result, j.drop_id, j.product_code, j.runner,
             j.created_at, j.started_at, j.finished_at, u.name AS requested_by
      FROM ai_builder_jobs j LEFT JOIN users u ON u.id = j.requested_by_user_id
      ${where} ORDER BY j.created_at DESC LIMIT ${Number(limit)}`, params
@@ -56,7 +57,7 @@ const machineSummary = (machine) => machine && {
 userRouter.get('/', safe(async (req, res) => {
   try {
     const machine = await activeMachine();
-    const jobs = await jobsWithVideos('', [], 40);
+    const jobs = await jobsWithVideos(`WHERE j.runner = 'mac'`, [], 40);
     res.json({
       machine: machineSummary(machine),
       folders: machine ? ab.folderStatuses(machine.folders, jobs) : [],
@@ -89,7 +90,7 @@ userRouter.get('/product', safe(async (req, res) => {
     id: c.id, rank: c.slot_rank, concept_name: c.concept_name, format: c.format, status: c.status,
     proven: c.source === 'proven', hooks: ab.hooksOf(c),
   }));
-  const jobs = await jobsWithVideos('WHERE j.drop_id = $1 AND j.product_code = $2', [dropId, productCode], 10);
+  const jobs = await jobsWithVideos(`WHERE j.drop_id = $1 AND j.product_code = $2 AND j.runner = 'mac'`, [dropId, productCode], 10);
   const folders = machine ? ab.foldersForProduct(machine.folders, productName) : [];
   res.json({
     machine: machineSummary(machine),
@@ -140,7 +141,7 @@ userRouter.post('/jobs', safe(async (req, res) => {
     if (!(machine.folders || []).some((f) => f && f.name === folderName)) {
       return res.status(400).json({ error: `The Mac can't see a folder called "${folderName}" in 1. FOOTAGE IN.` });
     }
-    const busy = await pool.query(`SELECT id FROM ai_builder_jobs WHERE folder_name = $1 AND status IN ('queued', 'working')`, [folderName]);
+    const busy = await pool.query(`SELECT id FROM ai_builder_jobs WHERE folder_name = $1 AND runner = 'mac' AND status IN ('queued', 'working')`, [folderName]);
     if (busy.rows.length) return res.status(409).json({ error: 'Ads for this folder are already being made.' });
     const ids = (Array.isArray(conceptIds) ? conceptIds : []).map(Number).filter(Number.isInteger).slice(0, ab.MAX_TEAM_CONCEPTS);
     const concepts = ids.length
@@ -226,7 +227,7 @@ userRouter.post('/machines', safe(async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query(`UPDATE ai_builder_machines SET revoked_at = now() WHERE revoked_at IS NULL`);
+    await client.query(`UPDATE ai_builder_machines SET revoked_at = now() WHERE revoked_at IS NULL AND kind = 'mac'`);
     await client.query(`INSERT INTO ai_builder_machines (name, token_hash, created_by_user_id) VALUES ($1, $2, $3)`, [name, ab.hashToken(token), req.user.id]);
     await client.query('COMMIT');
     res.status(201).json({ token });
@@ -241,7 +242,7 @@ userRouter.post('/machines', safe(async (req, res) => {
 
 userRouter.delete('/machines/current', safe(async (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Only an admin can disconnect the Mac.' });
-  await pool.query(`UPDATE ai_builder_machines SET revoked_at = now() WHERE revoked_at IS NULL`);
+  await pool.query(`UPDATE ai_builder_machines SET revoked_at = now() WHERE revoked_at IS NULL AND kind = 'mac'`);
   res.json({ ok: true });
 }));
 
@@ -251,7 +252,15 @@ machineRouter.use(safe(async (req, res, next) => {
   const m = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || '');
   if (!m) return res.status(401).json({ error: 'Missing token' });
   try {
-    const r = await pool.query(`SELECT id, name FROM ai_builder_machines WHERE token_hash = $1 AND revoked_at IS NULL`, [ab.hashToken(m[1].trim())]);
+    const hash = ab.hashToken(m[1].trim());
+    let r = await pool.query(`SELECT id, name, kind FROM ai_builder_machines WHERE token_hash = $1 AND revoked_at IS NULL`, [hash]);
+    // v2.0.7: the cloud video maker (its own Railway service) shares VIDEO_WORKER_TOKEN with this app.
+    if (!r.rows.length && ab.isCloudToken(m[1].trim(), process.env.VIDEO_WORKER_TOKEN)) {
+      r = await pool.query(
+        `INSERT INTO ai_builder_machines (name, kind, token_hash) VALUES ('Cloud video maker', 'cloud', $1)
+         ON CONFLICT (token_hash) DO UPDATE SET revoked_at = NULL, kind = 'cloud' RETURNING id, name, kind`, [hash]
+      );
+    }
     if (!r.rows.length) return res.status(401).json({ error: 'This Mac is not connected (or was disconnected). Connect it again from the AI Ads Builder page.' });
     req.machine = r.rows[0];
     next();
@@ -282,12 +291,16 @@ machineRouter.post('/heartbeat', safe(async (req, res) => {
     await pool.query(`UPDATE ai_builder_machines SET folders = $2, activity = $3, last_seen_at = now() WHERE id = $1`, [req.machine.id, JSON.stringify(folders), activity]);
     // A job this Mac had started but no longer reports as its current one was cut off (Mac restarted or crashed).
     const working = Number(body.working_job_id) || 0;
+    const cloud = req.machine.kind === 'cloud';
     await pool.query(
-      `UPDATE ai_builder_jobs SET status = 'failed', error = 'The Mac stopped while making these. Press Make ads to try again.',
-         finished_at = now(), updated_at = now()
-       WHERE machine_id = $1 AND status = 'working' AND id <> $2`, [req.machine.id, working]
+      `UPDATE ai_builder_jobs SET status = 'failed', error = $3, finished_at = now(), updated_at = now()
+       WHERE machine_id = $1 AND status = 'working' AND id <> $2`,
+      [req.machine.id, working, cloud ? 'The cloud video maker restarted while making these. Press Generate to try again.' : 'The Mac stopped while making these. Press Make ads to try again.']
     );
-    const next = working ? null : (await pool.query(`SELECT * FROM ai_builder_jobs WHERE status = 'queued' ORDER BY created_at ASC LIMIT 1`)).rows[0];
+    // The Mac only takes jobs from the AI Ads Builder page; the cloud video maker only takes Generate jobs.
+    const next = working ? null : (await pool.query(
+      `SELECT * FROM ai_builder_jobs WHERE status = 'queued' AND runner = $1 ORDER BY created_at ASC LIMIT 1`, [cloud ? 'cloud' : 'mac']
+    )).rows[0];
     res.json({ job: next || null });
   } catch (err) {
     console.error('ai-builder heartbeat failed', err);
@@ -342,6 +355,17 @@ machineRouter.post('/jobs/:id/videos', safe(async (req, res) => {
   }
 }));
 
+// v2.0.7: the cloud video maker reads footage and saves ads with a short-lived Dropbox token (never the refresh token).
+machineRouter.post('/dropbox', safe(async (req, res) => {
+  if (req.machine.kind !== 'cloud') return res.status(403).json({ error: 'Only the cloud video maker uses Dropbox through the app.' });
+  try {
+    res.json(await dropboxStore.tokenForWorker());
+  } catch (err) {
+    if (err.status === 409) return res.status(409).json({ error: err.message });
+    throw err;
+  }
+}));
+
 machineRouter.post('/jobs/:id/finish', safe(async (req, res) => {
   const job = await machineJob(req, res);
   if (!job) return;
@@ -354,4 +378,4 @@ machineRouter.post('/jobs/:id/finish', safe(async (req, res) => {
   res.json({ ok: true });
 }));
 
-module.exports = { userRouter, machineRouter };
+module.exports = { userRouter, machineRouter, jobsWithVideos };

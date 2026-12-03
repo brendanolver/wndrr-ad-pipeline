@@ -2,6 +2,17 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.0.7",
+      "date": "2026-12-03",
+      "title": "Make ads in the cloud from any laptop",
+      "changes": [
+        "Each video concept on an Upcoming Drops product has a ✨ Make ads button: the app finds the shoot's raw footage in Dropbox, you can add songs, and 5 ads are made in the cloud",
+        "No song uploaded? It uses the songs from example ads of that concept, then from older WNDRR ads",
+        "Ads are saved to Dropbox (AI ADS BUILDER › 2. ADS OUT › product › concept) and show on the product to watch and pick",
+        "An admin connects Dropbox once from the AI Ads section"
+      ]
+    },
+    {
       "version": "2.0.6",
       "date": "2026-12-03",
       "title": "Core: Best Sellers shows ads made and the last new ad",

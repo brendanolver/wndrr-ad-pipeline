@@ -109,3 +109,35 @@
   .aib-folder-action{text-align:left;}
 }
 .aib-missing{margin:0 0 var(--sp-2);}
+
+/* v2.0.7: Make ads on each Creative Production concept (the cloud ads maker) */
+.aibp-make{flex:0 0 auto;padding:2px 9px;border-radius:99px;border:1px solid var(--accent-border);background:var(--surface);color:var(--accent-text);font:inherit;font-size:11px;font-weight:700;white-space:nowrap;cursor:pointer;margin-left:4px;}
+.aibp-make:hover{background:var(--accent-soft);}
+.aibp-make.small{padding:2px 6px;}
+.aibp-chip.busy{background:var(--amber-light);color:var(--amber);}
+.aibp-chip-slot{display:inline-flex;align-items:center;gap:2px;}
+.aic-modal{width:560px;max-width:calc(100vw - 32px);}
+.aic-modal .modal-body{display:flex;flex-direction:column;gap:var(--sp-3);}
+.aic-product{font-size:var(--fs-sm);font-weight:700;letter-spacing:.04em;color:var(--text-muted);text-transform:uppercase;}
+.aic-step{display:flex;gap:var(--sp-3);align-items:flex-start;}
+.aic-num{flex:0 0 26px;height:26px;border-radius:50%;background:var(--accent-soft);color:var(--accent-text);font-weight:700;display:flex;align-items:center;justify-content:center;font-size:var(--fs-md);}
+.aic-step-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;}
+.aic-step-title{font-weight:700;font-size:var(--fs-md);}
+.aic-found{font-size:var(--fs-md);overflow-wrap:anywhere;}
+.aic-inline{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap;}
+.aic-inline .aib-link{margin-top:0;}
+.aic-select,.aic-input,.aic-notes{font:inherit;font-size:var(--fs-md);padding:6px 9px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);max-width:100%;box-sizing:border-box;}
+.aic-select{flex:1;min-width:0;}
+.aic-input{flex:1;min-width:180px;}
+.aic-notes{width:100%;resize:vertical;}
+.aic-song{display:flex;align-items:center;gap:6px;font-size:var(--fs-md);}
+.aic-x{margin:0 0 0 auto;color:var(--text-muted);}
+.aic-upload{align-self:flex-start;cursor:pointer;}
+.aic-err{color:var(--red);font-size:var(--fs-sm);}
+.aic-note{text-align:right;}
+.aic-status{display:flex;flex-direction:column;gap:var(--sp-2);}
+.aic-big{font-size:var(--fs-lg, 17px);font-weight:700;}
+.aic-from{margin:2px 0 var(--sp-2);overflow-wrap:anywhere;}
+.aic-again{margin-left:auto;}
+.aic-connect .aib-steps a{color:var(--accent-text);font-weight:600;}
+

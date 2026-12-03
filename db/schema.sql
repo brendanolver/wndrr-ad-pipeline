@@ -1433,6 +1433,30 @@ CREATE INDEX IF NOT EXISTS idx_ai_builder_jobs_folder ON ai_builder_jobs(folder_
 ALTER TABLE ai_builder_jobs ADD COLUMN IF NOT EXISTS drop_id INTEGER REFERENCES drops(id) ON DELETE SET NULL;
 ALTER TABLE ai_builder_jobs ADD COLUMN IF NOT EXISTS product_code VARCHAR(64);
 CREATE INDEX IF NOT EXISTS idx_ai_builder_jobs_product ON ai_builder_jobs(product_code);
+-- v2.0.7: the cloud ads maker. A Generate button on each Creative Production concept queues a job
+-- (runner 'cloud') for the cloud video maker, a separate Railway service that signs in with
+-- VIDEO_WORKER_TOKEN and is recorded here as a machine of kind 'cloud'. The Mac (kind 'mac') keeps taking
+-- only the AI Ads Builder page's jobs. Additive: existing rows default to 'mac'.
+ALTER TABLE ai_builder_machines ADD COLUMN IF NOT EXISTS kind VARCHAR(10) NOT NULL DEFAULT 'mac';
+ALTER TABLE ai_builder_jobs ADD COLUMN IF NOT EXISTS runner VARCHAR(10) NOT NULL DEFAULT 'mac';
+CREATE INDEX IF NOT EXISTS idx_ai_builder_jobs_runner ON ai_builder_jobs(runner, status);
+
+-- v2.0.7: the team's one Dropbox connection (an admin connects it once, PKCE, no app secret). Only a
+-- sealed refresh token is kept (AES-GCM, key from SESSION_SECRET); access tokens live in memory.
+-- base_path = the WNDRR folder (the one with AI ADS BUILDER inside); root_namespace_id = the team space.
+CREATE TABLE IF NOT EXISTS dropbox_connection (
+  id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  app_key VARCHAR(64),
+  refresh_token_enc TEXT,
+  account_name TEXT,
+  root_namespace_id VARCHAR(40),
+  base_path TEXT,
+  pending_verifier_enc TEXT,
+  pending_at TIMESTAMPTZ,
+  connected_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  connected_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 
 -- One finished video. The full-size file stays in Dropbox ("2. ADS OUT",
 -- file_path is relative to the product's folder there); only a small preview

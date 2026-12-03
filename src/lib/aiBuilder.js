@@ -161,8 +161,15 @@ function catchErrors(handler) {
     });
 }
 
+// v2.0.7: is this the cloud video maker's token? It must match VIDEO_WORKER_TOKEN, and that must be long
+// enough to be a real secret (an unset or short setting never lets anything in). Compared as hashes.
+function isCloudToken(token, expected) {
+  if (typeof expected !== 'string' || expected.trim().length < 24 || typeof token !== 'string') return false;
+  return crypto.timingSafeEqual(Buffer.from(hashToken(token)), Buffer.from(hashToken(expected.trim())));
+}
+
 module.exports = {
   ONLINE_WINDOW_MS, MAX_PREVIEW_BYTES, MAX_THUMB_BYTES, MAX_TEAM_CONCEPTS,
   newToken, hashToken, connectionCode, isOnline, validFolderName, matchScore, hooksOf,
-  buildBrief, parseRange, folderStatuses, decodeMedia, positiveId, catchErrors, foldersForProduct, suggestedFolder,
+  buildBrief, parseRange, folderStatuses, decodeMedia, positiveId, catchErrors, foldersForProduct, suggestedFolder, isCloudToken,
 };

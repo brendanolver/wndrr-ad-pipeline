@@ -1,0 +1,185 @@
+// The cloud ads maker (v2.0.7): pure helpers, unit tested without Dropbox or a database.
+// A Creative Production concept (e.g. "Rug Drop") + its drop product -> the raw footage folder in Dropbox,
+// where uploaded songs go, and where the finished ads are saved. See docs/ai-ads-builder.md.
+const dbx = require('./dropbox');
+
+// Inside the WNDRR folder in Dropbox.
+const FOLDERS = {
+  rawFootage: process.env.DROPBOX_RAW_FOOTAGE || 'MARK WORKING FOLDER/RAW FOOTAGE',
+  builder: 'AI ADS BUILDER',
+  examples: 'AI ADS BUILDER/EXAMPLES',
+  music: 'AI ADS BUILDER/3. MUSIC',
+  out: 'AI ADS BUILDER/2. ADS OUT',
+};
+const WEEKS_TO_SEARCH = 16;
+const MAX_SONGS = 5;
+const MAX_MUSIC_BYTES = 60 * 1024 * 1024;
+const MUSIC_EXTENSIONS = ['.mp3', '.m4a', '.wav', '.aac', '.ogg', '.flac', '.mp4', '.mov'];
+
+// "2026 WK48" -> { key: 202648, label: '2026 WK48' }
+function weekOf(name) {
+  const m = /^(\d{4})\s*wk\s*(\d{1,2})\b/i.exec(String(name || '').trim());
+  if (!m) return null;
+  return { key: Number(m[1]) * 100 + Number(m[2]), label: `${m[1]} WK${m[2].padStart(2, '0')}` };
+}
+
+// ---------- Concept words ("rug drop", "ITW", "mirror styled", "flat lay") ----------
+const CONCEPT_SYNONYMS = [
+  [/\bflat\s*lays?\b|\bflatlays?\b|\bfl\b/g, ' flatlay '],
+  [/\bitw\b|\bin\s+the\s+wild\b/g, ' wild '],
+  [/\bstyl(?:ed|ing|e)\b/g, ' styled '],
+  [/\bfit\s*checks?\b/g, ' fitcheck '],
+];
+const CONCEPT_STOP = new Set(['the', 'a', 'an', 'in', 'of', 'and', 'x', 'video', 'videos', 'raw', 'footage', 'concept', 'ad', 'ads']);
+
+function conceptWords(text) {
+  let s = ` ${String(text || '').toLowerCase()} `;
+  CONCEPT_SYNONYMS.forEach(([re, to]) => { s = s.replace(re, to); });
+  return new Set(s.split(/[^a-z0-9]+/).filter((w) => w.length > 1 && !CONCEPT_STOP.has(w)));
+}
+
+// 0 (nothing in common) to 1 (every word of the shorter one is in the other).
+function conceptScore(folderConcept, conceptName) {
+  const a = conceptWords(folderConcept);
+  const b = conceptWords(conceptName);
+  if (!a.size || !b.size) return 0;
+  let shared = 0;
+  a.forEach((w) => { if (b.has(w)) shared += 1; });
+  return shared / Math.min(a.size, b.size);
+}
+
+// The Video Engine format whose pacing and songs a concept copies.
+function formatHint(conceptName) {
+  const s = String(conceptName || '').toLowerCase();
+  if (/\brug\b/.test(s)) return 'rug drop';
+  if (/flat\s*lay|flatlay|\bdrop\b/.test(s)) return 'flat lay';
+  if (/\bwild\b|\bitw\b/.test(s)) return 'itw';
+  if (/styl/.test(s)) return 'styled';
+  if (/model|fit\s*check|try\s*on/.test(s)) return 'model';
+  return null;
+}
+
+// ---------- Product words, forgiving of typos ("racng club", "boxfit") ----------
+const PRODUCT_STOP = new Set(['tee', 'tees', 'the', 'and', 'a', 'of', 'shirt', 'top', 'video', 'videos', 'raw', 'footage', 'wht', 'blk']);
+const productWords = (text) => [...new Set(String(text || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1 && !PRODUCT_STOP.has(w)))];
+
+function editDistance(a, b) {
+  const row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i += 1) {
+    let prev = row[0];
+    row[0] = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const keep = row[j];
+      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = keep;
+    }
+  }
+  return row[b.length];
+}
+const similar = (a, b) => a === b || (Math.min(a.length, b.length) >= 5 && editDistance(a, b) <= 1);
+
+// How well a folder's product words match the drop product's name.
+//   score: the shorter side's share of matched words (>= 0.75 counts as a match)
+//   cover: the longer side's share (an exact name beats a shorter, more generic one)
+//   lead:  matches on the product's FIRST words count most ("STREAM PANEL" over "BOX FIT")
+//   first: the product's own first word matched (so "THEME PANEL BOX FIT" never passes for "STREAM PANEL BOX FIT")
+function productMatch(folderText, productName) {
+  const F = productWords(folderText);
+  const P = productWords(productName);
+  if (!F.length || !P.length) return { score: 0, cover: 0, lead: 0, first: false };
+  const hitP = new Set();
+  let hitF = 0;
+  F.forEach((f, j) => {
+    const one = P.findIndex((p, i) => !hitP.has(i) && similar(f, p));
+    if (one >= 0) { hitP.add(one); hitF += 1; return; }
+    // "boxfit" = "box" + "fit"
+    const pair = P.findIndex((p, i) => i + 1 < P.length && !hitP.has(i) && !hitP.has(i + 1) && similar(f, p + P[i + 1]));
+    if (pair >= 0) { hitP.add(pair); hitP.add(pair + 1); hitF += 1; return; }
+    // the folder split a word the product name keeps together
+    if (j + 1 < F.length) {
+      const joined = P.findIndex((p, i) => !hitP.has(i) && similar(f + F[j + 1], p));
+      if (joined >= 0) { hitP.add(joined); hitF += 1; }
+    }
+  });
+  const shareF = hitF / F.length;
+  const shareP = hitP.size / P.length;
+  const lead = [...hitP].reduce((sum, i) => sum + 1 / (i + 1), 0);
+  return { score: Math.max(shareF, shareP), cover: Math.min(shareF, shareP), lead, first: hitP.has(0) };
+}
+
+// "rug drop - chop chop box fit tee" -> both ways round; the caller keeps whichever reads best.
+function splitFolderName(name) {
+  const m = /\s+[-–—]\s*|\s*[-–—]\s+/.exec(String(name || ''));
+  if (!m) return [{ concept: name, product: name }];
+  const left = name.slice(0, m.index).trim();
+  const right = name.slice(m.index + m[0].length).trim();
+  return [{ concept: left, product: right }, { concept: right, product: left }];
+}
+
+// Raw footage folders for one concept of one product, best first, and the one to suggest.
+// candidates: [{ path, name, parent?, week: { key, label }, label }]
+function rankFootage(candidates, productName, conceptName) {
+  const ranked = (candidates || []).map((c) => {
+    // A shoot inside a product's own folder ("HALO TRACKSHORTS › ITW - CAMO") can name the product there.
+    const readings = splitFolderName(c.name).flatMap((s) => [s, ...(c.parent ? [{ concept: s.concept, product: `${c.parent} ${s.product}` }] : [])]);
+    const best = readings
+      .map((s) => ({ product: productMatch(s.product, productName), concept: conceptScore(s.concept, conceptName) }))
+      .sort((x, y) => (y.product.first - x.product.first) || (y.product.score - x.product.score) || (y.concept - x.concept))[0];
+    return {
+      path: c.path,
+      name: c.name,
+      label: c.label || c.name,
+      week: c.week ? c.week.label : null,
+      weekKey: c.week ? c.week.key : 0,
+      product_match: best.product.score >= 0.75 && best.product.first,
+      concept_match: best.concept >= 1 ? 'yes' : best.concept > 0 ? 'partly' : 'no',
+      conceptScore: best.concept,
+      cover: best.product.cover,
+      lead: best.product.lead,
+    };
+  }).sort((x, y) => (y.product_match - x.product_match)
+    || (y.conceptScore - x.conceptScore)
+    || (y.cover - x.cover)
+    || (y.weekKey - x.weekKey)
+    || (y.lead - x.lead)
+    || x.name.localeCompare(y.name));
+  const pick = ranked.find((f) => f.product_match && f.conceptScore > 0);
+  return {
+    folders: ranked.map(({ weekKey, conceptScore: _c, cover, lead, ...f }) => f),
+    suggested: pick ? pick.path : null,
+  };
+}
+
+// ---------- Where things go in Dropbox ----------
+const upperName = (text) => dbx.safeName(text).toUpperCase() || 'UNNAMED';
+
+function paths(base) {
+  return {
+    rawFootage: dbx.joinPath(base, FOLDERS.rawFootage),
+    examples: dbx.joinPath(base, FOLDERS.examples),
+    music: dbx.joinPath(base, FOLDERS.music),
+    out: dbx.joinPath(base, FOLDERS.out),
+  };
+}
+
+// "2. ADS OUT/STREAM PANEL BOX FIT TEE/RUG DROP" (each run gets its own folder inside).
+function outputRoot(base, productName, conceptName) {
+  return dbx.joinPath(paths(base).out, upperName(productName), upperName(conceptName));
+}
+
+function validMusicName(name) {
+  const clean = dbx.safeName(name, 100);
+  const dot = clean.lastIndexOf('.');
+  return Boolean(clean) && dot > 0 && MUSIC_EXTENSIONS.includes(clean.slice(dot).toLowerCase());
+}
+
+// "3. MUSIC/2026-12-03 my song.mp3"
+function musicPath(base, fileName, now = new Date()) {
+  return dbx.joinPath(paths(base).music, `${now.toISOString().slice(0, 10)} ${dbx.safeName(fileName, 100)}`);
+}
+
+module.exports = {
+  FOLDERS, WEEKS_TO_SEARCH, MAX_SONGS, MAX_MUSIC_BYTES, MUSIC_EXTENSIONS,
+  weekOf, conceptWords, conceptScore, formatHint, productMatch, splitFolderName, rankFootage,
+  paths, outputRoot, validMusicName, musicPath,
+};

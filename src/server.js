@@ -155,6 +155,8 @@ app.use('/api/reference-library', requireAuth, requireModuleAccess('reference-li
 app.use('/api/users', requireAuth, userRoutes);
 app.use('/api/editing', requireAuth, requireModuleAccess('editing'), editingRoutes);
 app.use('/api/ai-builder', requireAuth, requireModuleAccess('editing'), aiBuilderRoutes.userRouter);
+// v2.0.7: Generate on each Creative Production concept (the cloud video maker + Dropbox).
+app.use('/api/ai-cloud', requireAuth, requireModuleAccess('editing'), require('./routes/aiCloud').router);
 app.use('/api/final-approval', requireAuth, requireModuleAccess('final-approval'), finalApprovalRoutes);
 // Ad Setup/Approved (see Part C brief) stay inside Final Approval's own
 // existing module key for this first version -- no new permission key,

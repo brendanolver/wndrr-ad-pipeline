@@ -1,6 +1,57 @@
-# AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5)
+# AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7)
 
 **Production → AI Ads Builder.** Turns raw footage in Dropbox into finished ad videos the team can watch and pick from.
+
+## Make ads in the cloud (v2.0.7)
+
+Any laptop can make ads now: nothing has to be open on a Mac. Every **video** concept in a product's Creative Production list (Upcoming Drops → a product) has a **✨ Make ads** button.
+
+1. **Footage, found for you.** The app looks through the newest 16 week folders of `MARK WORKING FOLDER/RAW FOOTAGE` (`<year> WK<n>/<shoot>/…`) and picks the shoot whose folder name matches the product and the concept ("rug drop - stream panel box fit tee" for Rug Drop on STREAM PANEL BOX FIT TEE). The product's first word has to match, so a different "panel" tee never wins. A list shows every other shoot, best first, and **Look again** re-reads Dropbox. With no clear match nothing is chosen and the person picks.
+2. **Music, optional.** Upload up to 5 songs (MP3/M4A/WAV/AAC, 60 MB each). They're saved to `AI ADS BUILDER/3. MUSIC` and one goes on each ad. With no upload, it uses the songs from the example ads of that concept, then songs from WNDRR's older ads.
+3. **Hooks.** The concept's hooks are used word for word; the AI writes the rest (5 in all). Notes go to the AI as written.
+4. **Generate 5 ads.** The cloud video maker downloads the shoot, looks at the clips and at up to 3 example ads from `AI ADS BUILDER/EXAMPLES/<CONCEPT>` (for example `EXAMPLES/RUG DROP`), plans the edit, and renders 5 videos. They're saved to `AI ADS BUILDER/2. ADS OUT/<PRODUCT>/<CONCEPT>/Run <n> - <date>` with an `AI NOTES.txt`, and show in the product's AI Ads section to watch and **Pick**. It takes about 10 minutes.
+
+The row's button turns into "⏳ Making ads…", then "AI · 5 ads · 2 picked". If the AI decides the footage can't make that concept (for example no landing shot for a drop), the job fails with the reason instead of making poor ads.
+
+**Example folders.** One folder per concept type in `AI ADS BUILDER/EXAMPLES`, named like the concept (`RUG DROP`, `IN THE WILD`, `FLAT LAY`, `STYLED`, `FIT CHECK`). Put 2–3 of the best past ads of that type in each; the newest are used first, and their songs become the fallback music. A concept without a folder still works; it just has no examples to copy.
+
+### Who does what (cloud)
+
+* **The app** finds the footage, takes the music upload, queues the job (`runner = 'cloud'`), keeps the Dropbox connection, and shows the results. It still never renders video.
+* **The cloud video maker** (`wndrr-video-worker`, a separate Railway service from its own private repo) does the work. It checks in every 20 seconds at `/api/ai-builder/machine/*` like the Mac does, and asks the app for a short-lived Dropbox token per job (`POST /machine/dropbox`, cloud only). It never talks to Meta.
+* **The Mac** still runs AI Ads Builder page jobs (`runner = 'mac'`). Each only takes its own kind of job.
+
+### Connecting Dropbox (admin, once)
+
+The AI Ads section shows the steps until Dropbox is connected:
+
+1. At dropbox.com/developers/apps, create an app: **Scoped access**, **Full Dropbox**. On its Permissions tab tick `files.metadata.read`, `files.content.read` and `files.content.write`, and press Submit.
+2. Paste the app's **App key** into the AI Ads section and press **Connect Dropbox**. Approve in the Dropbox tab that opens, copy the code it shows, paste it back and press **Finish**.
+
+No app secret is needed (PKCE). Only the refresh token is kept, encrypted with a key made from `SESSION_SECRET` (`dropbox_connection`, one row). Team spaces work (the app sends the team root). The app finds the WNDRR folder by looking for `AI ADS BUILDER`; if it picks the wrong one, an admin can type the right path. **Disconnect** removes it.
+
+### Settings
+
+| Where | Variable | What |
+| --- | --- | --- |
+| App | `VIDEO_WORKER_TOKEN` | Shared secret with the cloud video maker, at least 24 characters. Without it the cloud video maker can't sign in. |
+| App | `DROPBOX_WNDRR_PATH` | Optional. The WNDRR folder's Dropbox path, if the automatic search gets it wrong. |
+| App | `DROPBOX_RAW_FOOTAGE` | Optional. The raw footage folder inside WNDRR (default `MARK WORKING FOLDER/RAW FOOTAGE`). |
+| Video maker | `PIPELINE_URL`, `VIDEO_WORKER_TOKEN`, `ANTHROPIC_API_KEY` | See the worker repo's README. |
+
+`DROPBOX_LOCAL_ROOT` + `DROPBOX_LOCAL_BASE` make the app read and write a local folder instead of Dropbox (testing only).
+
+### Cloud API
+
+Signed-in users with the **Editing** module (`/api/ai-cloud`):
+
+* `GET /product?drop_id=&product_code=` the Dropbox and video maker status, the product's Creative Production concepts, and its cloud jobs with videos
+* `GET /footage?product_name=&concept_name=&refresh=` shoot folders best match first (top 60, video count each) and the suggested one; cached 10 minutes
+* `POST /music?file_name=` (raw file body, 60 MB) saves a song to `3. MUSIC` and returns its path
+* `POST /jobs` `{ drop_id, product_code, product_name, asset_id, footage_path, music_paths, notes }`; the concept must be in that product's drop plan, the footage must be inside the WNDRR folder, songs must be inside `3. MUSIC`, and one job per concept at a time
+* Admins only: `POST /dropbox/start` `{ app_key }` → `{ url }`, `POST /dropbox/finish` `{ code }`, `POST /dropbox/base` `{ base_path }`, `DELETE /dropbox`
+
+The v2.0.5 folder-based AI Ads section on product pages is replaced by this; the AI Ads Builder page (below) is unchanged.
 
 ## Who does what
 
@@ -45,6 +96,8 @@ All additive (`db/schema.sql`, after Final Edits):
 | `ai_builder_videos` | One finished video: concept, source (team concept / AI / new idea), hook, song, length, the Dropbox path of the full-size file, a ~1 MB preview and a thumbnail (`bytea`), and whether it was picked. A team concept's video keeps its `creative_asset_id`. |
 
 Previews are about 1 MB each, so 15 videos is about 15 MB of database space per run.
+
+v2.0.7 added `ai_builder_machines.kind` (`mac` / `cloud`; the cloud video maker's row is made the first time it signs in with `VIDEO_WORKER_TOKEN`), `ai_builder_jobs.runner` (`mac` / `cloud`, which one may take the job), and `dropbox_connection` (one row: app key, encrypted refresh token, account name, team root, WNDRR folder path, who connected it). A cloud job's brief carries `cloud: { product_name, concept_name, format_hint, footage_path, music_paths, examples_root, output_root, videos }`.
 
 ## API
 

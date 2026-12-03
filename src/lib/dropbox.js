@@ -1,0 +1,278 @@
+// Dropbox for the cloud ads maker (v2.0.7).
+// An admin connects the team's Dropbox once (PKCE, so no app secret is needed). The app then finds raw
+// footage, saves uploaded songs, and hands the cloud video maker short-lived access tokens. Only the
+// refresh token is stored, sealed with a key derived from SESSION_SECRET. See docs/ai-ads-builder.md.
+//
+// DROPBOX_LOCAL_ROOT (local testing only): read and write a folder on this computer instead of Dropbox.
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+
+const API = 'https://api.dropboxapi.com';
+const CONTENT = 'https://content.dropboxapi.com';
+const TIMEOUT_MS = 60 * 1000;
+
+const base64url = (buf) => Buffer.from(buf).toString('base64url');
+
+// PKCE: a random verifier kept on our side, and its SHA-256 sent to Dropbox.
+function pkcePair() {
+  const verifier = base64url(crypto.randomBytes(48));
+  const challenge = base64url(crypto.createHash('sha256').update(verifier).digest());
+  return { verifier, challenge };
+}
+
+function authorizeUrl(appKey, challenge) {
+  const q = new URLSearchParams({
+    client_id: appKey,
+    response_type: 'code',
+    code_challenge: challenge,
+    code_challenge_method: 'S256',
+    token_access_type: 'offline',
+  });
+  return `https://www.dropbox.com/oauth2/authorize?${q}`;
+}
+
+// A Dropbox app key: letters and numbers only (it's public, unlike a secret).
+function validAppKey(key) {
+  return typeof key === 'string' && /^[a-z0-9]{8,40}$/i.test(key.trim());
+}
+
+// Dropbox-API-Arg travels in an HTTP header, so anything outside plain ASCII must be \u-escaped.
+function headerJson(value) {
+  return JSON.stringify(value).replace(/[\u007f-￿]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+}
+
+// One folder or file name: no slashes, no control characters, no leading dots, not too long.
+function safeName(name, max = 120) {
+  return String(name == null ? '' : name)
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f\u007f/\\:*?"<>|]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^\.+/, '')
+    .slice(0, max)
+    .trim();
+}
+
+// "/A/B" + "C D" + "E" -> "/A/B/C D/E"
+function joinPath(...parts) {
+  const joined = parts.map((p) => String(p || '').replace(/^\/+|\/+$/g, '')).filter(Boolean).join('/');
+  return `/${joined}`;
+}
+
+// True when `child` is `parent` or inside it (Dropbox paths ignore case). Rejects "..".
+function isInside(child, parent) {
+  if (typeof child !== 'string' || typeof parent !== 'string' || !child.startsWith('/')) return false;
+  if (child.split('/').some((seg) => seg === '..' || seg === '.')) return false;
+  const c = child.toLowerCase().replace(/\/+$/, '');
+  const p = parent.toLowerCase().replace(/\/+$/, '');
+  return c === p || c.startsWith(`${p}/`);
+}
+
+// ---------- Secrets at rest ----------
+function sealKey() {
+  const secret = process.env.SESSION_SECRET;
+  if (!secret) throw new Error('SESSION_SECRET is not set.');
+  return crypto.createHash('sha256').update(`dropbox:${secret}`).digest();
+}
+
+function seal(text) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', sealKey(), iv);
+  const data = Buffer.concat([cipher.update(String(text), 'utf8'), cipher.final()]);
+  return `v1.${base64url(iv)}.${base64url(cipher.getAuthTag())}.${base64url(data)}`;
+}
+
+// Back to the text, or null if it can't be opened (e.g. SESSION_SECRET changed: connect again).
+function unseal(sealed) {
+  try {
+    const [v, iv, tag, data] = String(sealed || '').split('.');
+    if (v !== 'v1') return null;
+    const decipher = crypto.createDecipheriv('aes-256-gcm', sealKey(), Buffer.from(iv, 'base64url'));
+    decipher.setAuthTag(Buffer.from(tag, 'base64url'));
+    return Buffer.concat([decipher.update(Buffer.from(data, 'base64url')), decipher.final()]).toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
+// ---------- Talking to Dropbox ----------
+class DropboxError extends Error {
+  constructor(message, status, summary) {
+    super(message);
+    this.status = status;
+    this.summary = summary || '';
+  }
+}
+
+async function readError(res) {
+  const text = await res.text().catch(() => '');
+  let summary = text;
+  try { summary = JSON.parse(text).error_summary || text; } catch { /* plain text */ }
+  return new DropboxError(`Dropbox said: ${String(summary).slice(0, 200) || res.status}`, res.status, summary);
+}
+
+// Code (from the Dropbox approval page) -> tokens.
+async function exchangeCode(appKey, code, verifier) {
+  const res = await fetch(`${API}/oauth2/token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ code: String(code).trim(), grant_type: 'authorization_code', client_id: appKey, code_verifier: verifier }),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (!res.ok) throw await readError(res);
+  return res.json(); // { access_token, expires_in, refresh_token, account_id, ... }
+}
+
+async function refreshAccess(appKey, refreshToken) {
+  const res = await fetch(`${API}/oauth2/token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refreshToken, client_id: appKey }),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (!res.ok) throw await readError(res);
+  return res.json(); // { access_token, expires_in }
+}
+
+// Team accounts keep shared folders in the team space: aim every call at its root.
+function pathRootHeader(rootNamespaceId) {
+  return rootNamespaceId ? { 'Dropbox-API-Path-Root': headerJson({ '.tag': 'root', root: String(rootNamespaceId) }) } : {};
+}
+
+class DropboxClient {
+  constructor({ accessToken, rootNamespaceId = null }) {
+    this.accessToken = accessToken;
+    this.rootNamespaceId = rootNamespaceId;
+  }
+
+  headers(extra = {}) {
+    return { Authorization: `Bearer ${this.accessToken}`, ...pathRootHeader(this.rootNamespaceId), ...extra };
+  }
+
+  async rpc(endpoint, args) {
+    const res = await fetch(`${API}/2/${endpoint}`, {
+      method: 'POST',
+      headers: this.headers(args === undefined ? {} : { 'Content-Type': 'application/json' }),
+      body: args === undefined ? undefined : JSON.stringify(args),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) throw await readError(res);
+    return res.json();
+  }
+
+  async listFolder(folder, { recursive = false } = {}) {
+    let page = await this.rpc('files/list_folder', { path: folder, recursive, include_non_downloadable_files: false, limit: 2000 });
+    const entries = [...page.entries];
+    while (page.has_more) {
+      page = await this.rpc('files/list_folder/continue', { cursor: page.cursor });
+      entries.push(...page.entries);
+    }
+    return entries;
+  }
+
+  async getMetadata(p) {
+    try {
+      return await this.rpc('files/get_metadata', { path: p });
+    } catch (err) {
+      if (err.status === 409 && /not_found/.test(err.summary)) return null;
+      throw err;
+    }
+  }
+
+  async search(query) {
+    const r = await this.rpc('files/search_v2', { query, options: { filename_only: true, max_results: 50, file_status: 'active' } });
+    return (r.matches || []).map((m) => m.metadata && m.metadata.metadata).filter(Boolean);
+  }
+
+  // Up to 150 MB in one go (songs and finished ads are far smaller). Never overwrites: a clash gets " (1)".
+  async upload(p, buffer) {
+    const res = await fetch(`${CONTENT}/2/files/upload`, {
+      method: 'POST',
+      headers: this.headers({
+        'Content-Type': 'application/octet-stream',
+        'Dropbox-API-Arg': headerJson({ path: p, mode: 'add', autorename: true, mute: true }),
+      }),
+      body: buffer,
+      signal: AbortSignal.timeout(5 * TIMEOUT_MS),
+    });
+    if (!res.ok) throw await readError(res);
+    return res.json();
+  }
+}
+
+// The same calls against a folder on this computer (DROPBOX_LOCAL_ROOT), for testing without Dropbox.
+// Follows links, so a test folder can point at real footage without copying it.
+class LocalDropbox {
+  constructor(root) {
+    this.root = root;
+  }
+
+  local(p) {
+    const full = path.resolve(this.root, `.${p}`);
+    if (!full.startsWith(path.resolve(this.root))) throw new DropboxError('Outside the test folder', 400);
+    return full;
+  }
+
+  entry(full, p) {
+    const st = fs.statSync(full);
+    return { '.tag': st.isDirectory() ? 'folder' : 'file', name: path.basename(full), path_display: p, path_lower: p.toLowerCase(), size: st.isDirectory() ? undefined : st.size };
+  }
+
+  async listFolder(folder, { recursive = false } = {}) {
+    const out = [];
+    const walk = (p) => {
+      const full = this.local(p);
+      if (!fs.existsSync(full)) throw new DropboxError('Dropbox said: path/not_found/', 409, 'path/not_found/');
+      for (const name of fs.readdirSync(full)) {
+        if (name.startsWith('.')) continue;
+        const child = joinPath(p, name);
+        let e;
+        try { e = this.entry(path.join(full, name), child); } catch { continue; }
+        out.push(e);
+        if (recursive && e['.tag'] === 'folder') walk(child);
+      }
+    };
+    walk(folder);
+    return out;
+  }
+
+  async getMetadata(p) {
+    const full = this.local(p);
+    return fs.existsSync(full) ? this.entry(full, p) : null;
+  }
+
+  async search(query) {
+    const hits = [];
+    const want = query.toLowerCase();
+    const walk = (p, depth) => {
+      if (depth > 4) return;
+      let names = [];
+      try { names = fs.readdirSync(this.local(p)); } catch { return; }
+      for (const name of names) {
+        if (name.startsWith('.')) continue;
+        const child = joinPath(p, name);
+        let e;
+        try { e = this.entry(this.local(child), child); } catch { continue; }
+        if (name.toLowerCase() === want) hits.push(e);
+        if (e['.tag'] === 'folder') walk(child, depth + 1);
+      }
+    };
+    walk('/', 0);
+    return hits;
+  }
+
+  async upload(p, buffer) {
+    let full = this.local(p);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    const { dir, name, ext } = path.parse(full);
+    for (let n = 1; fs.existsSync(full); n += 1) full = path.join(dir, `${name} (${n})${ext}`);
+    fs.writeFileSync(full, buffer);
+    return this.entry(full, joinPath(path.posix.dirname(p), path.basename(full)));
+  }
+}
+
+module.exports = {
+  pkcePair, authorizeUrl, validAppKey, headerJson, safeName, joinPath, isInside, seal, unseal,
+  exchangeCode, refreshAccess, pathRootHeader, DropboxClient, LocalDropbox, DropboxError,
+};
