@@ -858,7 +858,7 @@ document.getElementById('aib-player-close').addEventListener('click', aibClosePl
 document.getElementById('aib-player').addEventListener('click', (e) => { if (e.target.id === 'aib-player') aibClosePlayer(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.getElementById('aib-player').hidden) aibClosePlayer(); });
 
-// ---------- v2.0.8: Send picked ads to Meta (PAUSED drafts in the Creative Library) ----------
+// ---------- v2.0.9: Send picked ads to Meta (PAUSED drafts in the Creative Library) ----------
 // The bar in AI Ads opens a preview of every picked ad: its name in the team's Meta template (creator "AI"), text, headline
 // and link, all editable, and the Creative Library ad set to put them in (the drop's own one suggested). Confirm queues
 // them; the app uploads each video and makes the ad, always paused. Nothing here can switch an ad on.

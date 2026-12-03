@@ -2,7 +2,7 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
-      "version": "2.0.8",
+      "version": "2.0.9",
       "date": "2026-12-03",
       "title": "AI Ads: send picked ads to Meta as paused drafts",
       "changes": [
@@ -11,6 +11,15 @@
         "Ad text comes from the product's approved Ad Setup copy, headline is the product name, link is the product page, all editable before sending",
         "Every Advantage+ creative enhancement is switched off, and each tile shows where its ad is up to, with a link to it in Ads Manager",
         "Uses its own Meta key (META_WRITE_TOKEN). Everything is made paused: the app can't switch ads on, change budgets or delete"
+      ]
+    },
+    {
+      "version": "2.0.8",
+      "date": "2026-12-03",
+      "title": "Dropbox folders use the drop's name",
+      "changes": [
+        "AI Ads: a drop with no name of its own gets folders named the way the page shows it (for example DECEMBER DROP 2), not UNNAMED",
+        "AI Ads: the drop's folder name is kept, so renaming the drop later never moves the footage"
       ]
     },
     {

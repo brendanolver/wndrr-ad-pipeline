@@ -146,6 +146,23 @@ test('each drop gets Drop › Style › Concept folders in FOOTAGE IN and ADS OU
   assert.ok(cloud.SONG_FILE.test('team pick.m4a') && cloud.SONG_FILE.test('x.MP3') && !cloud.SONG_FILE.test('clip.mov'));
 });
 
+test('an unnamed drop gets the name the page shows ("December Drop 2"), fixed the first time its folders are made', () => {
+  const { computeDropDisplayNames } = require('../src/routes/drops');
+  const names = computeDropDisplayNames([
+    { id: 7, name: null, launch_date: '2026-12-05' },
+    { id: 9, name: null, launch_date: '2026-12-19' },
+    { id: 8, name: 'Holiday Capsule', launch_date: '2026-12-10' },
+  ]);
+  assert.equal(names.get(9), 'December Drop 2');
+  assert.equal(names.has(8), false, 'a named drop keeps its own name');
+  const route = fs.readFileSync(path.join(__dirname, '../src/routes/aiCloud.js'), 'utf8');
+  const fn = route.slice(route.indexOf('async function dropName('), route.indexOf('async function productNames('));
+  assert.match(fn, /if \(r\.dropbox_folder\) return r\.dropbox_folder;/, 'once set, the folder name never changes');
+  assert.match(fn, /computeDropDisplayNames\(/, 'an unnamed drop uses the shown name, never "UNNAMED"');
+  assert.match(fn, /dropbox_folder IS NULL/, 'first use wins');
+  assert.match(fs.readFileSync(path.join(__dirname, '../db/schema.sql'), 'utf8'), /ALTER TABLE drops ADD COLUMN IF NOT EXISTS dropbox_folder VARCHAR\(255\);/);
+});
+
 test('the local test Dropbox makes folders, and only counts the new ones', async () => {
   const root = fs.mkdtempSync(path.join(require('os').tmpdir(), 'aic-'));
   const box = new dbx.LocalDropbox(root);

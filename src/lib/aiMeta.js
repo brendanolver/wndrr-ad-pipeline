@@ -1,4 +1,4 @@
-// AI Ads → Meta (v2.0.8): the pure parts (no database, no Meta). Used by routes/aiMeta.js.
+// AI Ads → Meta (v2.0.9): the pure parts (no database, no Meta). Used by routes/aiMeta.js.
 // Ad sets in the Creative Library are one per batch and drop, named like "2027-A January #348 Drop 2 Creatives":
 // year, a letter for the month (A = January … L = December), the month, the batch number, the drop, "Creatives".
 // Every ad name in that ad set starts with the same batch number (#348_…), built by lib/adSetupNaming.js's buildMetaAdName.

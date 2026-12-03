@@ -1,4 +1,4 @@
-// AI Ads → Meta (v2.0.8): /api/ai-meta, behind the Editing module.
+// AI Ads → Meta (v2.0.9): /api/ai-meta, behind the Editing module.
 // Picked AI-made videos on an Upcoming Drops product become PAUSED draft ads in the Creative Library campaign:
 //   POST /preview  what would be made: each ad's name (the team's Meta template, creator "AI"), text, headline and link,
 //                  the Creative Library's ad sets with the drop's own one suggested, and the Page / Instagram account used

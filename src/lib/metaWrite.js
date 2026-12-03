@@ -1,4 +1,4 @@
-// Meta WRITES for AI Ads (v2.0.8): turns picked AI-made videos into PAUSED draft ads in the Creative Library campaign.
+// Meta WRITES for AI Ads (v2.0.9): turns picked AI-made videos into PAUSED draft ads in the Creative Library campaign.
 //
 // Kept apart from lib/metaAds.js on purpose: that client is read-only (test/noWritesGuard.test.js) and uses META_ACCESS_TOKEN,
 // which only has ads_read. This one uses its own token, META_WRITE_TOKEN (a system user token with ads_management), and can only:

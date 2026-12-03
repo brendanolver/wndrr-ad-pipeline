@@ -1,8 +1,8 @@
-# AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.8)
+# AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9)
 
 **Production → AI Ads Builder.** Turns raw footage in Dropbox into finished ad videos the team can watch and pick from.
 
-## Send picked ads to Meta as paused drafts (v2.0.8)
+## Send picked ads to Meta as paused drafts (v2.0.9)
 
 On a drop product's **AI Ads** section, once ads are picked, a **Send to Meta (paused)** bar appears. It turns the picked videos into **paused** ads in the Creative Library campaign, named in the team's template, so they only need a last look and switching on in Ads Manager.
 
@@ -42,7 +42,7 @@ Signed-in users with the **Editing** module (`/api/ai-meta`):
 
 `GET /api/ai-builder/product` returns each video's Meta state (`meta_status`, `meta_step`, `meta_ad_id`, `meta_ad_name`, `meta_adset_name`, `meta_error`, `meta_warnings`, `meta_done_at`), which the page reloads while anything is sending.
 
-### Data (v2.0.8)
+### Data (v2.0.9)
 
 Additive columns on `ai_builder_videos`: `meta_status` (`queued` → `working` → `done` / `failed`), `meta_step` (`upload`, `processing`, `creative`, `ad`), `meta_payload` (the ad as sent), `meta_adset_id`, `meta_adset_name`, `meta_video_id`, `meta_creative_id`, `meta_ad_id`, `meta_ad_name`, `meta_error`, `meta_warnings`, `meta_sent_by_user_id`, `meta_sent_at`, `meta_done_at`, and a partial index for the queue.
 
@@ -59,7 +59,7 @@ AI ADS BUILDER/1. FOOTAGE IN/DECEMBER DROP 2/STREAM PANEL BOX FIT TEE/RUG DROP  
 AI ADS BUILDER/2. ADS OUT/DECEMBER DROP 2/STREAM PANEL BOX FIT TEE/RUG DROP      ← the ads land here
 ```
 
-Names are the drop's name, the product's style name and the concept's name, in capitals. Folders that already exist are left alone, and a new concept gets its folders the next time the page opens. The team only has to put the footage (and a song, if they want one) in the concept's folder and press Make ads.
+Names are the drop's name as the page shows it (for example "December Drop 2" when the drop has no name of its own), the product's style name and the concept's name, in capitals. The drop's folder name is kept from the first time its folders are made, so renaming the drop later never moves footage that's already there. Folders that already exist are left alone, and a new concept gets its folders the next time the page opens. The team only has to put the footage (and a song, if they want one) in the concept's folder and press Make ads.
 
 1. **Footage.** The concept's own folder in `1. FOOTAGE IN` is used once it has videos in it. Until then the app looks through the newest 16 week folders of `MARK WORKING FOLDER/RAW FOOTAGE` (`<year> WK<n>/<shoot>/…`) and picks the shoot whose folder name matches the product and the concept ("rug drop - stream panel box fit tee" for Rug Drop on STREAM PANEL BOX FIT TEE). The product's first word has to match, so a different "panel" tee never wins. A list shows every other shoot, best first, and **Look again** re-reads Dropbox. With no clear match nothing is chosen and the person picks. The window says where the concept's folder is (with **Copy path**) while it's empty.
 2. **Music, optional.** Songs in the footage folder (MP3/M4A/WAV/AAC…) are used, and up to 5 can be uploaded in the window as well (60 MB each, saved to `AI ADS BUILDER/3. MUSIC`). One song goes on each ad, taking turns. With no song, it uses the songs from the example ads of that concept, then songs from WNDRR's older ads.
@@ -111,7 +111,7 @@ The v2.0.5 folder-based AI Ads section on product pages is replaced by this. The
 
 ## Who does what
 
-* **The app (this repo)** queues jobs, shows the footage folders and the finished videos, and records which ads were picked. It never renders video. Since v2.0.8 it can send picked ads to Meta as paused ads (see Send to Meta above); nothing else in it writes to Meta.
+* **The app (this repo)** queues jobs, shows the footage folders and the finished videos, and records which ads were picked. It never renders video. Since v2.0.9 it can send picked ads to Meta as paused ads (see Send to Meta above); nothing else in it writes to Meta.
 * **The Video Engine on a Mac** (a separate project on the Mac that has Dropbox and the footage) does the work: it cuts the clips, asks Claude to sort them and plan the concepts, renders 5 videos per concept, saves the full-size files to Dropbox (`WNDRR/AI ADS BUILDER/2. ADS OUT/<folder>`) and sends a small preview of each video back here.
 
 The Mac only ever calls out to the app (no ports to open). It checks in every 20 seconds.
@@ -121,7 +121,7 @@ The Mac only ever calls out to the app (no ports to open). It checks in every 20
 1. In Dropbox, put a product's raw clips in a folder inside `WNDRR/AI ADS BUILDER/1. FOOTAGE IN`, named after the product. It shows up on the page within a minute.
 2. Press **Make ads**. The form lists the team's concepts with hooks, best match to the folder name first (clear matches are ticked). Ticked concepts are made first and their hooks used word for word. "Let the AI add its own concepts" adds the formats the footage supports plus one new idea. Notes go to the AI as written.
 3. The folder shows **Waiting for the Mac**, then **Making…** with the current step, then **N ads ready**.
-4. Watch the previews and tick **Pick** on the ones to use. On a drop product page, picked ads can then be sent to Meta as paused ads (v2.0.8, above).
+4. Watch the previews and tick **Pick** on the ones to use. On a drop product page, picked ads can then be sent to Meta as paused ads (v2.0.9, above).
 
 **Make again** plans the folder from scratch with different songs. The earlier videos stay on the page under "Show earlier runs", and their files move to `2. ADS OUT/_earlier runs` in Dropbox.
 

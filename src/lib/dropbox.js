@@ -201,7 +201,7 @@ class DropboxClient {
     return { created: (r.entries || []).filter((e) => e['.tag'] === 'success').length };
   }
 
-  // A direct download link to one file that works for 4 hours (v2.0.8: Meta fetches a picked ad's full-size video from it).
+  // A direct download link to one file that works for 4 hours (v2.0.9: Meta fetches a picked ad's full-size video from it).
   async temporaryLink(p) {
     const r = await this.rpc('files/get_temporary_link', { path: p });
     return r.link;

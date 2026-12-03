@@ -1,4 +1,4 @@
-// v2.0.8: AI Ads → Meta. Picked AI-made videos become PAUSED draft ads in the Creative Library.
+// v2.0.9: AI Ads → Meta. Picked AI-made videos become PAUSED draft ads in the Creative Library.
 // Meta is stood in for by a fake fetch: nothing here reaches Meta, Dropbox or a database.
 process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgres://unused:unused@localhost:5432/unused';
 const test = require('node:test');
