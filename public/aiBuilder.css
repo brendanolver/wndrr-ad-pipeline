@@ -99,9 +99,6 @@
 .aibp-choose select{font:inherit;font-size:var(--fs-md);padding:5px 8px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);max-width:100%;}
 .aibp-tip{margin:0;}
 .aibp .aib-job{margin:0;}
-.aibp-chip-slot:empty{display:none;}
-.aibp-chip{flex:0 0 auto;padding:2px 8px;border-radius:99px;border:none;background:var(--accent-soft);color:var(--accent-text);font:inherit;font-size:10.5px;font-weight:700;letter-spacing:.03em;white-space:nowrap;cursor:pointer;}
-.aibp-chip:hover{text-decoration:underline;}
 
 @media (max-width:760px){
   .aibp-footage{grid-template-columns:1fr;gap:6px;}
@@ -110,12 +107,16 @@
 }
 .aib-missing{margin:0 0 var(--sp-2);}
 
-/* v2.0.7: Make ads on each Creative Production concept (the cloud ads maker) */
-.aibp-make{flex:0 0 auto;padding:2px 9px;border-radius:99px;border:1px solid var(--accent-border);background:var(--surface);color:var(--accent-text);font:inherit;font-size:11px;font-weight:700;white-space:nowrap;cursor:pointer;margin-left:4px;}
-.aibp-make:hover{background:var(--accent-soft);}
-.aibp-make.small{padding:2px 6px;}
-.aibp-chip.busy{background:var(--amber-light);color:var(--amber);}
-.aibp-chip-slot{display:inline-flex;align-items:center;gap:2px;}
+/* v2.0.7: the AI Ads column on each Creative Production concept (the cloud ads maker); the buttons match the Reference column's "View video" */
+.aibp-chip-slot{display:flex;align-items:center;flex-wrap:wrap;gap:6px;}
+.aibp-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border:1px solid var(--border-strong);border-radius:var(--r);background:#fff;color:var(--text);font:inherit;font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;}
+.aibp-btn:hover{border-color:var(--accent);color:var(--accent-text);}
+.aibp-btn.make{border-color:var(--accent-border);color:var(--accent-text);}
+.aibp-btn.make:hover{background:var(--accent-soft);}
+.aibp-btn.busy{background:var(--amber-light);border-color:transparent;color:var(--amber);}
+.aibp-btn.more{padding:6px 8px;}
+.aibp-picked{flex-basis:100%;font-size:11.5px;font-weight:600;color:#15803d;}
+@media (max-width:1250px){.aibp-btn{padding:5px 8px;font-size:12px;}}
 .aic-modal{width:560px;max-width:calc(100vw - 32px);}
 .aic-modal .modal-body{display:flex;flex-direction:column;gap:var(--sp-3);}
 .aic-product{font-size:var(--fs-sm);font-weight:700;letter-spacing:.04em;color:var(--text-muted);text-transform:uppercase;}

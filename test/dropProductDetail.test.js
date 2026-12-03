@@ -71,7 +71,7 @@ test('reference: linked content opens in a new tab (video gets a play mark), not
 test('page markup: header + chips + progress, five-column table, collapsed Other Creative Concepts with a count', () => {
   for (const id of ['product-view-name', 'product-view-code', 'product-view-chips', 'product-view-colours', 'product-view-plan-btn', 'product-plan-slots-header', 'product-plan-slots', 'product-view-other-count', 'product-view-concepts']) assert.ok(html.includes(`id="${id}"`), id);
   const head = html.slice(html.indexOf('id="product-plan-slots-header"'), html.indexOf('id="product-plan-slots"'));
-  eq([...head.matchAll(/<span[^>]*>([^<]*)<\/span>/g)].map((m) => m[1]).filter((t) => t && t !== '#'), ['Concept', 'Reference', 'Assigned To', 'Filmed', 'Edited', 'Uploaded to Meta', 'Action']);
+  eq([...head.matchAll(/<span[^>]*>([^<]*)<\/span>/g)].map((m) => m[1]).filter((t) => t && t !== '#'), ['Concept', 'Reference', 'AI Ads', 'Assigned To', 'Filmed', 'Edited', 'Uploaded to Meta', 'Action']);
   assert.match(html, /<details id="product-view-other-concepts-section" class="dpv-other"[^>]*>/); assert.ok(!/<details id="product-view-other-concepts-section"[^>]*\bopen\b/.test(html), 'collapsed by default (no open attribute)');
   assert.match(html, /Other Creative Concepts/);
   const sum = app.slice(app.indexOf('function renderProductSummary()'), app.indexOf('function renderProductSummary()') + 2400);

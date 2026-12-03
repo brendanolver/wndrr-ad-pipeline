@@ -6409,8 +6409,9 @@ function renderRequiredConcepts(data) {
     return `
     <div class="dpv-row${complete ? ' dpv-row-complete' : ''}">
       <span class="dpv-c-rank">${s.slot_rank}</span>
-      <span class="dpv-c-concept"><span class="dpv-name" title="${escapeHtml(s.concept_name)}">${escapeHtml(s.concept_name)}</span>${sourceBadge}<span class="aibp-chip-slot" data-asset-id="${s.asset_id || ''}"></span></span>
+      <span class="dpv-c-concept"><span class="dpv-name" title="${escapeHtml(s.concept_name)}">${escapeHtml(s.concept_name)}</span>${sourceBadge}</span>
       <span class="dpv-c-ref">${dropReferenceHtml(s)}</span>
+      <span class="dpv-c-ai"><span class="aibp-chip-slot" data-asset-id="${s.asset_id || ''}"></span></span>
       <span class="dpv-c-assign">${assigneeControl}</span>
       ${dropMilestonesHtml(s)}
       <span class="dpv-c-act">${primary}${menu}${removeBtn}</span>
@@ -6435,7 +6436,7 @@ function renderRequiredConcepts(data) {
   list.querySelectorAll('.pw-slot-editing-select').forEach((sel) => {
     sel.addEventListener('change', () => updateConceptEditingOwner(Number(sel.dataset.assetId), sel.value || null));
   });
-  // "AI ads" count on each concept that has AI-made videos (aiBuilder.js)
+  // the AI Ads column: Make ads / Making ads… / N ads on each video concept (aiBuilder.js)
   if (typeof aibpFillChips === 'function') aibpFillChips();
 }
 

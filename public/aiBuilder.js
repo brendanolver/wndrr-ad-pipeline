@@ -789,15 +789,20 @@ function aibpFillChips() {
   document.querySelectorAll('#product-plan-slots .aibp-chip-slot').forEach((slot) => {
     const id = Number(slot.dataset.assetId);
     const concept = d && aibpState.key === onScreen && id ? aicConcept(id) : null;
-    if (!concept || concept.format !== 'video') { slot.innerHTML = ''; return; }
+    if (!concept) { slot.innerHTML = ''; return; }
+    // the video maker only makes videos, so a photo concept gets a dash (keeps the column tidy)
+    if (concept.format !== 'video') { slot.innerHTML = '<span class="pw-slot-control-empty" title="A photo concept: AI ads are videos only for now">&mdash;</span>'; return; }
     const jobs = aicJobsFor(id);
     const job = jobs[0];
     const picked = jobs.reduce((n, j) => n + j.videos.filter((v) => v.picked).length, 0);
     const lastWithVideos = jobs.find((j) => j.videos.length);
     let html;
-    if (aicBusy(job)) html = `<button type="button" class="aibp-chip busy" onclick="aicOpen(${id})" title="${aibAttr(job.progress || '')}">⏳ Making ads…</button>`;
-    else if (lastWithVideos) html = `<button type="button" class="aibp-chip" onclick="aicShow(${id})" title="See the ads">AI · ${lastWithVideos.videos.length} ads${picked ? ` · ${picked} picked` : ''}</button><button type="button" class="aibp-make small" onclick="aicOpen(${id})" title="Make 5 more">✨</button>`;
-    else html = `<button type="button" class="aibp-make" onclick="aicOpen(${id})">✨ Make ads</button>`;
+    if (aicBusy(job)) html = `<button type="button" class="aibp-btn busy" onclick="aicOpen(${id})" title="${aibAttr(job.progress || 'Waiting for the video maker')}">⏳ Making ads…</button>`;
+    else if (lastWithVideos) {
+      html = `<button type="button" class="aibp-btn done" onclick="aicShow(${id})" title="Watch and pick the ads">▶ ${lastWithVideos.videos.length} ads</button>`
+        + `<button type="button" class="aibp-btn more" onclick="aicOpen(${id})" title="Make 5 more ads" aria-label="Make 5 more ads">✨</button>`
+        + (picked ? `<span class="aibp-picked">${picked} picked</span>` : '');
+    } else html = `<button type="button" class="aibp-btn make" onclick="aicOpen(${id})" title="Make 5 ads for this concept with AI">✨ Make ads</button>`;
     slot.innerHTML = html;
   });
 }
