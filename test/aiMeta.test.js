@@ -246,6 +246,56 @@ test('Meta errors become short plain messages and never carry the token', async 
   });
 });
 
+// ---------- found in the first live test (2026-12-03) ----------
+test('an unnamed drop shown as "December Drop 2" finds its ad set in the Creative Library', () => {
+  const sets = [
+    { id: 'a', name: '2026-L Graphic Tees 3 For 30% Off #349 Creatives', created_time: '2026-12-03' },
+    { id: 'b', name: '2027-A January #348 Drop 2 Creatives', created_time: '2026-12-02' },
+    { id: 'c', name: '2026-L December Injection #345 Drop 2 Creatives', created_time: '2026-11-20' },
+    { id: 'd', name: '2026-L December Injection #344 Drop 1 Creatives', created_time: '2026-11-20' },
+  ];
+  assert.equal(am.suggestAdSet(sets, 'December Drop 2').id, 'c');
+  assert.equal(am.suggestAdSet(sets, null), null, 'no name, no guess');
+  const src = read('src/routes/aiMeta.js');
+  assert.match(src, /computeDropDisplayNames/, 'the route uses the name the page shows for unnamed drops');
+  assert.doesNotMatch(src, /suggestAdSet\(sets, info\.drop\.name\)|dropName: info\.drop\.name/, 'never the raw (often empty) drop name');
+});
+
+test('a product with no Ad Setup copy starts from its newest Creative Library ad (matched by headline)', async () => {
+  await metaEnv(async () => {
+    const { fetchImpl, calls } = fakeMeta((m, p) => {
+      if (p === '/v2/ads') {
+        return { data: [
+          { name: 'other', created_time: '2026-12-01T10:00:00+1100', creative: { object_story_spec: { video_data: { title: 'REVOLT PANEL MUSCLE TANK', message: 'Tank top season', call_to_action: { value: { link: 'https://www.wndrr.com/products/revolt' } } } } } },
+          { name: 'older', created_time: '2026-11-01T10:00:00+1100', creative: { object_story_spec: { video_data: { title: 'STREAM PANEL BOX FIT TEE', message: 'Old text', call_to_action: { value: { link: 'https://www.wndrr.com/products/old' } } } } } },
+          { name: 'mark', created_time: '2026-11-30T10:00:00+1100', creative: { object_story_spec: { video_data: { title: 'Stream Panel  Box Fit Tee', message: 'Your new fave tee just landed', call_to_action: { value: { link: 'https://www.wndrr.com/products/stream-panel-box-fit-tee-camo-white' } } } } } },
+        ] };
+      }
+      return { data: [] };
+    });
+    const hit = await meta.productAd('v2', 'STREAM PANEL BOX FIT TEE', { fetchImpl });
+    assert.deepEqual(hit, { ad_name: 'mark', primary_text: 'Your new fave tee just landed', link: 'https://www.wndrr.com/products/stream-panel-box-fit-tee-camo-white' });
+    assert.equal(await meta.productAd('v2', 'NOT A PRODUCT', { fetchImpl }), null);
+    assert.ok(calls.every((c) => c.method === 'GET'), 'reads only');
+  });
+  const src = read('src/routes/aiMeta.js');
+  assert.match(src, /meta\.productAd\(campaign\.id, headline\)/);
+  assert.match(read('public/aiBuilder.js'), /creative_library/, 'the preview says where the text came from');
+});
+
+test('Meta refusing because the Meta app is in Development mode becomes a plain fix, with no retries', async () => {
+  await metaEnv(async () => {
+    const { fetchImpl, calls } = fakeMeta(() => ({ error: { code: 100, error_subcode: 1885183, message: 'Invalid parameter', error_user_msg: 'Ads creative post was created by an app that is in development mode. It must be in public to create this ad.' } }));
+    const ad = { name: 'x', primary_text: 't', headline: 'H', link: 'https://www.wndrr.com/products/x', cta: 'SHOP_NOW' };
+    await assert.rejects(meta.createCreative(ad, { page_id: '1', instagram_user_id: '2', url_tags: '' }, 'vid', 'https://t', { fetchImpl }), (e) => {
+      assert.match(e.message, /Development mode/);
+      assert.match(e.message, /switches it to Live/);
+      return true;
+    });
+    assert.equal(calls.length, 1, 'tried once, not once per enhancement');
+  });
+});
+
 // ---------- guards and wiring ----------
 
 test('guard: the write client can only make paused things, never switches anything on, and never deletes', () => {

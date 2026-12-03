@@ -2,6 +2,16 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.1.0",
+      "date": "2026-12-03",
+      "title": "AI Ads → Meta: fixes from the first live test",
+      "changes": [
+        "An unnamed drop (shown as December Drop 2) now finds its ad set in the Creative Library, and new ad set names use that name",
+        "A product with no Ad Setup copy starts from the text and link of its newest Creative Library ad, and the window says which ad",
+        "If the Meta app is still in Development mode, the tile says how to switch it to Live instead of Meta's wording"
+      ]
+    },
+    {
       "version": "2.0.9",
       "date": "2026-12-03",
       "title": "AI Ads: send picked ads to Meta as paused drafts",

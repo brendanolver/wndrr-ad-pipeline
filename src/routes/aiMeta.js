@@ -15,6 +15,7 @@ const store = require('../lib/dropboxStore');
 const dbx = require('../lib/dropbox');
 const { deriveProductCode } = require('../lib/apparelmagic');
 const { deriveProductNameAndCategory } = require('../lib/adSetupProduct');
+const { computeDropDisplayNames } = require('./drops');
 const productPageUrl = require('../lib/productPageUrl');
 
 const router = express.Router();
@@ -50,12 +51,14 @@ const idList = (v) => [...new Set((Array.isArray(v) ? v : []).map(ab.positiveId)
 async function productInfo(dropId, productCode) {
   const drop = (await pool.query('SELECT id, name, launch_date FROM drops WHERE id = $1', [dropId])).rows[0];
   if (!drop) throw fail(404, "That drop isn't there any more.");
+  // An unnamed drop is shown as "December Drop 2": that name finds its ad set ("2026-L December … Drop 2 Creatives").
+  drop.label = drop.name || computeDropDisplayNames((await pool.query('SELECT id, name, launch_date FROM drops')).rows).get(drop.id) || null;
   const styles = (await pool.query(
     `SELECT s.style_code, s.name, c.name AS category_name FROM styles s LEFT JOIN categories c ON c.id = s.category_id
       WHERE s.drop_id = $1 ORDER BY s.style_code`, [dropId]
   )).rows.filter((s) => deriveProductCode(s.style_code) === productCode);
   const fullName = styles.length ? styles[0].name : productCode;
-  const { name, category } = deriveProductNameAndCategory(styles.length ? styles : [{ style_code: productCode, name: fullName, category_name: null }], drop.name, null, null);
+  const { name, category } = deriveProductNameAndCategory(styles.length ? styles : [{ style_code: productCode, name: fullName, category_name: null }], drop.label, null, null);
   return { drop, styles, fullName, productName: name, productCategory: category };
 }
 
@@ -104,7 +107,7 @@ router.post('/preview', route(async (req, res) => {
   const [sets, used, defaults] = await Promise.all([meta.adSets(campaign.id), meta.usedBatchNumbers(), meta.adDefaults(campaign.id)]);
   const appBatches = (await pool.query('SELECT COALESCE(MAX(batch_number), 0) AS n FROM ad_batches')).rows[0].n;
   const nextBatch = Math.max(Number(appBatches) || 0, ...used, 0) + 1;
-  const suggested = am.suggestAdSet(sets, info.drop.name);
+  const suggested = am.suggestAdSet(sets, info.drop.label);
 
   const copy = await approvedCopy(productCode);
   let link = null;
@@ -116,6 +119,15 @@ router.post('/preview', route(async (req, res) => {
   } catch (e) {
     linkNote = "Couldn't look up the product page.";
   }
+  // No copy in Ad Setup, or no product page found: start from the newest Creative Library ad for this product.
+  const headline = String(info.fullName || '').toUpperCase();
+  let fromAd = null;
+  if (!copy || !link) {
+    try { fromAd = await meta.productAd(campaign.id, headline); } catch (e) { fromAd = null; }
+  }
+  const primaryText = copy ? copy.primary_text : (fromAd && fromAd.primary_text) || '';
+  if (!link && fromAd && fromAd.link) { link = fromAd.link; linkNote = null; }
+  const copySource = copy ? (copy.approved ? 'approved' : 'written') : (fromAd && fromAd.primary_text ? 'creative_library' : null);
   const date = am.todayInAustralia();
   const items = videos.map((v) => ({
     video_id: v.id,
@@ -126,8 +138,8 @@ router.post('/preview', route(async (req, res) => {
     already: busyOrDone(v) ? v.meta_status : null,
     meta_ad_name: v.meta_ad_name,
     name: am.aiAdName({ date, productName: info.productName, productCategory: info.productCategory, hook: v.hook, conceptName: v.concept_name }),
-    primary_text: copy ? copy.primary_text : '',
-    headline: String(info.fullName || '').toUpperCase(),
+    primary_text: primaryText,
+    headline,
     link: link || '',
     cta: 'SHOP_NOW',
   }));
@@ -136,10 +148,11 @@ router.post('/preview', route(async (req, res) => {
     campaign: { id: campaign.id, name: campaign.name },
     adsets: sets.slice(0, 60).map((s) => ({ id: s.id, name: s.name, ad_count: s.ad_count, created_time: s.created_time, batch: am.batchFromAdSetName(s.name) })),
     suggested_adset_id: suggested ? suggested.id : null,
-    new_adset_name: am.newAdSetName({ dropName: info.drop.name, launchDate: info.drop.launch_date, batchNumber: nextBatch }),
+    new_adset_name: am.newAdSetName({ dropName: info.drop.label, launchDate: info.drop.launch_date, batchNumber: nextBatch }),
     page: { id: defaults.page_id, name: defaults.page_name },
     instagram: { id: defaults.instagram_user_id, username: defaults.instagram_username },
-    copy_source: copy ? (copy.approved ? 'approved' : 'written') : null,
+    copy_source: copySource,
+    copy_from_ad: fromAd ? fromAd.ad_name : null,
     link_note: linkNote,
     items,
   });

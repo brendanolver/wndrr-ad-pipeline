@@ -50,7 +50,8 @@ function errorFrom(body, httpStatus, step) {
   const e = (body && body.error) || {};
   let msg = String(e.error_user_msg || e.message || `Meta answered ${httpStatus}`).replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
   if (token()) msg = msg.split(token()).join('[token]');
-  if (e.code === 190) msg = `Meta says the key in META_WRITE_TOKEN doesn't work any more (${msg}). An admin makes a new one.`;
+  if (e.error_subcode === 1885183 || /development mode/i.test(msg)) msg = "Meta won't make ads for the WNDRR Creative App while it is in Development mode. An admin of that app switches it to Live (developers.facebook.com, My Apps, WNDRR Creative App, App Mode at the top), then sends this ad again.";
+  else if (e.code === 190) msg = `Meta says the key in META_WRITE_TOKEN doesn't work any more (${msg}). An admin makes a new one.`;
   else if (e.code === 200 || e.code === 10 || /permission/i.test(msg)) msg = `Meta says the app isn't allowed to do that (${msg}). The Meta key needs ads_management, and its system user needs the ad account, Page and Instagram account.`;
   return new MetaWriteError(msg.slice(0, 400), { status: 502, code: e.code || null, subcode: e.error_subcode || null, step });
 }
@@ -111,6 +112,30 @@ async function findCreativeLibrary(opts = {}) {
 }
 
 // The campaign's ad sets, newest first, with their settings (the newest one is the template for a new ad set).
+// The newest ad in the Creative Library for this product, found by its headline (the team writes the product name in
+// capitals there). Its text and link start a new product that has no copy in Ad Setup yet. Reads only.
+async function productAd(campaignId, headline, opts = {}) {
+  const want = String(headline || "").replace(/\s+/g, " ").trim().toUpperCase();
+  if (!campaignId || !want) return null;
+  let after = null;
+  for (let page = 0; page < 3; page += 1) {
+    const r = await get(`/${campaignId}/ads`, { fields: "name,created_time,creative{object_story_spec}", limit: 100, ...(after ? { after } : {}) }, opts);
+    const hits = (r.data || []).map((a) => {
+      const o = (a.creative && a.creative.object_story_spec) || {};
+      const vd = o.video_data || {};
+      const ld = o.link_data || {};
+      const title = String(vd.title || ld.name || "").replace(/\s+/g, " ").trim().toUpperCase();
+      const link = (vd.call_to_action && vd.call_to_action.value && vd.call_to_action.value.link) || ld.link || "";
+      return { name: a.name, created_time: a.created_time, title, link, primary_text: String(vd.message || ld.message || "").trim() };
+    }).filter((a) => a.title === want && (a.primary_text || /^https:\/\//.test(a.link)))
+      .sort((a, b) => String(b.created_time).localeCompare(String(a.created_time)));
+    if (hits.length) return { ad_name: hits[0].name, primary_text: hits[0].primary_text, link: /^https:\/\//.test(hits[0].link) ? hits[0].link : "" };
+    after = r.paging && r.paging.next && r.paging.cursors ? r.paging.cursors.after : null;
+    if (!after) break;
+  }
+  return null;
+}
+
 async function adSets(campaignId, opts = {}) {
   const r = await get(`/${campaignId}/adsets`, {
     fields: 'id,name,effective_status,created_time,optimization_goal,billing_event,promoted_object,targeting,destination_type,attribution_spec,ads.limit(0).summary(true)',
@@ -304,7 +329,7 @@ function adsManagerLink(adId) {
 module.exports = {
   GRAPH_API_VERSION, PAUSED, ENHANCEMENTS_OFF, MetaWriteError,
   configured, notConfigured, accountId,
-  findCreativeLibrary, adSets, usedBatchNumbers, adDefaults,
+  findCreativeLibrary, adSets, usedBatchNumbers, adDefaults, productAd,
   createAdSet, uploadVideo, waitForVideo, createCreative, creativeParams, rejectedEnhancement, enhancementsLeftOn, createAd, adsManagerLink,
   _call: call,
 };

@@ -973,6 +973,7 @@ function aimSetupHtml() {
       <li>In <b>business.facebook.com → Settings → Users → System users</b>, open <b>WNDRR Pipeline</b>.</li>
       <li>Give it the <b>WNDRR ad account</b> (Manage campaigns), the <b>WNDRR Page</b> and the <b>Instagram account</b>.</li>
       <li><b>Generate token</b> for <b>WNDRR Creative App</b>, never expiring, with <code>ads_management</code>, <code>ads_read</code>, <code>business_management</code>, <code>pages_read_engagement</code> and <code>pages_show_list</code>. (<code>ads_management</code> is the one that matters.)</li>
+      <li>At <b>developers.facebook.com → My Apps → WNDRR Creative App</b>, switch <b>App Mode</b> to <b>Live</b>. Meta won't make ads for an app in Development mode.</li>
       <li>In <b>Railway → wndrr-ad-pipeline → Variables</b>, add it as <code>META_WRITE_TOKEN</code>. Don't press “Revoke tokens”: the app's current key would stop working.</li>
     </ol>
     <div class="aib-form-actions"><button type="button" class="btn btn-primary btn-sm" onclick="aimClose()">OK</button></div>`;
@@ -999,6 +1000,7 @@ function aimRender() {
   const already = d.items.filter((it) => it.already).length;
   const copyNote = d.copy_source === 'approved' ? 'The ad text is this product\'s approved copy from Ad Setup.'
     : d.copy_source === 'written' ? 'The ad text is this product\'s latest copy from Ad Setup (not approved yet).'
+      : d.copy_source === 'creative_library' ? `This product has no ad text in Ad Setup yet, so the text${d.link_note ? '' : ' and link'} come from its newest Creative Library ad${d.copy_from_ad ? ` (${escapeHtml(d.copy_from_ad)})` : ''}. Check they fit this video.`
       : 'This product has no ad text in Ad Setup yet, so write it below.';
   body.innerHTML = `
     <div class="aic-product">${product}</div>
