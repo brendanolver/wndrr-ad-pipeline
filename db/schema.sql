@@ -1444,6 +1444,9 @@ CREATE INDEX IF NOT EXISTS idx_ai_builder_jobs_runner ON ai_builder_jobs(runner,
 -- v2.0.7: the team's one Dropbox connection (an admin connects it once, PKCE, no app secret). Only a
 -- sealed refresh token is kept (AES-GCM, key from SESSION_SECRET); access tokens live in memory.
 -- base_path = the WNDRR folder (the one with AI ADS BUILDER inside); root_namespace_id = the team space.
+-- v2.0.8: the name of a drop's folders in Dropbox (AI ADS BUILDER/1. FOOTAGE IN/<this>), fixed the first time
+-- they're made, so an unnamed drop's "December Drop 2" can't change under the team's footage later.
+ALTER TABLE drops ADD COLUMN IF NOT EXISTS dropbox_folder VARCHAR(255);
 CREATE TABLE IF NOT EXISTS dropbox_connection (
   id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
   app_key VARCHAR(64),

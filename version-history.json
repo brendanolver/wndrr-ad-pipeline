@@ -2,6 +2,15 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.0.8",
+      "date": "2026-12-03",
+      "title": "Dropbox folders use the drop's name",
+      "changes": [
+        "AI Ads: a drop with no name of its own gets folders named the way the page shows it (for example DECEMBER DROP 2), not UNNAMED",
+        "AI Ads: the drop's folder name is kept, so renaming the drop later never moves the footage"
+      ]
+    },
+    {
       "version": "2.0.7",
       "date": "2026-12-03",
       "title": "Make ads in the cloud from any laptop",
