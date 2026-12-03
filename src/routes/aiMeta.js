@@ -1,0 +1,300 @@
+// AI Ads → Meta (v2.0.8): /api/ai-meta, behind the Editing module.
+// Picked AI-made videos on an Upcoming Drops product become PAUSED draft ads in the Creative Library campaign:
+//   POST /preview  what would be made: each ad's name (the team's Meta template, creator "AI"), text, headline and link,
+//                  the Creative Library's ad sets with the drop's own one suggested, and the Page / Instagram account used
+//   POST /send     checks every ad, finds or makes the ad set (paused), and queues the videos
+// The queue (below) sends one video at a time: Meta downloads the full-size file from a 4-hour Dropbox link, processes it,
+// then the app makes the creative (every Advantage+ creative enhancement off, the Instagram account attached, the team's
+// tracking tags) and the ad, always paused. Nothing here switches an ad on, changes a live ad or spends money.
+const express = require('express');
+const { pool } = require('../db');
+const ab = require('../lib/aiBuilder');
+const am = require('../lib/aiMeta');
+const meta = require('../lib/metaWrite');
+const store = require('../lib/dropboxStore');
+const dbx = require('../lib/dropbox');
+const { deriveProductCode } = require('../lib/apparelmagic');
+const { deriveProductNameAndCategory } = require('../lib/adSetupProduct');
+const productPageUrl = require('../lib/productPageUrl');
+
+const router = express.Router();
+const MAX_ADS = 30;
+
+function route(handler) {
+  return ab.catchErrors(async (req, res, next) => {
+    try {
+      await handler(req, res, next);
+    } catch (err) {
+      if (res.headersSent) throw err;
+      if (err instanceof meta.MetaWriteError || (err.status >= 400 && err.status < 500)) {
+        return res.status(err.status || 502).json({ error: err.message, code: err.code || err.metaCode || null });
+      }
+      if (err instanceof dbx.DropboxError) return res.status(502).json({ error: `Dropbox had a problem: ${err.message.replace(/^Dropbox said: /, '')}` });
+      throw err;
+    }
+  });
+}
+
+const fail = (status, message, extra = {}) => Object.assign(new Error(message), { status, ...extra });
+
+function productKey(source) {
+  const dropId = ab.positiveId(source.drop_id);
+  const productCode = String(source.product_code || '').trim().toUpperCase().slice(0, 64);
+  if (!dropId || !productCode) throw fail(400, 'Pick a drop product.');
+  return { dropId, productCode };
+}
+
+const idList = (v) => [...new Set((Array.isArray(v) ? v : []).map(ab.positiveId).filter(Boolean))].slice(0, MAX_ADS);
+
+// The drop and the product: its name split for Meta naming ("STREAM PANEL" + "BOX FIT TEES"), its full name for the headline.
+async function productInfo(dropId, productCode) {
+  const drop = (await pool.query('SELECT id, name, launch_date FROM drops WHERE id = $1', [dropId])).rows[0];
+  if (!drop) throw fail(404, "That drop isn't there any more.");
+  const styles = (await pool.query(
+    `SELECT s.style_code, s.name, c.name AS category_name FROM styles s LEFT JOIN categories c ON c.id = s.category_id
+      WHERE s.drop_id = $1 ORDER BY s.style_code`, [dropId]
+  )).rows.filter((s) => deriveProductCode(s.style_code) === productCode);
+  const fullName = styles.length ? styles[0].name : productCode;
+  const { name, category } = deriveProductNameAndCategory(styles.length ? styles : [{ style_code: productCode, name: fullName, category_name: null }], drop.name, null, null);
+  return { drop, styles, fullName, productName: name, productCategory: category };
+}
+
+// The newest approved (else newest written) ad text for this product from Ad Setup, so the team's own copy is the starting point.
+async function approvedCopy(productCode) {
+  const rows = (await pool.query(
+    `SELECT s.style_code, COALESCE(cs.primary_text, a.selected_primary_text) AS primary_text,
+            COALESCE(cs.headline, a.selected_headline) AS headline, a.primary_text_approved, a.updated_at
+       FROM ad_setups a
+       JOIN ad_setup_products ap ON ap.ad_setup_id = a.id
+       JOIN styles s ON s.id = ap.style_id
+       LEFT JOIN ad_copy_sets cs ON cs.id = a.copy_set_id
+      WHERE s.style_code ILIKE $1 AND COALESCE(cs.primary_text, a.selected_primary_text) IS NOT NULL
+      ORDER BY a.primary_text_approved DESC, a.updated_at DESC
+      LIMIT 20`, [`${productCode}%`]
+  )).rows.filter((r) => deriveProductCode(r.style_code) === productCode && String(r.primary_text).trim());
+  return rows[0] ? { primary_text: rows[0].primary_text.trim(), approved: rows[0].primary_text_approved } : null;
+}
+
+// The product's videos the browser asked about, with their jobs. Only this product's own AI ads.
+async function productVideos(dropId, productCode, ids) {
+  if (!ids.length) return [];
+  return (await pool.query(
+    `SELECT v.id, v.file_path, v.concept_name, v.hook, v.picked, (v.thumb IS NOT NULL) AS has_thumb,
+            v.meta_status, v.meta_ad_id, v.meta_ad_name, j.id AS job_id, j.runner, j.brief, j.folder_name
+       FROM ai_builder_videos v
+       JOIN ai_builder_jobs j ON j.id = v.job_id
+      WHERE v.id = ANY($3::int[]) AND j.drop_id = $1 AND j.product_code = $2
+      ORDER BY v.id`, [dropId, productCode, ids]
+  )).rows;
+}
+
+const busyOrDone = (v) => ['queued', 'working', 'done'].includes(v.meta_status);
+
+// ---------- What would be made ----------
+router.post('/preview', route(async (req, res) => {
+  const { dropId, productCode } = productKey(req.body || {});
+  if (!meta.configured()) throw meta.notConfigured();
+  const ids = idList(req.body.video_ids);
+  if (!ids.length) throw fail(400, 'Pick at least one ad first.');
+  const info = await productInfo(dropId, productCode);
+  const videos = await productVideos(dropId, productCode, ids);
+  if (!videos.length) throw fail(404, "Those ads aren't on this product.");
+
+  const campaign = await meta.findCreativeLibrary();
+  const [sets, used, defaults] = await Promise.all([meta.adSets(campaign.id), meta.usedBatchNumbers(), meta.adDefaults(campaign.id)]);
+  const appBatches = (await pool.query('SELECT COALESCE(MAX(batch_number), 0) AS n FROM ad_batches')).rows[0].n;
+  const nextBatch = Math.max(Number(appBatches) || 0, ...used, 0) + 1;
+  const suggested = am.suggestAdSet(sets, info.drop.name);
+
+  const copy = await approvedCopy(productCode);
+  let link = null;
+  let linkNote = null;
+  try {
+    const found = await productPageUrl.resolveProductPageUrl(productCode, { db: pool });
+    link = found && found.url ? found.url : null;
+    linkNote = link ? null : (found && found.message) || null;
+  } catch (e) {
+    linkNote = "Couldn't look up the product page.";
+  }
+  const date = am.todayInAustralia();
+  const items = videos.map((v) => ({
+    video_id: v.id,
+    has_thumb: v.has_thumb,
+    concept_name: v.concept_name,
+    hook: v.hook,
+    picked: v.picked,
+    already: busyOrDone(v) ? v.meta_status : null,
+    meta_ad_name: v.meta_ad_name,
+    name: am.aiAdName({ date, productName: info.productName, productCategory: info.productCategory, hook: v.hook, conceptName: v.concept_name }),
+    primary_text: copy ? copy.primary_text : '',
+    headline: String(info.fullName || '').toUpperCase(),
+    link: link || '',
+    cta: 'SHOP_NOW',
+  }));
+
+  res.json({
+    campaign: { id: campaign.id, name: campaign.name },
+    adsets: sets.slice(0, 60).map((s) => ({ id: s.id, name: s.name, ad_count: s.ad_count, created_time: s.created_time, batch: am.batchFromAdSetName(s.name) })),
+    suggested_adset_id: suggested ? suggested.id : null,
+    new_adset_name: am.newAdSetName({ dropName: info.drop.name, launchDate: info.drop.launch_date, batchNumber: nextBatch }),
+    page: { id: defaults.page_id, name: defaults.page_name },
+    instagram: { id: defaults.instagram_user_id, username: defaults.instagram_username },
+    copy_source: copy ? (copy.approved ? 'approved' : 'written') : null,
+    link_note: linkNote,
+    items,
+  });
+}));
+
+// ---------- Make them (paused) ----------
+router.post('/send', route(async (req, res) => {
+  const { dropId, productCode } = productKey(req.body || {});
+  if (!meta.configured()) throw meta.notConfigured();
+  const raw = Array.isArray(req.body.ads) ? req.body.ads.slice(0, MAX_ADS) : [];
+  if (!raw.length) throw fail(400, 'No ads to send.');
+  const cleaned = raw.map(am.cleanAd);
+  const videos = await productVideos(dropId, productCode, cleaned.map((c) => c.ad.video_id).filter(Boolean));
+  const byId = new Map(videos.map((v) => [v.id, v]));
+  const problems = [];
+  cleaned.forEach((c, i) => {
+    const v = byId.get(c.ad.video_id);
+    const list = [...c.problems];
+    if (!v) list.push("This ad isn't on this product.");
+    else if (busyOrDone(v)) list.push(v.meta_status === 'done' ? 'This video is already in Meta.' : 'This video is already being sent.');
+    if (list.length) problems.push({ index: i, video_id: c.ad.video_id, problems: list });
+  });
+  const names = cleaned.map((c) => c.ad.name.toLowerCase());
+  names.forEach((n, i) => { if (n && names.indexOf(n) !== i) problems.push({ index: i, video_id: cleaned[i].ad.video_id, problems: ['Two ads have the same name. Change one.'] }); });
+
+  // The ad set: one of the Creative Library's, or a new one in the team's style (it must carry a #batch number).
+  const want = req.body.adset || {};
+  const campaign = await meta.findCreativeLibrary();
+  const sets = await meta.adSets(campaign.id);
+  let adSet = null;
+  if (want.id) {
+    adSet = sets.find((s) => s.id === String(want.id));
+    if (!adSet) throw fail(400, "That ad set isn't in the Creative Library campaign any more. Pick another.");
+  } else {
+    const name = String(want.name || '').replace(/\s+/g, ' ').trim().slice(0, 250);
+    if (!name) throw fail(400, 'Pick an ad set, or type a name for a new one.');
+    if (!am.batchFromAdSetName(name)) throw fail(400, 'The new ad set name needs a batch number, like "#349".');
+    adSet = sets.find((s) => s.name.trim().toLowerCase() === name.toLowerCase()) || { id: null, name };
+  }
+  const batch = am.batchFromAdSetName(adSet.name);
+  if (!batch) throw fail(400, `"${adSet.name}" has no #batch number in its name, so the ad names can't start with one. Pick another ad set.`);
+  if (problems.length) return res.status(400).json({ error: 'Some ads need fixing first.', problems });
+
+  if (!adSet.id) adSet = { id: await meta.createAdSet(campaign.id, adSet.name, sets[0]), name: adSet.name };
+
+  let queued = 0;
+  for (const c of cleaned) {
+    const ad = { ...c.ad, name: am.withBatch(c.ad.name, batch) };
+    const r = await pool.query(
+      `UPDATE ai_builder_videos SET meta_status = 'queued', meta_step = NULL, meta_error = NULL, meta_warnings = '[]'::jsonb,
+              meta_payload = $2, meta_adset_id = $3, meta_adset_name = $4, meta_ad_name = $5,
+              meta_sent_by_user_id = $6, meta_sent_at = now(), meta_done_at = NULL
+        WHERE id = $1 AND (meta_status IS NULL OR meta_status = 'failed')`,
+      [ad.video_id, JSON.stringify(ad), adSet.id, adSet.name, ad.name, req.user ? req.user.id : null]
+    );
+    queued += r.rowCount;
+  }
+  kick();
+  res.json({ queued, campaign: { id: campaign.id, name: campaign.name }, adset: { id: adSet.id, name: adSet.name } });
+}));
+
+// ---------- The queue: one video at a time ----------
+let running = false;
+let defaultsCache = null; // { at, value }
+const DEFAULTS_TTL_MS = 10 * 60 * 1000;
+
+async function accountDefaults() {
+  if (defaultsCache && Date.now() - defaultsCache.at < DEFAULTS_TTL_MS) return defaultsCache.value;
+  const campaign = await meta.findCreativeLibrary();
+  const value = await meta.adDefaults(campaign.id);
+  defaultsCache = { at: Date.now(), value };
+  return value;
+}
+
+const setStep = (id, step) => pool.query('UPDATE ai_builder_videos SET meta_step = $2 WHERE id = $1', [id, step]);
+
+async function processOne() {
+  const v = (await pool.query(
+    `UPDATE ai_builder_videos SET meta_status = 'working', meta_step = 'upload'
+      WHERE id = (SELECT id FROM ai_builder_videos WHERE meta_status = 'queued' ORDER BY meta_sent_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
+      RETURNING id, job_id, file_path, meta_payload, meta_adset_id, meta_video_id, meta_creative_id`
+  )).rows[0];
+  if (!v) return false;
+  try {
+    const ad = v.meta_payload || {};
+    if (!v.meta_adset_id || !ad.name) throw new meta.MetaWriteError('This ad lost its details. Send it again.', { status: 400 });
+    let videoId = v.meta_video_id;
+    if (!videoId) {
+      const job = (await pool.query('SELECT id, runner, brief, folder_name FROM ai_builder_jobs WHERE id = $1', [v.job_id])).rows[0];
+      const { client, base } = await store.connected();
+      const filePath = am.videoDropboxPath(job, v, base);
+      if (!filePath) throw new meta.MetaWriteError("Couldn't tell where this video is in Dropbox.", { status: 409 });
+      let link;
+      try {
+        link = await client.temporaryLink(filePath);
+      } catch (err) {
+        if (err.status === 409) throw new meta.MetaWriteError("The video file isn't in Dropbox where it was saved (it may have been moved or renamed).", { status: 409 });
+        throw err;
+      }
+      videoId = await meta.uploadVideo(link, ad.name);
+      await pool.query('UPDATE ai_builder_videos SET meta_video_id = $2 WHERE id = $1', [v.id, videoId]);
+    }
+    await setStep(v.id, 'processing');
+    const thumb = await meta.waitForVideo(videoId);
+    await setStep(v.id, 'creative');
+    const defaults = await accountDefaults();
+    const creative = await meta.createCreative(ad, defaults, videoId, thumb);
+    await pool.query('UPDATE ai_builder_videos SET meta_creative_id = $2, meta_step = $3 WHERE id = $1', [v.id, creative.id, 'ad']);
+    const adId = await meta.createAd(v.meta_adset_id, creative.id, ad.name);
+    const leftOn = await meta.enhancementsLeftOn(creative.id);
+    const warnings = [];
+    if (leftOn.length) warnings.push(`Meta left these switched on, so check them in Ads Manager: ${leftOn.join(', ')}.`);
+    if (!defaults.instagram_user_id) warnings.push("No Instagram account was found, so attach it in Ads Manager.");
+    await pool.query(
+      `UPDATE ai_builder_videos SET meta_status = 'done', meta_step = NULL, meta_ad_id = $2, meta_warnings = $3, meta_done_at = now() WHERE id = $1`,
+      [v.id, adId, JSON.stringify(warnings)]
+    );
+  } catch (err) {
+    const known = err instanceof meta.MetaWriteError || err instanceof dbx.DropboxError || (err.status >= 400 && err.status < 500);
+    if (!known) console.error('ai-meta: sending a video failed', err);
+    const message = known ? String(err.message).replace(/^Dropbox said: /, 'Dropbox: ') : 'Something went wrong while sending this ad.';
+    await pool.query(`UPDATE ai_builder_videos SET meta_status = 'failed', meta_error = $2 WHERE id = $1`, [v.id, message.slice(0, 500)]);
+  }
+  return true;
+}
+
+// Works through the queue in the background. Safe to call any time; only one run at once.
+function kick() {
+  if (running) return;
+  running = true;
+  (async () => {
+    try {
+      while (await processOne()) { /* next */ }
+    } catch (err) {
+      console.error('ai-meta queue stopped', err);
+    } finally {
+      running = false;
+    }
+  })();
+}
+
+// At start-up: a video the app was part-way through when it stopped goes back in the queue, except one that had
+// reached "make the ad" (it may already be in Meta), which is marked failed so a person checks first.
+async function startQueue() {
+  try {
+    await pool.query(
+      `UPDATE ai_builder_videos SET meta_status = 'failed', meta_error = 'The app restarted while making this ad. Check Ads Manager before sending it again.'
+        WHERE meta_status = 'working' AND meta_step = 'ad'`
+    );
+    await pool.query(`UPDATE ai_builder_videos SET meta_status = 'queued' WHERE meta_status = 'working'`);
+  } catch (err) {
+    console.error('ai-meta: could not tidy the queue at start-up', err);
+  }
+  kick();
+  setInterval(kick, 60 * 1000).unref();
+}
+
+module.exports = { router, startQueue, kick, _processOne: processOne };

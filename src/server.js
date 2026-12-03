@@ -157,6 +157,7 @@ app.use('/api/editing', requireAuth, requireModuleAccess('editing'), editingRout
 app.use('/api/ai-builder', requireAuth, requireModuleAccess('editing'), aiBuilderRoutes.userRouter);
 // v2.0.7: Generate on each Creative Production concept (the cloud video maker + Dropbox).
 app.use('/api/ai-cloud', requireAuth, requireModuleAccess('editing'), require('./routes/aiCloud').router);
+app.use('/api/ai-meta', requireAuth, requireModuleAccess('editing'), require('./routes/aiMeta').router);
 app.use('/api/final-approval', requireAuth, requireModuleAccess('final-approval'), finalApprovalRoutes);
 // Ad Setup/Approved (see Part C brief) stay inside Final Approval's own
 // existing module key for this first version -- no new permission key,
@@ -240,6 +241,8 @@ async function start() {
     // Automatic RECENT Meta performance sync (read-only, rolling window, never a
     // backfill/matching job) -- see lib/metaAutoSync.js. META_AUTO_SYNC=off disables it.
     metaAutoSync.startScheduler();
+    // AI Ads → Meta: carries on sending any picked ads that were waiting (paused drafts only; see routes/aiMeta.js).
+    require('./routes/aiMeta').startQueue();
   });
 }
 

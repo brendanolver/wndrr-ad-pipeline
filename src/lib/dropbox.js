@@ -201,6 +201,12 @@ class DropboxClient {
     return { created: (r.entries || []).filter((e) => e['.tag'] === 'success').length };
   }
 
+  // A direct download link to one file that works for 4 hours (v2.0.8: Meta fetches a picked ad's full-size video from it).
+  async temporaryLink(p) {
+    const r = await this.rpc('files/get_temporary_link', { path: p });
+    return r.link;
+  }
+
   // Up to 150 MB in one go (songs and finished ads are far smaller). Never overwrites: a clash gets " (1)".
   async upload(p, buffer) {
     const res = await fetch(`${CONTENT}/2/files/upload`, {
@@ -285,6 +291,12 @@ class LocalDropbox {
       if (!fs.existsSync(full)) { fs.mkdirSync(full, { recursive: true }); created += 1; }
     });
     return { created };
+  }
+
+  // A test folder has no web address Meta could download from.
+  async temporaryLink(p) {
+    if (!fs.existsSync(this.local(p))) throw new DropboxError('Dropbox said: path/not_found/', 409, 'path/not_found/');
+    throw new DropboxError("Dropbox said: a test folder on this computer can't give Meta a download link", 409, 'local_folder');
   }
 
   async upload(p, buffer) {

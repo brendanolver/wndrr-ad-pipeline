@@ -141,6 +141,7 @@ async function api(path, opts = {}) {
     const body = await res.json().catch(() => ({}));
     const err = new Error(body.error || `Request failed (${res.status})`);
     err.status = res.status; // lets a caller distinguish "you're not allowed" (403) from a real failure
+    err.data = body; // the whole answer, for callers that show more than the message (e.g. AI Ads → Meta's per-ad problems)
     throw err;
   }
   if (res.status === 204) return null;

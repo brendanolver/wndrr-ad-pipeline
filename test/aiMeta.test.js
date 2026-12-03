@@ -1,0 +1,290 @@
+// v2.0.8: AI Ads → Meta. Picked AI-made videos become PAUSED draft ads in the Creative Library.
+// Meta is stood in for by a fake fetch: nothing here reaches Meta, Dropbox or a database.
+process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgres://unused:unused@localhost:5432/unused';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const am = require('../src/lib/aiMeta');
+const meta = require('../src/lib/metaWrite');
+
+const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
+const TOKEN = 'test-write-token-123';
+
+function withEnv(env, fn) {
+  const before = {};
+  Object.keys(env).forEach((k) => { before[k] = process.env[k]; if (env[k] === undefined) delete process.env[k]; else process.env[k] = env[k]; });
+  const restore = () => Object.keys(env).forEach((k) => { if (before[k] === undefined) delete process.env[k]; else process.env[k] = before[k]; });
+  try {
+    const r = fn();
+    if (r && typeof r.then === 'function') return r.finally(restore);
+    restore();
+    return r;
+  } catch (e) { restore(); throw e; }
+}
+const metaEnv = (fn) => withEnv({ META_WRITE_TOKEN: TOKEN, META_AD_ACCOUNT_ID: '2336887073101033', META_PAGE_ID: undefined, META_INSTAGRAM_USER_ID: undefined, META_URL_TAGS: undefined, META_CREATIVE_LIBRARY_CAMPAIGN_ID: undefined }, fn);
+
+// A fake Meta: records every call and answers from `answer(method, path, params)`.
+function fakeMeta(answer) {
+  const calls = [];
+  const fetchImpl = async (url, opts = {}) => {
+    const u = new URL(url);
+    const method = opts.method || 'GET';
+    const params = Object.fromEntries(method === 'GET' ? u.searchParams : new URLSearchParams(opts.body));
+    const p = u.pathname.replace(/^\/v\d+\.\d+/, '');
+    calls.push({ method, path: p, params });
+    const out = await answer(method, p, params, calls);
+    const status = out && out.error ? 400 : 200;
+    return { ok: status === 200, status, json: async () => out };
+  };
+  return { calls, fetchImpl };
+}
+
+// ---------- names and ad sets ----------
+
+test('drop names: month and drop number', () => {
+  assert.deepEqual(am.parseDrop('DECEMBER DROP 2'), { month: 11, dropNumber: 2 });
+  assert.deepEqual(am.parseDrop('January Drop 1'), { month: 0, dropNumber: 1 });
+  assert.deepEqual(am.parseDrop('Hewitt Tee'), { month: null, dropNumber: null });
+  assert.equal(am.batchFromAdSetName('2027-A January #348 Drop 2 Creatives'), 348);
+  assert.equal(am.batchFromAdSetName('2026-K Black Friday #343 Extra Mid Sale Offers'), 343);
+  assert.equal(am.batchFromAdSetName('No number here'), null);
+});
+
+test('the drop\'s own ad set is suggested (same month and drop number, newest first), never a guess', () => {
+  const sets = [
+    { id: '1', name: '2027-A January #348 Drop 2 Creatives' },
+    { id: '2', name: '2027-A January #347 Drop 1 Creatives' },
+    { id: '3', name: '2026-L December Injection #345 Drop 2 Creatives' },
+    { id: '4', name: '2026-L December Injection #344 Drop 1 Creatives' },
+  ];
+  assert.equal(am.suggestAdSet(sets, 'DECEMBER DROP 2').id, '3');
+  assert.equal(am.suggestAdSet(sets, 'January Drop 1').id, '2');
+  assert.equal(am.suggestAdSet(sets, 'MARCH DROP 1'), null);
+  assert.equal(am.suggestAdSet(sets, 'Hewitt Tee'), null, 'no month or drop number: no suggestion');
+  assert.equal(am.suggestAdSet([{ id: '9', name: 'January Drop 12 Creatives' }], 'January Drop 1'), null, 'drop 1 is not drop 12');
+});
+
+test('a new ad set is named in the team\'s style: year-letter month #batch Drop n Creatives', () => {
+  assert.equal(am.newAdSetName({ dropName: 'FEBRUARY DROP 1', launchDate: '2027-02-05', batchNumber: 349 }), '2027-B February #349 Drop 1 Creatives');
+  assert.equal(am.newAdSetName({ dropName: 'DECEMBER DROP 2', launchDate: '2026-12-10', batchNumber: 350 }), '2026-L December #350 Drop 2 Creatives');
+  assert.equal(am.newAdSetName({ dropName: 'JANUARY DROP 1', launchDate: '2026-12-29', batchNumber: 351 }), '2027-A January #351 Drop 1 Creatives', 'a January drop launching in late December is next year\'s');
+  assert.match(am.newAdSetName({ dropName: 'Hewitt Tee', launchDate: '2027-01-20', batchNumber: 352 }), /^2027-A January #352 Hewitt Tee Creatives$/);
+});
+
+test('an AI ad\'s name follows the team\'s Meta template, with AI in the creator slot and the batch from the ad set', () => {
+  const name = am.aiAdName({ date: '2026-12-03', productName: 'STREAM PANEL', productCategory: 'BOX FIT TEES', hook: 'Summer just got louder', conceptName: 'Rug Drop' });
+  assert.match(name, /^#—_26-WK49_03-12_STREAM PANEL_BOX FIT TEES_[A-Z ]+_Video_Single_AI_RUG DROP_Product$/);
+  const withNum = am.withBatch(name, 348);
+  assert.match(withNum, /^#348_26-WK49_03-12_STREAM PANEL_BOX FIT TEES_/);
+  assert.equal(am.withBatch(withNum, 349).slice(0, 5), '#349_', 'changing the ad set changes the number');
+  assert.equal(am.withBatch('no prefix', 7), '#7_no prefix');
+});
+
+test('today is the team\'s date in Australia, not the server\'s UTC date', () => {
+  assert.equal(am.todayInAustralia(new Date('2026-12-03T20:30:00Z')), '2026-12-04');
+  assert.equal(am.todayInAustralia(new Date('2026-12-03T02:00:00Z')), '2026-12-03');
+});
+
+test('where a video is in Dropbox: cloud jobs under their own output folder, Mac jobs under 2. ADS OUT', () => {
+  const cloudJob = { runner: 'cloud', brief: { cloud: { output_root: '/KOH/WNDRR/AI ADS BUILDER/2. ADS OUT/DECEMBER DROP 2/STREAM PANEL BOX FIT TEE/RUG DROP/' } } };
+  assert.equal(am.videoDropboxPath(cloudJob, { file_path: 'Run 12 - 2026-12-03/video-1.mp4' }, '/KOH/WNDRR'),
+    '/KOH/WNDRR/AI ADS BUILDER/2. ADS OUT/DECEMBER DROP 2/STREAM PANEL BOX FIT TEE/RUG DROP/Run 12 - 2026-12-03/video-1.mp4');
+  assert.equal(am.videoDropboxPath({ runner: 'mac', folder_name: 'CHOP CHOP TEE' }, { file_path: 'rug-drop/v1.mp4' }, '/KOH/WNDRR'),
+    '/KOH/WNDRR/AI ADS BUILDER/2. ADS OUT/CHOP CHOP TEE/rug-drop/v1.mp4');
+  assert.equal(am.videoDropboxPath(cloudJob, { file_path: '../../secret.mp4' }, '/KOH/WNDRR'), null, 'no climbing out of the folder');
+  assert.equal(am.videoDropboxPath({ runner: 'cloud', brief: {} }, { file_path: 'a.mp4' }, '/x'), null);
+});
+
+test('every ad is checked before it can be sent: batch number, text, headline, a real link', () => {
+  const ok = am.cleanAd({ video_id: 5, name: '#348_26-WK49_x', primary_text: ' Hello ', headline: 'TEE', link: 'https://www.wndrr.com/products/x', cta: 'SHOP_NOW' });
+  assert.deepEqual(ok.problems, []);
+  assert.equal(ok.ad.primary_text, 'Hello');
+  const bad = am.cleanAd({ video_id: 5, name: '#—_26-WK49_x', primary_text: '', headline: '', link: 'javascript:alert(1)', cta: 'BUY_EVERYTHING' });
+  assert.equal(bad.problems.length, 4);
+  assert.equal(bad.ad.cta, 'SHOP_NOW', 'an unknown button falls back to Shop Now');
+});
+
+// ---------- the Meta write client ----------
+
+test('not set up: a plain message, and nothing is sent', async () => {
+  await withEnv({ META_WRITE_TOKEN: undefined, META_AD_ACCOUNT_ID: '1' }, async () => {
+    assert.equal(meta.configured(), false);
+    const { calls, fetchImpl } = fakeMeta(() => ({}));
+    await assert.rejects(meta.createAd('1', '2', 'x', { fetchImpl }), (e) => e.status === 409 && /META_WRITE_TOKEN/.test(e.message));
+    assert.equal(calls.length, 0);
+  });
+});
+
+test('an ad is always created PAUSED, and asking for anything else is refused before Meta is called', async () => {
+  await metaEnv(async () => {
+    const { calls, fetchImpl } = fakeMeta(() => ({ id: 'ad_1' }));
+    assert.equal(await meta.createAd('adset_9', 'cr_7', '#348_name', { fetchImpl }), 'ad_1');
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].method, 'POST');
+    assert.equal(calls[0].path, '/act_2336887073101033/ads');
+    assert.equal(calls[0].params.status, 'PAUSED');
+    assert.deepEqual(JSON.parse(calls[0].params.creative), { creative_id: 'cr_7' });
+    assert.equal(calls[0].params.access_token, TOKEN, 'the write token is used');
+    await assert.rejects(meta._call('POST', '/act_1/ads', { status: 'ACTIVE' }, { fetchImpl }), /only ever makes paused ads/);
+    assert.equal(calls.length, 1, 'the refused call never reached Meta');
+  });
+});
+
+test('a new ad set copies the newest ad set\'s settings, is PAUSED, and has no budget (the campaign has it)', async () => {
+  await metaEnv(async () => {
+    const { calls, fetchImpl } = fakeMeta(() => ({ id: 'as_1' }));
+    const template = {
+      optimization_goal: 'VALUE', billing_event: 'IMPRESSIONS', destination_type: 'UNDEFINED',
+      promoted_object: { pixel_id: '523862621752408', custom_event_type: 'PURCHASE' },
+      targeting: { geo_locations: { countries: ['AU'] }, age_min: 18, age_max: 65, targeting_relaxation_types: { lookalike: 0 } },
+    };
+    await meta.createAdSet('camp_1', '2027-B February #349 Drop 1 Creatives', template, { fetchImpl });
+    const p = calls[0].params;
+    assert.equal(p.status, 'PAUSED');
+    assert.equal(p.campaign_id, 'camp_1');
+    assert.equal(p.optimization_goal, 'VALUE');
+    assert.equal(JSON.parse(p.promoted_object).pixel_id, '523862621752408');
+    assert.deepEqual(JSON.parse(p.targeting).geo_locations, { countries: ['AU'] });
+    assert.equal(JSON.parse(p.targeting).targeting_relaxation_types, undefined);
+    assert.equal(p.daily_budget, undefined);
+    assert.equal(p.destination_type, undefined, 'UNDEFINED is not sent back');
+  });
+});
+
+test('the creative: the video, text, headline, link and Shop Now, the team\'s Page, Instagram and tracking tags, enhancements off', async () => {
+  await metaEnv(async () => {
+    let tries = 0;
+    const { calls, fetchImpl } = fakeMeta((method, p, params) => {
+      tries += 1;
+      const spec = JSON.parse(params.degrees_of_freedom_spec || '{}').creative_features_spec || {};
+      if (spec.standard_enhancements) return { error: { code: 100, message: 'Invalid parameter: standard_enhancements is deprecated' } };
+      return { id: 'cr_1' };
+    });
+    const ad = { name: '#348_x', primary_text: 'Text', headline: 'STREAM PANEL BOX FIT TEE', link: 'https://www.wndrr.com/products/s', cta: 'SHOP_NOW' };
+    const defaults = { page_id: '924660210951156', instagram_user_id: '17841402035169814', url_tags: 'tw_source={{site_source_name}}&tw_adid={{ad.id}}' };
+    const r = await meta.createCreative(ad, defaults, 'vid_1', 'https://thumb', { fetchImpl });
+    assert.equal(r.id, 'cr_1');
+    assert.deepEqual(r.enhancements_not_set, ['standard_enhancements'], 'a key Meta no longer takes is dropped and reported');
+    assert.equal(tries, 2);
+    const p = calls[1].params;
+    const oss = JSON.parse(p.object_story_spec);
+    assert.equal(oss.page_id, '924660210951156');
+    assert.equal(oss.instagram_user_id, '17841402035169814');
+    assert.equal(oss.video_data.video_id, 'vid_1');
+    assert.equal(oss.video_data.image_url, 'https://thumb');
+    assert.equal(oss.video_data.message, 'Text');
+    assert.equal(oss.video_data.title, 'STREAM PANEL BOX FIT TEE');
+    assert.deepEqual(oss.video_data.call_to_action, { type: 'SHOP_NOW', value: { link: 'https://www.wndrr.com/products/s' } });
+    assert.equal(p.url_tags, 'tw_source={{site_source_name}}&tw_adid={{ad.id}}');
+    const spec = JSON.parse(p.degrees_of_freedom_spec).creative_features_spec;
+    assert.ok(spec.advantage_plus_creative && spec.text_optimizations && spec.enhance_cta);
+    assert.ok(Object.values(spec).every((v) => v.enroll_status === 'OPT_OUT'), 'every enhancement is off');
+  });
+});
+
+test('Instagram: falls back to the older field name if Meta asks for it', async () => {
+  await metaEnv(async () => {
+    const { calls, fetchImpl } = fakeMeta((m, p, params) => (JSON.parse(params.object_story_spec).instagram_user_id
+      ? { error: { code: 100, message: 'Invalid parameter instagram_user_id' } } : { id: 'cr_2' }));
+    const r = await meta.createCreative({ name: 'x', primary_text: 't', headline: 'h', link: 'https://a.b' }, { page_id: '1', instagram_user_id: '2' }, 'v', 'https://t', { fetchImpl });
+    assert.equal(r.id, 'cr_2');
+    assert.equal(JSON.parse(calls[1].params.object_story_spec).instagram_actor_id, '2');
+  });
+});
+
+test('the Creative Library is the newest live campaign with that name; the Page, Instagram and tags come from its newest ad', async () => {
+  await metaEnv(async () => {
+    const { fetchImpl } = fakeMeta((m, p) => {
+      if (p.endsWith('/campaigns')) {
+        return { data: [
+          { id: 'old', name: '#000 - WNDRR Creative Library EE', effective_status: 'PAUSED', created_time: '2024-09-05T00:00:00+1000' },
+          { id: 'v2', name: '#000 v2 - WNDRR Creative Library EE', effective_status: 'PAUSED', created_time: '2026-11-02T00:00:00+1100' },
+          { id: 'gone', name: '#000 v3 - WNDRR Creative Library EE', effective_status: 'ARCHIVED', created_time: '2026-12-01T00:00:00+1100' },
+        ] };
+      }
+      if (p === '/v2/ads') {
+        return { data: [{ created_time: '2026-12-01', creative: { object_story_spec: { page_id: '924660210951156', instagram_user_id: '17841402035169814' }, url_tags: 'tw_source=x' } }] };
+      }
+      if (p === '/924660210951156') return { name: 'WNDRR' };
+      if (p === '/17841402035169814') return { username: 'wndrr' };
+      return { data: [] };
+    });
+    const c = await meta.findCreativeLibrary({ fetchImpl });
+    assert.equal(c.id, 'v2');
+    const d = await meta.adDefaults('v2', { fetchImpl });
+    assert.deepEqual([d.page_id, d.instagram_user_id, d.url_tags, d.page_name, d.instagram_username], ['924660210951156', '17841402035169814', 'tw_source=x', 'WNDRR', 'wndrr']);
+  });
+});
+
+test('a video is waited on until Meta has processed it, then its preferred thumbnail is used', async () => {
+  await metaEnv(async () => {
+    let polls = 0;
+    const { fetchImpl } = fakeMeta((m, p) => {
+      if (p === '/vid_1') { polls += 1; return { status: { video_status: polls < 3 ? 'processing' : 'ready' } }; }
+      if (p === '/vid_1/thumbnails') return { data: [{ uri: 'https://a', is_preferred: false }, { uri: 'https://b', is_preferred: true }] };
+      return {};
+    });
+    assert.equal(await meta.waitForVideo('vid_1', { fetchImpl, everyMs: 0 }), 'https://b');
+    assert.equal(polls, 3);
+    const broken = fakeMeta(() => ({ status: { video_status: 'error' } }));
+    await assert.rejects(meta.waitForVideo('vid_2', { fetchImpl: broken.fetchImpl, everyMs: 0 }), /couldn't process this video/);
+  });
+});
+
+test('Meta errors become short plain messages and never carry the token', async () => {
+  await metaEnv(async () => {
+    const { fetchImpl } = fakeMeta(() => ({ error: { code: 190, message: `Invalid OAuth access token ${TOKEN} see https://developers.facebook.com/x` } }));
+    await assert.rejects(meta.createAd('1', '2', 'x', { fetchImpl }), (e) => {
+      assert.ok(!e.message.includes(TOKEN), 'no token');
+      assert.ok(!/https?:\/\//.test(e.message), 'no URLs');
+      assert.match(e.message, /META_WRITE_TOKEN doesn't work any more/);
+      return true;
+    });
+    const perm = fakeMeta(() => ({ error: { code: 200, message: 'Requires ads_management permission' } }));
+    await assert.rejects(meta.createAd('1', '2', 'x', { fetchImpl: perm.fetchImpl }), /needs ads_management/);
+  });
+});
+
+// ---------- guards and wiring ----------
+
+test('guard: the write client can only make paused things, never switches anything on, and never deletes', () => {
+  const src = read('src/lib/metaWrite.js');
+  assert.doesNotMatch(src, /['"]ACTIVE['"]/, 'no ACTIVE status anywhere');
+  assert.doesNotMatch(src, /method:\s*['"](DELETE|PUT|PATCH)['"]/);
+  const statuses = [...src.matchAll(/\bstatus:\s*([A-Za-z_'"]+)/g)].map((m) => m[1]).filter((s) => !/^\d/.test(s));
+  assert.ok(statuses.length >= 2 && statuses.every((s) => s === 'PAUSED'), `statuses sent: ${statuses.join(', ')}`);
+  assert.match(src, /process\.env\.META_WRITE_TOKEN/);
+  assert.doesNotMatch(src, /process\.env\.META_ACCESS_TOKEN/, 'the read-only key is never used for writes');
+  assert.doesNotMatch(src, /console\.(log|error)\([^)]*token/i, 'the token is never logged');
+});
+
+test('guard: the read-only Meta client is untouched, and AI Ads → Meta only writes through the write client', () => {
+  assert.doesNotMatch(read('src/lib/metaAds.js'), /method:\s*['"](POST|PUT|PATCH|DELETE)['"]/);
+  assert.doesNotMatch(read('src/lib/metaAds.js'), /META_WRITE_TOKEN/);
+  const route = read('src/routes/aiMeta.js');
+  assert.doesNotMatch(route, /require\(['"].*metaAds['"]\)/);
+  assert.doesNotMatch(route, /graph\.facebook\.com|\bfetch\(/, 'no direct Meta calls in the route');
+});
+
+test('wiring: the route is behind the Editing module, the queue starts with the app, and the schema change is additive', () => {
+  const server = read('src/server.js');
+  assert.match(server, /app\.use\('\/api\/ai-meta', requireAuth, requireModuleAccess\('editing'\), require\('\.\/routes\/aiMeta'\)\.router\)/);
+  assert.match(server, /require\('\.\/routes\/aiMeta'\)\.startQueue\(\)/);
+  const schema = read('db/schema.sql');
+  ['meta_status', 'meta_payload', 'meta_adset_id', 'meta_video_id', 'meta_creative_id', 'meta_ad_id', 'meta_error', 'meta_warnings'].forEach((c) => {
+    assert.match(schema, new RegExp(`ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS ${c} `), c);
+  });
+  assert.match(read('src/routes/aiBuilder.js'), /v\.meta_status, v\.meta_step, v\.meta_ad_id/);
+});
+
+test('page: the AI Ads section has the Send to Meta bar and a preview window; sent ads show their state instead of Pick', () => {
+  const js = read('public/aiBuilder.js');
+  assert.match(js, /function aimBarHtml/);
+  assert.match(js, /'\/ai-meta\/preview'/);
+  assert.match(js, /'\/ai-meta\/send'/);
+  assert.match(js, /aimInMetaOrSending\(v\) \? aimTileChip\(v\)/);
+  assert.match(js, /In Meta · paused/);
+  assert.match(read('public/index.html'), /id="aim-modal"/);
+  assert.match(read('public/app.js'), /err\.data = body;/);
+});

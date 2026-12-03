@@ -1,0 +1,310 @@
+// Meta WRITES for AI Ads (v2.0.8): turns picked AI-made videos into PAUSED draft ads in the Creative Library campaign.
+//
+// Kept apart from lib/metaAds.js on purpose: that client is read-only (test/noWritesGuard.test.js) and uses META_ACCESS_TOKEN,
+// which only has ads_read. This one uses its own token, META_WRITE_TOKEN (a system user token with ads_management), and can only:
+//   * read the Creative Library campaign, its ad sets and its newest ad (to copy the Page, Instagram account and tracking tags),
+//   * create an ad set inside that campaign (copying the settings of its newest ad set), always PAUSED,
+//   * upload a video from a download link, and create an ad creative and an ad, the ad always PAUSED.
+// It never activates, edits, deletes or spends: there is no code path that sends a status other than PAUSED (the guard test checks this).
+// The token is added to each request here and never logged, stored or returned.
+
+const GRAPH_API_VERSION = 'v21.0';
+const TIMEOUT_MS = 60 * 1000;
+
+const token = () => process.env.META_WRITE_TOKEN || '';
+const accountId = () => String(process.env.META_AD_ACCOUNT_ID || '').replace(/^act_/, '');
+const configured = () => Boolean(token() && accountId());
+const accountPath = () => `/act_${accountId()}`;
+
+// The status every object this module creates gets. Nothing else is ever sent.
+const PAUSED = 'PAUSED';
+
+// Advantage+ creative enhancements, all switched off on every new creative (Meta's names). Meta changes this list between
+// versions, so a key it no longer accepts is dropped and the creative is tried again (see createCreative).
+const ENHANCEMENTS_OFF = [
+  'advantage_plus_creative', 'standard_enhancements', 'enhance_cta', 'text_optimizations', 'inline_comment',
+  'video_auto_crop', 'video_filtering', 'video_uncrop', 'ig_video_native_subtitle', 'text_translation', 'translate_voiceover',
+  'creative_stickers', 'product_extensions', 'site_extensions', 'image_animation', 'cv_transformation',
+  'show_destination_blurbs', 'ads_with_benefits', 'adapt_to_placement', 'description_automation',
+];
+
+class MetaWriteError extends Error {
+  constructor(message, { status = 502, code = null, subcode = null, step = null } = {}) {
+    super(message);
+    this.status = status;
+    this.metaCode = code;
+    this.metaSubcode = subcode;
+    this.step = step;
+  }
+}
+
+function notConfigured() {
+  return new MetaWriteError(
+    "The app isn't allowed to make ads in Meta yet. An admin adds a Meta key that can make ads (META_WRITE_TOKEN) in Railway.",
+    { status: 409, code: 'meta_write_not_configured' }
+  );
+}
+
+// A Meta error, reduced to a short plain message: never the request, never a URL, never the token.
+function errorFrom(body, httpStatus, step) {
+  const e = (body && body.error) || {};
+  let msg = String(e.error_user_msg || e.message || `Meta answered ${httpStatus}`).replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
+  if (token()) msg = msg.split(token()).join('[token]');
+  if (e.code === 190) msg = `Meta says the key in META_WRITE_TOKEN doesn't work any more (${msg}). An admin makes a new one.`;
+  else if (e.code === 200 || e.code === 10 || /permission/i.test(msg)) msg = `Meta says the app isn't allowed to do that (${msg}). The Meta key needs ads_management, and its system user needs the ad account, Page and Instagram account.`;
+  return new MetaWriteError(msg.slice(0, 400), { status: 502, code: e.code || null, subcode: e.error_subcode || null, step });
+}
+
+// Graph API call. `fetchImpl` lets tests stand in for Meta.
+async function call(method, path, params = {}, { fetchImpl = fetch, step = null } = {}) {
+  if (!configured()) throw notConfigured();
+  const enc = {};
+  Object.entries(params).forEach(([k, v]) => {
+    if (v === undefined || v === null) return;
+    enc[k] = typeof v === 'object' ? JSON.stringify(v) : String(v);
+  });
+  if (method === 'POST' && Object.prototype.hasOwnProperty.call(enc, 'status') && enc.status !== PAUSED) {
+    throw new MetaWriteError('Refused: this app only ever makes paused ads.', { status: 400, step });
+  }
+  const url = `https://graph.facebook.com/${GRAPH_API_VERSION}${path}`;
+  let res;
+  try {
+    if (method === 'GET') {
+      res = await fetchImpl(`${url}?${new URLSearchParams({ ...enc, access_token: token() })}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    } else {
+      res = await fetchImpl(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ ...enc, access_token: token() }).toString(),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    }
+  } catch (err) {
+    throw new MetaWriteError("Couldn't reach Meta. Try again in a minute.", { status: 502, step });
+  }
+  let body = null;
+  try { body = await res.json(); } catch (e) { body = null; }
+  if (!res.ok || !body || body.error) throw errorFrom(body, res.status, step);
+  return body;
+}
+
+const get = (path, params, opts) => call('GET', path, params, opts);
+const post = (path, params, opts) => call('POST', path, params, opts);
+
+// ---------- Reading the Creative Library ----------
+
+// The Creative Library campaign new ads go into: META_CREATIVE_LIBRARY_CAMPAIGN_ID if set, else the newest campaign whose name
+// has "Creative Library" in it (the team starts "#000 v2", "v3" … when one fills up, and the newest is the one in use).
+async function findCreativeLibrary(opts = {}) {
+  const fields = 'id,name,status,effective_status,objective,created_time';
+  const pinned = process.env.META_CREATIVE_LIBRARY_CAMPAIGN_ID;
+  if (pinned) return get(`/${pinned}`, { fields }, opts);
+  const r = await get(`${accountPath()}/campaigns`, {
+    fields,
+    filtering: [{ field: 'name', operator: 'CONTAIN', value: 'Creative Library' }],
+    limit: 50,
+  }, opts);
+  const live = (r.data || []).filter((c) => !['DELETED', 'ARCHIVED'].includes(c.effective_status || c.status));
+  live.sort((a, b) => String(b.created_time).localeCompare(String(a.created_time)));
+  if (!live.length) throw new MetaWriteError("Couldn't find a campaign with \"Creative Library\" in its name in the ad account.", { status: 409 });
+  return live[0];
+}
+
+// The campaign's ad sets, newest first, with their settings (the newest one is the template for a new ad set).
+async function adSets(campaignId, opts = {}) {
+  const r = await get(`/${campaignId}/adsets`, {
+    fields: 'id,name,effective_status,created_time,optimization_goal,billing_event,promoted_object,targeting,destination_type,attribution_spec,ads.limit(0).summary(true)',
+    limit: 200,
+  }, opts);
+  return (r.data || [])
+    .filter((s) => !['DELETED', 'ARCHIVED'].includes(s.effective_status))
+    .sort((a, b) => String(b.created_time).localeCompare(String(a.created_time)))
+    .map((s) => ({ ...s, ad_count: s.ads && s.ads.summary ? s.ads.summary.total_count : null }));
+}
+
+// Batch numbers already used in every Creative Library campaign's ad set names ("… #348 Drop 2 Creatives" -> 348).
+async function usedBatchNumbers(opts = {}) {
+  const camps = await get(`${accountPath()}/campaigns`, {
+    fields: 'id', filtering: [{ field: 'name', operator: 'CONTAIN', value: 'Creative Library' }], limit: 50,
+  }, opts);
+  const numbers = [];
+  for (const c of camps.data || []) {
+    const r = await get(`/${c.id}/adsets`, { fields: 'name', limit: 500 }, opts);
+    (r.data || []).forEach((s) => { const m = /#\s*(\d{2,5})/.exec(s.name || ''); if (m) numbers.push(Number(m[1])); });
+  }
+  return numbers;
+}
+
+// The Page, Instagram account and tracking tags the team's ads use, copied from the newest ad in the campaign.
+// META_PAGE_ID / META_INSTAGRAM_USER_ID / META_URL_TAGS override them.
+async function adDefaults(campaignId, opts = {}) {
+  const out = {
+    page_id: process.env.META_PAGE_ID || null,
+    instagram_user_id: process.env.META_INSTAGRAM_USER_ID || null,
+    url_tags: process.env.META_URL_TAGS || null,
+  };
+  if (!out.page_id || !out.instagram_user_id || out.url_tags === null) {
+    const r = await get(`/${campaignId}/ads`, {
+      fields: 'created_time,creative{object_story_spec,instagram_user_id,url_tags}',
+      limit: 10,
+    }, opts);
+    const ads = (r.data || []).sort((a, b) => String(b.created_time).localeCompare(String(a.created_time)));
+    for (const a of ads) {
+      const cr = a.creative || {};
+      const oss = cr.object_story_spec || {};
+      if (!out.page_id && oss.page_id) out.page_id = String(oss.page_id);
+      if (!out.instagram_user_id && (oss.instagram_user_id || cr.instagram_user_id)) out.instagram_user_id = String(oss.instagram_user_id || cr.instagram_user_id);
+      if (out.url_tags === null && cr.url_tags) out.url_tags = cr.url_tags;
+    }
+  }
+  if (out.url_tags === null) out.url_tags = '';
+  // Names, so the preview can say which Page and Instagram account the ads will run from. A missing permission isn't fatal here.
+  out.page_name = null;
+  out.instagram_username = null;
+  if (out.page_id) { try { out.page_name = (await get(`/${out.page_id}`, { fields: 'name' }, opts)).name || null; } catch (e) { /* shown as the id */ } }
+  if (out.instagram_user_id) { try { out.instagram_username = (await get(`/${out.instagram_user_id}`, { fields: 'username' }, opts)).username || null; } catch (e) { /* shown as the id */ } }
+  return out;
+}
+
+// ---------- Writing (always paused) ----------
+
+// Settings Meta returns on an ad set that it won't take back when creating one.
+function cleanTargeting(t) {
+  if (!t || typeof t !== 'object') return t;
+  const copy = { ...t };
+  delete copy.targeting_relaxation_types; // read-only on some accounts
+  return copy;
+}
+
+// A new ad set in the campaign, PAUSED, with the newest ad set's settings (pixel, purchase optimisation, country, Advantage+ audience).
+// The campaign has the budget (CBO), so the ad set gets none.
+async function createAdSet(campaignId, name, template, opts = {}) {
+  if (!template) throw new MetaWriteError('The Creative Library has no ad set to copy the settings from. Make the first one in Ads Manager.', { status: 409 });
+  const params = {
+    name,
+    campaign_id: campaignId,
+    status: PAUSED,
+    optimization_goal: template.optimization_goal,
+    billing_event: template.billing_event,
+    promoted_object: template.promoted_object,
+    targeting: cleanTargeting(template.targeting),
+    attribution_spec: template.attribution_spec,
+  };
+  if (template.destination_type && template.destination_type !== 'UNDEFINED') params.destination_type = template.destination_type;
+  const r = await post(`${accountPath()}/adsets`, params, { ...opts, step: 'adset' });
+  return r.id;
+}
+
+// Meta downloads the video itself from the link (a Dropbox link that lasts 4 hours).
+async function uploadVideo(fileUrl, name, opts = {}) {
+  const r = await post(`${accountPath()}/advideos`, { file_url: fileUrl, name: String(name || 'AI ad').slice(0, 250) }, { ...opts, step: 'upload' });
+  return r.id;
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Waits until Meta has finished processing the video, then returns its preferred thumbnail (a creative needs one).
+async function waitForVideo(videoId, { timeoutMs = 15 * 60 * 1000, everyMs = 5000, onWait = null, ...opts } = {}) {
+  const started = Date.now();
+  for (;;) {
+    const v = await get(`/${videoId}`, { fields: 'status' }, { ...opts, step: 'processing' });
+    const s = (v.status && v.status.video_status) || '';
+    if (s === 'ready') break;
+    if (s === 'error') throw new MetaWriteError("Meta couldn't process this video (it may be damaged or in a format Meta doesn't take).", { status: 502, step: 'processing' });
+    if (Date.now() - started > timeoutMs) throw new MetaWriteError('Meta took more than 15 minutes to process this video. Try again later.', { status: 504, step: 'processing' });
+    if (onWait) onWait(v.status && v.status.processing_progress);
+    await sleep(everyMs);
+  }
+  const t = await get(`/${videoId}/thumbnails`, { fields: 'uri,is_preferred' }, { ...opts, step: 'processing' });
+  const list = t.data || [];
+  const best = list.find((x) => x.is_preferred) || list[0];
+  if (!best || !best.uri) throw new MetaWriteError("Meta didn't make a thumbnail for this video. Try again in a few minutes.", { status: 502, step: 'processing' });
+  return best.uri;
+}
+
+// The creative: the video with the ad's text, headline, link and button, from the team's Page and Instagram account,
+// with every Advantage+ creative enhancement switched off.
+function creativeParams(ad, defaults, videoId, thumbUrl, enhancements) {
+  const videoData = {
+    video_id: videoId,
+    image_url: thumbUrl,
+    message: ad.primary_text,
+    title: ad.headline,
+    call_to_action: { type: ad.cta || 'SHOP_NOW', value: { link: ad.link } },
+  };
+  if (ad.description) videoData.link_description = ad.description;
+  const oss = { page_id: defaults.page_id, video_data: videoData };
+  if (defaults.instagram_user_id) oss.instagram_user_id = defaults.instagram_user_id;
+  const params = { name: String(ad.name).slice(0, 250), object_story_spec: oss };
+  if (defaults.url_tags) params.url_tags = defaults.url_tags;
+  if (enhancements.length) {
+    params.degrees_of_freedom_spec = { creative_features_spec: Object.fromEntries(enhancements.map((k) => [k, { enroll_status: 'OPT_OUT' }])) };
+  }
+  return params;
+}
+
+// Which enhancement (if any) a Meta error is about, so it can be left out and the creative tried again.
+function rejectedEnhancement(err, keys) {
+  const text = `${err && err.message}`.toLowerCase();
+  return keys.find((k) => text.includes(k.toLowerCase())) || null;
+}
+
+async function createCreative(ad, defaults, videoId, thumbUrl, opts = {}) {
+  if (!defaults.page_id) throw new MetaWriteError("Couldn't tell which Facebook Page the ads run from. An admin sets META_PAGE_ID.", { status: 409, step: 'creative' });
+  let keys = [...ENHANCEMENTS_OFF];
+  const dropped = [];
+  let igField = 'instagram_user_id';
+  for (let attempt = 0; attempt < ENHANCEMENTS_OFF.length + 3; attempt += 1) {
+    const params = creativeParams(ad, defaults, videoId, thumbUrl, keys);
+    if (igField !== 'instagram_user_id' && params.object_story_spec.instagram_user_id) {
+      params.object_story_spec[igField] = params.object_story_spec.instagram_user_id;
+      delete params.object_story_spec.instagram_user_id;
+    }
+    try {
+      const r = await post(`${accountPath()}/adcreatives`, params, { ...opts, step: 'creative' });
+      return { id: r.id, enhancements_not_set: dropped };
+    } catch (err) {
+      if (err.metaCode !== 100) throw err; // only "invalid parameter" errors are worth another try
+      const bad = rejectedEnhancement(err, keys);
+      if (bad) { keys = keys.filter((k) => k !== bad); dropped.push(bad); continue; }
+      if (/instagram_user_id/i.test(err.message) && igField === 'instagram_user_id') { igField = 'instagram_actor_id'; continue; }
+      if (/creative_features_spec|degrees_of_freedom/i.test(err.message) && keys.length) { dropped.push(...keys); keys = []; continue; }
+      throw err;
+    }
+  }
+  throw new MetaWriteError("Meta kept refusing this ad's settings.", { status: 502, step: 'creative' });
+}
+
+// Enhancements Meta switched on anyway (it sometimes does): shown so someone checks them in Ads Manager.
+async function enhancementsLeftOn(creativeId, opts = {}) {
+  try {
+    const c = await get(`/${creativeId}`, { fields: 'degrees_of_freedom_spec' }, opts);
+    const spec = (c.degrees_of_freedom_spec && c.degrees_of_freedom_spec.creative_features_spec) || {};
+    return Object.entries(spec).filter(([, v]) => v && v.enroll_status === 'OPT_IN').map(([k]) => k);
+  } catch (e) {
+    return [];
+  }
+}
+
+async function createAd(adSetId, creativeId, name, opts = {}) {
+  const r = await post(`${accountPath()}/ads`, {
+    name: String(name).slice(0, 400),
+    adset_id: adSetId,
+    creative: { creative_id: creativeId },
+    status: PAUSED,
+  }, { ...opts, step: 'ad' });
+  return r.id;
+}
+
+// A link that opens the ad in Ads Manager.
+function adsManagerLink(adId) {
+  return `https://adsmanager.facebook.com/adsmanager/manage/ads?act=${accountId()}&selected_ad_ids=${encodeURIComponent(adId)}`;
+}
+
+module.exports = {
+  GRAPH_API_VERSION, PAUSED, ENHANCEMENTS_OFF, MetaWriteError,
+  configured, notConfigured, accountId,
+  findCreativeLibrary, adSets, usedBatchNumbers, adDefaults,
+  createAdSet, uploadVideo, waitForVideo, createCreative, creativeParams, rejectedEnhancement, enhancementsLeftOn, createAd, adsManagerLink,
+  _call: call,
+};

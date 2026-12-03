@@ -290,7 +290,7 @@ function aibTileHtml(v) {
     <button type="button" class="aib-thumb" ${v.has_preview ? `onclick="aibPlay(${v.id})"` : 'disabled'} aria-label="Play ${aibAttr(v.hook || 'video')}">${thumb}<span class="aib-play">▶</span></button>
     <div class="aib-hook">${escapeHtml(v.hook || '')}</div>
     <div class="aib-muted aib-meta">${escapeHtml(v.song || '')}${v.seconds ? ` · ${Number(v.seconds).toFixed(0)}s` : ''}</div>
-    <label class="aib-pick"><input type="checkbox" ${v.picked ? 'checked' : ''} onchange="aibPick(${v.id}, this.checked)"> Pick</label>
+    ${aimInMetaOrSending(v) ? aimTileChip(v) : `<label class="aib-pick"><input type="checkbox" ${v.picked ? 'checked' : ''} onchange="aibPick(${v.id}, this.checked)"> Pick</label>${aimTileChip(v)}`}
   </div>`;
 }
 
@@ -428,7 +428,7 @@ const aicConcept = (assetId) => ((aibpState.data && aibpState.data.concepts) || 
 function aibpSchedule() {
   clearTimeout(aibpState.timer);
   if (!aibpState.data || !aibpVisible()) return;
-  const busy = aibpState.data.jobs.some(aicBusy);
+  const busy = aibpState.data.jobs.some(aicBusy) || aibpState.data.jobs.some((j) => j.videos.some(aimBusyVideo));
   const key = aibpState.key;
   aibpState.timer = setTimeout(() => {
     if (aibpState.key !== key || !aibpVisible()) return;
@@ -487,6 +487,7 @@ function aicSectionHtml(d, latest) {
   }
   if (where) parts.push(where);
   parts.push(`<div class="aib-banner aibp-tip">Tick <b>Pick</b> on the ads you want. The full-size files are saved in Dropbox: <b>AI ADS BUILDER › 2. ADS OUT</b>.</div>`);
+  parts.push(aimBarHtml(d));
   latest.forEach((job) => parts.push(aicJobHtml(job, aicJobsFor(aicAssetOf(job)).filter((j) => j.id !== job.id))));
   return parts.join('');
 }
@@ -856,3 +857,221 @@ function aicShow() {
 document.getElementById('aib-player-close').addEventListener('click', aibClosePlayer);
 document.getElementById('aib-player').addEventListener('click', (e) => { if (e.target.id === 'aib-player') aibClosePlayer(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.getElementById('aib-player').hidden) aibClosePlayer(); });
+
+// ---------- v2.0.8: Send picked ads to Meta (PAUSED drafts in the Creative Library) ----------
+// The bar in AI Ads opens a preview of every picked ad: its name in the team's Meta template (creator "AI"), text, headline
+// and link, all editable, and the Creative Library ad set to put them in (the drop's own one suggested). Confirm queues
+// them; the app uploads each video and makes the ad, always paused. Nothing here can switch an ad on.
+const aimState = { items: [], data: null, loading: false, error: null, errorCode: null, adset: '', newName: '', sending: false, problems: {} };
+const aimBusyVideo = (v) => v.meta_status === 'queued' || v.meta_status === 'working';
+const aimInMetaOrSending = (v) => v.meta_status === 'done' || aimBusyVideo(v);
+const AIM_STEPS = { upload: 'Sending the video to Meta…', processing: 'Meta is processing the video…', creative: 'Making the ad…', ad: 'Making the ad…' };
+
+function aimAllProductVideos(d) {
+  return ((d && d.jobs) || []).flatMap((j) => j.videos);
+}
+const aimSendable = (d) => aimAllProductVideos(d).filter((v) => v.picked && (!v.meta_status || v.meta_status === 'failed'));
+
+function aimTileChip(v) {
+  if (v.meta_status === 'done') {
+    const warn = Array.isArray(v.meta_warnings) && v.meta_warnings.length
+      ? `<span class="aib-chip wait" title="${aibAttr(v.meta_warnings.join(' '))}">⚠️ Check in Ads Manager</span>` : '';
+    return `<a class="aib-chip done aim-chip" href="https://adsmanager.facebook.com/adsmanager/manage/ads?selected_ad_ids=${encodeURIComponent(v.meta_ad_id || '')}" target="_blank" rel="noopener" title="${aibAttr(`${v.meta_ad_name || ''} · ${v.meta_adset_name || ''}`)}">✅ In Meta · paused</a>${warn}`;
+  }
+  if (v.meta_status === 'queued') return '<span class="aib-chip wait aim-chip">⏳ Waiting to send to Meta</span>';
+  if (v.meta_status === 'working') return `<span class="aib-chip busy aim-chip">${escapeHtml(AIM_STEPS[v.meta_step] || 'Sending to Meta…')}</span>`;
+  if (v.meta_status === 'failed') return `<span class="aib-chip fail aim-chip" title="${aibAttr(v.meta_error || '')}">⚠️ Didn't reach Meta: ${escapeHtml(v.meta_error || 'unknown problem')}</span>`;
+  return '';
+}
+
+function aimBarHtml(d) {
+  const all = aimAllProductVideos(d);
+  const sendable = aimSendable(d).length;
+  const inMeta = all.filter((v) => v.meta_status === 'done').length;
+  const sending = all.filter(aimBusyVideo).length;
+  const status = [inMeta ? `✅ ${inMeta} in Meta (paused)` : '', sending ? `⏳ ${sending} sending` : ''].filter(Boolean).join(' · ');
+  return `<div class="aib-card aim-bar">
+    ${sendable
+    ? `<button type="button" class="btn btn-primary btn-sm" onclick="aimOpen()">📤 Send ${sendable} picked ad${sendable === 1 ? '' : 's'} to Meta</button>
+       <span class="aib-muted">They go into the Creative Library as <b>paused</b> drafts. You check everything first.</span>`
+    : '<span class="aib-muted">Picked ads can be sent to Meta as <b>paused</b> drafts in the Creative Library.</span>'}
+    ${status ? `<span class="aim-status">${status}</span>` : ''}
+  </div>`;
+}
+
+async function aimOpen() {
+  const ids = aimSendable(aibpState.data).map((v) => v.id);
+  if (!ids.length) return;
+  Object.assign(aimState, { items: [], data: null, loading: true, error: null, errorCode: null, adset: '', newName: '', sending: false, problems: {} });
+  aimRender();
+  openModal('aim-modal');
+  try {
+    const data = await api('/ai-meta/preview', {
+      method: 'POST',
+      body: JSON.stringify({ drop_id: aibpState.dropId, product_code: aibpState.product.product_code, video_ids: ids }),
+    });
+    aimState.data = data;
+    aimState.items = data.items.filter((it) => !it.already).map((it) => ({ ...it }));
+    aimState.adset = data.suggested_adset_id || 'new';
+    aimState.newName = data.new_adset_name || '';
+  } catch (err) {
+    aimState.error = err.message;
+    aimState.errorCode = err.data && err.data.code;
+  }
+  aimState.loading = false;
+  aimRender();
+}
+
+function aimClose() {
+  closeModal('aim-modal');
+  aimState.data = null;
+}
+
+// The batch number the ad names start with: from the chosen ad set's name, or the new one's.
+function aimBatch() {
+  const d = aimState.data;
+  if (!d) return null;
+  const name = aimState.adset === 'new' ? aimState.newName : ((d.adsets.find((s) => s.id === aimState.adset) || {}).name || '');
+  const m = /#\s*(\d{1,5})/.exec(name);
+  return m ? Number(m[1]) : null;
+}
+function aimWithBatch(name, batch) {
+  const s = String(name || '');
+  if (!batch) return s;
+  return /^#(—|\d+)(?=_|$)/.test(s) ? s.replace(/^#(—|\d+)/, `#${batch}`) : `#${batch}_${s}`;
+}
+
+function aimEdit(i, field, value) {
+  if (!aimState.items[i]) return;
+  aimState.items[i][field] = value;
+  delete aimState.problems[aimState.items[i].video_id];
+}
+function aimChooseAdset(value) {
+  aimState.adset = value;
+  aimRender();
+}
+function aimTypeNewName(value) {
+  aimState.newName = value;
+  const batch = aimBatch();
+  document.querySelectorAll('[data-aim-name]').forEach((el) => {
+    const i = Number(el.dataset.aimName);
+    aimState.items[i].name = aimWithBatch(aimState.items[i].name, batch);
+    el.value = aimState.items[i].name;
+  });
+}
+function aimSameTextForAll() {
+  const first = aimState.items[0];
+  if (!first) return;
+  aimState.items.forEach((it) => { it.primary_text = first.primary_text; it.headline = it.headline || first.headline; });
+  aimRender();
+}
+
+function aimSetupHtml() {
+  return `<div class="aib-banner warn"><b>The app isn't allowed to make ads in Meta yet.</b></div>
+    <p class="aib-muted">An admin does this once:</p>
+    <ol class="aib-steps">
+      <li>In <b>business.facebook.com → Settings → Users → System users</b>, open <b>WNDRR Pipeline</b>.</li>
+      <li>Give it the <b>WNDRR ad account</b> (Manage campaigns), the <b>WNDRR Page</b> and the <b>Instagram account</b>.</li>
+      <li><b>Generate token</b> for <b>WNDRR Creative App</b>, never expiring, with <code>ads_management</code>, <code>ads_read</code>, <code>business_management</code>, <code>pages_show_list</code>, <code>pages_read_engagement</code>, <code>pages_manage_ads</code>, <code>instagram_basic</code>.</li>
+      <li>In <b>Railway → wndrr-ad-pipeline → Variables</b>, add it as <code>META_WRITE_TOKEN</code>. Don't press “Revoke tokens”: the app's current key would stop working.</li>
+    </ol>
+    <div class="aib-form-actions"><button type="button" class="btn btn-primary btn-sm" onclick="aimClose()">OK</button></div>`;
+}
+
+function aimRender() {
+  const body = document.getElementById('aim-modal-body');
+  if (!body) return;
+  const product = escapeHtml((aibpState.product && (aibpState.product.product_name || aibpState.product.product_code)) || '');
+  if (aimState.loading) { body.innerHTML = `<div class="aic-product">${product}</div><div class="aib-muted">Getting the Creative Library from Meta…</div>`; return; }
+  if (aimState.error) {
+    body.innerHTML = aimState.errorCode === 'meta_write_not_configured'
+      ? aimSetupHtml()
+      : `<div class="aib-banner warn">${escapeHtml(aimState.error)}</div><div class="aib-form-actions"><button type="button" class="btn btn-primary btn-sm" onclick="aimClose()">Close</button></div>`;
+    return;
+  }
+  const d = aimState.data;
+  if (!d) return;
+  const batch = aimBatch();
+  aimState.items.forEach((it) => { it.name = aimWithBatch(it.name, batch); });
+  const suggested = d.adsets.find((s) => s.id === d.suggested_adset_id);
+  const others = d.adsets.filter((s) => s.id !== d.suggested_adset_id);
+  const opt = (s, label = '') => `<option value="${aibAttr(s.id)}" ${aimState.adset === s.id ? 'selected' : ''}>${escapeHtml(s.name)}${s.ad_count != null ? ` (${s.ad_count} ads)` : ''}${label}</option>`;
+  const already = d.items.filter((it) => it.already).length;
+  const copyNote = d.copy_source === 'approved' ? 'The ad text is this product\'s approved copy from Ad Setup.'
+    : d.copy_source === 'written' ? 'The ad text is this product\'s latest copy from Ad Setup (not approved yet).'
+      : 'This product has no ad text in Ad Setup yet, so write it below.';
+  body.innerHTML = `
+    <div class="aic-product">${product}</div>
+    <div class="aim-facts">
+      <div>Into <b>${escapeHtml(d.campaign.name)}</b>, every ad <b>paused</b>.</div>
+      <div class="aib-muted">From the Page <b>${escapeHtml(d.page.name || d.page.id || '?')}</b>${d.instagram.id ? ` and Instagram <b>${escapeHtml(d.instagram.username ? `@${d.instagram.username}` : d.instagram.id)}</b>` : ' (no Instagram account found: attach it in Ads Manager)'}. Advantage+ creative enhancements off.</div>
+    </div>
+    <label class="aim-label">Ad set
+      <select class="aic-input" onchange="aimChooseAdset(this.value)">
+        ${suggested ? opt(suggested, ' · suggested for this drop') : ''}
+        <option value="new" ${aimState.adset === 'new' ? 'selected' : ''}>➕ New ad set…</option>
+        ${others.map((s) => opt(s)).join('')}
+      </select>
+    </label>
+    ${aimState.adset === 'new' ? `<label class="aim-label">New ad set name <span class="aib-muted">(keep the #batch number: every ad name starts with it)</span>
+      <input type="text" class="aic-input" value="${aibAttr(aimState.newName)}" oninput="aimTypeNewName(this.value)"></label>` : ''}
+    ${batch ? '' : '<div class="aib-banner warn">This ad set has no #batch number in its name, so pick another or add one.</div>'}
+    <div class="aib-muted">${copyNote}${d.link_note ? ` Link: ${escapeHtml(d.link_note)}` : ''}${already ? ` ${already} picked ad${already === 1 ? ' is' : 's are'} already in Meta and left out.` : ''}</div>
+    <div class="aim-list">${aimState.items.map(aimItemHtml).join('')}</div>
+    <div class="aib-form-actions">
+      <button type="button" class="btn btn-ghost btn-sm" onclick="aimClose()">Cancel</button>
+      <button type="button" class="btn btn-primary btn-sm" id="aim-send" onclick="aimSend()" ${aimState.sending || !batch || !aimState.items.length ? 'disabled' : ''}>${aimState.sending ? 'Sending…' : `Create ${aimState.items.length} paused ad${aimState.items.length === 1 ? '' : 's'}`}</button>
+    </div>`;
+}
+
+function aimItemHtml(it, i) {
+  const problems = aimState.problems[it.video_id] || [];
+  const thumb = it.has_thumb ? `<img src="/api/ai-builder/videos/${it.video_id}/thumb" alt="" loading="lazy">` : '<div class="aib-nothumb"></div>';
+  return `<div class="aim-item${problems.length ? ' bad' : ''}">
+    <button type="button" class="aim-thumb" onclick="aibPlay(${it.video_id})" aria-label="Play">${thumb}<span class="aib-play">▶</span></button>
+    <div class="aim-fields">
+      <div class="aib-muted">${escapeHtml(it.concept_name || '')}${it.hook ? ` · “${escapeHtml(it.hook)}”` : ''}</div>
+      <label class="aim-label">Ad name<input type="text" class="aic-input aim-mono" data-aim-name="${i}" value="${aibAttr(it.name)}" oninput="aimEdit(${i}, 'name', this.value)"></label>
+      <label class="aim-label">Ad text<textarea class="aic-input" rows="3" oninput="aimEdit(${i}, 'primary_text', this.value)">${escapeHtml(it.primary_text || '')}</textarea></label>
+      ${i === 0 && aimState.items.length > 1 ? '<button type="button" class="aib-link" onclick="aimSameTextForAll()">Use this text for all the ads</button>' : ''}
+      <div class="aim-row">
+        <label class="aim-label">Headline<input type="text" class="aic-input" value="${aibAttr(it.headline)}" oninput="aimEdit(${i}, 'headline', this.value)"></label>
+        <label class="aim-label">Link<input type="url" class="aic-input" value="${aibAttr(it.link)}" placeholder="https://www.wndrr.com/products/…" oninput="aimEdit(${i}, 'link', this.value)"></label>
+      </div>
+      ${problems.length ? `<div class="aib-banner warn">${problems.map(escapeHtml).join(' ')}</div>` : ''}
+    </div>
+  </div>`;
+}
+
+async function aimSend() {
+  const d = aimState.data;
+  if (!d || aimState.sending) return;
+  const adset = aimState.adset === 'new' ? { name: aimState.newName } : { id: aimState.adset };
+  aimState.sending = true;
+  aimState.problems = {};
+  aimRender();
+  try {
+    const r = await api('/ai-meta/send', {
+      method: 'POST',
+      body: JSON.stringify({
+        drop_id: aibpState.dropId,
+        product_code: aibpState.product.product_code,
+        adset,
+        ads: aimState.items.map((it) => ({ video_id: it.video_id, name: it.name, primary_text: it.primary_text, headline: it.headline, link: it.link, cta: it.cta })),
+      }),
+    });
+    toast(`Sending ${r.queued} ad${r.queued === 1 ? '' : 's'} to Meta, into “${r.adset.name}” (paused). Each takes a minute or two.`);
+    aimClose();
+    loadProductAiAds(aibpState.dropId, aibpState.product);
+  } catch (err) {
+    aimState.sending = false;
+    const problems = err.data && err.data.problems;
+    if (Array.isArray(problems)) {
+      problems.forEach((p) => { aimState.problems[p.video_id] = (aimState.problems[p.video_id] || []).concat(p.problems); });
+      toast('Some ads need fixing first (marked in red).', true);
+    } else {
+      toast(err.message, true);
+    }
+    aimRender();
+  }
+}

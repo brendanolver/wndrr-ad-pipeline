@@ -2,6 +2,18 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.0.8",
+      "date": "2026-12-03",
+      "title": "AI Ads: send picked ads to Meta as paused drafts",
+      "changes": [
+        "A Send to Meta (paused) button on a drop product's AI Ads section turns the picked videos into paused ads in the Creative Library campaign",
+        "Suggests the drop's ad set (or a new one named in the team's style with the next batch number), and names each ad in the Meta ad name template with creator AI",
+        "Ad text comes from the product's approved Ad Setup copy, headline is the product name, link is the product page, all editable before sending",
+        "Every Advantage+ creative enhancement is switched off, and each tile shows where its ad is up to, with a link to it in Ads Manager",
+        "Uses its own Meta key (META_WRITE_TOKEN). Everything is made paused: the app can't switch ads on, change budgets or delete"
+      ]
+    },
+    {
       "version": "2.0.7",
       "date": "2026-12-03",
       "title": "Make ads in the cloud from any laptop",

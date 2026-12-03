@@ -1484,6 +1484,25 @@ CREATE TABLE IF NOT EXISTS ai_builder_videos (
 );
 CREATE INDEX IF NOT EXISTS idx_ai_builder_videos_job ON ai_builder_videos(job_id);
 
+-- AI Ads → Meta (v2.0.8): a picked video sent to Meta as a PAUSED draft ad in the Creative Library (routes/aiMeta.js).
+-- meta_status: NULL (not sent) -> queued -> working (meta_step: upload / processing / creative / ad) -> done | failed.
+-- meta_payload is the ad as approved in the preview (name, text, headline, link, button). Additive only.
+ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS meta_status VARCHAR(10);
+ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS meta_step VARCHAR(12);
+ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS meta_payload JSONB;
+ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS meta_adset_id VARCHAR(32);
+ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS meta_adset_name TEXT;
+ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS meta_video_id VARCHAR(32);
+ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS meta_creative_id VARCHAR(32);
+ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS meta_ad_id VARCHAR(32);
+ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS meta_ad_name TEXT;
+ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS meta_error TEXT;
+ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS meta_warnings JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS meta_sent_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS meta_sent_at TIMESTAMPTZ;
+ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS meta_done_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_ai_builder_videos_meta_queue ON ai_builder_videos(meta_sent_at) WHERE meta_status IN ('queued', 'working');
+
 -- Editing workflow revision: Ready for Approval is now a Concept-level
 -- action (submit once every required Final Edit is complete) rather than a
 -- per-Final-Edit one -- final_edits.status above still derives to_edit/

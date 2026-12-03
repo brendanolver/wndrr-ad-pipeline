@@ -17,7 +17,8 @@ const machineRouter = express.Router();
 
 const VIDEO_META_COLUMNS = `v.id, v.job_id, v.file_path, v.concept_name, v.concept_source, v.concept_format,
   v.creative_asset_id, v.video_number, v.hook, v.song, v.seconds, v.size, v.picked, v.picked_at,
-  (v.preview IS NOT NULL) AS has_preview, (v.thumb IS NOT NULL) AS has_thumb`;
+  (v.preview IS NOT NULL) AS has_preview, (v.thumb IS NOT NULL) AS has_thumb,
+  v.meta_status, v.meta_step, v.meta_ad_id, v.meta_ad_name, v.meta_adset_name, v.meta_error, v.meta_warnings, v.meta_done_at`;
 
 async function activeMachine() {
   const r = await pool.query(

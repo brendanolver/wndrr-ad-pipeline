@@ -1,6 +1,52 @@
-# AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7)
+# AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.8)
 
 **Production → AI Ads Builder.** Turns raw footage in Dropbox into finished ad videos the team can watch and pick from.
+
+## Send picked ads to Meta as paused drafts (v2.0.8)
+
+On a drop product's **AI Ads** section, once ads are picked, a **Send to Meta (paused)** bar appears. It turns the picked videos into **paused** ads in the Creative Library campaign, named in the team's template, so they only need a last look and switching on in Ads Manager.
+
+1. **Pick** the ads to use, then press **Send to Meta (paused)**. A window opens with everything the app will send.
+2. **Ad set.** The Creative Library campaign is the newest campaign with "Creative Library" in its name (`#000 v2 - WNDRR Creative Library EE` today), or `META_CREATIVE_LIBRARY_CAMPAIGN_ID` when set. Its ad sets are listed newest first, and the one for this drop is suggested (same month and drop number, for example `2027-A January #348 Drop 2 Creatives` for JANUARY DROP 2). Or type a name for a new one; the app suggests one in the team's style with the next free batch number (`<year>-<month letter> <Month> #<batch> Drop <n> Creatives`, A = January … L = December). A new ad set copies the newest ad set's settings (pixel and purchase event, optimisation, targeting, attribution), is paused, and has no budget of its own because the campaign sets the budget.
+3. **Each ad.** The name comes from the Meta ad name template (`buildMetaAdName`): the ad set's batch number, the week code and date, the product, the hook, Video, Single, creator **AI**, the concept and Product. The ad text is the product's approved Ad Setup copy (newest if none is approved yet), the headline is the product name in capitals, the link is the product page and the button is Shop Now. All of it can be changed in the window before sending, and **Same text for all** copies one ad's text to the rest.
+4. **Send.** The app checks every ad first (batch number, text, headline, an `https://` link, no two ads with the same name, video not already sent) and shows what needs fixing next to each ad. Then it queues them and the window closes.
+
+Each picked tile then shows where it's up to: **Waiting**, **Uploading**, **Meta is processing the video**, **Making the ad**, then **✅ In Meta · paused** (a link to the ad in Ads Manager). A failed one shows the reason and can be sent again. Once a video is sent its tile shows this state instead of the Pick box, and the app won't send the same video twice.
+
+**What the app sends, per video, one at a time:** a Dropbox download link for the full-size file (valid 4 hours) goes to Meta, which fetches the video itself (`POST /act_<id>/advideos`, nothing streams through the app). When Meta has processed it, the app makes the creative (`POST /adcreatives`: the Facebook page and Instagram account and the Triple Whale `url_tags` copied from the Creative Library's newest ads, the video's own thumbnail, and every Advantage+ creative enhancement switched off) and then the ad (`POST /ads`). If Meta refuses one enhancement setting, the app drops that one and tries again, and the tile shows a ⚠️ listing any enhancements Meta left on, to switch off by hand.
+
+**Safety.**
+
+* Everything is made **paused**. The write client refuses to send anything that isn't `PAUSED` before it calls Meta, and it has no way to switch anything on, change a budget or delete (`test/aiMeta.test.js` checks this).
+* It uses its own key, `META_WRITE_TOKEN`. The read key (`META_ACCESS_TOKEN`, `ads_read` only) and the read client `src/lib/metaAds.js` are unchanged and still read-only.
+* Meta's error messages are shown without the key or any links in them.
+* If the app restarts while an ad is being made, that video is marked failed with "Check Ads Manager before sending it again", so a restart can't make a duplicate ad. Videos still uploading or waiting start again by themselves.
+
+### Setting up the write key (admin, once)
+
+Without `META_WRITE_TOKEN` the window shows these steps instead of the form.
+
+1. Meta Business Settings → **Users → System users** → the **WNDRR Pipeline** system user.
+2. **Assign assets**: the WNDRR ad account with **Manage campaigns** on, the WNDRR Facebook page and the Instagram account.
+3. **Generate new token** for the WNDRR Creative App, with `ads_management`, `ads_read`, `business_management`, `pages_show_list`, `pages_read_engagement`, `pages_manage_ads` and `instagram_basic`, set to never expire.
+4. Paste it straight into Railway (wndrr-ad-pipeline → Variables) as `META_WRITE_TOKEN`. Never in chat or email. Don't press **Revoke tokens**: it would also break the read key.
+
+Optional variables: `META_CREATIVE_LIBRARY_CAMPAIGN_ID` (use this campaign instead of the newest Creative Library), `META_PAGE_ID`, `META_INSTAGRAM_USER_ID` and `META_URL_TAGS` (instead of copying them from the newest ads). `META_AD_ACCOUNT_ID` is shared with the read side.
+
+### API (Send to Meta)
+
+Signed-in users with the **Editing** module (`/api/ai-meta`):
+
+* `POST /preview` `{ drop_id, product_code, video_ids }` → the campaign, its ad sets (newest 60) with the suggested one, a suggested new ad set name, the page and Instagram account, where the ad text came from, and one ready-to-send ad per video. Reads Meta, writes nothing.
+* `POST /send` `{ drop_id, product_code, adset: { id } | { name }, ads: [{ video_id, name, primary_text, headline, link, cta }] }` (up to 30). Answers 400 with `problems: [{ index, video_id, problems }]` when an ad needs fixing, and 409 `meta_write_not_configured` without the key. Creates the ad set if it's new, then queues the videos and returns `{ queued, campaign, adset }`.
+
+`GET /api/ai-builder/product` returns each video's Meta state (`meta_status`, `meta_step`, `meta_ad_id`, `meta_ad_name`, `meta_adset_name`, `meta_error`, `meta_warnings`, `meta_done_at`), which the page reloads while anything is sending.
+
+### Data (v2.0.8)
+
+Additive columns on `ai_builder_videos`: `meta_status` (`queued` → `working` → `done` / `failed`), `meta_step` (`upload`, `processing`, `creative`, `ad`), `meta_payload` (the ad as sent), `meta_adset_id`, `meta_adset_name`, `meta_video_id`, `meta_creative_id`, `meta_ad_id`, `meta_ad_name`, `meta_error`, `meta_warnings`, `meta_sent_by_user_id`, `meta_sent_at`, `meta_done_at`, and a partial index for the queue.
+
+Code: `src/lib/metaWrite.js` (the only code that writes to Meta), `src/lib/aiMeta.js` (names, ad set matching, checks), `src/routes/aiMeta.js` (preview, send and the queue), the `aim*` part of `public/aiBuilder.js`. Tests: `test/aiMeta.test.js`.
 
 ## Make ads in the cloud (v2.0.7)
 
@@ -65,7 +111,7 @@ The v2.0.5 folder-based AI Ads section on product pages is replaced by this. The
 
 ## Who does what
 
-* **The app (this repo)** queues jobs, shows the footage folders and the finished videos, and records which ads were picked. It never renders video and never talks to Meta.
+* **The app (this repo)** queues jobs, shows the footage folders and the finished videos, and records which ads were picked. It never renders video. Since v2.0.8 it can send picked ads to Meta as paused ads (see Send to Meta above); nothing else in it writes to Meta.
 * **The Video Engine on a Mac** (a separate project on the Mac that has Dropbox and the footage) does the work: it cuts the clips, asks Claude to sort them and plan the concepts, renders 5 videos per concept, saves the full-size files to Dropbox (`WNDRR/AI ADS BUILDER/2. ADS OUT/<folder>`) and sends a small preview of each video back here.
 
 The Mac only ever calls out to the app (no ports to open). It checks in every 20 seconds.
@@ -75,7 +121,7 @@ The Mac only ever calls out to the app (no ports to open). It checks in every 20
 1. In Dropbox, put a product's raw clips in a folder inside `WNDRR/AI ADS BUILDER/1. FOOTAGE IN`, named after the product. It shows up on the page within a minute.
 2. Press **Make ads**. The form lists the team's concepts with hooks, best match to the folder name first (clear matches are ticked). Ticked concepts are made first and their hooks used word for word. "Let the AI add its own concepts" adds the formats the footage supports plus one new idea. Notes go to the AI as written.
 3. The folder shows **Waiting for the Mac**, then **Making…** with the current step, then **N ads ready**.
-4. Watch the previews and tick **Pick** on the ones to use. (Uploading picked ads to Meta as paused draft ads is the next step; it is not built yet.)
+4. Watch the previews and tick **Pick** on the ones to use. On a drop product page, picked ads can then be sent to Meta as paused ads (v2.0.8, above).
 
 **Make again** plans the folder from scratch with different songs. The earlier videos stay on the page under "Show earlier runs", and their files move to `2. ADS OUT/_earlier runs` in Dropbox.
 
@@ -133,6 +179,7 @@ Every route is wrapped so a failed query answers 500 instead of crashing the pro
 
 * The Mac must be on, with `7 - AI ads builder` open, for anything to be made.
 * Footage must be in `1. FOOTAGE IN` (one level of product folders).
-* Picking an ad only records the choice for now.
+* Send to Meta works from a drop product page only (it needs the drop and product for the ad set, name and copy), and only for videos saved to Dropbox (a test folder on a computer can't give Meta a download link).
+* Video ads only: no image or carousel ads yet.
 
 Code: `src/lib/aiBuilder.js` (helpers), `src/routes/aiBuilder.js`, `public/aiBuilder.js`, `public/aiBuilder.css`. Tests: `test/aiBuilder.test.js`.
