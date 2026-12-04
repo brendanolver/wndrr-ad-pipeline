@@ -2,7 +2,8 @@
 // Picked AI-made videos on an Upcoming Drops product become PAUSED draft ads in the Creative Library campaign:
 //   POST /preview     what would be made: each ad's name (the team's Meta template), text, headline, description, link and
 //                     button, the Product Type and creator lists, the Creative Library's ad sets with the drop's own one
-//                     suggested, and the Page / Instagram account used. Who is in the video is left for a person to type.
+//                     suggested, and the Page / Instagram account used. Who is in the video is filled in from the newest
+//                     ad already sent from the same footage (v2.1.3), else left for a person to type.
 //   POST /write-copy  new ad text for one video, written by the app's copy assistant (same rules and library as Ad Setup)
 //   POST /send        checks every ad, finds or makes the ad set (paused), and queues the videos
 // The queue (below) sends one video at a time: Meta downloads the full-size file from a 4-hour Dropbox link, processes it,
@@ -166,9 +167,22 @@ router.post('/preview', route(async (req, res) => {
   const copySource = copy ? (copy.approved ? 'approved' : 'written') : (fromAd && fromAd.primary_text ? 'creative_library' : null);
   const date = am.todayInAustralia();
   const creators = await creatorNames();
+  // Same footage = same person: who was typed for the newest ad already sent from each footage folder.
+  const learned = am.creatorsByFootage((await pool.query(
+    `SELECT btrim(v.meta_payload->>'creator') AS creator, v.meta_sent_at, j.runner, j.folder_name, j.brief->'cloud'->>'footage_path' AS footage_path
+       FROM ai_builder_videos v JOIN ai_builder_jobs j ON j.id = v.job_id
+      WHERE v.meta_sent_at IS NOT NULL AND btrim(COALESCE(v.meta_payload->>'creator', '')) <> ''
+      ORDER BY v.meta_sent_at DESC
+      LIMIT 500`
+  )).rows);
+  const groups = new Map(); // footage -> a small number, so the window can tell which ads share footage
   const items = videos.map((v) => {
-    // A video sent before that didn't reach Meta keeps who was typed for it last time.
-    const creator = (v.meta_payload && v.meta_payload.creator) || '';
+    const key = am.footageKey(v);
+    if (key && !groups.has(key)) groups.set(key, groups.size + 1);
+    // A video sent before that didn't reach Meta keeps who was typed for it; else the same footage's newest name.
+    const own = (v.meta_payload && v.meta_payload.creator) || '';
+    const fromFootage = key ? learned.get(key) || '' : '';
+    const creator = own || fromFootage;
     return {
       video_id: v.id,
       has_thumb: v.has_thumb,
@@ -179,6 +193,8 @@ router.post('/preview', route(async (req, res) => {
       meta_ad_name: v.meta_ad_name,
       name: am.aiAdName({ date, productName: info.productName, productCategory: info.productCategory, productType: info.productType, hook: v.hook, conceptName: v.concept_name, creator }),
       creator,
+      creator_from: own ? 'this_video' : (fromFootage ? 'same_footage' : null),
+      footage_group: key ? groups.get(key) : null,
       product_type: info.productType || '',
       primary_text: primaryText,
       headline,

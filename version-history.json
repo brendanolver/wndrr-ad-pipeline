@@ -2,6 +2,15 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.1.3",
+      "date": "2026-12-04",
+      "title": "AI Ads → Meta: same footage, same person",
+      "changes": [
+        "Who's in the video fills itself in from the newest ad already sent from the same footage folder, with a note saying so; footage nobody has named yet stays red",
+        "In the send window, typing who's in one video fills the other ads made from the same footage, unless someone has typed in them already"
+      ]
+    },
+    {
       "version": "2.1.2",
       "date": "2026-12-04",
       "title": "AI Ads → Meta: the team's Product Type, who's in the video, description, display link, Relevant comments, new text",

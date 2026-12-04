@@ -859,8 +859,8 @@ document.getElementById('aib-player').addEventListener('click', (e) => { if (e.t
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.getElementById('aib-player').hidden) aibClosePlayer(); });
 
 // ---------- v2.0.9: Send picked ads to Meta (PAUSED drafts in the Creative Library) ----------
-// The bar in AI Ads opens a preview of every picked ad: its name in the team's Meta template, who's in the video (typed by a
-// person: red until filled), Product Type, text (shown in full, with "Write new text"), headline, description, link and
+// The bar in AI Ads opens a preview of every picked ad: its name in the team's Meta template, who's in the video (filled in
+// from earlier ads of the same footage, v2.1.3, else typed by a person: red until filled), Product Type, text (shown in full, with "Write new text"), headline, description, link and
 // button, all editable, and the Creative Library ad set to put them in (the drop's own one suggested). Confirm queues
 // them; the app uploads each video and makes the ad, always paused. Nothing here can switch an ad on.
 const aimState = { items: [], data: null, loading: false, error: null, errorCode: null, adset: '', newName: '', sending: false, problems: {} };
@@ -987,20 +987,37 @@ function aimRefreshSend() {
   if (btn) btn.disabled = aimState.sending || !aimBatch() || !aimState.items.length || missing > 0;
   if (note) note.textContent = missing ? `Type who's in ${aimState.items.length === 1 ? 'the video' : 'each video'} first (red box).` : '';
 }
-function aimSetCreator(i, value, el) {
+// Typing who's in one video also fills the other ads made from the same footage that nobody has typed in yet and that
+// still say the same thing (so typing once fills them all; one typed in by hand keeps its own name).
+function aimSetCreator(i, value) {
   const it = aimState.items[i];
   if (!it) return;
-  it.creator = value;
-  it.name = aimNamePart(it.name, 'creator', value);
-  delete aimState.problems[it.video_id];
-  aimShowName(i);
-  if (el) el.closest('.aim-label').classList.toggle('need', !String(value).trim());
+  const same = (o) => String(o.creator || '').trim().toUpperCase();
+  const before = same(it);
+  it._typed = true;
+  const followers = it.footage_group == null ? []
+    : aimState.items.map((o, j) => j).filter((j) => j !== i && !aimState.items[j]._typed && aimState.items[j].footage_group === it.footage_group && same(aimState.items[j]) === before);
+  [i, ...followers].forEach((j) => {
+    const o = aimState.items[j];
+    o.creator = value;
+    o.creator_from = null;
+    o.name = aimNamePart(o.name, 'creator', value);
+    delete aimState.problems[o.video_id];
+    aimShowName(j);
+    const input = document.querySelector(`[data-aim-creator="${j}"]`);
+    if (input) {
+      if (j !== i) input.value = value;
+      input.closest('.aim-label').classList.toggle('need', !String(value).trim());
+    }
+    const note = document.querySelector(`[data-aim-from="${j}"]`);
+    if (note) note.remove();
+  });
   aimRefreshSend();
 }
 function aimSameCreatorForAll() {
   const first = aimState.items[0];
   if (!first || !String(first.creator || '').trim()) { toast("Type who's in the first video, then press this.", true); return; }
-  aimState.items.forEach((it, i) => { if (i) { it.creator = first.creator; it.name = aimNamePart(it.name, 'creator', first.creator); } });
+  aimState.items.forEach((it, i) => { if (i) { it.creator = first.creator; it.creator_from = null; it.name = aimNamePart(it.name, 'creator', first.creator); } });
   aimRender();
 }
 function aimSetType(i, value) {
@@ -1137,9 +1154,10 @@ function aimItemHtml(it, i) {
       <label class="aim-label">Ad name<input type="text" class="aic-input aim-mono" data-aim-name="${i}" value="${aibAttr(it.name)}" oninput="aimEdit(${i}, 'name', this.value)"></label>
       <div class="aim-row">
         <label class="aim-label${needCreator ? ' need' : ''}">Who's in the video?
-          <input type="text" class="aic-input" list="aim-creators" autocomplete="off" placeholder="e.g. MARK, or * if no one" value="${aibAttr(it.creator || '')}" oninput="aimSetCreator(${i}, this.value, this)"></label>
+          <input type="text" class="aic-input" list="aim-creators" autocomplete="off" placeholder="e.g. MARK, or * if no one" data-aim-creator="${i}" value="${aibAttr(it.creator || '')}" oninput="aimSetCreator(${i}, this.value)"></label>
         <label class="aim-label">Product type<select class="aic-input" onchange="aimSetType(${i}, this.value)">${typeOptions}</select></label>
       </div>
+      ${it.creator_from === 'same_footage' ? `<div class="aim-from" data-aim-from="${i}">Filled in from an earlier ad made from the same footage. Change it if someone else is in this one.</div>` : ''}
       ${i === 0 && many ? '<button type="button" class="aib-link aim-left" onclick="aimSameCreatorForAll()">Same person in all the ads</button>' : ''}
       <label class="aim-label">Ad text<textarea class="aic-input aim-text" data-aim-fit rows="3" oninput="aimEdit(${i}, 'primary_text', this.value); aimFit(this)">${escapeHtml(it.primary_text || '')}</textarea></label>
       <div class="aim-actions">
