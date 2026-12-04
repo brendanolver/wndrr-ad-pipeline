@@ -1,30 +1,30 @@
-# Whole drop creatives (v2.1.2)
+# Overall drop creative (v2.1.2)
 
-Ads that show several or all of a drop's products together in ONE creative, as opposed to the single-product concepts planned on each product page. The team's examples: a roll bar talk-through, a rug drop with every style, a founder video, a ladder climb.
+Ads that use several or all of a drop's products together in ONE creative, as opposed to the single-product concepts planned on each product page. The team's examples: a roll bar talk-through, a rug drop with every style, a founder video, a ladder climb.
 
 ## Where
 
-Upcoming Drops → a drop → the **Whole drop creatives** box, between the drop's summary bar and its product cards.
+Upcoming Drops → a drop → **Overall Drop Creative**, under the product cards. It is the same table as a product's Creative Production, with the same look:
 
-## What the team can do
+| # | Concept | Reference | AI Ads | Assigned To | Filmed | Edited | Uploaded to Meta | Action |
 
-* **Quick add** one of the starters (the four examples above) or a name used on another drop, or **+ Add** a new one.
-* **✨ Suggest ideas**: Claude looks at the drop's products (names, colours and, when ApparelMagic has them, pictures) and suggests 4 whole drop concepts the drop doesn't have yet. An optional box steers it ("more talking videos", "summer"). Nothing is saved until someone presses **+ Add** (or **+ Add all**).
-* Click a card to open it. Each one has a name, an **edit style** (Music edit, Talking, Static), the **products in it** (all by default), the idea, the script (the edit beat by beat, talking points, or the layout, depending on the style), hooks, what to shoot, status (Idea, Shooting, Editing, Done, Live) and who it's assigned to (the same Mark / Steve / Shez / Til roster as Creative Production).
-* **✨ Write it with AI** fills the idea, script, hooks and shot list from the drop's products. It only fills the window: nothing is saved until Save.
-* **✨ Make ads** (Music edits only, Editing module only): the cloud video maker makes 5 ads, the same way as Make ads on a product. The footage goes in `AI ADS BUILDER/1. FOOTAGE IN/<DROP>/WHOLE DROP/<CONCEPT>` (the app makes the folder when the window opens), songs are optional (uploaded, beside the footage, else from example ads, then older WNDRR ads), and the ads land in the same path under `2. ADS OUT`. The ads appear under the cards to watch and pick.
+* **+ Add New Concept**: a name, and a reference link if there is one (a video or post to copy).
+* **Reference**: View example opens the link; **+ Add link** / Change pastes one.
+* **AI Ads** (Editing module only, like on a product): **✨ Make ads** opens a window with the concept's Dropbox folder, `AI ADS BUILDER/1. FOOTAGE IN/<DROP>/WHOLE DROP/<CONCEPT>` (made when the window opens), optional songs and a note for the AI. The cloud video maker makes 5 ads into the same path under `2. ADS OUT`; **▶ N ads** shows them under the table to watch and pick.
+* **Assigned To**: the same roster as Creative Production.
+* **Filmed / Edited / Uploaded to Meta**: one line, like a product concept's status. Ticking a later box ticks the earlier ones; unticking one clears the later ones.
+* **Action**: remove (not once it's Uploaded to Meta).
 
-Example ads help the video maker copy a concept's look: put a few in `AI ADS BUILDER/EXAMPLES/<concept name>` (named like the creative, e.g. `RUG DROP (ALL STYLES)`).
+Example ads help the video maker copy a concept's look: put a few in `AI ADS BUILDER/EXAMPLES/<concept name>`.
 
 ## How it's built
 
-* Table `drop_creatives` (db/schema.sql, additive). Its own table on purpose: `creative_assets` is one concept for one colourway and drives every product coverage count, so whole drop creatives never change product coverage, targets or planning numbers.
-* `src/lib/dropCreatives.js` (pure: starters, field cleaning, Dropbox folder names, Claude prompts and answer parsing) and `src/routes/dropCreatives.js` (`/api/drop-creatives`, Drops module; making ads also checks the Editing module).
-* AI ads are ordinary `ai_builder_jobs` rows (runner `cloud`) with `drop_creative_id` set and no `product_code`. `brief.cloud.whole_drop = { drop_name, products }` tells the cloud video maker (github.com/brendanolver/wndrr-video-worker, `planWholeDrop` in scripts/ai.mjs and scripts/wholeDrop.mjs) to use clips of every listed product and to show each product once per video, in a different order in each of the 5 videos. A video maker that predates this ignores `whole_drop` and plans it as one product, so deploy the video maker first.
-* Claude calls use the app's existing `ANTHROPIC_API_KEY` / `COPY_AI_MODEL` (`copyAi.callModel`). If a product picture can't be opened, the request is retried without pictures.
-* Page: `public/dropCreatives.js` + `public/dropCreatives.css`; the video tiles and player are aiBuilder.js's.
+* Table `drop_creatives` (db/schema.sql, additive): concept_name, reference_link, assignee, stage (planned / filmed / edited / uploaded). Its own table on purpose: `creative_assets` is one concept for one colourway and drives every product coverage count, so these never change product coverage, targets or planning numbers.
+* `src/lib/dropCreatives.js` (pure: field cleaning, Dropbox folder names, the video maker's concept) and `src/routes/dropCreatives.js` (`/api/drop-creatives`, Drops module; making ads also checks the Editing module).
+* AI ads are ordinary `ai_builder_jobs` rows (runner `cloud`) with `drop_creative_id` set and no `product_code`. `brief.cloud.whole_drop = { drop_name, products }` tells the cloud video maker (github.com/brendanolver/wndrr-video-worker, `planWholeDrop` in scripts/ai.mjs and scripts/wholeDrop.mjs) to use clips of every product and show each one once per video, in a different order in each of the 5. A video maker that predates this plans it as one product, so deploy the video maker first.
+* Page: `public/dropCreatives.js` + `public/dropCreatives.css`; the table uses the product page's dpv-* / aibp-* styles, and the video tiles and player are aiBuilder.js's.
 
 ## Not yet
 
-* Talking videos (roll bar talk-through, founder video) can be planned and scripted with AI, but the video maker only makes music edits so far. Making them needs the speaker's voice kept, the best takes chosen and captions added.
-* Send to Meta isn't offered for whole drop ads yet (a whole drop ad has no single product page or Ad Setup copy to take its link and text from).
+* The video maker makes music edits only, so Make ads on a talking concept (roll bar talk-through, founder video) makes a music edit of the footage. Keeping the speaker's voice and adding captions is the next step.
+* Send to Meta isn't offered for these ads yet (they have no single product page or Ad Setup copy to take a link and text from).

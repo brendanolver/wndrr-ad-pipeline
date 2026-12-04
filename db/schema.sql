@@ -3655,30 +3655,23 @@ ALTER TABLE ad_copy_generations DROP CONSTRAINT IF EXISTS ad_copy_generations_pr
 ALTER TABLE ad_copy_generations ADD CONSTRAINT ad_copy_generations_provider_check CHECK (provider IS NULL OR provider IN ('anthropic', 'openai'));
 
 -- ---------------------------------------------------------------------------
--- v2.1.2: Whole drop creatives. Ads that show several or all of a drop's products together in one creative
--- (a roll bar talk-through, a rug drop with every style, a founder video, a ladder climb), planned on the
--- Upcoming Drops page above the product cards. Deliberately its own table, not creative_assets (that one is
--- one concept for ONE colourway, style_id NOT NULL, and every product coverage count reads it), so nothing
--- here changes any product's coverage, targets or planning numbers. Additive only.
---   edit_style:    music (music-only edit, the cloud video maker can make it), talking (someone talks: talking
---                  points + captions), static (a photo/graphic)
---   product_codes: the products it features; empty = every product in the drop
---   source:        team (typed by the team) or ai (an AI suggestion the team added)
+-- v2.1.2: Overall drop creative. Ads that use several or all of a drop's products together in one creative
+-- (a roll bar talk-through, a rug drop with every style, a founder video, a ladder climb), listed on the
+-- Upcoming Drops page under the product cards in the same table as a product's Creative Production.
+-- Deliberately its own table, not creative_assets (that one is one concept for ONE colourway, style_id NOT NULL,
+-- and every product coverage count reads it), so nothing here changes any product's coverage, targets or
+-- planning numbers. Additive only.
+--   stage:      how far it has got, one line like a product concept's status: planned -> filmed -> edited -> uploaded (to Meta)
+--   assignee:   one of the Assigned To roster (checked by the app, like a product concept's)
 -- AI ads made for one (the cloud video maker, folder 1. FOOTAGE IN/<DROP>/WHOLE DROP/<CONCEPT>) are ordinary
 -- ai_builder_jobs rows with drop_creative_id set and no product_code.
 CREATE TABLE IF NOT EXISTS drop_creatives (
   id SERIAL PRIMARY KEY,
   drop_id INTEGER NOT NULL REFERENCES drops(id) ON DELETE CASCADE,
   concept_name VARCHAR(255) NOT NULL,
-  edit_style VARCHAR(10) NOT NULL DEFAULT 'music' CHECK (edit_style IN ('music', 'talking', 'static')),
-  product_codes TEXT[] NOT NULL DEFAULT '{}',
-  idea TEXT,
-  script TEXT,
-  hooks JSONB NOT NULL DEFAULT '[]'::jsonb,
-  shots JSONB NOT NULL DEFAULT '[]'::jsonb,
-  assignee VARCHAR(20) CHECK (assignee IS NULL OR assignee IN ('Mark', 'Steve', 'Shez', 'Til')),
-  status VARCHAR(12) NOT NULL DEFAULT 'idea' CHECK (status IN ('idea', 'shooting', 'editing', 'done', 'live')),
-  source VARCHAR(10) NOT NULL DEFAULT 'team' CHECK (source IN ('team', 'ai')),
+  reference_link TEXT,
+  assignee VARCHAR(40),
+  stage VARCHAR(10) NOT NULL DEFAULT 'planned' CHECK (stage IN ('planned', 'filmed', 'edited', 'uploaded')),
   sort_order INTEGER NOT NULL DEFAULT 0,
   created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),

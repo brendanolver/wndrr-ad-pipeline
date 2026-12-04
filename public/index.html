@@ -609,10 +609,9 @@
           <span class="admin-note" id="drop-view-meta-ads-note"></span>
         </div>
         <div id="drop-view-summary" class="drop-view-summary"></div>
-        <!-- v2.1.2: Whole drop creatives (ads with several or all of the drop's products), filled by dropCreatives.js -->
-        <section id="dc-section" class="dc-section" aria-label="Whole drop creatives"></section>
-        <div class="dc-products-heading">Products</div>
         <div id="coverage-grid" class="coverage-grid"></div>
+        <!-- v2.1.2: Overall Drop Creative (ads with several or all of the drop's products), the same table as a product's Creative Production; filled by dropCreatives.js -->
+        <section id="dc-section" class="dc-section" aria-label="Overall drop creative"></section>
       </div>
 
       <div id="planning-product-view" style="display:none;">
@@ -4284,16 +4283,7 @@
     <div class="modal-body" id="aim-modal-body"></div>
   </div>
 </div>
-<!-- v2.1.2: Whole drop creatives: the edit window and the Make ads window (filled by dropCreatives.js) -->
-<div id="dc-modal" class="modal-backdrop">
-  <div class="modal dc-modal" role="dialog" aria-modal="true" aria-labelledby="dc-modal-title">
-    <div class="modal-header">
-      <h3 id="dc-modal-title">Whole drop creative</h3>
-      <button type="button" class="modal-close" onclick="dcCloseEdit()" aria-label="Close">&times;</button>
-    </div>
-    <div class="modal-body" id="dc-modal-body"></div>
-  </div>
-</div>
+<!-- v2.1.2: Overall Drop Creative: the Make ads window (filled by dropCreatives.js) -->
 <div id="dc-make-modal" class="modal-backdrop">
   <div class="modal dc-make-modal" role="dialog" aria-modal="true" aria-labelledby="dc-make-title">
     <div class="modal-header">

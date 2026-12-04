@@ -4,12 +4,11 @@
     {
       "version": "2.1.2",
       "date": "2026-12-04",
-      "title": "Upcoming Drops: Whole drop creatives",
+      "title": "Upcoming Drops: Overall Drop Creative",
       "changes": [
-        "A Whole drop creatives box on each drop, above the products: ads that show several or all of the drop's products together (roll bar talk-through, rug drop with every style, founder video, ladder climb)",
-        "Quick add the team's examples, or ✨ Suggest ideas: Claude suggests whole drop concepts from the drop's products",
-        "Each one has its edit style (music, talking, static), the products in it, idea, script, hooks, what to shoot, status and who it's assigned to; ✨ Write it with AI fills them in",
-        "Music edits get ✨ Make ads: the cloud video maker makes 5 ads using clips of every product, from AI ADS BUILDER › 1. FOOTAGE IN › drop › WHOLE DROP › concept",
+        "An Overall Drop Creative table on each drop, under the products: ads that use all or several of the drop's products together (roll bar talk-through, rug drop with every style, founder video, ladder climb)",
+        "The same table as a product's Creative Production: concept, reference link, AI Ads, Assigned To, and Filmed / Edited / Uploaded to Meta ticks, with + Add New Concept",
+        "✨ Make ads: the cloud video maker makes 5 ads using clips of every product, from AI ADS BUILDER › 1. FOOTAGE IN › drop › WHOLE DROP › concept",
         "Product coverage and planning numbers are unchanged"
       ]
     },
