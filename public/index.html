@@ -1690,11 +1690,15 @@
 
         <div class="planning-section-header">
           <h2>Upcoming Drops: default assignments <span id="drop-defaults-status"></span></h2>
-          <span class="admin-note">Assigned To is filled in automatically on every Upcoming Drop concept (v2.1.6): still images and Concrete Drop go to <b>Shez</b>, everything else to <b>Mark</b>. A Creative Playbook concept's own "Default assigned to" wins, and each person can still be changed per concept. Assigning no longer adds a drop concept to Shooting or Editing: Upcoming Drops is tracked on its own page. The Editing default below still fills in the Editing person on new concepts.</span>
+          <span class="admin-note">Assigned To is filled in automatically on every new Upcoming Drop concept: still images and Concrete Drop go to one person, everything else to another. Change who below; concepts already assigned keep their person. A Creative Playbook concept's own "Default assigned to" wins, and each person can still be changed per concept. Assigning doesn't add a drop concept to Shooting or Editing: Upcoming Drops is tracked on its own page.</span>
         </div>
         <div class="settings-field-row">
-          <label>Assigned To (filming / production)</label>
-          <span class="hint">Automatic: still images and Concrete Drop → Shez, everything else → Mark</span>
+          <label for="drop-assign-stills">Still images and Concrete Drop</label>
+          <select id="drop-assign-stills"></select>
+        </div>
+        <div class="settings-field-row">
+          <label for="drop-assign-video">Everything else</label>
+          <select id="drop-assign-video"></select>
         </div>
         <div class="settings-field-row">
           <label for="drop-default-editor">Editing</label>

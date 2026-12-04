@@ -284,9 +284,17 @@ function aibJobHtml(job, earlierRuns) {
   </div>`;
 }
 
+// v2.1.7: ads hidden with ✕ (kept in Dropbox; "Bring back" undoes it)
+const aibShown = (job) => ((job && job.videos) || []).filter((v) => !v.hidden_at);
+const aibHidden = (job) => ((job && job.videos) || []).filter((v) => v.hidden_at);
+
 function aibTileHtml(v) {
+  if (v.hidden_at) {
+    return `<div class="aib-tile aib-tile-hidden"><div class="aib-muted">Hidden: ${escapeHtml(v.hook || 'ad')}</div><button type="button" class="aib-link" onclick="aibHide(${v.id}, false)">Bring back</button></div>`;
+  }
+  const hideBtn = aimInMetaOrSending(v) ? '' : `<button type="button" class="aib-hide" onclick="aibHide(${v.id}, true)" title="Hide this ad (it stays in Dropbox)" aria-label="Hide this ad">✕</button>`;
   const thumb = v.has_thumb ? `<img src="/api/ai-builder/videos/${v.id}/thumb" alt="" loading="lazy">` : '<div class="aib-nothumb"></div>';
-  return `<div class="aib-tile${v.picked ? ' picked' : ''}">
+  return `<div class="aib-tile${v.picked ? ' picked' : ''}">${hideBtn}
     <button type="button" class="aib-thumb" ${v.has_preview ? `onclick="aibPlay(${v.id})"` : 'disabled'} aria-label="Play ${aibAttr(v.hook || 'video')}">${thumb}<span class="aib-play">▶</span></button>
     <div class="aib-hook">${escapeHtml(v.hook || '')}</div>
     <div class="aib-muted aib-meta">${escapeHtml(v.song || '')}${v.seconds ? ` · ${Number(v.seconds).toFixed(0)}s` : ''}</div>
@@ -382,6 +390,8 @@ async function loadProductAiAds(dropId, group) {
   const section = document.getElementById('aibp-section');
   const root = document.getElementById('aibp-root');
   if (!section || !root || !group) return;
+  // v2.1.7: no AI Ads Builder page (Settings › Users) = no AI Ads here either
+  if (typeof state !== 'undefined' && (state.restrictedModules || []).includes('ai-builder')) { section.hidden = true; return; }
   const key = `${dropId}|${group.product_code}`;
   if (aibpState.key !== key) {
     Object.assign(aibpState, { key, data: null, showEarlier: new Set(), open: new Set(), connect: { url: null } });
@@ -456,7 +466,7 @@ function renderProductAiAds() {
   aicWorkerPill(document.getElementById('aibp-mac'), d.worker);
   const latest = aicLatestPerConcept(d);
   const all = aimAllProductVideos(d);
-  const made = all.length; // every ad made for this product, earlier batches too, so it never drops while a concept is being made again
+  const made = all.filter((v) => !v.hidden_at).length; // every ad made for this product (earlier batches too), less the ones hidden with ✕
   const picked = all.filter((v) => v.picked).length;
   const inMeta = all.filter((v) => v.meta_status === 'done').length;
   document.getElementById('aibp-count').textContent = made ? `${made} ads · ${picked} picked${inMeta ? ` · ${inMeta} in Meta` : ''}` : '';
@@ -514,11 +524,13 @@ function aicRunHtml(job, { label = 'Latest ads' } = {}) {
   const cost = job.result && job.result.ai_cost_usd != null ? ` · AI cost US$${Number(job.result.ai_cost_usd).toFixed(2)}` : '';
   const where = aicRunFolder(job);
   const fb = job.brief && job.brief.cloud && job.brief.cloud.feedback;
-  const videos = job.videos || [];
+  const videos = aibShown(job);
+  const hidden = aibHidden(job);
   const canPick = videos.filter((v) => !v.picked && !aimInMetaOrSending(v));
   const pickAll = canPick.length > 1 ? `<button type="button" class="aib-link" onclick="aibPickAll(${job.id})">Pick all ${canPick.length}</button>` : '';
+  const unhide = hidden.length ? `<button type="button" class="aib-link aic-unhide" onclick="aibUnhideJob(${job.id})" title="Show the ads hidden with ✕ again">${hidden.length} hidden · Bring back</button>` : '';
   return `<div class="aic-run">
-    <div class="aic-run-head"><b>${escapeHtml(label)}</b><span>${escapeHtml(aibAgo(job.finished_at || job.created_at))}${job.requested_by ? ` · by ${escapeHtml(job.requested_by)}` : ''}${cost}</span>${state}${pickAll}</div>
+    <div class="aic-run-head"><b>${escapeHtml(label)}</b><span>${escapeHtml(aibAgo(job.finished_at || job.created_at))}${job.requested_by ? ` · by ${escapeHtml(job.requested_by)}` : ''}${cost}</span>${state}${unhide}${pickAll}</div>
     ${fb && fb.text ? `<div class="aic-run-fb">🔁 Made again with your changes: “${escapeHtml(fb.text)}”</div>` : ''}
     ${job.result && job.result.why ? `<div class="aib-why">${escapeHtml(job.result.why)}</div>` : ''}
     ${videos.length ? `<div class="aib-grid">${videos.map(aibTileHtml).join('')}</div>` : ''}
@@ -891,26 +903,55 @@ async function aicCancel(jobId) {
 }
 
 // On each Creative Production row: Make ads, or what's happening, or how many ads there are (v2.1.6: a toggle for the dropdown under the row).
+// v2.1.7 (WNDRR: "i want the drop down to be here"): an arrow before the concept name opens the ads under the row; the name works too.
+// Only a concept with ads gets one; the others keep the space (so every name lines up).
+function aicSetCaret(row, toggle, open) {
+  if (!row) return;
+  const caret = row.querySelector('.dpv-caret');
+  const name = row.querySelector('.dpv-name');
+  if (!caret) return;
+  if (toggle) {
+    caret.classList.remove('off');
+    caret.removeAttribute('tabindex');
+    caret.removeAttribute('aria-hidden');
+    caret.textContent = open ? '▾' : '▸';
+    caret.title = `${open ? 'Hide' : 'Show'} the AI ads`;
+    caret.setAttribute('aria-label', caret.title);
+    caret.setAttribute('aria-expanded', String(open));
+    caret.setAttribute('onclick', toggle);
+    if (name) { name.classList.add('dpv-name-click'); name.setAttribute('onclick', toggle); }
+  } else {
+    caret.classList.add('off');
+    caret.setAttribute('tabindex', '-1');
+    caret.setAttribute('aria-hidden', 'true');
+    caret.removeAttribute('onclick');
+    caret.textContent = '▸';
+    if (name) { name.classList.remove('dpv-name-click'); name.removeAttribute('onclick'); }
+  }
+}
+
 function aibpFillChips() {
   const d = aibpState.data;
   const onScreen = typeof state !== 'undefined' && state.currentProduct ? `${state.currentDropId}|${state.currentProduct.product_code}` : null;
   document.querySelectorAll('#product-plan-slots .aibp-chip-slot').forEach((slot) => {
     const id = Number(slot.dataset.assetId);
     const concept = d && aibpState.key === onScreen && id ? aicConcept(id) : null;
-    if (!concept) { slot.innerHTML = ''; return; }
+    if (!concept) { slot.innerHTML = ''; aicSetCaret(slot.closest('.dpv-row'), null); return; }
     // the video maker only makes videos, so a photo concept gets a dash (keeps the column tidy)
-    if (concept.format !== 'video') { slot.innerHTML = '<span class="pw-slot-control-empty" title="A photo concept: AI ads are videos only for now">&mdash;</span>'; return; }
+    if (concept.format !== 'video') { slot.innerHTML = '<span class="pw-slot-control-empty" title="A photo concept: AI ads are videos only for now">&mdash;</span>'; aicSetCaret(slot.closest('.dpv-row'), null); return; }
     const jobs = aicJobsFor(id);
     const job = jobs[0];
     const picked = jobs.reduce((n, j) => n + j.videos.filter((v) => v.picked).length, 0);
     const lastWithVideos = jobs.find((j) => j.videos.length);
+    const shownCount = lastWithVideos ? aibShown(lastWithVideos).length : 0;
     const open = aibpState.open.has(id);
+    aicSetCaret(slot.closest('.dpv-row'), lastWithVideos ? `aicToggleAds(${id})` : null, open);
     let html;
     if (aicBusy(job)) {
       html = `<button type="button" class="aibp-btn busy" onclick="aicOpen(${id})" title="${aibAttr(job.progress || 'Waiting for the video maker')}">⏳ Making ads…</button>`
         + (lastWithVideos ? `<button type="button" class="aibp-btn done${open ? ' open' : ''}" onclick="aicToggleAds(${id})" title="${open ? 'Hide' : 'Show'} the ads made so far" aria-expanded="${open}"><span class="aibp-chev">▾</span></button>` : '');
     } else if (lastWithVideos) {
-      html = `<button type="button" class="aibp-btn done${open ? ' open' : ''}" onclick="aicToggleAds(${id})" title="${open ? 'Hide' : 'Watch, pick and send'} the ads" aria-expanded="${open}">▶ ${lastWithVideos.videos.length} ads${picked ? ` · <span class="aibp-n-picked">${picked} ✓</span>` : ''} <span class="aibp-chev">▾</span></button>`
+      html = `<button type="button" class="aibp-btn done${open ? ' open' : ''}" onclick="aicToggleAds(${id})" title="${open ? 'Hide' : 'Watch, pick and send'} the ads" aria-expanded="${open}">▶ ${shownCount} ad${shownCount === 1 ? '' : 's'}${picked ? ` · <span class="aibp-n-picked">${picked} ✓</span>` : ''} <span class="aibp-chev">▾</span></button>`
         + `<button type="button" class="aibp-btn more" onclick="aicOpen(${id})" title="Make 5 more ads" aria-label="Make 5 more ads">✨</button>`;
     } else html = `<button type="button" class="aibp-btn make" onclick="aicOpen(${id})" title="Make 5 ads for this concept with AI">✨ Make ads</button>`;
     slot.innerHTML = html;
@@ -918,11 +959,38 @@ function aibpFillChips() {
   aicFillPanels();
 }
 
+// v2.1.7: ✕ hides an ad (and unpicks it); Bring back shows it again. The video itself stays in Dropbox.
+async function aibHide(id, hide) {
+  try {
+    const r = await api(`/ai-builder/videos/${id}`, { method: 'PATCH', body: JSON.stringify({ hidden: hide }) });
+    aibAllVideos().forEach((v) => { if (v.id === id) { v.hidden_at = r.hidden_at; v.picked = r.picked; } });
+    if (hide) toast('Ad hidden. "Bring back" at the top of the batch shows it again.');
+  } catch (err) {
+    toast(err.message, true);
+  }
+  aibRedraw();
+}
+
+async function aibUnhideJob(jobId) {
+  const job = [aibState.data, aibpState.data, typeof dcState !== 'undefined' ? dcState.data : null].filter(Boolean)
+    .flatMap((d) => d.jobs).find((j) => j.id === jobId);
+  for (const v of aibHidden(job)) {
+    try {
+      const r = await api(`/ai-builder/videos/${v.id}`, { method: 'PATCH', body: JSON.stringify({ hidden: false }) });
+      aibAllVideos().forEach((x) => { if (x.id === v.id) x.hidden_at = r.hidden_at; });
+    } catch (err) {
+      toast(err.message, true);
+      break;
+    }
+  }
+  aibRedraw();
+}
+
 // "Pick all" on a batch: every ad in it that isn't picked or in Meta yet.
 async function aibPickAll(jobId) {
   const job = [aibState.data, aibpState.data, typeof dcState !== 'undefined' ? dcState.data : null].filter(Boolean)
     .flatMap((d) => d.jobs).find((j) => j.id === jobId);
-  const todo = job ? (job.videos || []).filter((v) => !v.picked && !aimInMetaOrSending(v)) : [];
+  const todo = job ? aibShown(job).filter((v) => !v.picked && !aimInMetaOrSending(v)) : [];
   try {
     for (const v of todo) {
       await api(`/ai-builder/videos/${v.id}`, { method: 'PATCH', body: JSON.stringify({ picked: true }) });

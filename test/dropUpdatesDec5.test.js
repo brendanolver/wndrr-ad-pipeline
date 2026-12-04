@@ -27,11 +27,11 @@ test('1. Assigned To: a still image or Concrete Drop is Shez, anything else Mark
 });
 
 test('1. used for new product concepts, Overall Drop Creative and, once, the ones nobody had', () => {
-  assert.match(plans, /const nextAssignee = cur\.concept_assignee \|\| autoAssignee\(cur\);/, 'a person already there (hand pick or Playbook default) stays');
+  assert.match(plans, /const nextAssignee = cur\.concept_assignee \|\| autoAssignee\(cur, people\);/, 'a person already there (hand pick or Playbook default) stays');
   assert.match(plans, /applyPlaybookAssignee\(client, pw\.id, \{ slotId: slotResult\.rows\[0\]\.id \}\);\s*await applyDropAssignmentDefaults/, 'the Playbook person first, then the rule');
   const dcRoute = read('src', 'routes', 'dropCreatives.js');
-  assert.match(dcRoute, /'assignee' in f \? f\.assignee : autoAssignee\(\{ concept_name: f\.concept_name, format: f\.format \|\| 'video' \}\)/);
-  assert.match(dcRoute, /missing\.map\(\(p\) => autoAssignee\(p\)\)/, 'placeholders start assigned');
+  assert.match(dcRoute, /'assignee' in f \? f\.assignee : autoAssignee\(\{ concept_name: f\.concept_name, format: f\.format \|\| 'video' \}, people\)/);
+  assert.match(dcRoute, /missing\.map\(\(p\) => autoAssignee\(p, people\)\)/, 'placeholders start assigned');
   assert.match(read('src', 'server.js'), /refresh\.applyDropUpdatesDec5\(pool\)/);
   const fn = read('src', 'lib', 'playbookRefresh.js');
   assert.match(fn, /ca\.concept_assignee IS NULL AND ca\.archived_at IS NULL/);

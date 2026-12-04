@@ -154,10 +154,10 @@ app.use('/api/customer-avatars', requireAuth, customerAvatarRoutes);
 app.use('/api/reference-library', requireAuth, requireModuleAccess('reference-library'), referenceLibraryRoutes);
 app.use('/api/users', requireAuth, userRoutes);
 app.use('/api/editing', requireAuth, requireModuleAccess('editing'), editingRoutes);
-app.use('/api/ai-builder', requireAuth, requireModuleAccess('editing'), aiBuilderRoutes.userRouter);
+app.use('/api/ai-builder', requireAuth, requireModuleAccess('ai-builder'), aiBuilderRoutes.userRouter);
 // v2.0.7: Generate on each Creative Production concept (the cloud video maker + Dropbox).
-app.use('/api/ai-cloud', requireAuth, requireModuleAccess('editing'), require('./routes/aiCloud').router);
-app.use('/api/ai-meta', requireAuth, requireModuleAccess('editing'), require('./routes/aiMeta').router);
+app.use('/api/ai-cloud', requireAuth, requireModuleAccess('ai-builder'), require('./routes/aiCloud').router);
+app.use('/api/ai-meta', requireAuth, requireModuleAccess('ai-builder'), require('./routes/aiMeta').router);
 // v2.1.4: Overall Drop Creative on Upcoming Drops (making their AI ads checks the Editing module itself).
 app.use('/api/drop-creatives', requireAuth, requireModuleAccess('drops'), require('./routes/dropCreatives').router);
 app.use('/api/final-approval', requireAuth, requireModuleAccess('final-approval'), finalApprovalRoutes);
@@ -229,6 +229,8 @@ async function runPlaybookRefresh() {
     if (!first.already || !second.already) require('./lib/referencePreview').backfill(pool).catch(() => {}); // fetch the references' pictures in the background
     const third = await refresh.applyDropUpdatesDec5(pool); // v2.1.6: POV iPhone + Ecom BTS in the Playbook; unassigned Upcoming Drops concepts get Shez / Mark
     if (!third.already) console.log('Upcoming Drops update (v2.1.6) applied:', JSON.stringify(third));
+    const fourth = await refresh.applyAiBuilderAccess(pool); // v2.1.7: AI Ads Builder is its own page, on for Lucy, Max and Brendan only
+    if (!fourth.already) console.log('AI Ads Builder access (v2.1.7) applied:', JSON.stringify(fourth));
   } catch (err) {
     console.error('Creative Playbook refresh failed (will retry on the next start-up):', err);
   }

@@ -20,6 +20,8 @@ async function hasPermission(user, permissionKey) {
 const ALL_MODULE_KEYS = [
   'dashboard', 'planning', 'concept-dev', 'tuesday-review', 'shooting', 'editing',
   'final-approval', 'board', 'admin', 'reference-library', 'drops', 'promotions', 'settings',
+  // v2.1.7: its own page (it used to come with Editing). Off for everyone but Lucy, Max and Brendan to start with.
+  'ai-builder',
 ];
 
 async function getRestrictedModules(userId) {

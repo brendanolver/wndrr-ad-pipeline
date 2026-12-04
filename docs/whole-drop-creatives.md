@@ -1,4 +1,4 @@
-# Overall drop creative (v2.1.4, updated v2.1.6)
+# Overall drop creative (v2.1.4, updated v2.1.6 and v2.1.7)
 
 Ads that use several or all of a drop's products together in ONE creative, as opposed to the single-product concepts planned on each product page. The team's examples: a roll bar talk-through, a rug drop with every style, a founder video, a ladder climb.
 
@@ -14,8 +14,8 @@ Upcoming Drops → a drop → **Overall Drop Creative**, under the product cards
 * **Video / Static (v2.1.5)**: chosen when adding, like on a product. A Static one (a still image) only has the Uploaded to Meta box and no AI ads. Product pages do the same for their Static concepts (e.g. Concrete Flatlay).
 * **+ Add New Concept**: a name, Video or Static, and a reference link if there is one (a video or post to copy).
 * **Reference**: View example opens the link; **+ Add link** / Change pastes one.
-* **AI Ads** (Editing module only, like on a product): **✨ Make ads** opens a window with the concept's Dropbox folder, `AI ADS BUILDER/1. FOOTAGE IN/<DROP>/WHOLE DROP/<CONCEPT>` (made when the window opens), optional songs and a note for the AI. The cloud video maker makes 5 ads into the same path under `2. ADS OUT`; **▶ N ads ▾** opens them in a dropdown under the concept to watch and pick (v2.1.6), with the same **Not quite right? Tell the AI what to change** box as a product (see docs/ai-ads-builder.md). The folders are made ahead of time too (v2.1.6, below).
-* **Assigned To**: the same roster as Creative Production. Filled in automatically (v2.1.6): a Static concept or Concrete Drop is **Shez**, anything else **Mark** (`src/lib/dropAssign.js`). It can still be changed by hand.
+* **AI Ads** (AI Ads Builder page only since v2.1.7, like on a product; it used to be the Editing page): an arrow before the concept name opens its ads (v2.1.7), and each ad has a ✕ to hide it. **✨ Make ads** opens a window with the concept's Dropbox folder, `AI ADS BUILDER/1. FOOTAGE IN/<DROP>/WHOLE DROP/<CONCEPT>` (made when the window opens), optional songs and a note for the AI. The cloud video maker makes 5 ads into the same path under `2. ADS OUT`; **▶ N ads ▾** opens them in a dropdown under the concept to watch and pick (v2.1.6), with the same **Not quite right? Tell the AI what to change** box as a product (see docs/ai-ads-builder.md). The folders are made ahead of time too (v2.1.6, below).
+* **Assigned To**: the same roster as Creative Production. Filled in automatically (v2.1.6): a Static concept or Concrete Drop is **Shez**, anything else **Mark** (`src/lib/dropAssign.js`); since v2.1.7 those two people are chosen in Settings › Shoot Prep. It can still be changed by hand.
 * **Filmed / Edited / Uploaded to Meta**: one line, like a product concept's status. Ticking a later box ticks the earlier ones; unticking one clears the later ones.
 
 Example ads help the video maker copy a concept's look: put a few in `AI ADS BUILDER/EXAMPLES/<concept name>`.

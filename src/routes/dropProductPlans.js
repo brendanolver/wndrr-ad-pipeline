@@ -5,7 +5,7 @@ const { buildCoverage } = require('../lib/coverage');
 const { deriveProductCode } = require('../lib/apparelmagic');
 const { insertCreativeAsset } = require('../lib/assets');
 const { FORMATS } = require('../lib/statuses');
-const { autoAssignee } = require('../lib/dropAssign');
+const { autoAssignee, assignPeople } = require('../lib/dropAssign');
 
 const router = express.Router();
 
@@ -338,10 +338,11 @@ async function applyPlaybookAssignee(client, provenWinnerId, { slotId = null } =
 // concept for Shooting. The Editing default (Settings > Shoot Prep) still applies when one is set.
 async function applyDropAssignmentDefaults(client, assetId) {
   const s = (await client.query('SELECT drop_default_editor FROM planning_settings WHERE id = 1')).rows[0] || {};
+  const people = await assignPeople(client); // v2.1.7: the two people come from Settings › Upcoming Drops
   const cur = (await client.query(
     'SELECT concept_assignee, editing_owner, concept_name, format FROM creative_assets WHERE id = $1 FOR UPDATE', [assetId])).rows[0];
   if (!cur) return false;
-  const nextAssignee = cur.concept_assignee || autoAssignee(cur);
+  const nextAssignee = cur.concept_assignee || autoAssignee(cur, people);
   const nextEditor = cur.editing_owner || s.drop_default_editor || null;
   if (nextAssignee === cur.concept_assignee && nextEditor === cur.editing_owner) return false;
   await client.query('UPDATE creative_assets SET concept_assignee = $1, editing_owner = $2, updated_at = now() WHERE id = $3', [nextAssignee, nextEditor, assetId]);

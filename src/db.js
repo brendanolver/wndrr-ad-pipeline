@@ -53,11 +53,11 @@ const pool = new Pool({
 const SEED_USERS = [
   { name: 'Brendan', email: 'brendan@kohindustries.com', role: 'admin' },
   { name: 'Max', email: 'max@kohindustries.com', role: 'admin' },
-  { name: 'Steve', email: 'steve@kohindustries.com', role: 'lead' },
-  { name: 'Sheridan', email: 'sheridan@kohindustries.com', role: 'lead' },
-  { name: 'Mark', email: 'mark@kohindustries.com', role: 'member', restrictedModules: ['planning', 'board', 'admin'] },
+  { name: 'Steve', email: 'steve@kohindustries.com', role: 'lead', restrictedModules: ['ai-builder'] },
+  { name: 'Sheridan', email: 'sheridan@kohindustries.com', role: 'lead', restrictedModules: ['ai-builder'] },
+  { name: 'Mark', email: 'mark@kohindustries.com', role: 'member', restrictedModules: ['planning', 'board', 'admin', 'ai-builder'] },
   { name: 'Lucy', email: 'lucy@kohindustries.com', role: 'admin' },
-  { name: 'Tllestio', email: 'tllestio@kohindustries.com', role: 'member', restrictedModules: ['planning', 'board', 'admin'] },
+  { name: 'Tllestio', email: 'tllestio@kohindustries.com', role: 'member', restrictedModules: ['planning', 'board', 'admin', 'ai-builder'] },
 ];
 
 async function seedUsersAndBackfill() {

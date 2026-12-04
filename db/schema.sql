@@ -1504,6 +1504,9 @@ ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS meta_warnings JSONB NOT N
 ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS meta_sent_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS meta_sent_at TIMESTAMPTZ;
 ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS meta_done_at TIMESTAMPTZ;
+-- v2.1.7: the ✕ on an ad hides it from the lists (the video stays in Dropbox; "Bring back" undoes it)
+ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS hidden_at TIMESTAMPTZ;
+ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS hidden_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_ai_builder_videos_meta_queue ON ai_builder_videos(meta_sent_at) WHERE meta_status IN ('queued', 'working');
 
 -- Editing workflow revision: Ready for Approval is now a Concept-level
@@ -3623,6 +3626,9 @@ ALTER TABLE copy_reference_syncs ADD COLUMN IF NOT EXISTS source VARCHAR(12) NOT
 -- Upcoming Drops: default people applied to NEW Required Concepts (never to existing ones, never over a manual choice). Both are optional; unset = no default.
 ALTER TABLE planning_settings ADD COLUMN IF NOT EXISTS drop_default_assignee VARCHAR(60);
 ALTER TABLE planning_settings ADD COLUMN IF NOT EXISTS drop_default_editor VARCHAR(60);
+-- v2.1.7: who Upcoming Drops concepts go to automatically (Settings › Upcoming Drops): still images and Concrete Drop, and everything else
+ALTER TABLE planning_settings ADD COLUMN IF NOT EXISTS drop_assign_stills VARCHAR(60) DEFAULT 'Shez';
+ALTER TABLE planning_settings ADD COLUMN IF NOT EXISTS drop_assign_video VARCHAR(60) DEFAULT 'Mark';
 
 -- Batch 37: Planning > Shoot Plan shows only products a person explicitly chose. Assigning a filming person to a Drop Required Concept creates a
 -- shoot_plan_items row of its own (source 'drop') so Shooting can pick the concept up; auto_linked marks those rows so Planning does not present them as

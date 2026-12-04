@@ -117,10 +117,15 @@ function dcRowHtml(c, i) {
   const jobs = dcJobsFor(c.id);
   const open = dcState.open.has(c.id) && jobs.length > 0 && !dcIsStatic(c) && typeof aicRunsHtml === 'function';
   const panel = open ? `<div class="dpv-ads" data-dc-id="${c.id}">${aicRunsHtml(jobs, { earlierOpen: dcState.showEarlier.has(c.id), toggleEarlier: `dcToggleEarlier(${c.id})` })}</div>` : '';
+  // v2.1.7: the arrow before the name opens the ads (only when there are some); the name works too
+  const hasAds = !!dcState.data.can_make_ads && !dcIsStatic(c) && jobs.some((j) => (j.videos || []).length);
+  const caret = hasAds
+    ? `<button type="button" class="dpv-caret" onclick="dcToggleAds(${c.id})" title="${open ? 'Hide' : 'Show'} the AI ads" aria-label="${open ? 'Hide' : 'Show'} the AI ads" aria-expanded="${open}">${open ? '▾' : '▸'}</button>`
+    : '<button type="button" class="dpv-caret off" tabindex="-1" aria-hidden="true">▸</button>';
   return `
     <div class="dpv-row${complete ? ' dpv-row-complete' : ''}">
       <span class="dpv-c-rank">${i + 1}</span>
-      <span class="dpv-c-concept"><span class="dpv-name" title="${dcAttr(c.concept_name)}">${escapeHtml(c.concept_name)}</span></span>
+      <span class="dpv-c-concept">${caret}<span class="dpv-name${hasAds ? ' dpv-name-click' : ''}" title="${dcAttr(c.concept_name)}"${hasAds ? ` onclick="dcToggleAds(${c.id})"` : ''}>${escapeHtml(c.concept_name)}</span></span>
       <span class="dpv-c-ref">${dcRefHtml(c)}</span>
       <span class="dpv-c-ai"><span class="aibp-chip-slot">${dcAiHtml(c)}</span></span>
       <span class="dpv-c-assign">
@@ -161,7 +166,8 @@ function dcAiHtml(c) {
   if (withVideos) {
     const picked = jobs.reduce((n, j) => n + (j.videos || []).filter((v) => v.picked).length, 0);
     const open = dcState.open.has(c.id);
-    return `<button type="button" class="aibp-btn done${open ? ' open' : ''}" onclick="dcToggleAds(${c.id})" title="${open ? 'Hide' : 'Watch and pick'} the ads" aria-expanded="${open}">▶ ${withVideos.videos.length} ads${picked ? ` · <span class="aibp-n-picked">${picked} ✓</span>` : ''} <span class="aibp-chev">▾</span></button>`
+    const shown = typeof aibShown === 'function' ? aibShown(withVideos).length : withVideos.videos.length;
+    return `<button type="button" class="aibp-btn done${open ? ' open' : ''}" onclick="dcToggleAds(${c.id})" title="${open ? 'Hide' : 'Watch and pick'} the ads" aria-expanded="${open}">▶ ${shown} ad${shown === 1 ? '' : 's'}${picked ? ` · <span class="aibp-n-picked">${picked} ✓</span>` : ''} <span class="aibp-chev">▾</span></button>`
       + `<button type="button" class="aibp-btn more" onclick="dcOpenMake(${c.id})" title="Make 5 more ads" aria-label="Make 5 more ads">✨</button>`;
   }
   const failed = job && job.status === 'failed';

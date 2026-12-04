@@ -10,9 +10,17 @@ const VIDEO_PERSON = 'Mark';
 // Video concepts that are still Shez's
 const SHEZ_VIDEO_CONCEPTS = ['concrete drop'];
 
-function autoAssignee({ concept_name: conceptName, format } = {}) {
-  if (format === 'static' || SHEZ_VIDEO_CONCEPTS.includes(key(conceptName))) return STILLS_PERSON;
-  return VIDEO_PERSON;
+// v2.1.7: the two people are chosen in Settings › Upcoming Drops (planning_settings.drop_assign_stills / drop_assign_video);
+// Shez and Mark when nobody has picked anyone.
+function autoAssignee({ concept_name: conceptName, format } = {}, people = {}) {
+  if (format === 'static' || SHEZ_VIDEO_CONCEPTS.includes(key(conceptName))) return (people && people.stills) || STILLS_PERSON;
+  return (people && people.video) || VIDEO_PERSON;
+}
+
+// Who the rule gives each kind of concept to, from Settings (db = the pool or a client inside a transaction).
+async function assignPeople(db) {
+  const s = (await db.query('SELECT drop_assign_stills, drop_assign_video FROM planning_settings WHERE id = 1')).rows[0] || {};
+  return { stills: s.drop_assign_stills || STILLS_PERSON, video: s.drop_assign_video || VIDEO_PERSON };
 }
 
 // The same rule in SQL, for the one-time fill (name and format columns passed in).
@@ -20,4 +28,4 @@ function autoAssigneeSql(nameCol, formatCol) {
   return `CASE WHEN ${formatCol} = 'static' OR lower(btrim(regexp_replace(${nameCol}, '\\s+', ' ', 'g'))) = ANY(ARRAY[${SHEZ_VIDEO_CONCEPTS.map((c) => `'${c}'`).join(', ')}]) THEN '${STILLS_PERSON}' ELSE '${VIDEO_PERSON}' END`;
 }
 
-module.exports = { autoAssignee, autoAssigneeSql, STILLS_PERSON, VIDEO_PERSON, SHEZ_VIDEO_CONCEPTS };
+module.exports = { autoAssignee, autoAssigneeSql, assignPeople, STILLS_PERSON, VIDEO_PERSON, SHEZ_VIDEO_CONCEPTS };

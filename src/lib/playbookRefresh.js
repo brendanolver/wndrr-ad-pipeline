@@ -335,7 +335,33 @@ async function applyDropUpdatesDec5(pool) {
   })));
 }
 
+// ---------- v2.1.7 (WNDRR, 5 Dec 2026): AI Ads Builder becomes its own page, for Lucy, Max and Brendan only ----------
+// "can you hide ai ads builder from everyone but Lucy, Max & Brendan, have it in the settings as a page you can turn on/off".
+// Once: everyone else gets the page turned off (Settings › Users can turn it back on for anyone).
+const CHANGE_KEY_4 = 'ai-builder-own-page-2026-12-05';
+const LOCK_KEY_4 = 815004;
+const AI_BUILDER_PEOPLE = ['lucy', 'max', 'brendan'];
+
+async function restrictAiBuilder(client) {
+  const off = await client.query(
+    `INSERT INTO user_module_restrictions (user_id, module_key)
+     SELECT u.id, 'ai-builder' FROM users u
+      WHERE lower(split_part(btrim(u.name), ' ', 1)) <> ALL($1::text[])
+     ON CONFLICT DO NOTHING
+     RETURNING user_id`, [AI_BUILDER_PEOPLE]);
+  const kept = await client.query(
+    `SELECT u.name FROM users u
+      WHERE NOT EXISTS (SELECT 1 FROM user_module_restrictions r WHERE r.user_id = u.id AND r.module_key = 'ai-builder')
+      ORDER BY u.name`);
+  return { turned_off_for: off.rowCount, has_it: kept.rows.map((r) => r.name) };
+}
+
+async function applyAiBuilderAccess(pool) {
+  return runOnce(pool, CHANGE_KEY_4, LOCK_KEY_4, (client) => inTransaction(client, () => restrictAiBuilder(client)));
+}
+
 module.exports = {
+  CHANGE_KEY_4, AI_BUILDER_PEOPLE, applyAiBuilderAccess, restrictAiBuilder,
   CHANGE_KEY, CHANGE_KEY_2, CHANGE_KEY_3, PLAYBOOK, SUPERSEDED_LINKS, UNTOUCHED_SLOTS_SQL, NEW_CONCEPTS,
   applyPlaybookRefresh, applyPlaybookReferenceUpdate, refreshPlaybook, refreshUpcomingPlans, renumberPlan, updateReferences, renameKeptSlots,
   applyDropUpdatesDec5, addPlaybookConcepts, assignUnassignedDropConcepts,

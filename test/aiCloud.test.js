@@ -183,7 +183,7 @@ test('the cloud video maker gets in only with a long VIDEO_WORKER_TOKEN', () => 
 
 test('wiring: routes, schema, Mac and cloud jobs kept apart, nothing talks to Meta', () => {
   const server = read('src/server.js');
-  assert.match(server, /app\.use\('\/api\/ai-cloud', requireAuth, requireModuleAccess\('editing'\), require\('\.\/routes\/aiCloud'\)\.router\);/);
+  assert.match(server, /app\.use\('\/api\/ai-cloud', requireAuth, requireModuleAccess\('ai-builder'\), require\('\.\/routes\/aiCloud'\)\.router\);/);
   const routes = read('src/routes/aiCloud.js');
   routes.split('\n').filter((l) => /^router\.\w+\(/.test(l)).forEach((l) => assert.match(l, /route\(async \(req/, l));
   assert.doesNotMatch(routes, /graph\.facebook\.com|metaAds|META_ACCESS_TOKEN/);

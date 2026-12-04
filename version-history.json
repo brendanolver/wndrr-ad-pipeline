@@ -2,6 +2,18 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.1.7",
+      "date": "2026-12-05",
+      "title": "Upcoming Drops: arrow, hide ads, red rows, AI access",
+      "changes": [
+        "An arrow before a concept's name opens its AI ads, on a product page and Overall Drop Creative.",
+        "Each AI ad has an ✕ to hide it (Bring back shows it again); ads already in Meta can't be hidden.",
+        "A product short of concepts shows red 'Concept needed' rows for the team to fill in.",
+        "AI Ads Builder is its own page in Settings › Users: on for Lucy, Max and Brendan, off for everyone else.",
+        "The two people Upcoming Drops concepts are assigned to are chosen in Settings › Shoot Prep (Shez and Mark to start)."
+      ]
+    },
+    {
       "version": "2.1.6",
       "date": "2026-12-05",
       "title": "Upcoming Drops: automatic assigning, tidier tables, AI feedback, ready-made folders",

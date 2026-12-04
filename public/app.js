@@ -215,9 +215,9 @@ function applySidebarModuleAccess() {
   document.querySelectorAll('.tab-btn[data-tab]').forEach((btn) => {
     btn.style.display = restricted.has(btn.dataset.tab) ? 'none' : '';
   });
-  // AI Ads Builder lives under the Editing module (same people, same API gate).
-  const aiBuilderBtn = document.querySelector('.tab-btn[data-tab="ai-builder"]');
-  if (aiBuilderBtn && restricted.has('editing')) aiBuilderBtn.style.display = 'none';
+  // v2.1.7: AI Ads Builder is its own page in Settings › Users (it used to come with Editing). Without it, the AI Ads
+  // column, the ads under each concept and the Send to Meta bar are hidden on Upcoming Drops too.
+  document.body.classList.toggle('no-ai-ads', restricted.has('ai-builder'));
   document.querySelectorAll('.dash-quick-card[data-go-tab]').forEach((card) => {
     card.style.display = restricted.has(card.dataset.goTab) ? 'none' : '';
   });
@@ -4703,7 +4703,7 @@ const MODULE_LABELS = {
   'tuesday-review': 'Tuesday Review', shooting: 'Shooting', editing: 'Editing',
   'final-approval': 'Final Approval', board: 'Board', admin: 'Styles & Categories',
   'reference-library': 'Reference Library', drops: 'Upcoming Drops', promotions: 'Promotions',
-  settings: 'Settings',
+  settings: 'Settings', 'ai-builder': 'AI Ads Builder (and AI Ads on Upcoming Drops)',
 };
 // Only the three roles the brief actually wants offered going forward --
 // every current account already holds one of these three (see the Round 11
@@ -4720,7 +4720,7 @@ const MODULE_SHORT_LABELS = {
   dashboard: 'Dash', planning: 'Plan', 'concept-dev': 'CD', 'tuesday-review': 'TR',
   shooting: 'Shoot', editing: 'Edit', 'final-approval': 'FA', board: 'Board',
   admin: 'Styles', 'reference-library': 'RefLib', drops: 'Drops', promotions: 'Promo',
-  settings: 'Sett.',
+  settings: 'Sett.', 'ai-builder': 'AI',
 };
 
 async function loadUsersAccessPanel() {
@@ -6395,13 +6395,16 @@ function renderRequiredConcepts(data) {
     return `
     <div class="dpv-row${complete ? ' dpv-row-complete' : ''}">
       <span class="dpv-c-rank">${s.slot_rank}</span>
-      <span class="dpv-c-concept"><span class="dpv-name" title="${escapeHtml(s.concept_name)}">${escapeHtml(s.concept_name)}</span>${sourceBadge}</span>
+      <span class="dpv-c-concept"><button type="button" class="dpv-caret off" data-asset-id="${s.asset_id || ''}" tabindex="-1" aria-hidden="true">▸</button><span class="dpv-name" title="${escapeHtml(s.concept_name)}">${escapeHtml(s.concept_name)}</span>${sourceBadge}</span>
       <span class="dpv-c-ref">${dropReferenceHtml(s)}</span>
       <span class="dpv-c-ai"><span class="aibp-chip-slot" data-asset-id="${s.asset_id || ''}"></span></span>
       <span class="dpv-c-assign">${assigneeControl}</span>
       ${dropMilestonesHtml(s)}
     </div>${adsPanel}`;
-  }).join('');
+  }).join('') + dropNeededRowsHtml(data);
+  list.querySelectorAll('.dpv-needed-input').forEach((input) => {
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addNeededConcept(input); } });
+  });
 
   list.querySelectorAll('.dpv-ms input').forEach((cb) => {
     cb.addEventListener('change', () => toggleDropMilestone(cb));
@@ -6517,6 +6520,41 @@ function showAddNewConceptForm() {
 
 function hideAddNewConceptForm() {
   document.getElementById('product-plan-add-new-form').style.display = 'none';
+}
+
+// v2.1.7 (WNDRR, 5 Dec 2026): when a product's stock needs more concepts than the Creative Playbook has, the gap shows as red
+// "Concept needed" rows for the team to fill in for this product. Adding the concepts to the Playbook later fills them by itself.
+function dropNeededRowsHtml(data) {
+  const missing = Math.max(0, Number(data.shortfall) || 0);
+  if (!missing || !currentProductPlan || !currentProductPlan.plan) return '';
+  return Array.from({ length: missing }, (_, i) => `
+    <div class="dpv-row dpv-row-needed">
+      <span class="dpv-c-rank">${data.slots.length + i + 1}</span>
+      <span class="dpv-c-concept"><span class="dpv-needed-flag">Concept needed</span><input type="text" class="dpv-needed-input" maxlength="120" placeholder="Type the concept here" aria-label="New concept for this product"></span>
+      <span class="dpv-c-ref"><select class="dpv-needed-format" aria-label="Video or still image"><option value="video">Video</option><option value="static">Static</option></select></span>
+      <span class="dpv-c-ai"></span>
+      <span class="dpv-c-assign"><button type="button" class="btn btn-primary btn-sm dpv-needed-add" onclick="addNeededConcept(this)">Add concept</button></span>
+      <span class="dpv-c-ms"></span><span class="dpv-c-ms"></span><span class="dpv-c-ms"></span>
+    </div>`).join('');
+}
+
+async function addNeededConcept(el) {
+  const row = el.closest('.dpv-row-needed');
+  const name = row.querySelector('.dpv-needed-input').value.trim();
+  const format = row.querySelector('.dpv-needed-format').value;
+  if (!name) { row.querySelector('.dpv-needed-input').focus(); return toast('Type the concept first', true); }
+  row.querySelectorAll('input, select, button').forEach((x) => { x.disabled = true; });
+  try {
+    await api(`/drop-product-plans/${currentProductPlan.plan.id}/slots`, {
+      method: 'POST',
+      body: JSON.stringify({ concept_name: name, format, description: null }),
+    });
+    toast('Concept added');
+    loadProductView(state.currentDropId, state.currentProduct.product_code);
+  } catch (e) {
+    row.querySelectorAll('input, select, button').forEach((x) => { x.disabled = false; });
+    toast(e.message, true);
+  }
 }
 
 async function addNewConceptSlot() {
@@ -19502,11 +19540,19 @@ function renderPlanningSettingsForm() {
 function renderDropDefaultAssignments() {
   const s = state.planningSettings;
   const roster = conceptAssignees();
-  // v2.1.6: Assigned To is automatic now (Shez / Mark, see lib/dropAssign.js); only the Editing default is still chosen here
+  // v2.1.7: who the automatic Assigned To gives still images / Concrete Drop and everything else to (Shez and Mark to start), and the Editing default
+  const rosterOptions = (names) => names.map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('');
+  for (const [id, field, fallback] of [['drop-assign-stills', 'drop_assign_stills', 'Shez'], ['drop-assign-video', 'drop_assign_video', 'Mark']]) {
+    const sel = document.getElementById(id);
+    if (!sel) continue;
+    const current = (s && s[field]) || fallback;
+    sel.innerHTML = rosterOptions(roster.includes(current) ? roster : [...roster, current]);
+    sel.value = current;
+  }
   for (const [id, field] of [['drop-default-editor', 'drop_default_editor']]) {
     const sel = document.getElementById(id);
     if (!sel) continue;
-    sel.innerHTML = `<option value="">No default</option>${roster.map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('')}`;
+    sel.innerHTML = `<option value="">No default</option>${rosterOptions(roster)}`;
     sel.value = (s && s[field]) || '';
   }
   const note = document.getElementById('drop-defaults-status');
@@ -19516,6 +19562,8 @@ function renderDropDefaultAssignments() {
 async function saveDropDefaultAssignments() {
   try {
     const updated = await api('/planning-settings', { method: 'PUT', body: JSON.stringify({
+      drop_assign_stills: document.getElementById('drop-assign-stills').value || null,
+      drop_assign_video: document.getElementById('drop-assign-video').value || null,
       drop_default_editor: document.getElementById('drop-default-editor').value || null,
     }) });
     state.planningSettings = updated;

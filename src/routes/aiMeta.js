@@ -123,7 +123,7 @@ async function productVideos(dropId, productCode, ids) {
             v.meta_status, v.meta_ad_id, v.meta_ad_name, v.meta_payload, j.id AS job_id, j.runner, j.brief, j.folder_name
        FROM ai_builder_videos v
        JOIN ai_builder_jobs j ON j.id = v.job_id
-      WHERE v.id = ANY($3::int[]) AND j.drop_id = $1 AND j.product_code = $2
+      WHERE v.id = ANY($3::int[]) AND j.drop_id = $1 AND j.product_code = $2 AND v.hidden_at IS NULL
       ORDER BY v.id`, [dropId, productCode, ids]
   )).rows;
 }

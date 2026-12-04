@@ -67,7 +67,7 @@ router.put('/', async (req, res, next) => {
     }
 
     // Upcoming Drops default assignments: a person from the existing assignee roster, or empty to clear.
-    for (const field of ['drop_default_assignee', 'drop_default_editor']) {
+    for (const field of ['drop_default_assignee', 'drop_default_editor', 'drop_assign_stills', 'drop_assign_video']) {
       if (body[field] === undefined) continue;
       const v = body[field] === null ? '' : String(body[field]).trim();
       if (v && !CONCEPT_ASSIGNEES.includes(v)) return res.status(400).json({ error: `${field} must be one of: ${CONCEPT_ASSIGNEES.join(', ')}, or empty` });

@@ -18,7 +18,7 @@ const machineRouter = express.Router();
 const VIDEO_META_COLUMNS = `v.id, v.job_id, v.file_path, v.concept_name, v.concept_source, v.concept_format,
   v.creative_asset_id, v.video_number, v.hook, v.song, v.seconds, v.size, v.picked, v.picked_at,
   (v.preview IS NOT NULL) AS has_preview, (v.thumb IS NOT NULL) AS has_thumb,
-  v.meta_status, v.meta_step, v.meta_ad_id, v.meta_ad_name, v.meta_adset_name, v.meta_error, v.meta_warnings, v.meta_done_at`;
+  v.meta_status, v.meta_step, v.meta_ad_id, v.meta_ad_name, v.meta_adset_name, v.meta_error, v.meta_warnings, v.meta_done_at, v.hidden_at`;
 
 async function activeMachine() {
   const r = await pool.query(
@@ -188,10 +188,30 @@ userRouter.post('/jobs/:id/cancel', safe(async (req, res) => {
 }));
 
 userRouter.patch('/videos/:id', safe(async (req, res) => {
+  // v2.1.7: { hidden: true } is the ✕ on an ad (hides it and unpicks it), { hidden: false } brings it back.
+  // An ad that's in Meta or on its way there can't be hidden.
+  if (req.body && 'hidden' in req.body) {
+    const hide = Boolean(req.body.hidden);
+    const h = await pool.query(
+      `UPDATE ai_builder_videos
+          SET hidden_at = CASE WHEN $2 THEN COALESCE(hidden_at, now()) ELSE NULL END,
+              hidden_by_user_id = CASE WHEN $2 THEN $3::int ELSE NULL END,
+              picked = CASE WHEN $2 THEN false ELSE picked END,
+              picked_by_user_id = CASE WHEN $2 THEN NULL ELSE picked_by_user_id END,
+              picked_at = CASE WHEN $2 THEN NULL ELSE picked_at END
+        WHERE id = $1 AND (NOT $2 OR meta_status IS NULL OR meta_status = 'failed')
+        RETURNING id, picked, hidden_at`, [idOf(req), hide, req.user.id]
+    );
+    if (h.rows.length) return res.json(h.rows[0]);
+    const exists = await pool.query('SELECT 1 FROM ai_builder_videos WHERE id = $1', [idOf(req)]);
+    if (!exists.rows.length) return res.status(404).json({ error: 'Video not found.' });
+    return res.status(409).json({ error: 'This ad is already in Meta (or on its way), so it stays.' });
+  }
   const picked = Boolean(req.body && req.body.picked);
   const r = await pool.query(
     `UPDATE ai_builder_videos SET picked = $2, picked_by_user_id = CASE WHEN $2 THEN $3::int ELSE NULL END,
-       picked_at = CASE WHEN $2 THEN now() ELSE NULL END
+       picked_at = CASE WHEN $2 THEN now() ELSE NULL END,
+       hidden_at = CASE WHEN $2 THEN NULL ELSE hidden_at END
      WHERE id = $1 RETURNING id, picked`, [idOf(req), picked, req.user.id]
   );
   if (!r.rows.length) return res.status(404).json({ error: 'Video not found.' });

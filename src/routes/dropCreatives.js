@@ -18,7 +18,7 @@ const { fetchAmData, getRules } = require('../lib/planningData');
 const { isAdExcludedCategory } = require('../lib/apparelmagic');
 const { computeDropDisplayNames } = require('./drops');
 const { jobsWithVideos } = require('./aiBuilder');
-const { autoAssignee } = require('../lib/dropAssign');
+const { autoAssignee, assignPeople } = require('../lib/dropAssign');
 
 const router = express.Router();
 
@@ -102,12 +102,13 @@ async function addPlaceholders(dropId, userId) {
   const have = new Set((await pool.query('SELECT lower(concept_name) AS n FROM drop_creatives WHERE drop_id = $1', [dropId])).rows.map((r) => r.n));
   const missing = dc.PLACEHOLDERS.filter((p) => !have.has(p.concept_name.toLowerCase()));
   if (!missing.length) return;
-  // v2.1.6: each starts assigned by WNDRR's rule (a still image or Concrete Drop -> Shez, anything else -> Mark)
+  // v2.1.6: each starts assigned by WNDRR's rule (a still image or Concrete Drop -> Shez, anything else -> Mark; v2.1.7: the people are set in Settings)
+  const people = await assignPeople(pool);
   await pool.query(
     `INSERT INTO drop_creatives (drop_id, concept_name, format, assignee, sort_order, created_by_user_id)
      SELECT $1, p.name, p.format, p.who, COALESCE((SELECT MAX(sort_order) FROM drop_creatives WHERE drop_id = $1), 0) + p.ord, $5
        FROM unnest($2::text[], $3::text[], $4::text[]) WITH ORDINALITY AS p(name, format, who, ord)`,
-    [dropId, missing.map((p) => p.concept_name), missing.map((p) => p.format), missing.map((p) => autoAssignee(p)), userId || null]
+    [dropId, missing.map((p) => p.concept_name), missing.map((p) => p.format), missing.map((p) => autoAssignee(p, people)), userId || null]
   );
 }
 
@@ -118,7 +119,7 @@ router.get('/', route(async (req, res) => {
   await loadDrop(dropId);
   await addPlaceholders(dropId, req.user.id);
   const creatives = (await pool.query('SELECT * FROM drop_creatives WHERE drop_id = $1 ORDER BY sort_order, id', [dropId])).rows;
-  const canMakeAds = await canAccessModule(req.user.id, 'editing');
+  const canMakeAds = await canAccessModule(req.user.id, 'ai-builder'); // v2.1.7: AI Ads Builder is its own page in Settings › Users
   let jobs = [];
   let worker = null;
   if (canMakeAds) {
@@ -141,11 +142,12 @@ router.post('/', route(async (req, res) => {
   await loadDrop(dropId);
   const f = dc.cleanFields({ concept_name: '', ...req.body });
   const order = (await pool.query('SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM drop_creatives WHERE drop_id = $1', [dropId])).rows[0].n;
+  const people = 'assignee' in f ? null : await assignPeople(pool);
   const row = (await pool.query(
     `INSERT INTO drop_creatives (drop_id, concept_name, reference_link, assignee, stage, format, sort_order, created_by_user_id)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
     // v2.1.6: nobody picked = WNDRR's rule (a still image or Concrete Drop -> Shez, anything else -> Mark)
-    [dropId, f.concept_name, f.reference_link || null, 'assignee' in f ? f.assignee : autoAssignee({ concept_name: f.concept_name, format: f.format || 'video' }), f.stage || 'planned', f.format || 'video', order, req.user.id]
+    [dropId, f.concept_name, f.reference_link || null, 'assignee' in f ? f.assignee : autoAssignee({ concept_name: f.concept_name, format: f.format || 'video' }, people), f.stage || 'planned', f.format || 'video', order, req.user.id]
   )).rows[0];
   res.status(201).json({ creative: row });
 }));
@@ -171,7 +173,7 @@ router.delete('/:id', route(async (req, res) => {
 
 // ---------- Making ads (music edits, the cloud video maker) ----------
 async function needsEditing(req) {
-  if (!(await canAccessModule(req.user.id, 'editing'))) throw Object.assign(new Error('Making AI ads needs the Editing module.'), { status: 403 });
+  if (!(await canAccessModule(req.user.id, 'ai-builder'))) throw Object.assign(new Error('Making AI ads needs the AI Ads Builder page (Settings › Users).'), { status: 403 });
 }
 
 // The creative's Dropbox folders (made if they aren't there yet) and what's in its footage folder so far.

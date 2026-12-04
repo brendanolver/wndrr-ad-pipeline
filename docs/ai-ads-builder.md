@@ -1,4 +1,12 @@
-# AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6)
+# AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7)
+
+## Who sees it (v2.1.7)
+
+The AI Ads Builder is its own page in **Settings › Users › Module Access** (the **AI** column), like every other page. Turned on, a person sees the AI Ads Builder page and the AI Ads parts of Upcoming Drops (the AI column, the arrow dropdowns, the Send to Meta bar, Overall Drop Creative's Make ads). Turned off, all of that is hidden and `/api/ai-builder`, `/api/ai-cloud` and `/api/ai-meta` answer 403. At the v2.1.7 deploy it was turned on for Lucy, Max and Brendan only and off for everyone else, once (`applyAiBuilderAccess` in src/lib/playbookRefresh.js; after that Settings decides). It used to follow the Editing page.
+
+## Example ads for each concept (v2.1.7)
+
+The video maker copies the look of example ads in Dropbox `WNDRR/AI ADS BUILDER/EXAMPLES/<CONCEPT>` (folder named like the concept). It uses the **3 newest** videos in the folder. On 5 Dec 2026 finished ads from `WNDRR/META ADS` were sorted into these folders as **copies** (the originals are untouched), by file name: up to 10 per concept, whole-drop concepts included. Each folder has a `WHERE THESE CAME FROM.txt`. Guesses the sorter wasn't sure of are in `EXAMPLES/0. NOT SURE - CHECK THESE/<CONCEPT>`, which the video maker never looks in. To change what the AI copies, delete or add videos in a concept's folder: the newest 3 win.
 
 **Production → AI Ads Builder.** Turns raw footage in Dropbox into finished ad videos the team can watch and pick from.
 
@@ -68,7 +76,9 @@ Names are the drop's name as the page shows it (for example "December Drop 2" wh
 3. **Hooks.** The concept's hooks are used word for word; the AI writes the rest (5 in all). Notes go to the AI as written.
 4. **Generate 5 ads.** The cloud video maker downloads the shoot, looks at the clips and at up to 3 example ads from `AI ADS BUILDER/EXAMPLES/<CONCEPT>` (for example `EXAMPLES/RUG DROP`), plans the edit, and renders 5 videos. They're saved to `AI ADS BUILDER/2. ADS OUT/<DROP>/<STYLE>/<CONCEPT>/Run <n> - <date>` with an `AI NOTES.txt`, and show in the product's AI Ads section to watch and **Pick**. It takes about 10 minutes.
 
-The row's button turns into "⏳ Making ads…", then "▶ 5 ads · N ✓ ▾" (with a ✨ to make 5 more). Since v2.1.6 pressing it opens the ads in a **dropdown right under the concept** (the newest batch, with **Show earlier ads** for the rest), instead of a list under the table.
+The row's button turns into "⏳ Making ads…", then "▶ 5 ads · N ✓ ▾" (with a ✨ to make 5 more). Since v2.1.6 pressing it opens the ads in a **dropdown right under the concept** (the newest batch, with **Show earlier ads** for the rest), instead of a list under the table. Since v2.1.7 an **arrow (▸/▾) before the concept name** opens and closes the same dropdown (only concepts with ads get one; the space is kept so names line up), and the name opens it too.
+
+**Don't want one? Press ✕ (v2.1.7).** Each ad has a ✕ in its corner. It hides the ad (and unpicks it): it leaves the counts, Pick all and Send to Meta, but stays in Dropbox. The batch then shows **N hidden · Bring back**, which shows them all again. An ad already in Meta (or on its way) has no ✕ and can't be hidden. `PATCH /api/ai-builder/videos/:id { hidden: true|false }` (409 if it's in Meta); kept in `ai_builder_videos.hidden_at` / `hidden_by_user_id`.
 
 **Not happy with them? (v2.1.6)** Under the ads is **Not quite right? Tell the AI what to change**. Type what to change and press **🔁 Make again with these changes**: the video maker makes 5 new ads from the same footage and songs, with the feedback (and the last batch's hooks, so it knows what it's changing) at the top of its notes, and earlier notes kept. The new batch says "Made again with your changes" and the earlier ads stay under Show earlier ads. `POST /api/ai-cloud/redo { job_id, feedback }`; the feedback is kept in `brief.cloud.feedback`. Nothing changes in the video maker: it already reads the notes. If the AI decides the footage can't make that concept (for example no landing shot for a drop), the job fails with the reason instead of making poor ads.
 
