@@ -69,14 +69,28 @@ test('page wiring: the table sits under the product cards with the product page\
 });
 
 test('v2.1.5: upcoming drops start with the team\'s placeholder concepts, once, and never past drops', () => {
-  assert.deepStrictEqual(dc.PLACEHOLDERS, [
+  assert.deepStrictEqual(dc.PLACEHOLDERS.map((p) => p.concept_name), [
     'Range Layout', 'Unboxing', 'Roll Bar Talkthrough', 'Rug Drop', 'Green Screen (Replying to Comments)', 'Ladder Flatlay', 'Buying For Target (Son, Boyfriend etc.)',
   ]);
-  dc.PLACEHOLDERS.forEach((name) => assert.strictEqual(dc.cleanFields({ concept_name: name }).concept_name, name, 'each is a valid concept name'));
+  assert.deepStrictEqual(dc.PLACEHOLDERS.filter((p) => p.format === 'static').map((p) => p.concept_name), ['Range Layout'], 'Range Layout is a still image');
+  dc.PLACEHOLDERS.forEach((p) => assert.deepStrictEqual(dc.cleanFields(p), p, 'each is a valid concept'));
   const sql = fs.readFileSync(path.join(__dirname, '..', 'db', 'schema.sql'), 'utf8');
   assert.match(sql, /ALTER TABLE drops ADD COLUMN IF NOT EXISTS overall_creative_seeded BOOLEAN NOT NULL DEFAULT false/);
+  assert.match(sql, /ALTER TABLE drop_creatives ADD COLUMN IF NOT EXISTS format VARCHAR\(10\) NOT NULL DEFAULT 'video' CHECK \(format IN \('video', 'static'\)\)/);
   const route = fs.readFileSync(path.join(__dirname, '..', 'src', 'routes', 'dropCreatives.js'), 'utf8');
   assert.match(route, /WHERE id = \$1 AND overall_creative_seeded = false/, 'claims the drop first, so it only happens once');
   assert.match(route, /launch_date >= \(now\(\) AT TIME ZONE 'Australia\/Sydney'\)::date/, 'only upcoming drops');
   assert.ok(route.indexOf('await addPlaceholders(dropId') < route.indexOf("SELECT * FROM drop_creatives WHERE drop_id = $1 ORDER BY sort_order, id"), 'added before the list is read');
+  assert.match(route, /still image, so there are no videos to make/, 'no AI ads for a still image');
+});
+
+test('v2.1.5: Video or Static, and a still image only gets the Uploaded to Meta box (here and on product pages)', () => {
+  assert.strictEqual(dc.cleanFields({ format: 'static' }).format, 'static');
+  assert.throws(() => dc.cleanFields({ format: 'gif' }), (e) => e.status === 400);
+  const page = fs.readFileSync(path.join(__dirname, '..', 'public', 'dropCreatives.js'), 'utf8');
+  assert.match(page, /dcIsStatic\(c\) \? DC_MILESTONES\.filter\(\(m\) => m\.key === 'uploaded'\)/);
+  assert.match(page, /<option value="static">Static<\/option>/);
+  const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+  assert.match(app, /dropSlotIsStatic\(s\) \? DROP_MILESTONES\.filter\(\(m\) => m\.key === 'uploaded'\)/);
+  assert.match(app, /if \(!shown\.includes\(m\)\) return '<span class="dpv-c-ms"><\/span>'/, 'an empty cell keeps the columns lined up');
 });

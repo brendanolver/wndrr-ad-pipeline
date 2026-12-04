@@ -88,9 +88,9 @@ async function dropFolderName(drop) {
   return (await pool.query('SELECT dropbox_folder FROM drops WHERE id = $1', [drop.id])).rows[0].dropbox_folder || label;
 }
 
-// v2.1.5: the first time an upcoming drop is opened, its table starts with the team's placeholder concepts. Claiming the
-// drop's flag first means two people opening it at once can't add them twice, and a placeholder someone removes stays
-// removed. A drop that has launched, or already has concepts of its own, is just marked and left as it is.
+// v2.1.5: the first time an upcoming drop is opened, its table gets the team's placeholder concepts (any it already has
+// by name are skipped). Claiming the drop's flag first means two people opening it at once can't add them twice, and a
+// placeholder someone removes stays removed. A drop that has launched is just marked and left as it is.
 async function addPlaceholders(dropId, userId) {
   const claimed = await pool.query(
     `UPDATE drops SET overall_creative_seeded = true
@@ -98,12 +98,14 @@ async function addPlaceholders(dropId, userId) {
       RETURNING (launch_date IS NULL OR launch_date >= (now() AT TIME ZONE 'Australia/Sydney')::date) AS upcoming`, [dropId]
   );
   if (!claimed.rows.length || !claimed.rows[0].upcoming) return;
-  const has = await pool.query('SELECT 1 FROM drop_creatives WHERE drop_id = $1 LIMIT 1', [dropId]);
-  if (has.rows.length) return;
+  const have = new Set((await pool.query('SELECT lower(concept_name) AS n FROM drop_creatives WHERE drop_id = $1', [dropId])).rows.map((r) => r.n));
+  const missing = dc.PLACEHOLDERS.filter((p) => !have.has(p.concept_name.toLowerCase()));
+  if (!missing.length) return;
   await pool.query(
-    `INSERT INTO drop_creatives (drop_id, concept_name, sort_order, created_by_user_id)
-     SELECT $1, name, ord, $3 FROM unnest($2::text[]) WITH ORDINALITY AS p(name, ord)`,
-    [dropId, dc.PLACEHOLDERS, userId]
+    `INSERT INTO drop_creatives (drop_id, concept_name, format, sort_order, created_by_user_id)
+     SELECT $1, p.name, p.format, COALESCE((SELECT MAX(sort_order) FROM drop_creatives WHERE drop_id = $1), 0) + p.ord, $4
+       FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS p(name, format, ord)`,
+    [dropId, missing.map((p) => p.concept_name), missing.map((p) => p.format), userId]
   );
 }
 
@@ -138,9 +140,9 @@ router.post('/', route(async (req, res) => {
   const f = dc.cleanFields({ concept_name: '', ...req.body });
   const order = (await pool.query('SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM drop_creatives WHERE drop_id = $1', [dropId])).rows[0].n;
   const row = (await pool.query(
-    `INSERT INTO drop_creatives (drop_id, concept_name, reference_link, assignee, stage, sort_order, created_by_user_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
-    [dropId, f.concept_name, f.reference_link || null, f.assignee || null, f.stage || 'planned', order, req.user.id]
+    `INSERT INTO drop_creatives (drop_id, concept_name, reference_link, assignee, stage, format, sort_order, created_by_user_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+    [dropId, f.concept_name, f.reference_link || null, f.assignee || null, f.stage || 'planned', f.format || 'video', order, req.user.id]
   )).rows[0];
   res.status(201).json({ creative: row });
 }));
@@ -191,6 +193,7 @@ router.post('/:id/make-ads', route(async (req, res) => {
   await needsEditing(req);
   const b = req.body || {};
   const creative = await loadCreative(ab.positiveId(req.params.id));
+  if (creative.format === 'static') return res.status(400).json({ error: 'This one is a still image, so there are no videos to make.' });
   const drop = await loadDrop(creative.drop_id);
   const products = await dropProducts(creative.drop_id);
   const dropFolder = await dropFolderName(drop);

@@ -25,6 +25,9 @@ const DC_MILESTONES = [
   { key: 'uploaded', label: 'Uploaded to Meta', back: 'edited' },
 ];
 const dcDone = (stage, key) => DC_STAGES.indexOf(stage) >= DC_STAGES.indexOf(key);
+// v2.1.5: a still image (Static) isn't filmed or edited, so it only gets the Uploaded to Meta box, and no AI ads.
+const dcIsStatic = (c) => c.format === 'static';
+const dcMilestonesFor = (c) => (dcIsStatic(c) ? DC_MILESTONES.filter((m) => m.key === 'uploaded') : DC_MILESTONES);
 
 const dcAttr = (v) => escapeHtml(String(v == null ? '' : v)).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const dcCreative = (id) => ((dcState.data && dcState.data.creatives) || []).find((c) => c.id === id) || null;
@@ -126,6 +129,7 @@ function dcRowHtml(c, i) {
         </select>
       </span>
       ${DC_MILESTONES.map((m) => {
+    if (!dcMilestonesFor(c).includes(m)) return '<span class="dpv-c-ms"></span>';
     const done = dcDone(c.stage, m.key);
     return `<span class="dpv-c-ms"><label class="dpv-ms${done ? ' done' : ''}" title="${m.label}"><input type="checkbox" aria-label="${m.label}: ${dcAttr(c.concept_name)}"${done ? ' checked' : ''} onchange="dcTick(${c.id}, '${m.key}', this.checked)"><span class="dpv-ms-box">${DC_CHECK}</span></label></span>`;
   }).join('')}
@@ -149,6 +153,7 @@ function dcRefHtml(c) {
 // The same AI Ads button as on a product: Make ads, what's happening, or how many ads there are.
 function dcAiHtml(c) {
   if (!dcState.data.can_make_ads) return '';
+  if (dcIsStatic(c)) return '<span class="pw-slot-control-empty" title="A still image: AI ads are videos only">&mdash;</span>';
   const jobs = dcJobsFor(c.id);
   const job = jobs[0];
   if (dcBusy(job)) return `<button type="button" class="aibp-btn busy" onclick="dcOpenMake(${c.id})" title="${dcAttr(job.progress || 'Waiting for the video maker')}">⏳ Making ads…</button>`;
@@ -182,8 +187,9 @@ async function dcTick(id, key, checked) {
   const c = dcCreative(id);
   const m = DC_MILESTONES.find((x) => x.key === key);
   if (!c || !m) return;
-  const next = checked ? key : m.back;
-  const changed = DC_MILESTONES.filter((x) => x !== m && dcDone(c.stage, x.key) !== dcDone(next, x.key)).map((x) => x.label);
+  // a still image only has Uploaded to Meta: unticking it goes back to the start
+  const next = checked ? key : (dcIsStatic(c) ? 'planned' : m.back);
+  const changed = dcMilestonesFor(c).filter((x) => x !== m && dcDone(c.stage, x.key) !== dcDone(next, x.key)).map((x) => x.label);
   if (await dcSave(id, { stage: next }) && changed.length) {
     toast(`${m.label} ${checked ? 'ticked' : 'unticked'}; ${changed.join(' and ')} ${checked ? 'also marked done' : 'also cleared'}.`);
   }
@@ -228,6 +234,12 @@ function dcAddHtml() {
         <label>Concept Name
           <input type="text" id="dc-new-name" placeholder="e.g. Rug drop (all styles)" onkeydown="if(event.key==='Enter'){event.preventDefault();dcAdd();}">
         </label>
+        <label>Format
+          <select id="dc-new-format">
+            <option value="video">Video</option>
+            <option value="static">Static</option>
+          </select>
+        </label>
         <label>Reference link <span class="hint">(optional)</span>
           <input type="url" id="dc-new-ref" placeholder="A video or post to copy" onkeydown="if(event.key==='Enter'){event.preventDefault();dcAdd();}">
         </label>
@@ -254,11 +266,12 @@ function dcHideAdd() {
 async function dcAdd() {
   const name = document.getElementById('dc-new-name').value.trim();
   const link = document.getElementById('dc-new-ref').value.trim();
+  const format = document.getElementById('dc-new-format').value;
   if (!name) { toast('Give it a name.', true); return; }
   const btn = document.getElementById('dc-add-btn');
   btn.disabled = true;
   try {
-    const { creative } = await api('/drop-creatives', { method: 'POST', body: JSON.stringify({ drop_id: dcState.dropId, concept_name: name, reference_link: link || null }) });
+    const { creative } = await api('/drop-creatives', { method: 'POST', body: JSON.stringify({ drop_id: dcState.dropId, concept_name: name, format, reference_link: link || null }) });
     dcState.data.creatives.push(creative);
     dcState.adding = false;
     toast(`"${creative.concept_name}" added`);

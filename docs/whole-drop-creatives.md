@@ -8,8 +8,9 @@ Upcoming Drops → a drop → **Overall Drop Creative**, under the product cards
 
 | # | Concept | Reference | AI Ads | Assigned To | Filmed | Edited | Uploaded to Meta | Action |
 
-* **Placeholders (v2.1.5)**: the first time a drop that hasn't launched yet is opened, its table starts with the team's list: Range Layout, Unboxing, Roll Bar Talkthrough, Rug Drop, Green Screen (Replying to Comments), Ladder Flatlay, Buying For Target (Son, Boyfriend etc.) (`PLACEHOLDERS` in src/lib/dropCreatives.js). Added once per drop (`drops.overall_creative_seeded`), so one the team removes doesn't come back; past drops and drops that already have concepts are left alone.
-* **+ Add New Concept**: a name, and a reference link if there is one (a video or post to copy).
+* **Placeholders (v2.1.5)**: the first time a drop that hasn't launched yet is opened, its table starts with the team's list: Range Layout, Unboxing, Roll Bar Talkthrough, Rug Drop, Green Screen (Replying to Comments), Ladder Flatlay, Buying For Target (Son, Boyfriend etc.) (`PLACEHOLDERS` in src/lib/dropCreatives.js). Added once per drop (`drops.overall_creative_seeded`), skipping any the drop already has by name, so one the team removes doesn't come back; past drops are left alone. Range Layout is Static.
+* **Video / Static (v2.1.5)**: chosen when adding, like on a product. A Static one (a still image) only has the Uploaded to Meta box and no AI ads. Product pages do the same for their Static concepts (e.g. Concrete Flatlay).
+* **+ Add New Concept**: a name, Video or Static, and a reference link if there is one (a video or post to copy).
 * **Reference**: View example opens the link; **+ Add link** / Change pastes one.
 * **AI Ads** (Editing module only, like on a product): **✨ Make ads** opens a window with the concept's Dropbox folder, `AI ADS BUILDER/1. FOOTAGE IN/<DROP>/WHOLE DROP/<CONCEPT>` (made when the window opens), optional songs and a note for the AI. The cloud video maker makes 5 ads into the same path under `2. ADS OUT`; **▶ N ads** shows them under the table to watch and pick.
 * **Assigned To**: the same roster as Creative Production.
@@ -20,7 +21,7 @@ Example ads help the video maker copy a concept's look: put a few in `AI ADS BUI
 
 ## How it's built
 
-* Table `drop_creatives` (db/schema.sql, additive): concept_name, reference_link, assignee, stage (planned / filmed / edited / uploaded). Its own table on purpose: `creative_assets` is one concept for one colourway and drives every product coverage count, so these never change product coverage, targets or planning numbers.
+* Table `drop_creatives` (db/schema.sql, additive): concept_name, reference_link, assignee, stage (planned / filmed / edited / uploaded), format (video / static, v2.1.5). Its own table on purpose: `creative_assets` is one concept for one colourway and drives every product coverage count, so these never change product coverage, targets or planning numbers.
 * `src/lib/dropCreatives.js` (pure: field cleaning, Dropbox folder names, the video maker's concept) and `src/routes/dropCreatives.js` (`/api/drop-creatives`, Drops module; making ads also checks the Editing module).
 * AI ads are ordinary `ai_builder_jobs` rows (runner `cloud`) with `drop_creative_id` set and no `product_code`. `brief.cloud.whole_drop = { drop_name, products }` tells the cloud video maker (github.com/brendanolver/wndrr-video-worker, `planWholeDrop` in scripts/ai.mjs and scripts/wholeDrop.mjs) to use clips of every product and show each one once per video, in a different order in each of the 5. A video maker that predates this plans it as one product, so deploy the video maker first.
 * Page: `public/dropCreatives.js` + `public/dropCreatives.css`; the table uses the product page's dpv-* / aibp-* styles, and the video tiles and player are aiBuilder.js's.

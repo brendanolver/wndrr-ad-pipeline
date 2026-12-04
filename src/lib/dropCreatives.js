@@ -10,16 +10,17 @@ const STAGES = ['planned', 'filmed', 'edited', 'uploaded'];
 const WHOLE_DROP_FOLDER = 'WHOLE DROP';
 
 // v2.1.5: what an upcoming drop's table starts with (the team's list, 2026-12-04). Added once per drop; the team can
-// remove any of them, and a removed one doesn't come back.
+// remove any of them, and a removed one doesn't come back. Range Layout is a still image (Static).
 const PLACEHOLDERS = [
-  'Range Layout',
-  'Unboxing',
-  'Roll Bar Talkthrough',
-  'Rug Drop',
-  'Green Screen (Replying to Comments)',
-  'Ladder Flatlay',
-  'Buying For Target (Son, Boyfriend etc.)',
+  { concept_name: 'Range Layout', format: 'static' },
+  { concept_name: 'Unboxing', format: 'video' },
+  { concept_name: 'Roll Bar Talkthrough', format: 'video' },
+  { concept_name: 'Rug Drop', format: 'video' },
+  { concept_name: 'Green Screen (Replying to Comments)', format: 'video' },
+  { concept_name: 'Ladder Flatlay', format: 'video' },
+  { concept_name: 'Buying For Target (Son, Boyfriend etc.)', format: 'video' },
 ];
+const FORMATS = ['video', 'static'];
 
 const oneLine = (v, max) => {
   if (v == null) return null;
@@ -46,6 +47,10 @@ function cleanFields(body) {
     const a = b.assignee || null;
     if (a !== null && !CONCEPT_ASSIGNEES.includes(a)) throw bad(`Assigned to must be one of: ${CONCEPT_ASSIGNEES.join(', ')}, or nobody.`);
     out.assignee = a;
+  }
+  if (has('format')) {
+    if (!FORMATS.includes(b.format)) throw bad('Pick Video or Static.');
+    out.format = b.format;
   }
   if (has('stage')) {
     if (!STAGES.includes(b.stage)) throw bad(`Stage must be one of: ${STAGES.join(', ')}.`);
@@ -77,4 +82,4 @@ function teamConcept(creative, dropName) {
   };
 }
 
-module.exports = { STAGES, WHOLE_DROP_FOLDER, PLACEHOLDERS, cleanFields, folders, teamConcept };
+module.exports = { STAGES, WHOLE_DROP_FOLDER, PLACEHOLDERS, FORMATS, cleanFields, folders, teamConcept };

@@ -6294,9 +6294,14 @@ function dropMilestoneChange(status, ms, checked) {
   const changed = DROP_MILESTONES.filter((m) => m !== ms && dropMilestoneDone(status, m) !== dropMilestoneDone(next, m)).map((m) => m.label);
   return { next, changed };
 }
+// v2.1.5: a still image (a Static concept) isn't filmed or edited, so it only gets the Uploaded to Meta box.
+const dropSlotIsStatic = (s) => (s.asset_format || s.default_format) === 'static';
+const dropMilestonesFor = (s) => (dropSlotIsStatic(s) ? DROP_MILESTONES.filter((m) => m.key === 'uploaded') : DROP_MILESTONES);
 function dropMilestonesHtml(s) {
   const check = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>';
+  const shown = dropMilestonesFor(s);
   return DROP_MILESTONES.map((m) => {
+    if (!shown.includes(m)) return '<span class="dpv-c-ms"></span>';
     const has = !!s.asset_id;
     const done = has && dropMilestoneDone(s.asset_status, m);
     return `<span class="dpv-c-ms"><label class="dpv-ms${done ? ' done' : ''}" title="${has ? m.label : 'Create the asset first'}"><input type="checkbox" data-asset-id="${has ? s.asset_id : ''}" data-ms="${m.key}" aria-label="${m.label}: ${escapeHtml(s.concept_name)}"${done ? ' checked' : ''}${has ? '' : ' disabled'}><span class="dpv-ms-box">${check}</span></label></span>`;
@@ -6309,7 +6314,9 @@ async function toggleDropMilestone(input) {
   const checked = input.checked;
   const slot = currentProductPlan && (currentProductPlan.slots || []).find((x) => x.asset_id === assetId);
   if (!ms || !slot) { input.checked = !checked; return; }
-  const { next, changed } = dropMilestoneChange(slot.asset_status, ms, checked);
+  const { next, changed: allChanged } = dropMilestoneChange(slot.asset_status, ms, checked);
+  // a still image has no Filmed / Edited boxes, so the message doesn't mention them
+  const changed = allChanged.filter((label) => dropMilestonesFor(slot).some((m) => m.label === label));
   const row = input.closest('.dpv-row');
   const inputs = row ? [...row.querySelectorAll('.dpv-ms input')] : [input];
   inputs.forEach((i) => { i.disabled = true; i.closest('.dpv-ms').classList.add('saving'); });

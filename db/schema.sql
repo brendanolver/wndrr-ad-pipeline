@@ -3681,9 +3681,13 @@ CREATE INDEX IF NOT EXISTS idx_drop_creatives_drop ON drop_creatives(drop_id);
 ALTER TABLE ai_builder_jobs ADD COLUMN IF NOT EXISTS drop_creative_id INTEGER REFERENCES drop_creatives(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_ai_builder_jobs_drop_creative ON ai_builder_jobs(drop_creative_id);
 -- v2.1.5: an upcoming drop's Overall Drop Creative table starts with the team's placeholder concepts (src/lib/dropCreatives.js
--- PLACEHOLDERS), added once the first time the drop is opened. This marks that it's been done, so a placeholder the team
--- removes doesn't come back. Additive; existing drops start false (past drops are never filled).
+-- PLACEHOLDERS), added once the first time the drop is opened (any the drop already has by name are skipped). This marks
+-- that it's been done, so a placeholder the team removes doesn't come back. Additive; existing drops start false (past
+-- drops are never filled).
 ALTER TABLE drops ADD COLUMN IF NOT EXISTS overall_creative_seeded BOOLEAN NOT NULL DEFAULT false;
+-- v2.1.5: Video or Static (a still image), like a product concept's format. A Static one only has the Uploaded to Meta box
+-- and no AI ads (the video maker makes videos). Existing rows are videos.
+ALTER TABLE drop_creatives ADD COLUMN IF NOT EXISTS format VARCHAR(10) NOT NULL DEFAULT 'video' CHECK (format IN ('video', 'static'));
 
 -- Approved Ad Matching concepts + historical-spelling aliases
 -- =====================================================================

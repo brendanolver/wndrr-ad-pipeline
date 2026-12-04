@@ -4,10 +4,12 @@
     {
       "version": "2.1.5",
       "date": "2026-12-04",
-      "title": "Overall Drop Creative: placeholder concepts",
+      "title": "Overall Drop Creative placeholders; still images only need Uploaded to Meta",
       "changes": [
         "Every drop that hasn't launched yet starts its Overall Drop Creative table with the team's 7: Range Layout, Unboxing, Roll Bar Talkthrough, Rug Drop, Green Screen (Replying to Comments), Ladder Flatlay, Buying For Target (Son, Boyfriend etc.)",
-        "Added once per drop: a placeholder you remove stays removed, and past drops are left alone"
+        "Added once per drop (any it already has are skipped): a placeholder you remove stays removed, and past drops are left alone",
+        "Still images (Static concepts) only have the Uploaded to Meta box, no Filmed or Edited, on product pages and in Overall Drop Creative",
+        "Overall Drop Creative's + Add New Concept has the same Video / Static choice as a product's; Range Layout is Static, and Static ones have no AI ads"
       ]
     },
     {
