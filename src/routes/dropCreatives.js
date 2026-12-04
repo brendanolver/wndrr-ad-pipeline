@@ -1,4 +1,4 @@
-// Overall drop creative (v2.1.2): /api/drop-creatives, behind the Drops module.
+// Overall drop creative (v2.1.3): /api/drop-creatives, behind the Drops module.
 // One ad that uses several or all of a drop's products together, listed on the Upcoming Drops page under the
 // product cards in the same table as a product's Creative Production (concept, reference link, AI Ads, assigned to,
 // Filmed / Edited / Uploaded to Meta). AI Ads: the cloud video maker makes 5 music edits from the concept's own

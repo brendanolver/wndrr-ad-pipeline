@@ -3655,7 +3655,7 @@ ALTER TABLE ad_copy_generations DROP CONSTRAINT IF EXISTS ad_copy_generations_pr
 ALTER TABLE ad_copy_generations ADD CONSTRAINT ad_copy_generations_provider_check CHECK (provider IS NULL OR provider IN ('anthropic', 'openai'));
 
 -- ---------------------------------------------------------------------------
--- v2.1.2: Overall drop creative. Ads that use several or all of a drop's products together in one creative
+-- v2.1.3: Overall drop creative. Ads that use several or all of a drop's products together in one creative
 -- (a roll bar talk-through, a rug drop with every style, a founder video, a ladder climb), listed on the
 -- Upcoming Drops page under the product cards in the same table as a product's Creative Production.
 -- Deliberately its own table, not creative_assets (that one is one concept for ONE colourway, style_id NOT NULL,

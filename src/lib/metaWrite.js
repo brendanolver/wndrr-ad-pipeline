@@ -5,6 +5,7 @@
 //   * read the Creative Library campaign, its ad sets and its newest ad (to copy the Page, Instagram account and tracking tags),
 //   * create an ad set inside that campaign (copying the settings of its newest ad set), always PAUSED,
 //   * upload a video from a download link, and create an ad creative and an ad, the ad always PAUSED.
+// The one Advantage+ creative enhancement it switches on is "Relevant comments" (ENHANCEMENTS_ON), as the team does.
 // It never activates, edits, deletes or spends: there is no code path that sends a status other than PAUSED (the guard test checks this).
 // The token is added to each request here and never logged, stored or returned.
 
@@ -19,11 +20,13 @@ const accountPath = () => `/act_${accountId()}`;
 // The status every object this module creates gets. Nothing else is ever sent.
 const PAUSED = 'PAUSED';
 
-// Advantage+ creative enhancements, all switched off on every new creative (Meta's names). Meta changes this list between
-// versions, so a key it no longer accepts is dropped and the creative is tried again (see createCreative).
+// Advantage+ creative enhancements (Meta's names). The team keeps only "Relevant comments" (inline_comment) on and every
+// other one off (v2.1.2). Meta changes this list between versions, so a key it no longer accepts is dropped and the creative
+// is tried again (see createCreative).
 // standard_enhancements is not here: Meta deprecated that bundle and refuses any creative that names it (live test, 2026-12-03).
+const ENHANCEMENTS_ON = ['inline_comment'];
 const ENHANCEMENTS_OFF = [
-  'advantage_plus_creative', 'enhance_cta', 'text_optimizations', 'inline_comment',
+  'advantage_plus_creative', 'enhance_cta', 'text_optimizations',
   'video_auto_crop', 'video_filtering', 'video_uncrop', 'ig_video_native_subtitle', 'text_translation', 'translate_voiceover',
   'creative_stickers', 'product_extensions', 'site_extensions', 'image_animation', 'cv_transformation',
   'show_destination_blurbs', 'ads_with_benefits', 'adapt_to_placement', 'description_automation',
@@ -248,15 +251,17 @@ async function waitForVideo(videoId, { timeoutMs = 15 * 60 * 1000, everyMs = 500
   return best.uri;
 }
 
-// The creative: the video with the ad's text, headline, link and button, from the team's Page and Instagram account,
-// with every Advantage+ creative enhancement switched off.
+// The creative: the video with the ad's text, headline, description, link, display link and button, from the team's Page
+// and Instagram account, with Relevant comments on and every other Advantage+ creative enhancement off.
 function creativeParams(ad, defaults, videoId, thumbUrl, enhancements) {
+  const value = { link: ad.link };
+  if (ad.display_link) value.link_caption = ad.display_link; // the "Display link" Ads Manager shows ("wndrr.com")
   const videoData = {
     video_id: videoId,
     image_url: thumbUrl,
     message: ad.primary_text,
     title: ad.headline,
-    call_to_action: { type: ad.cta || 'SHOP_NOW', value: { link: ad.link } },
+    call_to_action: { type: ad.cta || 'SHOP_NOW', value },
   };
   if (ad.description) videoData.link_description = ad.description;
   const oss = { page_id: defaults.page_id, video_data: videoData };
@@ -264,7 +269,9 @@ function creativeParams(ad, defaults, videoId, thumbUrl, enhancements) {
   const params = { name: String(ad.name).slice(0, 250), object_story_spec: oss };
   if (defaults.url_tags) params.url_tags = defaults.url_tags;
   if (enhancements.length) {
-    params.degrees_of_freedom_spec = { creative_features_spec: Object.fromEntries(enhancements.map((k) => [k, { enroll_status: 'OPT_OUT' }])) };
+    params.degrees_of_freedom_spec = {
+      creative_features_spec: Object.fromEntries(enhancements.map((k) => [k, { enroll_status: ENHANCEMENTS_ON.includes(k) ? 'OPT_IN' : 'OPT_OUT' }])),
+    };
   }
   return params;
 }
@@ -278,10 +285,10 @@ function rejectedEnhancement(err, keys) {
 
 async function createCreative(ad, defaults, videoId, thumbUrl, opts = {}) {
   if (!defaults.page_id) throw new MetaWriteError("Couldn't tell which Facebook Page the ads run from. An admin sets META_PAGE_ID.", { status: 409, step: 'creative' });
-  let keys = [...ENHANCEMENTS_OFF];
+  let keys = [...ENHANCEMENTS_OFF, ...ENHANCEMENTS_ON];
   const dropped = [];
   let igField = 'instagram_user_id';
-  for (let attempt = 0; attempt < ENHANCEMENTS_OFF.length + 3; attempt += 1) {
+  for (let attempt = 0; attempt < ENHANCEMENTS_OFF.length + ENHANCEMENTS_ON.length + 3; attempt += 1) {
     const params = creativeParams(ad, defaults, videoId, thumbUrl, keys);
     if (igField !== 'instagram_user_id' && params.object_story_spec.instagram_user_id) {
       params.object_story_spec[igField] = params.object_story_spec.instagram_user_id;
@@ -302,16 +309,19 @@ async function createCreative(ad, defaults, videoId, thumbUrl, opts = {}) {
   throw new MetaWriteError("Meta kept refusing this ad's settings.", { status: 502, step: 'creative' });
 }
 
-// Enhancements Meta switched on anyway (it sometimes does): shown so someone checks them in Ads Manager.
-async function enhancementsLeftOn(creativeId, opts = {}) {
+// How the enhancements ended up on the made creative: ones Meta switched on anyway (it sometimes does) and wanted ones
+// (Relevant comments) that aren't on. Shown so someone checks them in Ads Manager. Nothing when Meta can't be read.
+async function enhancementCheck(creativeId, opts = {}) {
   try {
     const c = await get(`/${creativeId}`, { fields: 'degrees_of_freedom_spec' }, opts);
     const spec = (c.degrees_of_freedom_spec && c.degrees_of_freedom_spec.creative_features_spec) || {};
-    return Object.entries(spec).filter(([, v]) => v && v.enroll_status === 'OPT_IN').map(([k]) => k);
+    const on = Object.entries(spec).filter(([, v]) => v && v.enroll_status === 'OPT_IN').map(([k]) => k);
+    return { left_on: on.filter((k) => !ENHANCEMENTS_ON.includes(k)), not_on: ENHANCEMENTS_ON.filter((k) => !on.includes(k)) };
   } catch (e) {
-    return [];
+    return { left_on: [], not_on: [] };
   }
 }
+const enhancementsLeftOn = async (creativeId, opts = {}) => (await enhancementCheck(creativeId, opts)).left_on;
 
 async function createAd(adSetId, creativeId, name, opts = {}) {
   const r = await post(`${accountPath()}/ads`, {
@@ -329,9 +339,9 @@ function adsManagerLink(adId) {
 }
 
 module.exports = {
-  GRAPH_API_VERSION, PAUSED, ENHANCEMENTS_OFF, MetaWriteError,
+  GRAPH_API_VERSION, PAUSED, ENHANCEMENTS_OFF, ENHANCEMENTS_ON, MetaWriteError,
   configured, notConfigured, accountId,
   findCreativeLibrary, adSets, usedBatchNumbers, adDefaults, productAd,
-  createAdSet, uploadVideo, waitForVideo, createCreative, creativeParams, rejectedEnhancement, enhancementsLeftOn, createAd, adsManagerLink,
+  createAdSet, uploadVideo, waitForVideo, createCreative, creativeParams, rejectedEnhancement, enhancementCheck, enhancementsLeftOn, createAd, adsManagerLink,
   _call: call,
 };

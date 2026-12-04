@@ -1,4 +1,4 @@
-// AI Ads → Meta (v2.0.9): the pure parts (no database, no Meta). Used by routes/aiMeta.js.
+// AI Ads → Meta (v2.0.9, v2.1.2): the pure parts (no database, no Meta). Used by routes/aiMeta.js.
 // Ad sets in the Creative Library are one per batch and drop, named like "2027-A January #348 Drop 2 Creatives":
 // year, a letter for the month (A = January … L = December), the month, the batch number, the drop, "Creatives".
 // Every ad name in that ad set starts with the same batch number (#348_…), built by lib/adSetupNaming.js's buildMetaAdName.
@@ -6,8 +6,23 @@ const naming = require('./adSetupNaming');
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const MONTH_LETTERS = 'ABCDEFGHIJKL';
-const AI_CREATOR = 'AI'; // the creator slot of an AI-made ad's name, so AI ads can be compared with the team's
 const CTA_TYPES = { shop_now: 'SHOP_NOW', learn_more: 'LEARN_MORE', sign_up: 'SIGN_UP', shop_the_sale: 'SHOP_NOW' };
+// The buttons the send window offers (Meta's names). Drop ads use Shop now.
+const CTA_OPTIONS = [
+  { value: 'SHOP_NOW', label: 'Shop now' }, { value: 'BUY_NOW', label: 'Buy now' }, { value: 'ORDER_NOW', label: 'Order now' },
+  { value: 'GET_OFFER', label: 'Get offer' }, { value: 'LEARN_MORE', label: 'Learn more' }, { value: 'SIGN_UP', label: 'Sign up' },
+];
+// v2.1.2: what the team's own drop ads carry (read from their Creative Library ads, 2026-12-04).
+const DISPLAY_LINK = 'wndrr.com';
+const DROP_DESCRIPTION = 'Elevate your everyday';
+// The Product Type slot of the team's Meta ad names: the stock system's category ("BOX FIT TEES"), the same list as the
+// dropdown in the team's naming template. Most used first.
+const PRODUCT_TYPES = [
+  'BOX FIT TEES', 'HEAVY WEIGHT TEES', 'BASE FIT TEES', 'REGULAR FIT TEES', 'CUSTOM FIT TEES', 'VINTAGE FIT TEES', 'CLUB TEES',
+  'SWEATS', 'SHORTS', 'SHIRTS', 'OUTERWEAR', 'L/S TOPS', 'TRACKPANTS', 'MUSCLE TOPS', 'SPORTS JERSEYS', 'PANTS', 'ACCESSORIES', 'OTHER',
+];
+// Shown in the creator slot until someone types who is in the video. An ad can't be sent with it.
+const NO_CREATOR = '?';
 
 // "DECEMBER DROP 2" -> { month: 11, dropNumber: 2 }. Either can be null.
 function parseDrop(dropName) {
@@ -52,10 +67,11 @@ function todayInAustralia(now = new Date()) {
 }
 
 // One AI-made video's ad name, in the team's Meta naming template. Without a batch number it starts "#—" until an ad set is chosen.
-function aiAdName({ batchNumber = null, date, productName, productCategory, hook, conceptName }) {
+// productType is the team's Product Type ("BOX FIT TEES"); creator is the person in the video ("?" until someone types it).
+function aiAdName({ batchNumber = null, date, productName, productCategory, productType, hook, conceptName, creator }) {
   const d = date || todayInAustralia();
   const [y, m, day] = d.split('-').map(Number);
-  return naming.buildMetaAdName({
+  const name = naming.buildMetaAdName({
     batchNumber,
     weekNo: naming.weekCode(new Date(y, m - 1, day)),
     adDate: d,
@@ -64,11 +80,38 @@ function aiAdName({ batchNumber = null, date, productName, productCategory, hook
     hookShort: naming.shortenHook(hook, productName, productCategory),
     mediaType: 'video',
     adType: 'single',
-    creatorName: AI_CREATOR,
+    creatorName: NO_CREATOR,
     conceptLabel: conceptName,
     urlLinkPage: 'product',
     adCategory: 'new_drop',
   });
+  return withNamePart(withNamePart(name, 'type', productType), 'creator', creator || NO_CREATOR);
+}
+
+// A value for one slot of an ad name: capitals, no "_" (it separates the slots), one line.
+const namePart = (v) => String(v == null ? '' : v).replace(/_/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 60);
+
+// Swaps one slot of a template ad name: "type" (Product Type, the 5th) or "creator" (3rd from the end).
+// A name that isn't in the template's shape (someone rewrote it) is left alone.
+function withNamePart(adName, which, value) {
+  const s = String(adName || '');
+  const v = namePart(value);
+  if (!v) return s;
+  const parts = s.split('_');
+  if (parts.length < 11) return s;
+  parts[which === 'type' ? 4 : parts.length - 3] = v;
+  return parts.join('_');
+}
+
+// The Product Type for a product: its stock-system category ("BOX FIT TEES"), else the app's own category made plural
+// ("Box Fit Tee" -> "BOX FIT TEES"), matched to the team's list where it can be.
+function productTypeFor({ amCategory, category }) {
+  const fromStock = namePart(amCategory);
+  if (fromStock) return fromStock;
+  const c = namePart(category);
+  if (!c) return null;
+  const bare = (t) => t.replace(/S$/, '');
+  return PRODUCT_TYPES.find((t) => bare(t) === bare(c)) || (c.endsWith('S') ? c : `${c}S`);
 }
 
 // Puts a batch number at the front of an ad name ("#—_26-WK49…" or "#345_26-WK49…" -> "#348_26-WK49…").
@@ -92,19 +135,30 @@ function videoDropboxPath(job, video, base) {
 const isHttpUrl = (u) => { try { const x = new URL(String(u || '').trim()); return x.protocol === 'https:' || x.protocol === 'http:'; } catch (e) { return false; } };
 
 // One ad, tidied from the browser. Problems are plain sentences; an ad with any can't be sent.
+// The creator and Product Type are written into the name here too, so the name always matches what was typed.
 function cleanAd(raw) {
   const s = (v, max) => String(v == null ? '' : v).replace(/\r\n/g, '\n').trim().slice(0, max);
+  const creator = namePart(raw && raw.creator);
+  const productType = namePart(raw && raw.product_type);
+  let name = s(raw && raw.name, 400).replace(/\s+/g, ' ');
+  if (productType) name = withNamePart(name, 'type', productType);
+  if (creator && creator !== NO_CREATOR) name = withNamePart(name, 'creator', creator);
+  const cta = String((raw && raw.cta) || '').toUpperCase();
   const ad = {
     video_id: Number(raw && raw.video_id) || null,
-    name: s(raw && raw.name, 400).replace(/\s+/g, ' '),
+    name,
+    creator: creator === NO_CREATOR ? '' : creator,
+    product_type: productType,
     primary_text: s(raw && raw.primary_text, 2200),
     headline: s(raw && raw.headline, 255).replace(/\s+/g, ' '),
-    description: s(raw && raw.description, 255).replace(/\s+/g, ' '),
+    description: s(raw && raw.description, 255).replace(/\s+/g, ' ') || DROP_DESCRIPTION,
+    display_link: DISPLAY_LINK,
     link: s(raw && raw.link, 2000),
-    cta: Object.values(CTA_TYPES).includes(raw && raw.cta) ? raw.cta : 'SHOP_NOW',
+    cta: CTA_OPTIONS.some((o) => o.value === cta) ? cta : 'SHOP_NOW',
   };
   const problems = [];
   if (!ad.video_id) problems.push('Which video is this?');
+  if (!ad.creator) problems.push("Type who's in the video (or * if no one is).");
   if (!ad.name || /^#—/.test(ad.name)) problems.push('The ad name needs a batch number (pick an ad set).');
   if (!ad.primary_text) problems.push('Write the ad text.');
   if (!ad.headline) problems.push('Write a headline.');
@@ -113,6 +167,7 @@ function cleanAd(raw) {
 }
 
 module.exports = {
-  MONTHS, MONTH_LETTERS, AI_CREATOR, CTA_TYPES,
-  parseDrop, batchFromAdSetName, suggestAdSet, newAdSetName, todayInAustralia, aiAdName, withBatch, videoDropboxPath, cleanAd, isHttpUrl,
+  MONTHS, MONTH_LETTERS, CTA_TYPES, CTA_OPTIONS, DISPLAY_LINK, DROP_DESCRIPTION, PRODUCT_TYPES, NO_CREATOR,
+  parseDrop, batchFromAdSetName, suggestAdSet, newAdSetName, todayInAustralia, aiAdName, withBatch, namePart, withNamePart, productTypeFor,
+  videoDropboxPath, cleanAd, isHttpUrl,
 };

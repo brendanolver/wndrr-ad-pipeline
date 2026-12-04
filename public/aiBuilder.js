@@ -296,7 +296,7 @@ function aibTileHtml(v) {
 
 // The videos are shown on the AI Ads Builder page and on Upcoming Drops product pages; redraw whichever is open.
 function aibAllVideos() {
-  // v2.1.2: and under Whole drop creatives on the drop page (dropCreatives.js)
+  // v2.1.3: and under Overall Drop Creative on the drop page (dropCreatives.js)
   const wholeDrop = typeof dcState !== 'undefined' ? dcState.data : null;
   return [aibState.data, aibpState.data, wholeDrop].filter(Boolean).flatMap((d) => d.jobs.flatMap((j) => j.videos));
 }
@@ -862,8 +862,9 @@ document.getElementById('aib-player').addEventListener('click', (e) => { if (e.t
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.getElementById('aib-player').hidden) aibClosePlayer(); });
 
 // ---------- v2.0.9: Send picked ads to Meta (PAUSED drafts in the Creative Library) ----------
-// The bar in AI Ads opens a preview of every picked ad: its name in the team's Meta template (creator "AI"), text, headline
-// and link, all editable, and the Creative Library ad set to put them in (the drop's own one suggested). Confirm queues
+// The bar in AI Ads opens a preview of every picked ad: its name in the team's Meta template, who's in the video (typed by a
+// person: red until filled), Product Type, text (shown in full, with "Write new text"), headline, description, link and
+// button, all editable, and the Creative Library ad set to put them in (the drop's own one suggested). Confirm queues
 // them; the app uploads each video and makes the ad, always paused. Nothing here can switch an ad on.
 const aimState = { items: [], data: null, loading: false, error: null, errorCode: null, adset: '', newName: '', sending: false, problems: {} };
 const aimBusyVideo = (v) => v.meta_status === 'queued' || v.meta_status === 'working';
@@ -969,6 +970,94 @@ function aimSameTextForAll() {
   aimRender();
 }
 
+// v2.1.2: the creator and Product Type slots of the ad name follow what's typed ("?" until someone says who's in the video).
+function aimNamePart(name, which, value) {
+  const s = String(name || '');
+  const parts = s.split('_');
+  if (parts.length < 11) return s;
+  parts[which === 'type' ? 4 : parts.length - 3] = String(value || '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase() || '?';
+  return parts.join('_');
+}
+const aimMissingCreators = () => aimState.items.filter((it) => !String(it.creator || '').trim()).length;
+function aimShowName(i) {
+  const el = document.querySelector(`[data-aim-name="${i}"]`);
+  if (el) el.value = aimState.items[i].name;
+}
+function aimRefreshSend() {
+  const btn = document.getElementById('aim-send');
+  const note = document.getElementById('aim-need-note');
+  const missing = aimMissingCreators();
+  if (btn) btn.disabled = aimState.sending || !aimBatch() || !aimState.items.length || missing > 0;
+  if (note) note.textContent = missing ? `Type who's in ${aimState.items.length === 1 ? 'the video' : 'each video'} first (red box).` : '';
+}
+function aimSetCreator(i, value, el) {
+  const it = aimState.items[i];
+  if (!it) return;
+  it.creator = value;
+  it.name = aimNamePart(it.name, 'creator', value);
+  delete aimState.problems[it.video_id];
+  aimShowName(i);
+  if (el) el.closest('.aim-label').classList.toggle('need', !String(value).trim());
+  aimRefreshSend();
+}
+function aimSameCreatorForAll() {
+  const first = aimState.items[0];
+  if (!first || !String(first.creator || '').trim()) { toast("Type who's in the first video, then press this.", true); return; }
+  aimState.items.forEach((it, i) => { if (i) { it.creator = first.creator; it.name = aimNamePart(it.name, 'creator', first.creator); } });
+  aimRender();
+}
+function aimSetType(i, value) {
+  const it = aimState.items[i];
+  if (!it) return;
+  it.product_type = value;
+  it.name = aimNamePart(it.name, 'type', value);
+  aimShowName(i);
+}
+// The ad text box grows to show all of the text.
+function aimFit(el) {
+  el.style.height = 'auto';
+  el.style.height = `${el.scrollHeight + 2}px`;
+}
+
+// "Write new text": the app's copy assistant writes three at a time; each press shows the next, then asks for three more
+// that differ from every one shown. Undo goes back one.
+async function aimWriteCopy(i) {
+  const it = aimState.items[i];
+  if (!it || it._writing) return;
+  it._seen = it._seen || [];
+  it._history = it._history || [];
+  if (it.primary_text && !it._seen.includes(it.primary_text)) it._seen.push(it.primary_text);
+  if (!(it._options && it._options.length)) {
+    it._writing = true;
+    aimRender();
+    try {
+      const r = await api('/ai-meta/write-copy', {
+        method: 'POST',
+        body: JSON.stringify({ drop_id: aibpState.dropId, product_code: aibpState.product.product_code, video_id: it.video_id, previous: it._seen.slice(-9) }),
+      });
+      it._options = (r.options || []).filter((t) => t && !it._seen.includes(t));
+      if (!it._options.length) toast('The AI had nothing new this time. Try again.', true);
+    } catch (err) {
+      toast(err.message, true);
+    }
+    it._writing = false;
+  }
+  if (it._options && it._options.length) {
+    const text = it._options.shift();
+    it._history.push(it.primary_text || '');
+    it.primary_text = text;
+    it._seen.push(text);
+    delete aimState.problems[it.video_id];
+  }
+  aimRender();
+}
+function aimUndoCopy(i) {
+  const it = aimState.items[i];
+  if (!it || !(it._history && it._history.length)) return;
+  it.primary_text = it._history.pop();
+  aimRender();
+}
+
 function aimSetupHtml() {
   return `<div class="aib-banner warn"><b>The app isn't allowed to make ads in Meta yet.</b></div>
     <p class="aib-muted">An admin does this once:</p>
@@ -1009,7 +1098,7 @@ function aimRender() {
     <div class="aic-product">${product}</div>
     <div class="aim-facts">
       <div>Into <b>${escapeHtml(d.campaign.name)}</b>, every ad <b>paused</b>.</div>
-      <div class="aib-muted">From the Page <b>${escapeHtml(d.page.name || d.page.id || '?')}</b>${d.instagram.id ? ` and Instagram <b>${escapeHtml(d.instagram.username ? `@${d.instagram.username}` : d.instagram.id)}</b>` : ' (no Instagram account found: attach it in Ads Manager)'}. Advantage+ creative enhancements off.</div>
+      <div class="aib-muted">From the Page <b>${escapeHtml(d.page.name || d.page.id || '?')}</b>${d.instagram.id ? ` and Instagram <b>${escapeHtml(d.instagram.username ? `@${d.instagram.username}` : d.instagram.id)}</b>` : ' (no Instagram account found: attach it in Ads Manager)'}. Display link <b>${escapeHtml(d.display_link || 'wndrr.com')}</b>. Only <b>Relevant comments</b> on; every other Advantage+ enhancement off.</div>
     </div>
     <label class="aim-label">Ad set
       <select class="aic-input" onchange="aimChooseAdset(this.value)">
@@ -1022,26 +1111,52 @@ function aimRender() {
       <input type="text" class="aic-input" value="${aibAttr(aimState.newName)}" oninput="aimTypeNewName(this.value)"></label>` : ''}
     ${batch ? '' : '<div class="aib-banner warn">This ad set has no #batch number in its name, so pick another or add one.</div>'}
     <div class="aib-muted">${copyNote}${d.link_note ? ` Link: ${escapeHtml(d.link_note)}` : ''}${already ? ` ${already} picked ad${already === 1 ? ' is' : 's are'} already in Meta and left out.` : ''}</div>
+    <datalist id="aim-creators">${(d.creators || []).map((c) => `<option value="${aibAttr(c)}">${c === '*' ? 'no one on camera' : ''}</option>`).join('')}</datalist>
     <div class="aim-list">${aimState.items.map(aimItemHtml).join('')}</div>
     <div class="aib-form-actions">
+      <span class="aim-need-note" id="aim-need-note"></span>
       <button type="button" class="btn btn-ghost btn-sm" onclick="aimClose()">Cancel</button>
-      <button type="button" class="btn btn-primary btn-sm" id="aim-send" onclick="aimSend()" ${aimState.sending || !batch || !aimState.items.length ? 'disabled' : ''}>${aimState.sending ? 'Sending…' : `Create ${aimState.items.length} paused ad${aimState.items.length === 1 ? '' : 's'}`}</button>
+      <button type="button" class="btn btn-primary btn-sm" id="aim-send" onclick="aimSend()">${aimState.sending ? 'Sending…' : `Create ${aimState.items.length} paused ad${aimState.items.length === 1 ? '' : 's'}`}</button>
     </div>`;
+  body.querySelectorAll('textarea[data-aim-fit]').forEach(aimFit);
+  aimRefreshSend();
 }
 
 function aimItemHtml(it, i) {
+  const d = aimState.data || {};
   const problems = aimState.problems[it.video_id] || [];
   const thumb = it.has_thumb ? `<img src="/api/ai-builder/videos/${it.video_id}/thumb" alt="" loading="lazy">` : '<div class="aib-nothumb"></div>';
+  const many = aimState.items.length > 1;
+  const types = d.product_types || [];
+  const typeOptions = (it.product_type && !types.includes(it.product_type) ? [it.product_type, ...types] : types)
+    .map((t) => `<option value="${aibAttr(t)}" ${t === it.product_type ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('');
+  const ctas = d.cta_options || [{ value: 'SHOP_NOW', label: 'Shop now' }];
+  const ctaOptions = ctas.map((c) => `<option value="${aibAttr(c.value)}" ${c.value === (it.cta || 'SHOP_NOW') ? 'selected' : ''}>${escapeHtml(c.label)}</option>`).join('');
+  const needCreator = !String(it.creator || '').trim();
   return `<div class="aim-item${problems.length ? ' bad' : ''}">
     <button type="button" class="aim-thumb" onclick="aibPlay(${it.video_id})" aria-label="Play">${thumb}<span class="aib-play">▶</span></button>
     <div class="aim-fields">
       <div class="aib-muted">${escapeHtml(it.concept_name || '')}${it.hook ? ` · “${escapeHtml(it.hook)}”` : ''}</div>
       <label class="aim-label">Ad name<input type="text" class="aic-input aim-mono" data-aim-name="${i}" value="${aibAttr(it.name)}" oninput="aimEdit(${i}, 'name', this.value)"></label>
-      <label class="aim-label">Ad text<textarea class="aic-input" rows="3" oninput="aimEdit(${i}, 'primary_text', this.value)">${escapeHtml(it.primary_text || '')}</textarea></label>
-      ${i === 0 && aimState.items.length > 1 ? '<button type="button" class="aib-link" onclick="aimSameTextForAll()">Use this text for all the ads</button>' : ''}
+      <div class="aim-row">
+        <label class="aim-label${needCreator ? ' need' : ''}">Who's in the video?
+          <input type="text" class="aic-input" list="aim-creators" autocomplete="off" placeholder="e.g. MARK, or * if no one" value="${aibAttr(it.creator || '')}" oninput="aimSetCreator(${i}, this.value, this)"></label>
+        <label class="aim-label">Product type<select class="aic-input" onchange="aimSetType(${i}, this.value)">${typeOptions}</select></label>
+      </div>
+      ${i === 0 && many ? '<button type="button" class="aib-link aim-left" onclick="aimSameCreatorForAll()">Same person in all the ads</button>' : ''}
+      <label class="aim-label">Ad text<textarea class="aic-input aim-text" data-aim-fit rows="3" oninput="aimEdit(${i}, 'primary_text', this.value); aimFit(this)">${escapeHtml(it.primary_text || '')}</textarea></label>
+      <div class="aim-actions">
+        ${d.can_write_copy ? `<button type="button" class="btn btn-ghost btn-sm" onclick="aimWriteCopy(${i})" ${it._writing ? 'disabled' : ''}>${it._writing ? 'Writing…' : '✨ Write new text'}</button>` : ''}
+        ${it._history && it._history.length ? `<button type="button" class="aib-link" onclick="aimUndoCopy(${i})">↩ Undo</button>` : ''}
+        ${i === 0 && many ? '<button type="button" class="aib-link" onclick="aimSameTextForAll()">Use this text for all the ads</button>' : ''}
+      </div>
       <div class="aim-row">
         <label class="aim-label">Headline<input type="text" class="aic-input" value="${aibAttr(it.headline)}" oninput="aimEdit(${i}, 'headline', this.value)"></label>
-        <label class="aim-label">Link<input type="url" class="aic-input" value="${aibAttr(it.link)}" placeholder="https://www.wndrr.com/products/…" oninput="aimEdit(${i}, 'link', this.value)"></label>
+        <label class="aim-label">Description<input type="text" class="aic-input" value="${aibAttr(it.description || '')}" oninput="aimEdit(${i}, 'description', this.value)"></label>
+      </div>
+      <div class="aim-row">
+        <label class="aim-label aim-grow">Link<input type="url" class="aic-input" value="${aibAttr(it.link)}" placeholder="https://www.wndrr.com/products/…" oninput="aimEdit(${i}, 'link', this.value)"></label>
+        <label class="aim-label aim-cta">Button<select class="aic-input" onchange="aimEdit(${i}, 'cta', this.value)">${ctaOptions}</select></label>
       </div>
       ${problems.length ? `<div class="aib-banner warn">${problems.map(escapeHtml).join(' ')}</div>` : ''}
     </div>
@@ -1062,7 +1177,10 @@ async function aimSend() {
         drop_id: aibpState.dropId,
         product_code: aibpState.product.product_code,
         adset,
-        ads: aimState.items.map((it) => ({ video_id: it.video_id, name: it.name, primary_text: it.primary_text, headline: it.headline, link: it.link, cta: it.cta })),
+        ads: aimState.items.map((it) => ({
+          video_id: it.video_id, name: it.name, creator: it.creator, product_type: it.product_type,
+          primary_text: it.primary_text, headline: it.headline, description: it.description, link: it.link, cta: it.cta,
+        })),
       }),
     });
     toast(`Sending ${r.queued} ad${r.queued === 1 ? '' : 's'} to Meta, into “${r.adset.name}” (paused). Each takes a minute or two.`);

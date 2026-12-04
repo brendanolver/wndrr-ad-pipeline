@@ -72,9 +72,14 @@ test('a new ad set is named in the team\'s style: year-letter month #batch Drop 
   assert.match(am.newAdSetName({ dropName: 'Hewitt Tee', launchDate: '2027-01-20', batchNumber: 352 }), /^2027-A January #352 Hewitt Tee Creatives$/);
 });
 
-test('an AI ad\'s name follows the team\'s Meta template, with AI in the creator slot and the batch from the ad set', () => {
-  const name = am.aiAdName({ date: '2026-12-03', productName: 'STREAM PANEL', productCategory: 'BOX FIT TEES', hook: 'Summer just got louder', conceptName: 'Rug Drop' });
-  assert.match(name, /^#—_26-WK49_03-12_STREAM PANEL_BOX FIT TEES_[A-Z ]+_Video_Single_AI_RUG DROP_Product$/);
+test('an AI ad\'s name follows the team\'s Meta template: their Product Type, "?" for the creator until typed, the batch from the ad set', () => {
+  const name = am.aiAdName({ date: '2026-12-03', productName: 'STREAM PANEL', productCategory: 'BOX FIT TEE', productType: 'BOX FIT TEES', hook: 'Summer just got louder', conceptName: 'Rug Drop' });
+  assert.match(name, /^#—_26-WK49_03-12_STREAM PANEL_BOX FIT TEES_[A-Z ]+_Video_Single_\?_RUG DROP_Product$/);
+  assert.match(am.withNamePart(name, 'creator', 'zach carr'), /_Video_Single_ZACH CARR_RUG DROP_Product$/, 'the creator slot is 3rd from the end, in capitals');
+  assert.match(am.withNamePart(name, 'type', 'heavy_weight tees'), /^#—_26-WK49_03-12_STREAM PANEL_HEAVY WEIGHT TEES_/, 'no "_" can split a slot');
+  assert.equal(am.withNamePart('a rewritten name', 'creator', 'MARK'), 'a rewritten name', 'a name not in the template is left alone');
+  const typed = am.aiAdName({ date: '2026-12-03', productName: 'STREAM PANEL', productCategory: 'BOX FIT TEE', productType: 'BOX FIT TEES', hook: 'x', conceptName: 'Rug Drop', creator: 'Mark' });
+  assert.match(typed, /_Video_Single_MARK_RUG DROP_Product$/);
   const withNum = am.withBatch(name, 348);
   assert.match(withNum, /^#348_26-WK49_03-12_STREAM PANEL_BOX FIT TEES_/);
   assert.equal(am.withBatch(withNum, 349).slice(0, 5), '#349_', 'changing the ad set changes the number');
@@ -96,13 +101,32 @@ test('where a video is in Dropbox: cloud jobs under their own output folder, Mac
   assert.equal(am.videoDropboxPath({ runner: 'cloud', brief: {} }, { file_path: 'a.mp4' }, '/x'), null);
 });
 
-test('every ad is checked before it can be sent: batch number, text, headline, a real link', () => {
-  const ok = am.cleanAd({ video_id: 5, name: '#348_26-WK49_x', primary_text: ' Hello ', headline: 'TEE', link: 'https://www.wndrr.com/products/x', cta: 'SHOP_NOW' });
+test('every ad is checked before it can be sent: who is in it, batch number, text, headline, a real link', () => {
+  const ok = am.cleanAd({ video_id: 5, name: '#348_26-WK49_x', creator: 'Mark', primary_text: ' Hello ', headline: 'TEE', link: 'https://www.wndrr.com/products/x', cta: 'SHOP_NOW' });
   assert.deepEqual(ok.problems, []);
   assert.equal(ok.ad.primary_text, 'Hello');
+  assert.equal(ok.ad.creator, 'MARK');
+  assert.equal(ok.ad.description, 'Elevate your everyday', 'a drop ad\'s description is the team\'s line unless someone changes it');
+  assert.equal(ok.ad.display_link, 'wndrr.com');
   const bad = am.cleanAd({ video_id: 5, name: '#—_26-WK49_x', primary_text: '', headline: '', link: 'javascript:alert(1)', cta: 'BUY_EVERYTHING' });
-  assert.equal(bad.problems.length, 4);
+  assert.equal(bad.problems.length, 5);
+  assert.match(bad.problems.join(' '), /who's in the video/);
   assert.equal(bad.ad.cta, 'SHOP_NOW', 'an unknown button falls back to Shop Now');
+  assert.deepEqual(am.cleanAd({ video_id: 5, name: '#348_x', creator: '?', primary_text: 'a', headline: 'b', link: 'https://x.com' }).problems, ["Type who's in the video (or * if no one is)."], 'the "?" placeholder is not a creator');
+  assert.equal(am.cleanAd({ video_id: 5, creator: 'x', cta: 'learn_more' }).ad.cta, 'LEARN_MORE');
+  assert.equal(am.cleanAd({ video_id: 5, creator: 'x', description: 'Bundle deal!' }).ad.description, 'Bundle deal!');
+  // what was typed is written into the name, so the two can't disagree
+  const named = am.cleanAd({ video_id: 5, name: '#348_26-WK49_03-12_STREAM PANEL_BOX FIT TEE_HOOK_Video_Single_?_RUG DROP_Product', creator: 'max', product_type: 'Box Fit Tees', primary_text: 'a', headline: 'b', link: 'https://x.com' });
+  assert.equal(named.ad.name, '#348_26-WK49_03-12_STREAM PANEL_BOX FIT TEES_HOOK_Video_Single_MAX_RUG DROP_Product');
+});
+
+test('Product Type: the stock system\'s category, else the app\'s category made plural and matched to the team\'s list', () => {
+  assert.equal(am.productTypeFor({ amCategory: 'box fit tees', category: 'Box Fit Tee' }), 'BOX FIT TEES');
+  assert.equal(am.productTypeFor({ amCategory: '', category: 'Box Fit Tee' }), 'BOX FIT TEES');
+  assert.equal(am.productTypeFor({ amCategory: null, category: 'Short' }), 'SHORTS');
+  assert.equal(am.productTypeFor({ amCategory: null, category: 'Sweats' }), 'SWEATS');
+  assert.equal(am.productTypeFor({ amCategory: null, category: null }), null);
+  assert.ok(am.PRODUCT_TYPES.includes('HEAVY WEIGHT TEES') && am.PRODUCT_TYPES.includes('L/S TOPS'));
 });
 
 // ---------- the Meta write client ----------
@@ -152,7 +176,7 @@ test('a new ad set copies the newest ad set\'s settings, is PAUSED, and has no b
   });
 });
 
-test('the creative: the video, text, headline, link and Shop Now, the team\'s Page, Instagram and tracking tags, enhancements off', async () => {
+test('the creative: the video, text, headline, description, link, display link and Shop Now, the team\'s Page, Instagram and tracking tags, only Relevant comments on', async () => {
   await metaEnv(async () => {
     let tries = 0;
     const { calls, fetchImpl } = fakeMeta((method, p, params) => {
@@ -162,7 +186,7 @@ test('the creative: the video, text, headline, link and Shop Now, the team\'s Pa
       if (spec.advantage_plus_creative) return { error: { code: 100, message: 'Including advantage plus creative field in creative has been deprecated. Please choose to set individual features instead.' } };
       return { id: 'cr_1' };
     });
-    const ad = { name: '#348_x', primary_text: 'Text', headline: 'STREAM PANEL BOX FIT TEE', link: 'https://www.wndrr.com/products/s', cta: 'SHOP_NOW' };
+    const ad = { name: '#348_x', primary_text: 'Text', headline: 'STREAM PANEL BOX FIT TEE', description: 'Elevate your everyday', display_link: 'wndrr.com', link: 'https://www.wndrr.com/products/s', cta: 'SHOP_NOW' };
     const defaults = { page_id: '924660210951156', instagram_user_id: '17841402035169814', url_tags: 'tw_source={{site_source_name}}&tw_adid={{ad.id}}' };
     const r = await meta.createCreative(ad, defaults, 'vid_1', 'https://thumb', { fetchImpl });
     assert.equal(r.id, 'cr_1');
@@ -177,11 +201,33 @@ test('the creative: the video, text, headline, link and Shop Now, the team\'s Pa
     assert.equal(oss.video_data.image_url, 'https://thumb');
     assert.equal(oss.video_data.message, 'Text');
     assert.equal(oss.video_data.title, 'STREAM PANEL BOX FIT TEE');
-    assert.deepEqual(oss.video_data.call_to_action, { type: 'SHOP_NOW', value: { link: 'https://www.wndrr.com/products/s' } });
+    assert.deepEqual(oss.video_data.call_to_action, { type: 'SHOP_NOW', value: { link: 'https://www.wndrr.com/products/s', link_caption: 'wndrr.com' } }, 'display link wndrr.com, as the team\'s ads have it');
+    assert.equal(oss.video_data.link_description, 'Elevate your everyday');
     assert.equal(p.url_tags, 'tw_source={{site_source_name}}&tw_adid={{ad.id}}');
     const spec = JSON.parse(p.degrees_of_freedom_spec).creative_features_spec;
     assert.ok(!spec.advantage_plus_creative && spec.text_optimizations && spec.enhance_cta && spec.video_auto_crop);
-    assert.ok(Object.values(spec).every((v) => v.enroll_status === 'OPT_OUT'), 'every enhancement is off');
+    assert.equal(spec.inline_comment.enroll_status, 'OPT_IN', 'Relevant comments on');
+    assert.ok(Object.entries(spec).every(([k, v]) => k === 'inline_comment' || v.enroll_status === 'OPT_OUT'), 'every other enhancement is off');
+  });
+});
+
+test('Relevant comments: if Meta refuses it the ad is still made and it is reported; the check after flags it if it is not on', async () => {
+  await metaEnv(async () => {
+    const { fetchImpl } = fakeMeta((method, p, params) => {
+      if (method === 'POST') {
+        const spec = JSON.parse(params.degrees_of_freedom_spec || '{}').creative_features_spec || {};
+        if (spec.inline_comment) return { error: { code: 100, message: 'The inline comment field is not available for this ad.' } };
+        return { id: 'cr_2' };
+      }
+      // reading the made creative back: Meta switched on video_filtering by itself, and Relevant comments is off
+      return { degrees_of_freedom_spec: { creative_features_spec: { inline_comment: { enroll_status: 'OPT_OUT' }, video_filtering: { enroll_status: 'OPT_IN' }, enhance_cta: { enroll_status: 'OPT_OUT' } } } };
+    });
+    const ad = { name: '#348_x', primary_text: 'Text', headline: 'H', link: 'https://www.wndrr.com/products/s', cta: 'SHOP_NOW' };
+    const r = await meta.createCreative(ad, { page_id: '1' }, 'vid_1', 'https://thumb', { fetchImpl });
+    assert.equal(r.id, 'cr_2');
+    assert.deepEqual(r.enhancements_not_set, ['inline_comment']);
+    assert.deepEqual(await meta.enhancementCheck('cr_2', { fetchImpl }), { left_on: ['video_filtering'], not_on: ['inline_comment'] });
+    assert.deepEqual(await meta.enhancementsLeftOn('cr_2', { fetchImpl }), ['video_filtering'], 'Relevant comments being on is never a warning');
   });
 });
 
@@ -307,8 +353,11 @@ test("Meta's real \"standard enhancements … deprecated\" refusal is recognised
 
 // ---------- guards and wiring ----------
 
-test('guard: the write client can only make paused things, never switches anything on, and never deletes', () => {
+test('guard: the write client can only make paused things, switches on only Relevant comments, and never deletes', () => {
   const src = read('src/lib/metaWrite.js');
+  assert.deepEqual(meta.ENHANCEMENTS_ON, ['inline_comment'], 'the only enhancement switched on is Relevant comments');
+  assert.ok(!meta.ENHANCEMENTS_OFF.includes('inline_comment'));
+  assert.equal((src.match(/'OPT_IN'/g) || []).length, 2, 'OPT_IN is only set from ENHANCEMENTS_ON (and read back to check it)');
   assert.doesNotMatch(src, /['"]ACTIVE['"]/, 'no ACTIVE status anywhere');
   assert.doesNotMatch(src, /method:\s*['"](DELETE|PUT|PATCH)['"]/);
   const statuses = [...src.matchAll(/\bstatus:\s*([A-Za-z_'"]+)/g)].map((m) => m[1]).filter((s) => !/^\d/.test(s));
@@ -344,6 +393,132 @@ test('page: the AI Ads section has the Send to Meta bar and a preview window; se
   assert.match(js, /'\/ai-meta\/send'/);
   assert.match(js, /aimInMetaOrSending\(v\) \? aimTileChip\(v\)/);
   assert.match(js, /In Meta · paused/);
+  // v2.1.2: who's in the video (red until typed, blocks sending), Product Type, full ad text, new text, description, button
+  assert.match(js, /Who's in the video\?/);
+  assert.match(js, /aimMissingCreators\(\)/);
+  assert.match(js, /aim-label\$\{needCreator \? ' need' : ''\}/);
+  assert.match(js, /onchange="aimSetType/);
+  assert.match(js, /data-aim-fit/);
+  assert.match(js, /'\/ai-meta\/write-copy'/);
+  assert.match(js, /Write new text/);
+  assert.match(js, />Description<input/);
+  assert.match(js, /onchange="aimEdit\(\$\{i\}, 'cta', this\.value\)"/);
+  assert.match(js, /creator: it\.creator, product_type: it\.product_type/);
+  assert.match(read('public/aiBuilder.css'), /\.aim-label\.need \.aic-input\{border-color:var\(--red\)/);
   assert.match(read('public/index.html'), /id="aim-modal"/);
   assert.match(read('public/app.js'), /err\.data = body;/);
+});
+
+// ---------- v2.1.2: the send window's server side, with the database, Meta, the stock system and the AI stood in for ----------
+async function withAiMetaRoute(stubs, fn) {
+  const express = require('express');
+  const { pool } = require('../src/db');
+  const vocab = require('../src/lib/metaMatchingVocab');
+  const apparelmagic = require('../src/lib/apparelmagic');
+  const productPageUrl = require('../src/lib/productPageUrl');
+  const providers = require('../src/lib/aiProviders');
+  const library = require('../src/lib/copyLibrary');
+  const copyAi = require('../src/lib/copyAi');
+  const swaps = [
+    [pool, 'query', async (sql, params) => ({ rows: stubs.query(String(sql), params || []) })],
+    [meta, 'configured', () => true],
+    [meta, 'findCreativeLibrary', async () => ({ id: 'camp_1', name: '#000 v2 - WNDRR Creative Library EE' })],
+    [meta, 'adSets', async () => [{ id: 'as_1', name: '2026-L December Injection #345 Drop 2 Creatives', ad_count: 30 }]],
+    [meta, 'usedBatchNumbers', async () => [345]],
+    [meta, 'adDefaults', async () => ({ page_id: 'p1', page_name: 'WNDRR', instagram_user_id: 'ig1', instagram_username: 'wndrr' })],
+    [meta, 'productAd', async () => null],
+    [vocab, 'listCreators', async () => [{ name: 'Mark' }, { name: 'zach carr' }, { name: 'MARK' }]],
+    [apparelmagic, 'configured', () => true],
+    [apparelmagic, 'getStyleCatalogue', async () => new Map([['W26MA002BKG', { category: 'BOX FIT TEES' }]])],
+    [productPageUrl, 'resolveProductPageUrl', async () => ({ url: 'https://www.wndrr.com/products/stream-panel-box-fit-tee' })],
+    [providers, 'providerConfig', () => ({ configured: true })],
+    [library, 'loadExamples', async () => ({ sync: { id: 1 }, examples: [{ id: 1, body: 'An example.' }] })],
+    [library, 'loadGuidelines', async () => null],
+    [library, 'selectExamples', () => [{ id: 1, body: 'An example.' }]],
+    [library, 'promptExample', (e) => e],
+    [library, 'guidelinesText', () => ''],
+    [copyAi, 'generate', async (args) => { stubs.generated = args; return { options: [{ text: 'New text one' }, { text: 'New text two' }, { text: 'New text three' }] }; }],
+  ];
+  const before = swaps.map(([o, k]) => o[k]);
+  swaps.forEach(([o, k, v]) => { o[k] = v; });
+  const app = express();
+  app.use(express.json());
+  app.use('/api/ai-meta', require('../src/routes/aiMeta').router);
+  const server = await new Promise((resolve) => { const s = app.listen(0, () => resolve(s)); });
+  const post = async (p, body) => {
+    const r = await fetch(`http://127.0.0.1:${server.address().port}/api/ai-meta${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    return { status: r.status, body: await r.json() };
+  };
+  try { await fn(post); } finally {
+    server.close();
+    swaps.forEach(([o, k], i) => { o[k] = before[i]; });
+  }
+}
+function fakeDb(extra = {}) {
+  return {
+    query(sql, params) {
+      if (/FROM ai_builder_videos v/.test(sql) && !(params[2] || []).includes(31)) return [];
+      if (/FROM drops WHERE id/.test(sql)) return [{ id: 7, name: null, launch_date: '2026-12-04' }];
+      if (/SELECT id, name, launch_date FROM drops/.test(sql)) return [{ id: 7, name: null, launch_date: '2026-12-04' }];
+      if (/FROM styles s LEFT JOIN categories/.test(sql)) return [{ style_code: 'W26MA002BKG', name: 'STREAM PANEL BOX FIT TEE', category_name: 'Box Fit Tee' }];
+      if (/FROM ai_builder_videos v/.test(sql)) return [{ id: 31, concept_name: 'In the Wild', hook: 'those sleeve panels tho', picked: true, has_thumb: true, meta_status: extra.status || null, meta_payload: extra.payload || null }];
+      if (/ad_batches/.test(sql)) return [{ n: 340 }];
+      return [];
+    },
+  };
+}
+
+test('preview: Product Type from the stock system, "?" creator, team description and display link, creators to pick from', async () => {
+  await metaEnv(() => withAiMetaRoute(fakeDb(), async (post) => {
+    const r = await post('/preview', { drop_id: 7, product_code: 'W26MA002', video_ids: [31] });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const it = r.body.items[0];
+    assert.match(it.name, /^#—_26-WK\d\d_\d\d-\d\d_STREAM PANEL_BOX FIT TEES_[A-Z ]+_Video_Single_\?_IN THE WILD_Product$/);
+    assert.equal(it.creator, '');
+    assert.equal(it.product_type, 'BOX FIT TEES');
+    assert.equal(it.description, 'Elevate your everyday');
+    assert.equal(it.cta, 'SHOP_NOW');
+    assert.equal(r.body.display_link, 'wndrr.com');
+    assert.equal(r.body.product_types[0], 'BOX FIT TEES');
+    assert.deepEqual(r.body.creators, ['MARK', 'ZACH CARR', '*'], 'capitals, no doubles, "*" (no one on camera) last');
+    assert.ok(r.body.cta_options.some((c) => c.value === 'SHOP_NOW'));
+    assert.equal(r.body.can_write_copy, true);
+  }));
+});
+
+test('preview: a video that failed before keeps who was typed for it', async () => {
+  await metaEnv(() => withAiMetaRoute(fakeDb({ status: 'failed', payload: { creator: 'MAX' } }), async (post) => {
+    const r = await post('/preview', { drop_id: 7, product_code: 'W26MA002', video_ids: [31] });
+    assert.equal(r.body.items[0].creator, 'MAX');
+    assert.match(r.body.items[0].name, /_Video_Single_MAX_IN THE WILD_Product$/);
+  }));
+});
+
+test('write new text: the copy assistant writes drop copy from the product\'s facts, different from what was shown', async () => {
+  const db = fakeDb();
+  await metaEnv(() => withAiMetaRoute(db, async (post) => {
+    const r = await post('/write-copy', { drop_id: 7, product_code: 'W26MA002', video_id: 31, previous: ['Old text'] });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual(r.body.options, ['New text one', 'New text two', 'New text three']);
+    const g = db.generated;
+    assert.equal(g.mode, 'more');
+    assert.deepEqual(g.previousTexts, ['Old text']);
+    assert.equal(g.copyType, 'new_range');
+    assert.equal(g.facts.productName, 'STREAM PANEL BOX FIT TEE');
+    assert.equal(g.facts.isPromotion, false);
+    assert.equal(g.facts.hook, 'those sleeve panels tho');
+    const none = await post('/write-copy', { drop_id: 7, product_code: 'W26MA002', video_id: 999 });
+    assert.equal(none.status, 404);
+  }));
+});
+
+test('send: an ad with no creator is refused with a plain reason, before anything reaches Meta', async () => {
+  await metaEnv(() => withAiMetaRoute(fakeDb(), async (post) => {
+    const r = await post('/send', {
+      drop_id: 7, product_code: 'W26MA002', adset: { id: 'as_1' },
+      ads: [{ video_id: 31, name: '#345_26-WK49_04-12_STREAM PANEL_BOX FIT TEES_HOOK_Video_Single_?_IN THE WILD_Product', creator: '', primary_text: 'a', headline: 'b', link: 'https://www.wndrr.com/products/x' }],
+    });
+    assert.equal(r.status, 400);
+    assert.match(r.body.problems[0].problems.join(' '), /who's in the video/);
+  }));
 });

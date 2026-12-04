@@ -1,4 +1,4 @@
-// Overall drop creative (v2.1.2): the pure helpers and the page wiring. No database or Dropbox needed.
+// Overall drop creative (v2.1.3): the pure helpers and the page wiring. No database or Dropbox needed.
 process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgres://unused:unused@localhost:5432/unused';
 const test = require('node:test');
 const assert = require('node:assert');
