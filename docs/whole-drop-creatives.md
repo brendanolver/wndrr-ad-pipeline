@@ -1,4 +1,4 @@
-# Overall drop creative (v2.1.3)
+# Overall drop creative (v2.1.4)
 
 Ads that use several or all of a drop's products together in ONE creative, as opposed to the single-product concepts planned on each product page. The team's examples: a roll bar talk-through, a rug drop with every style, a founder video, a ladder climb.
 

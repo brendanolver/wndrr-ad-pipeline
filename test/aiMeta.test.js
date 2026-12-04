@@ -404,6 +404,9 @@ test('page: the AI Ads section has the Send to Meta bar and a preview window; se
   assert.match(js, />Description<input/);
   assert.match(js, /onchange="aimEdit\(\$\{i\}, 'cta', this\.value\)"/);
   assert.match(js, /creator: it\.creator, product_type: it\.product_type/);
+  // v2.1.3: same footage = same person
+  assert.match(js, /!aimState\.items\[j\]\._typed && aimState\.items\[j\]\.footage_group === it\.footage_group && same\(aimState\.items\[j\]\) === before/);
+  assert.match(js, /Filled in from an earlier ad made from the same footage/);
   assert.match(read('public/aiBuilder.css'), /\.aim-label\.need \.aic-input\{border-color:var\(--red\)/);
   assert.match(read('public/index.html'), /id="aim-modal"/);
   assert.match(read('public/app.js'), /err\.data = body;/);
@@ -454,14 +457,19 @@ async function withAiMetaRoute(stubs, fn) {
     swaps.forEach(([o, k], i) => { o[k] = before[i]; });
   }
 }
+const FOOTAGE = '/WNDRR/AI ADS BUILDER/1. FOOTAGE IN/DECEMBER DROP 2/STREAM PANEL/IN THE WILD';
 function fakeDb(extra = {}) {
   return {
     query(sql, params) {
+      if (/meta_sent_at IS NOT NULL/.test(sql)) return extra.sent || [];
       if (/FROM ai_builder_videos v/.test(sql) && !(params[2] || []).includes(31)) return [];
       if (/FROM drops WHERE id/.test(sql)) return [{ id: 7, name: null, launch_date: '2026-12-04' }];
       if (/SELECT id, name, launch_date FROM drops/.test(sql)) return [{ id: 7, name: null, launch_date: '2026-12-04' }];
       if (/FROM styles s LEFT JOIN categories/.test(sql)) return [{ style_code: 'W26MA002BKG', name: 'STREAM PANEL BOX FIT TEE', category_name: 'Box Fit Tee' }];
-      if (/FROM ai_builder_videos v/.test(sql)) return [{ id: 31, concept_name: 'In the Wild', hook: 'those sleeve panels tho', picked: true, has_thumb: true, meta_status: extra.status || null, meta_payload: extra.payload || null }];
+      if (/FROM ai_builder_videos v/.test(sql)) {
+        return [{ id: 31, concept_name: 'In the Wild', hook: 'those sleeve panels tho', picked: true, has_thumb: true, meta_status: extra.status || null, meta_payload: extra.payload || null, runner: 'cloud', folder_name: 'IN THE WILD', brief: { cloud: { footage_path: FOOTAGE } } }]
+          .filter((v) => (params[2] || [31]).includes(v.id));
+      }
       if (/ad_batches/.test(sql)) return [{ n: 340 }];
       return [];
     },
@@ -487,11 +495,43 @@ test('preview: Product Type from the stock system, "?" creator, team description
 });
 
 test('preview: a video that failed before keeps who was typed for it', async () => {
-  await metaEnv(() => withAiMetaRoute(fakeDb({ status: 'failed', payload: { creator: 'MAX' } }), async (post) => {
+  await metaEnv(() => withAiMetaRoute(fakeDb({ status: 'failed', payload: { creator: 'MAX' }, sent: [{ creator: 'MARK', runner: 'cloud', footage_path: FOOTAGE }] }), async (post) => {
     const r = await post('/preview', { drop_id: 7, product_code: 'W26MA002', video_ids: [31] });
-    assert.equal(r.body.items[0].creator, 'MAX');
+    assert.equal(r.body.items[0].creator, 'MAX', 'its own name wins over the same footage\'s');
+    assert.equal(r.body.items[0].creator_from, 'this_video');
     assert.match(r.body.items[0].name, /_Video_Single_MAX_IN THE WILD_Product$/);
   }));
+});
+
+test('same footage = same person: who was typed for the newest ad sent from that footage fills in the next one', async () => {
+  const sent = [
+    { creator: 'STEVE', runner: 'cloud', footage_path: '/WNDRR/AI ADS BUILDER/1. FOOTAGE IN/OTHER' },
+    { creator: 'mark', runner: 'cloud', footage_path: FOOTAGE.toLowerCase() },
+    { creator: 'MAX', runner: 'cloud', footage_path: FOOTAGE },
+  ];
+  await metaEnv(() => withAiMetaRoute(fakeDb({ sent }), async (post) => {
+    const r = await post('/preview', { drop_id: 7, product_code: 'W26MA002', video_ids: [31] });
+    const it = r.body.items[0];
+    assert.equal(it.creator, 'MARK', 'the newest name for this footage (rows come newest first), in capitals');
+    assert.equal(it.creator_from, 'same_footage');
+    assert.equal(it.footage_group, 1);
+    assert.match(it.name, /_Video_Single_MARK_IN THE WILD_Product$/);
+  }));
+  await metaEnv(() => withAiMetaRoute(fakeDb({ sent: sent.slice(0, 1) }), async (post) => {
+    const it = (await post('/preview', { drop_id: 7, product_code: 'W26MA002', video_ids: [31] })).body.items[0];
+    assert.equal(it.creator, '', 'footage nobody has named yet stays blank (red in the window)');
+    assert.equal(it.creator_from, null);
+  }));
+});
+
+test('footage keys: cloud jobs by their Dropbox folder, Mac jobs by their footage folder name; "?" is never learned', () => {
+  assert.equal(am.footageKey({ runner: 'cloud', brief: { cloud: { footage_path: '/WNDRR/A/B' } } }), 'cloud:/wndrr/a/b');
+  assert.equal(am.footageKey({ runner: 'cloud', footage_path: '/WNDRR/A/B ' }), 'cloud:/wndrr/a/b');
+  assert.equal(am.footageKey({ runner: 'mac', folder_name: 'Stream Panel ITW' }), 'mac:stream panel itw');
+  assert.notEqual(am.footageKey({ runner: 'mac', folder_name: 'B' }), am.footageKey({ runner: 'cloud', footage_path: 'B' }));
+  assert.equal(am.footageKey({ runner: 'cloud', brief: {} }), null);
+  const m = am.creatorsByFootage([{ runner: 'mac', folder_name: 'A', creator: '?' }, { runner: 'mac', folder_name: 'A', creator: '*' }, { runner: 'mac', folder_name: 'C', creator: ' ' }]);
+  assert.deepEqual([...m], [['mac:a', '*']], '"*" (no one on camera) is remembered too');
 });
 
 test('write new text: the copy assistant writes drop copy from the product\'s facts, different from what was shown', async () => {

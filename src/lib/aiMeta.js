@@ -114,6 +114,29 @@ function productTypeFor({ amCategory, category }) {
   return PRODUCT_TYPES.find((t) => bare(t) === bare(c)) || (c.endsWith('S') ? c : `${c}S`);
 }
 
+// v2.1.3: which footage a job's videos were made from, so "who's in the video" can be filled in from earlier ads of the
+// same footage. Cloud jobs: the Dropbox footage folder (brief.cloud.footage_path). Mac jobs: the "1. FOOTAGE IN" folder name.
+function footageKey(job) {
+  if (!job) return null;
+  if (job.runner === 'cloud') {
+    const p = job.footage_path || (job.brief && job.brief.cloud && job.brief.cloud.footage_path);
+    return p ? `cloud:${String(p).trim().toLowerCase()}` : null;
+  }
+  return job.folder_name ? `mac:${String(job.folder_name).trim().toLowerCase()}` : null;
+}
+
+// Who was in the video, per footage, from ads already sent. rows are newest first, so the newest name typed for a footage
+// wins (a later correction replaces an earlier guess).
+function creatorsByFootage(rows) {
+  const out = new Map();
+  for (const r of rows || []) {
+    const key = footageKey(r);
+    const c = namePart(r.creator);
+    if (key && c && c !== NO_CREATOR && !out.has(key)) out.set(key, c);
+  }
+  return out;
+}
+
 // Puts a batch number at the front of an ad name ("#—_26-WK49…" or "#345_26-WK49…" -> "#348_26-WK49…").
 function withBatch(adName, batchNumber) {
   const s = String(adName || '');
@@ -168,6 +191,6 @@ function cleanAd(raw) {
 
 module.exports = {
   MONTHS, MONTH_LETTERS, CTA_TYPES, CTA_OPTIONS, DISPLAY_LINK, DROP_DESCRIPTION, PRODUCT_TYPES, NO_CREATOR,
-  parseDrop, batchFromAdSetName, suggestAdSet, newAdSetName, todayInAustralia, aiAdName, withBatch, namePart, withNamePart, productTypeFor,
+  parseDrop, batchFromAdSetName, suggestAdSet, newAdSetName, todayInAustralia, aiAdName, withBatch, namePart, withNamePart, productTypeFor, footageKey, creatorsByFootage,
   videoDropboxPath, cleanAd, isHttpUrl,
 };

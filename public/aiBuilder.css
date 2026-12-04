@@ -174,5 +174,6 @@ a.aim-chip:hover{text-decoration:underline;}
 .aim-left{align-self:flex-start;}
 .aim-row .aim-grow{flex:2;}
 .aim-row .aim-cta{flex:0 0 150px;}
+.aim-from{font-size:var(--fs-sm);color:var(--text-secondary);margin-top:-2px;}
 .aim-need-note{margin-right:auto;color:var(--red);font-size:var(--fs-sm);font-weight:600;align-self:center;}
 @media (max-width:640px){.aim-item{flex-direction:column;}.aim-thumb{flex-basis:auto;width:96px;}}

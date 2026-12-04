@@ -1,4 +1,4 @@
-// Overall drop creative (v2.1.3) on the Upcoming Drops drop page, under the product cards: ads that use several or
+// Overall drop creative (v2.1.4) on the Upcoming Drops drop page, under the product cards: ads that use several or
 // all of the drop's products together (roll bar talk-through, rug drop with every style, founder video, ladder climb).
 // The same table as a product's Creative Production, with the same look (the dpv-* styles): #, Concept, Reference,
 // AI Ads, Assigned To, Filmed, Edited, Uploaded to Meta, Action. AI Ads opens the Make ads window: the cloud video

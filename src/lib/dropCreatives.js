@@ -1,4 +1,4 @@
-// Overall drop creative (v2.1.3): pure helpers, unit tested without a database or Dropbox.
+// Overall drop creative (v2.1.4): pure helpers, unit tested without a database or Dropbox.
 // One ad that uses several or all of a drop's products together (a roll bar talk-through, a rug drop with every
 // style, a founder video, a ladder climb), listed under the product cards in the same table as a product's
 // Creative Production. See docs/whole-drop-creatives.md.

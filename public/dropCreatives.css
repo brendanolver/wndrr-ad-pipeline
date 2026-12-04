@@ -1,4 +1,4 @@
-/* Overall drop creative (v2.1.3): under the product cards on an Upcoming Drops drop page. The table itself uses the
+/* Overall drop creative (v2.1.4): under the product cards on an Upcoming Drops drop page. The table itself uses the
    product page's Creative Production styles (dpv-* in styles.css, aibp-* in aiBuilder.css); this file only adds the bits around it. */
 .dc-section{margin-top:28px;}
 .dc-section:empty{display:none;}

@@ -2,7 +2,7 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
-      "version": "2.1.3",
+      "version": "2.1.4",
       "date": "2026-12-04",
       "title": "Upcoming Drops: Overall Drop Creative",
       "changes": [
@@ -10,6 +10,15 @@
         "The same table as a product's Creative Production: concept, reference link, AI Ads, Assigned To, and Filmed / Edited / Uploaded to Meta ticks, with + Add New Concept",
         "✨ Make ads: the cloud video maker makes 5 ads using clips of every product, from AI ADS BUILDER › 1. FOOTAGE IN › drop › WHOLE DROP › concept",
         "Product coverage and planning numbers are unchanged"
+      ]
+    },
+    {
+      "version": "2.1.3",
+      "date": "2026-12-04",
+      "title": "AI Ads → Meta: same footage, same person",
+      "changes": [
+        "Who's in the video fills itself in from the newest ad already sent from the same footage folder, with a note saying so; footage nobody has named yet stays red",
+        "In the send window, typing who's in one video fills the other ads made from the same footage, unless someone has typed in them already"
       ]
     },
     {
