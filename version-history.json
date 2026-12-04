@@ -2,6 +2,18 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.1.2",
+      "date": "2026-12-04",
+      "title": "AI Ads → Meta: the team's Product Type, who's in the video, description, display link, Relevant comments, new text",
+      "changes": [
+        "Product Type in the ad name is the stock system's category (BOX FIT TEES), the same values as the team's template, with a list to change it",
+        "Who's in the video: a red box that has to be filled before sending (suggestions from the team's creators, * for no one on camera); it goes into the ad name instead of AI",
+        "Description Elevate your everyday and display link wndrr.com on every drop ad, as the team's ads have them",
+        "Only Relevant comments switched on; every other Advantage+ enhancement stays off",
+        "Send window: the whole ad text shows, a Write new text button (the copy assistant), Undo, and a Button (CTA) list with Shop now first"
+      ]
+    },
+    {
       "version": "2.1.1",
       "date": "2026-12-03",
       "title": "AI Ads → Meta: stop sending the enhancements setting Meta retired",

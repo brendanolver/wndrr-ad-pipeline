@@ -1,11 +1,13 @@
 // AI Ads → Meta (v2.0.9): /api/ai-meta, behind the Editing module.
 // Picked AI-made videos on an Upcoming Drops product become PAUSED draft ads in the Creative Library campaign:
-//   POST /preview  what would be made: each ad's name (the team's Meta template, creator "AI"), text, headline and link,
-//                  the Creative Library's ad sets with the drop's own one suggested, and the Page / Instagram account used
-//   POST /send     checks every ad, finds or makes the ad set (paused), and queues the videos
+//   POST /preview     what would be made: each ad's name (the team's Meta template), text, headline, description, link and
+//                     button, the Product Type and creator lists, the Creative Library's ad sets with the drop's own one
+//                     suggested, and the Page / Instagram account used. Who is in the video is left for a person to type.
+//   POST /write-copy  new ad text for one video, written by the app's copy assistant (same rules and library as Ad Setup)
+//   POST /send        checks every ad, finds or makes the ad set (paused), and queues the videos
 // The queue (below) sends one video at a time: Meta downloads the full-size file from a 4-hour Dropbox link, processes it,
-// then the app makes the creative (every Advantage+ creative enhancement off, the Instagram account attached, the team's
-// tracking tags) and the ad, always paused. Nothing here switches an ad on, changes a live ad or spends money.
+// then the app makes the creative (Relevant comments on and every other Advantage+ creative enhancement off, the Instagram
+// account attached, the team's tracking tags, display link wndrr.com) and the ad, always paused. Nothing here switches an ad on, changes a live ad or spends money.
 const express = require('express');
 const { pool } = require('../db');
 const ab = require('../lib/aiBuilder');
@@ -13,7 +15,13 @@ const am = require('../lib/aiMeta');
 const meta = require('../lib/metaWrite');
 const store = require('../lib/dropboxStore');
 const dbx = require('../lib/dropbox');
-const { deriveProductCode } = require('../lib/apparelmagic');
+const apparelmagic = require('../lib/apparelmagic');
+const { deriveProductCode } = apparelmagic;
+const vocab = require('../lib/metaMatchingVocab');
+const copyAi = require('../lib/copyAi');
+const providers = require('../lib/aiProviders');
+const library = require('../lib/copyLibrary');
+const copyTypes = require('../lib/copyTypes');
 const { deriveProductNameAndCategory } = require('../lib/adSetupProduct');
 const { computeDropDisplayNames } = require('./drops');
 const productPageUrl = require('../lib/productPageUrl');
@@ -27,6 +35,10 @@ function route(handler) {
       await handler(req, res, next);
     } catch (err) {
       if (res.headersSent) throw err;
+      if (err instanceof copyAi.AiError) {
+        const status = { not_configured: 503, rate_limited: 429, rejected: 422, billing: 402 }[err.code] || 502;
+        return res.status(status).json({ error: err.message, code: err.code });
+      }
       if (err instanceof meta.MetaWriteError || (err.status >= 400 && err.status < 500)) {
         return res.status(err.status || 502).json({ error: err.message, code: err.code || err.metaCode || null });
       }
@@ -59,7 +71,31 @@ async function productInfo(dropId, productCode) {
   )).rows.filter((s) => deriveProductCode(s.style_code) === productCode);
   const fullName = styles.length ? styles[0].name : productCode;
   const { name, category } = deriveProductNameAndCategory(styles.length ? styles : [{ style_code: productCode, name: fullName, category_name: null }], drop.label, null, null);
-  return { drop, styles, fullName, productName: name, productCategory: category };
+  const productType = am.productTypeFor({ amCategory: await stockCategory(styles.map((s) => s.style_code)), category });
+  return { drop, styles, fullName, productName: name, productCategory: category, productType };
+}
+
+// The product's category in the stock system ("BOX FIT TEES"), which is the team's Product Type. The stock list is cached
+// by the app; if it isn't ready within a few seconds the app's own category is used instead.
+async function stockCategory(styleCodes) {
+  if (!styleCodes.length || !apparelmagic.configured()) return null;
+  try {
+    const catalogue = await Promise.race([apparelmagic.getStyleCatalogue(), new Promise((resolve) => setTimeout(() => resolve(null), 8000).unref())]);
+    if (!catalogue) return null;
+    for (const code of styleCodes) {
+      const d = catalogue.get(String(code).trim());
+      if (d && d.category) return d.category;
+    }
+  } catch (e) { /* the app's own category is used */ }
+  return null;
+}
+
+// Names to pick from for "Who's in the video": the team's creators (the filming roster and Ad Matching's list), in capitals
+// as the ad names have them, plus "*" (no one on camera, as the team writes it).
+async function creatorNames() {
+  let list = [];
+  try { list = (await vocab.listCreators(pool)).map((c) => am.namePart(c.name)); } catch (e) { list = []; }
+  return [...new Set(list.filter((n) => n && n !== am.NO_CREATOR && n !== '*'))].sort().concat('*');
 }
 
 // The newest approved (else newest written) ad text for this product from Ad Setup, so the team's own copy is the starting point.
@@ -83,7 +119,7 @@ async function productVideos(dropId, productCode, ids) {
   if (!ids.length) return [];
   return (await pool.query(
     `SELECT v.id, v.file_path, v.concept_name, v.hook, v.picked, (v.thumb IS NOT NULL) AS has_thumb,
-            v.meta_status, v.meta_ad_id, v.meta_ad_name, j.id AS job_id, j.runner, j.brief, j.folder_name
+            v.meta_status, v.meta_ad_id, v.meta_ad_name, v.meta_payload, j.id AS job_id, j.runner, j.brief, j.folder_name
        FROM ai_builder_videos v
        JOIN ai_builder_jobs j ON j.id = v.job_id
       WHERE v.id = ANY($3::int[]) AND j.drop_id = $1 AND j.product_code = $2
@@ -129,20 +165,28 @@ router.post('/preview', route(async (req, res) => {
   if (!link && fromAd && fromAd.link) { link = fromAd.link; linkNote = null; }
   const copySource = copy ? (copy.approved ? 'approved' : 'written') : (fromAd && fromAd.primary_text ? 'creative_library' : null);
   const date = am.todayInAustralia();
-  const items = videos.map((v) => ({
-    video_id: v.id,
-    has_thumb: v.has_thumb,
-    concept_name: v.concept_name,
-    hook: v.hook,
-    picked: v.picked,
-    already: busyOrDone(v) ? v.meta_status : null,
-    meta_ad_name: v.meta_ad_name,
-    name: am.aiAdName({ date, productName: info.productName, productCategory: info.productCategory, hook: v.hook, conceptName: v.concept_name }),
-    primary_text: primaryText,
-    headline,
-    link: link || '',
-    cta: 'SHOP_NOW',
-  }));
+  const creators = await creatorNames();
+  const items = videos.map((v) => {
+    // A video sent before that didn't reach Meta keeps who was typed for it last time.
+    const creator = (v.meta_payload && v.meta_payload.creator) || '';
+    return {
+      video_id: v.id,
+      has_thumb: v.has_thumb,
+      concept_name: v.concept_name,
+      hook: v.hook,
+      picked: v.picked,
+      already: busyOrDone(v) ? v.meta_status : null,
+      meta_ad_name: v.meta_ad_name,
+      name: am.aiAdName({ date, productName: info.productName, productCategory: info.productCategory, productType: info.productType, hook: v.hook, conceptName: v.concept_name, creator }),
+      creator,
+      product_type: info.productType || '',
+      primary_text: primaryText,
+      headline,
+      description: am.DROP_DESCRIPTION,
+      link: link || '',
+      cta: 'SHOP_NOW',
+    };
+  });
 
   res.json({
     campaign: { id: campaign.id, name: campaign.name },
@@ -154,8 +198,53 @@ router.post('/preview', route(async (req, res) => {
     copy_source: copySource,
     copy_from_ad: fromAd ? fromAd.ad_name : null,
     link_note: linkNote,
+    display_link: am.DISPLAY_LINK,
+    product_types: [...new Set([...(info.productType ? [info.productType] : []), ...am.PRODUCT_TYPES])],
+    creators,
+    cta_options: am.CTA_OPTIONS,
+    can_write_copy: providers.providerConfig(providers.DEFAULT_PROVIDER).configured,
     items,
   });
+}));
+
+// ---------- New ad text for one video ----------
+// The copy assistant Ad Setup uses (the WNDRR copy library's style references and rules, and the facts guard: nothing the
+// app has no record of, such as a discount or a fabric weight, is kept). previous = texts already shown, so the new ones differ.
+router.post('/write-copy', route(async (req, res) => {
+  const { dropId, productCode } = productKey(req.body || {});
+  const videoId = ab.positiveId(req.body.video_id);
+  const [video] = videoId ? await productVideos(dropId, productCode, [videoId]) : [];
+  if (!video) throw fail(404, "That ad isn't on this product.");
+  const provider = providers.DEFAULT_PROVIDER;
+  const cfg = providers.providerConfig(provider);
+  if (!cfg.configured) throw fail(503, "The app can't write ad text yet: the AI key isn't set up on the server.", { code: 'ai_not_configured' });
+  const { examples: all } = await library.loadExamples(pool);
+  if (!all || !all.length) throw fail(409, 'The WNDRR copy library has not been loaded yet. An admin loads it in Settings > Copy Library.', { code: 'library_unavailable' });
+  const info = await productInfo(dropId, productCode);
+
+  const evidence = {
+    adCategory: 'new_drop', productCount: 1,
+    styles: info.styles.map((s) => ({ style_code: s.style_code, name: s.name, drop_name: info.drop.label, drop_launch_date: info.drop.launch_date })),
+    texts: { conceptName: video.concept_name, hook: video.hook },
+  };
+  const type = copyTypes.effectiveCopyType(null, copyTypes.classifyCopyType(evidence));
+  const facts = {
+    productName: info.fullName, productNames: [info.fullName], productCategory: info.styles[0] && info.styles[0].category_name ? info.styles[0].category_name : info.productCategory,
+    adCategoryLabel: 'New Drop', copyType: type.type, copyTypeLabel: type.label, newnessAllowed: type.newnessAllowed,
+    dropName: info.drop.label, dropLaunch: info.drop.launch_date ? new Date(info.drop.launch_date).toISOString().slice(0, 10) : null,
+    format: 'video', verifiedFeatures: [], conceptName: video.concept_name, hook: video.hook, isPromotion: false,
+  };
+  const examples = library.selectExamples(all, { copyType: type.type, stageType: null, productName: facts.productName, productCategory: facts.productCategory, limit: 6 });
+  const plan = copyTypes.TAB_PLAN[type.type] || copyTypes.TAB_PLAN.general;
+  const g = await library.loadGuidelines(pool);
+  const guidelines = library.guidelinesText(g && g.analysis, g && g.ai_summary, [...new Set([...plan.families.primary, ...plan.families.secondary])]);
+  const previous = (Array.isArray(req.body.previous) ? req.body.previous : []).map((t) => String(t || '').trim().slice(0, 2200)).filter(Boolean).slice(-9);
+  const out = await copyAi.generate({
+    mode: previous.length ? 'more' : 'generate', facts, guidelines, examples: examples.map(library.promptExample), referenceTexts: examples.map((e) => e.body),
+    instruction: '', baseText: '', history: [], ruleKey: 'standard', previousTexts: previous, copyType: type.type,
+    call: (request) => providers.callProvider(provider, request),
+  });
+  res.json({ options: out.options.map((o) => o.text) });
 }));
 
 // ---------- Make them (paused) ----------
@@ -262,9 +351,10 @@ async function processOne() {
     const creative = await meta.createCreative(ad, defaults, videoId, thumb);
     await pool.query('UPDATE ai_builder_videos SET meta_creative_id = $2, meta_step = $3 WHERE id = $1', [v.id, creative.id, 'ad']);
     const adId = await meta.createAd(v.meta_adset_id, creative.id, ad.name);
-    const leftOn = await meta.enhancementsLeftOn(creative.id);
+    const check = await meta.enhancementCheck(creative.id);
     const warnings = [];
-    if (leftOn.length) warnings.push(`Meta left these switched on, so check them in Ads Manager: ${leftOn.join(', ')}.`);
+    if (check.left_on.length) warnings.push(`Meta left these switched on, so check them in Ads Manager: ${check.left_on.join(', ')}.`);
+    if (check.not_on.includes('inline_comment')) warnings.push("Relevant comments didn't switch on, so switch it on in Ads Manager.");
     if (!defaults.instagram_user_id) warnings.push("No Instagram account was found, so attach it in Ads Manager.");
     await pool.query(
       `UPDATE ai_builder_videos SET meta_status = 'done', meta_step = NULL, meta_ad_id = $2, meta_warnings = $3, meta_done_at = now() WHERE id = $1`,
