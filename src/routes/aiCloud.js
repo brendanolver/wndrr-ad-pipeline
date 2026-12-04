@@ -328,6 +328,49 @@ router.post('/jobs', route(async (req, res) => {
   res.status(201).json({ job });
 }));
 
+// ---------- v2.1.6: Make again with changes ----------
+// Not happy with a run? The team types what to change; the same footage folder and songs are made again, with the feedback for the AI
+// (cloud.feedbackNotes). Works for product concepts and Overall Drop Creative alike. The earlier ads stay where they are.
+router.post('/redo', route(async (req, res) => {
+  const b = req.body || {};
+  const jobId = ab.positiveId(b.job_id);
+  const feedback = cloud.cleanFeedback(b.feedback);
+  if (!jobId) return res.status(400).json({ error: 'Pick the ads to make again.' });
+  if (!feedback) return res.status(400).json({ error: 'Say what to change first.' });
+  const prev = (await jobsWithVideos(`WHERE j.id = $1 AND j.runner = 'cloud'`, [jobId], 1))[0];
+  if (!prev || !prev.brief || !prev.brief.cloud || !prev.brief.cloud.footage_path) return res.status(404).json({ error: "Those ads aren't there any more." });
+  if (prev.status === 'queued' || prev.status === 'working') return res.status(409).json({ error: 'These ads are still being made.' });
+  let busy;
+  if (prev.drop_creative_id) {
+    const c = (await pool.query('SELECT id, format FROM drop_creatives WHERE id = $1', [prev.drop_creative_id])).rows[0];
+    if (!c) return res.status(404).json({ error: "That concept isn't on the drop any more." });
+    if (c.format === 'static') return res.status(400).json({ error: 'This one is a still image, so there are no videos to make.' });
+    busy = await pool.query(`SELECT id FROM ai_builder_jobs WHERE drop_creative_id = $1 AND status IN ('queued', 'working')`, [c.id]);
+  } else {
+    const assetId = ab.positiveId(prev.brief.team_concepts && prev.brief.team_concepts[0] && prev.brief.team_concepts[0].creative_asset_id);
+    const concept = assetId && prev.drop_id && prev.product_code ? (await productConcepts(prev.drop_id, prev.product_code, assetId))[0] : null;
+    if (!concept) return res.status(404).json({ error: "That concept isn't on this product's Creative Production list any more." });
+    busy = await pool.query(
+      `SELECT id FROM ai_builder_jobs WHERE runner = 'cloud' AND status IN ('queued', 'working') AND drop_id = $1 AND product_code = $2
+         AND brief->'team_concepts'->0->>'creative_asset_id' = $3`, [prev.drop_id, prev.product_code, String(concept.id)]);
+  }
+  if (busy.rows.length) return res.status(409).json({ error: 'Ads for this concept are already being made.' });
+  const { client } = await store.connected();
+  const footage = await client.getMetadata(prev.brief.cloud.footage_path);
+  if (!footage || footage['.tag'] !== 'folder') return res.status(400).json({ error: "That footage folder isn't in Dropbox any more. Use Make ads to pick the footage again." });
+  const brief = {
+    ...prev.brief,
+    notes: cloud.feedbackNotes(feedback, prev.videos.map((v) => v.hook), prev.brief.notes),
+    cloud: { ...prev.brief.cloud, feedback: { text: feedback, from_job_id: prev.id } },
+  };
+  const job = (await pool.query(
+    `INSERT INTO ai_builder_jobs (folder_name, brief, remake, requested_by_user_id, progress, drop_id, product_code, runner, drop_creative_id)
+     VALUES ($1, $2, true, $3, 'Waiting for the cloud video maker', $4, $5, 'cloud', $6) RETURNING id, status, progress, created_at`,
+    [prev.folder_name, JSON.stringify(brief), req.user.id, prev.drop_id, prev.product_code, prev.drop_creative_id || null]
+  )).rows[0];
+  res.status(201).json({ job });
+}));
+
 // ---------- Connecting Dropbox (an admin, once) ----------
 function adminOnly(req) {
   if (!isAdmin(req)) throw Object.assign(new Error('Only an admin can connect Dropbox.'), { status: 403 });
@@ -362,4 +405,4 @@ router.delete('/dropbox', route(async (req, res) => {
   res.json({ ok: true });
 }));
 
-module.exports = { router, shootsInWeek };
+module.exports = { router, shootsInWeek, dropName, productNames };

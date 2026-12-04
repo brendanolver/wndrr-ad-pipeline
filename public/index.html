@@ -628,7 +628,6 @@
           </div>
           <div class="dpv-head-side">
             <div id="product-view-colours" class="product-view-colours"></div>
-            <button class="btn btn-primary" id="product-view-plan-btn">+ Plan Creative</button>
           </div>
         </div>
 
@@ -636,8 +635,10 @@
           <h2>Creative Production <span class="dpv-count" id="product-plan-count"></span></h2>
           <span class="admin-note" id="product-plan-shortfall-note"></span>
           <a href="#" class="dpv-playbook-link" id="product-plan-playbook-link">View Creative Playbook &rarr;</a>
+          <!-- v2.1.6: moved here from the product card so it lines up with the table it adds to -->
+          <button class="btn btn-primary btn-sm" id="product-view-plan-btn">+ Plan Creative</button>
         </div>
-        <!-- The compact production table (Concept | Reference | AI Ads | Assigned To | Production Status | Action). Its column template is shared by the header and the rows (.dpv-row) so they always line up. -->
+        <!-- The compact production table (Concept | Reference | AI Ads | Assigned To | Filmed | Edited | Uploaded to Meta; v2.1.6: no Action column). Its column template is shared by the header and the rows (.dpv-row) so they always line up. A video concept's AI ads open in a dropdown under its row. -->
         <div id="product-plan-slots-header" class="dpv-row dpv-row-head" style="display:none;">
           <span class="dpv-c-rank">#</span>
           <span class="dpv-c-concept">Concept</span>
@@ -647,7 +648,6 @@
           <span class="dpv-c-ms">Filmed</span>
           <span class="dpv-c-ms">Edited</span>
           <span class="dpv-c-ms">Uploaded to Meta</span>
-          <span class="dpv-c-act">Action</span>
         </div>
         <div id="product-plan-slots" class="dpv-list"></div>
         <div class="field-row">
@@ -661,16 +661,16 @@
         <div id="product-plan-add-new-form" class="add-concept-panel" style="display:none;">
           <div class="add-concept-panel-title">Add New Concept</div>
           <div class="add-concept-panel-fields">
-            <label>Concept Name
+            <label><span class="acp-label">Concept Name</span>
               <input type="text" id="new-concept-name" placeholder="e.g. Lifestyle Flatlay">
             </label>
-            <label>Format
+            <label><span class="acp-label">Format</span>
               <select id="new-concept-format">
                 <option value="video">Video</option>
                 <option value="static">Static</option>
               </select>
             </label>
-            <label>Description <span class="hint">(optional)</span>
+            <label><span class="acp-label">Description <span class="hint">(optional)</span></span>
               <input type="text" id="new-concept-description" placeholder="Any extra detail for whoever shoots this">
             </label>
           </div>
@@ -680,8 +680,8 @@
           </div>
         </div>
 
-        <!-- AI ads for this product (v2.0.5): its Dropbox footage folder, "Make ads with AI" using the concepts above, and the finished
-             videos to watch and pick. Filled by loadProductAiAds() in aiBuilder.js; hidden for anyone without the Editing module. -->
+        <!-- AI ads for this product (v2.0.5): Dropbox, the video maker's status and where the footage goes. Filled by loadProductAiAds() in aiBuilder.js; hidden for
+             anyone without the Editing module. v2.1.6: the ads themselves sit in a dropdown under each concept in the table above. -->
         <section id="aibp-section" class="aibp">
           <div class="dpv-prod-head aibp-head">
             <h2>AI Ads <span class="dpv-count" id="aibp-count"></span></h2>
@@ -689,6 +689,8 @@
           </div>
           <div id="aibp-root" class="aibp-root"></div>
         </section>
+        <!-- v2.1.6: picked ads ready for Meta. Sticks to the bottom of the screen while there are any (aiBuilder.js aimDockRender). -->
+        <div id="aim-dock" class="aim-dock" hidden></div>
 
         <!-- Only for assets not already represented as a Required Concepts
              row above -- e.g. a legacy asset from before Required Concepts
@@ -1688,11 +1690,11 @@
 
         <div class="planning-section-header">
           <h2>Upcoming Drops: default assignments <span id="drop-defaults-status"></span></h2>
-          <span class="admin-note">Who is filled in automatically as Assigned To (filming / production) and Editing when a NEW Required Concept is created on an Upcoming Drop product. Existing concepts and anything chosen by hand are never changed, and each person can still be changed per concept. Choosing the filming person queues the concept for Shooting, exactly as picking them by hand does. Leave both on "No default" to keep assigning manually.</span>
+          <span class="admin-note">Assigned To is filled in automatically on every Upcoming Drop concept (v2.1.6): still images and Concrete Drop go to <b>Shez</b>, everything else to <b>Mark</b>. A Creative Playbook concept's own "Default assigned to" wins, and each person can still be changed per concept. Assigning no longer adds a drop concept to Shooting or Editing: Upcoming Drops is tracked on its own page. The Editing default below still fills in the Editing person on new concepts.</span>
         </div>
         <div class="settings-field-row">
-          <label for="drop-default-assignee">Assigned To (filming / production)</label>
-          <select id="drop-default-assignee"></select>
+          <label>Assigned To (filming / production)</label>
+          <span class="hint">Automatic: still images and Concrete Drop → Shez, everything else → Mark</span>
         </div>
         <div class="settings-field-row">
           <label for="drop-default-editor">Editing</label>

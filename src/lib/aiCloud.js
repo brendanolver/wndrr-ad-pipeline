@@ -211,8 +211,26 @@ function musicPath(base, fileName, now = new Date()) {
   return dbx.joinPath(paths(base).music, `${now.toISOString().slice(0, 10)} ${dbx.safeName(fileName, 100)}`);
 }
 
+// v2.1.6: not happy with a set of ads? The team says what to change and the same footage and songs are made again. The video maker reads the
+// brief's notes as TEAM NOTES when it plans, so the feedback goes there, with the last run's hooks so the AI knows which ads it's about.
+// Earlier notes (and earlier feedback) are kept after it, so changes asked for before aren't lost.
+const MAX_FEEDBACK = 1000;
+const MAX_NOTES = 2000; // the same cap as lib/aiBuilder's notes
+function cleanFeedback(text) {
+  return String(text || '').replace(/\s+/g, ' ').trim().slice(0, MAX_FEEDBACK);
+}
+function feedbackNotes(feedback, hooks = [], earlierNotes = '') {
+  const shown = (hooks || []).filter(Boolean).slice(0, 5).map((h) => `"${String(h).replace(/\s+/g, ' ').trim().slice(0, 80)}"`).join(', ');
+  const lines = [`FEEDBACK ON THE LAST ADS${shown ? ` (their hooks were ${shown})` : ''}: ${cleanFeedback(feedback)}`,
+    'Make the changes this feedback asks for. Keep everything it does not mention.'];
+  const earlier = String(earlierNotes || '').trim();
+  if (earlier) lines.push(`Earlier notes: ${earlier}`);
+  return lines.join('\n').slice(0, MAX_NOTES);
+}
+
 module.exports = {
   FOLDERS, WEEKS_TO_SEARCH, MAX_SONGS, MAX_MUSIC_BYTES, MUSIC_EXTENSIONS, VIDEO_FILE, SONG_FILE,
   weekOf, conceptWords, conceptScore, formatHint, productMatch, splitFolderName, rankFootage,
   paths, conceptFolders, dropFolderPaths, outputRoot, shortLabel, validMusicName, musicPath,
+  MAX_FEEDBACK, cleanFeedback, feedbackNotes,
 };

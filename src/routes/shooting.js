@@ -33,6 +33,10 @@ function dateStr(d) {
 // dropProductPlans.js) -- lets Mark/Shez see which Drop a card belongs to
 // without a second Drop-only Shooting view (see the Drop -> Shooting brief,
 // item 8: "carry clear Drop context... do not invent a second page").
+// v2.1.6: Upcoming Drops concepts stay on the drop page (WNDRR, 5 Dec 2026), so cards queued from there (shoot_plan_items.source = 'drop') are left out of
+// Shooting and its history. Nothing is deleted: the rows stay, just unlisted.
+const NOT_FROM_DROPS = `NOT EXISTS (SELECT 1 FROM shoot_plan_items dspi WHERE dspi.id = ca.shoot_plan_item_id AND dspi.source = 'drop')`;
+
 const SUMMARY_SELECT = `
   SELECT
     ss.id, ss.creative_asset_id, ss.status, ss.original_week_start,
@@ -86,7 +90,7 @@ router.get('/', async (req, res, next) => {
     const resolvedWeekStart = resolvedWeekResult.rows[0].week_start;
 
     const rowsResult = await pool.query(
-      `${SUMMARY_SELECT} WHERE ss.scheduled_week_start = $1 AND ca.archived_at IS NULL AND ca.concept_dev_status <> 'killed' ORDER BY ca.concept_name ASC`,
+      `${SUMMARY_SELECT} WHERE ss.scheduled_week_start = $1 AND ca.archived_at IS NULL AND ca.concept_dev_status <> 'killed' AND ${NOT_FROM_DROPS} ORDER BY ca.concept_name ASC`,
       [resolvedWeekStart]
     );
 
@@ -478,7 +482,7 @@ router.get('/history', async (req, res, next) => {
          COUNT(*) FILTER (WHERE ss.status != 'shot' AND ss.scheduled_week_start = ss.original_week_start)::int AS not_completed
        FROM shoot_schedule ss
        JOIN creative_assets ca ON ca.id = ss.creative_asset_id
-       WHERE ca.archived_at IS NULL AND ca.concept_dev_status <> 'killed'
+       WHERE ca.archived_at IS NULL AND ca.concept_dev_status <> 'killed' AND ${NOT_FROM_DROPS}
        GROUP BY ss.original_week_start
        ORDER BY ss.original_week_start DESC`
     );

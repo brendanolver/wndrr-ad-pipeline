@@ -1,4 +1,4 @@
-# Overall drop creative (v2.1.4)
+# Overall drop creative (v2.1.4, updated v2.1.6)
 
 Ads that use several or all of a drop's products together in ONE creative, as opposed to the single-product concepts planned on each product page. The team's examples: a roll bar talk-through, a rug drop with every style, a founder video, a ladder climb.
 
@@ -6,18 +6,23 @@ Ads that use several or all of a drop's products together in ONE creative, as op
 
 Upcoming Drops → a drop → **Overall Drop Creative**, under the product cards. It is the same table as a product's Creative Production, with the same look:
 
-| # | Concept | Reference | AI Ads | Assigned To | Filmed | Edited | Uploaded to Meta | Action |
+| # | Concept | Reference | AI Ads | Assigned To | Filmed | Edited | Uploaded to Meta |
+
+(v2.1.6: no Action column and no bin, at the team's request.)
 
 * **Placeholders (v2.1.5)**: the first time a drop that hasn't launched yet is opened, its table starts with the team's list: Range Layout, Unboxing, Roll Bar Talkthrough, Rug Drop, Green Screen (Replying to Comments), Ladder Flatlay, Buying For Target (Son, Boyfriend etc.) (`PLACEHOLDERS` in src/lib/dropCreatives.js). Added once per drop (`drops.overall_creative_seeded`), skipping any the drop already has by name, so one the team removes doesn't come back; past drops are left alone. Range Layout is Static.
 * **Video / Static (v2.1.5)**: chosen when adding, like on a product. A Static one (a still image) only has the Uploaded to Meta box and no AI ads. Product pages do the same for their Static concepts (e.g. Concrete Flatlay).
 * **+ Add New Concept**: a name, Video or Static, and a reference link if there is one (a video or post to copy).
 * **Reference**: View example opens the link; **+ Add link** / Change pastes one.
-* **AI Ads** (Editing module only, like on a product): **✨ Make ads** opens a window with the concept's Dropbox folder, `AI ADS BUILDER/1. FOOTAGE IN/<DROP>/WHOLE DROP/<CONCEPT>` (made when the window opens), optional songs and a note for the AI. The cloud video maker makes 5 ads into the same path under `2. ADS OUT`; **▶ N ads** shows them under the table to watch and pick.
-* **Assigned To**: the same roster as Creative Production.
+* **AI Ads** (Editing module only, like on a product): **✨ Make ads** opens a window with the concept's Dropbox folder, `AI ADS BUILDER/1. FOOTAGE IN/<DROP>/WHOLE DROP/<CONCEPT>` (made when the window opens), optional songs and a note for the AI. The cloud video maker makes 5 ads into the same path under `2. ADS OUT`; **▶ N ads ▾** opens them in a dropdown under the concept to watch and pick (v2.1.6), with the same **Not quite right? Tell the AI what to change** box as a product (see docs/ai-ads-builder.md). The folders are made ahead of time too (v2.1.6, below).
+* **Assigned To**: the same roster as Creative Production. Filled in automatically (v2.1.6): a Static concept or Concrete Drop is **Shez**, anything else **Mark** (`src/lib/dropAssign.js`). It can still be changed by hand.
 * **Filmed / Edited / Uploaded to Meta**: one line, like a product concept's status. Ticking a later box ticks the earlier ones; unticking one clears the later ones.
-* **Action**: remove (not once it's Uploaded to Meta).
 
 Example ads help the video maker copy a concept's look: put a few in `AI ADS BUILDER/EXAMPLES/<concept name>`.
+
+## Dropbox folders made ahead of time (v2.1.6)
+
+Every few hours (first 2 minutes after the app starts, then every 6 hours) the app makes the footage and ads-out folders for every drop that hasn't launched yet, so the team can drop raw footage in before anyone opens the page: `1. FOOTAGE IN/<DROP>/<PRODUCT>/<CONCEPT>` for each product's video concepts (the product's plan is made first if nobody has opened it), and `1. FOOTAGE IN/<DROP>/WHOLE DROP/<CONCEPT>` for each video Overall Drop Creative, plus the same under `2. ADS OUT`. Still-image concepts get none. It only ever makes folders: existing ones are left alone and nothing is moved or deleted. `src/lib/dropFolders.js`; `DROP_FOLDERS=off` turns it off. The log says `Dropbox folders ready for <drop>: N folders, M new`.
 
 ## How it's built
 

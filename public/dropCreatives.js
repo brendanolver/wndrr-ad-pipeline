@@ -1,8 +1,8 @@
 // Overall drop creative (v2.1.4) on the Upcoming Drops drop page, under the product cards: ads that use several or
 // all of the drop's products together (roll bar talk-through, rug drop with every style, founder video, ladder climb).
 // The same table as a product's Creative Production, with the same look (the dpv-* styles): #, Concept, Reference,
-// AI Ads, Assigned To, Filmed, Edited, Uploaded to Meta, Action. AI Ads opens the Make ads window: the cloud video
-// maker makes 5 ads from the concept's Dropbox folder, shown under the table to watch and pick.
+// AI Ads, Assigned To, Filmed, Edited, Uploaded to Meta (v2.1.6: no Action column). AI Ads opens the Make ads window: the cloud video
+// maker makes 5 ads from the concept's Dropbox folder; ▶ N ads opens them in a dropdown under the concept to watch, pick and redo with feedback.
 // Uses api(), escapeHtml(), toast(), openModal(), closeModal(), confirmDialog() and dropRosterWith() from app.js, and
 // the video tiles/player from aiBuilder.js. See docs/whole-drop-creatives.md.
 
@@ -12,7 +12,7 @@ const dcState = {
   adding: false, // the + Add New Concept form is open
   linkFor: null, // the concept whose reference link is being typed
   make: null, // the Make ads window: { id, footage, loading, error, songs, starting }
-  adsOpen: null, // the concept whose ads are shown under the table
+  open: new Set(), // v2.1.6: concepts whose ads dropdown is open under their row
   showEarlier: new Set(),
   timer: null,
 };
@@ -35,7 +35,6 @@ const dcJobsFor = (id) => ((dcState.data && dcState.data.jobs) || []).filter((j)
 const dcBusy = (job) => job && (job.status === 'queued' || job.status === 'working');
 const DC_PLAY = '<svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>';
 const DC_CHECK = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>';
-const DC_BIN = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
 
 function dcVisible() {
   const view = document.getElementById('planning-drop-view');
@@ -47,7 +46,7 @@ async function loadDropCreatives(dropId) {
   const root = document.getElementById('dc-section');
   if (!root) return;
   if (dcState.dropId !== dropId) {
-    Object.assign(dcState, { dropId, data: null, adding: false, linkFor: null, adsOpen: null, showEarlier: new Set() });
+    Object.assign(dcState, { dropId, data: null, adding: false, linkFor: null, open: new Set(), showEarlier: new Set() });
     root.innerHTML = '';
   }
   let data;
@@ -60,7 +59,9 @@ async function loadDropCreatives(dropId) {
   }
   if (dcState.dropId !== dropId) return;
   dcState.data = data;
-  dcRender();
+  // someone typing feedback under an ad: don't redraw under them (the next refresh after they leave the box catches up)
+  const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest('#dc-section .dpv-ads');
+  if (!typing) dcRender();
   if (dcState.make) dcRenderMake();
   dcSchedule();
 }
@@ -100,11 +101,9 @@ function dcRender() {
       <span class="dpv-c-ms">Filmed</span>
       <span class="dpv-c-ms">Edited</span>
       <span class="dpv-c-ms">Uploaded to Meta</span>
-      <span class="dpv-c-act">Action</span>
     </div>
     <div class="dpv-list">${list.map(dcRowHtml).join('')}</div>` : '<div class="dc-empty">No overall drop concepts yet.</div>'}
-    ${dcState.adding ? dcAddHtml() : '<div class="dc-add-row"><button type="button" class="btn btn-ghost btn-sm" onclick="dcShowAdd()">+ Add New Concept</button></div>'}
-    ${dcAdsPanelHtml()}`;
+    ${dcState.adding ? dcAddHtml() : '<div class="dc-add-row"><button type="button" class="btn btn-ghost btn-sm" onclick="dcShowAdd()">+ Add New Concept</button></div>'}`;
   if (dcState.linkFor) {
     const input = document.getElementById(`dc-link-${dcState.linkFor}`);
     if (input) input.focus();
@@ -114,8 +113,10 @@ function dcRender() {
 function dcRowHtml(c, i) {
   const complete = c.stage === 'uploaded';
   const roster = typeof dropRosterWith === 'function' ? dropRosterWith(c.assignee) : ['Mark', 'Steve', 'Shez', 'Til'];
-  // Like a product's concept: one already Uploaded to Meta stays.
-  const remove = complete ? '' : `<button type="button" class="dpv-del" onclick="dcDelete(${c.id})" title="Remove this concept" aria-label="Remove ${dcAttr(c.concept_name)}">${DC_BIN}</button>`;
+  // v2.1.6: its AI ads open in a dropdown right under the row (the same one a product concept has, from aiBuilder.js)
+  const jobs = dcJobsFor(c.id);
+  const open = dcState.open.has(c.id) && jobs.length > 0 && !dcIsStatic(c) && typeof aicRunsHtml === 'function';
+  const panel = open ? `<div class="dpv-ads" data-dc-id="${c.id}">${aicRunsHtml(jobs, { earlierOpen: dcState.showEarlier.has(c.id), toggleEarlier: `dcToggleEarlier(${c.id})` })}</div>` : '';
   return `
     <div class="dpv-row${complete ? ' dpv-row-complete' : ''}">
       <span class="dpv-c-rank">${i + 1}</span>
@@ -133,8 +134,7 @@ function dcRowHtml(c, i) {
     const done = dcDone(c.stage, m.key);
     return `<span class="dpv-c-ms"><label class="dpv-ms${done ? ' done' : ''}" title="${m.label}"><input type="checkbox" aria-label="${m.label}: ${dcAttr(c.concept_name)}"${done ? ' checked' : ''} onchange="dcTick(${c.id}, '${m.key}', this.checked)"><span class="dpv-ms-box">${DC_CHECK}</span></label></span>`;
   }).join('')}
-      <span class="dpv-c-act">${remove}</span>
-    </div>`;
+    </div>${panel}`;
 }
 
 // A link to an example of the idea (a video, a post): View example, or + Add link to paste one.
@@ -160,9 +160,9 @@ function dcAiHtml(c) {
   const withVideos = jobs.find((j) => (j.videos || []).length);
   if (withVideos) {
     const picked = jobs.reduce((n, j) => n + (j.videos || []).filter((v) => v.picked).length, 0);
-    return `<button type="button" class="aibp-btn done" onclick="dcToggleAds(${c.id})" title="Watch and pick the ads">▶ ${withVideos.videos.length} ads</button>`
-      + `<button type="button" class="aibp-btn more" onclick="dcOpenMake(${c.id})" title="Make 5 more ads" aria-label="Make 5 more ads">✨</button>`
-      + (picked ? `<span class="aibp-picked">${picked} picked</span>` : '');
+    const open = dcState.open.has(c.id);
+    return `<button type="button" class="aibp-btn done${open ? ' open' : ''}" onclick="dcToggleAds(${c.id})" title="${open ? 'Hide' : 'Watch and pick'} the ads" aria-expanded="${open}">▶ ${withVideos.videos.length} ads${picked ? ` · <span class="aibp-n-picked">${picked} ✓</span>` : ''} <span class="aibp-chev">▾</span></button>`
+      + `<button type="button" class="aibp-btn more" onclick="dcOpenMake(${c.id})" title="Make 5 more ads" aria-label="Make 5 more ads">✨</button>`;
   }
   const failed = job && job.status === 'failed';
   return `<button type="button" class="aibp-btn make" onclick="dcOpenMake(${c.id})" title="${failed ? dcAttr(`The last try didn't work: ${job.error || ''}`) : 'Make 5 ads for this concept with AI'}">✨ Make ads</button>`;
@@ -209,38 +209,22 @@ async function dcSaveLink(id, value) {
   await dcSave(id, { reference_link: link || null });
 }
 
-async function dcDelete(id) {
-  const c = dcCreative(id);
-  if (!c) return;
-  const ads = dcJobsFor(id).some((j) => (j.videos || []).length);
-  if (!(await confirmDialog(`Remove "${c.concept_name}" from this drop?${ads ? '\n\nThe AI ads already made for it stay in Dropbox.' : ''}`, { okLabel: 'Remove' }))) return;
-  try {
-    await api(`/drop-creatives/${id}`, { method: 'DELETE' });
-    dcState.data.creatives = dcState.data.creatives.filter((x) => x.id !== id);
-    if (dcState.adsOpen === id) dcState.adsOpen = null;
-    toast(`"${c.concept_name}" removed`);
-    dcRender();
-  } catch (err) {
-    toast(err.message, true);
-  }
-}
-
 // ---------- + Add New Concept (the same form as on a product) ----------
 function dcAddHtml() {
   return `
     <div class="add-concept-panel dc-add">
       <div class="add-concept-panel-title">Add New Concept</div>
       <div class="add-concept-panel-fields">
-        <label>Concept Name
+        <label><span class="acp-label">Concept Name</span>
           <input type="text" id="dc-new-name" placeholder="e.g. Rug drop (all styles)" onkeydown="if(event.key==='Enter'){event.preventDefault();dcAdd();}">
         </label>
-        <label>Format
+        <label><span class="acp-label">Format</span>
           <select id="dc-new-format">
             <option value="video">Video</option>
             <option value="static">Static</option>
           </select>
         </label>
-        <label>Reference link <span class="hint">(optional)</span>
+        <label><span class="acp-label">Reference link <span class="hint">(optional)</span></span>
           <input type="url" id="dc-new-ref" placeholder="A video or post to copy" onkeydown="if(event.key==='Enter'){event.preventDefault();dcAdd();}">
         </label>
       </div>
@@ -415,41 +399,15 @@ async function dcCancel(jobId) {
   await loadDropCreatives(dcState.dropId);
 }
 
-// ---------- The ads made, under the table (opened from ▶ N ads) ----------
+// ---------- The ads made, in a dropdown under the concept (opened from ▶ N ads) ----------
 function dcToggleAds(id) {
-  dcState.adsOpen = dcState.adsOpen === id ? null : id;
+  if (dcState.open.has(id)) dcState.open.delete(id);
+  else dcState.open.add(id);
   dcRender();
-  if (dcState.adsOpen) {
-    const panel = document.querySelector('#dc-section .dc-ads');
-    if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }
 }
 
 function dcToggleEarlier(id) {
   if (dcState.showEarlier.has(id)) dcState.showEarlier.delete(id);
   else dcState.showEarlier.add(id);
   dcRender();
-}
-
-function dcRunHtml(job) {
-  const when = new Date(job.created_at).toLocaleString('en-AU', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
-  const status = dcBusy(job) ? `<span class="dc-spinner"></span>${escapeHtml(job.progress || 'Making ads')}`
-    : job.status === 'failed' ? `<span class="dc-failed-inline">Didn't work: ${escapeHtml(job.error || '')}</span>`
-      : job.status === 'cancelled' ? 'Stopped' : `${(job.videos || []).length} ads${job.requested_by ? ` · by ${escapeHtml(job.requested_by)}` : ''}`;
-  const tiles = (job.videos || []).length && typeof aibTileHtml === 'function' ? `<div class="aib-grid dc-tiles">${job.videos.map(aibTileHtml).join('')}</div>` : '';
-  return `<div class="dc-run"><div class="dc-run-head"><strong>${when}</strong> · ${status}</div>${tiles}</div>`;
-}
-
-function dcAdsPanelHtml() {
-  const id = dcState.adsOpen;
-  const c = id && dcCreative(id);
-  const jobs = c ? dcJobsFor(id) : [];
-  if (!jobs.length) return '';
-  const [latest, ...earlier] = jobs;
-  const showEarlier = dcState.showEarlier.has(id);
-  return `<div class="dc-ads">
-    <div class="dc-ads-head"><strong>AI ads: ${escapeHtml(c.concept_name)}</strong><span class="dc-muted">Tick Pick on the ones worth keeping. The full-size files are in Dropbox.</span><button type="button" class="dc-x" onclick="dcToggleAds(${id})" aria-label="Close">&times;</button></div>
-    ${dcRunHtml(latest)}
-    ${earlier.length ? `<button type="button" class="dc-link" onclick="dcToggleEarlier(${id})">${showEarlier ? 'Hide' : 'Show'} ${earlier.length} earlier batch${earlier.length === 1 ? '' : 'es'}</button>${showEarlier ? earlier.map(dcRunHtml).join('') : ''}` : ''}
-  </div>`;
 }

@@ -5,6 +5,7 @@ const { buildCoverage } = require('../lib/coverage');
 const { deriveProductCode } = require('../lib/apparelmagic');
 const { insertCreativeAsset } = require('../lib/assets');
 const { FORMATS } = require('../lib/statuses');
+const { autoAssignee } = require('../lib/dropAssign');
 
 const router = express.Router();
 
@@ -117,15 +118,65 @@ router.get('/', async (req, res, next) => {
 // exact same logic server-side -- a Drop product's "already assigned"
 // concepts must exist by the time Concept Dev is opened, even if nobody
 // has visited that product's page in Planning yet.
-async function generateOrTopUpPlan(dropId, productCode) {
+// v2.1.6 (WNDRR, 5 Dec 2026: "if the total units is 1-100, only the best 4 concepts show"): a product on an Upcoming Drop that has MORE concepts than its
+// Required Concepts by Stock band now asks for (its stock went down, or the bands were changed) loses its lowest-ranked Creative Playbook concepts that
+// nobody has started, so it shows the best N. Never removed: a concept someone added by hand, one that's filmed / edited / uploaded or otherwise in
+// production, one with hooks or other work written on it, one booked on a shoot day, or one with AI ads. Its creative asset is ARCHIVED through the
+// concept lifecycle (logged and restorable, nothing deleted), then the slot goes and the rest are renumbered; the same order the Playbook refresh uses.
+const TRIM_REASON = 'Upcoming Drop needs fewer concepts for its stock (Required Concepts by Stock)';
+async function trimToTarget(dropId, planId, target) {
+  const extra = (await pool.query(
+    `SELECT s.id AS slot_id, s.fulfilled_by_asset_id AS asset_id
+       FROM drop_product_plan_slots s
+       JOIN drop_product_plans p ON p.id = s.plan_id
+       JOIN drops d ON d.id = p.drop_id
+       LEFT JOIN creative_assets ca ON ca.id = s.fulfilled_by_asset_id
+      WHERE s.plan_id = $1 AND s.source = 'proven'
+        AND (d.launch_date IS NULL OR d.launch_date >= (now() AT TIME ZONE 'Australia/Sydney')::date)
+        AND (ca.id IS NULL OR (
+              ca.archived_at IS NULL AND ca.status = ANY($2::text[])
+          AND COALESCE(ca.hook_variations, '[]'::jsonb) = '[]'::jsonb AND COALESCE(ca.hook, '') = '' AND COALESCE(ca.script_notes, '') = ''
+          AND ca.editing_started_at IS NULL AND ca.editing_submitted_at IS NULL AND ca.final_approved_at IS NULL AND ca.ad_setup_approved_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM shoot_schedule ss WHERE ss.creative_asset_id = ca.id AND ss.status <> 'unscheduled')
+          AND NOT EXISTS (SELECT 1 FROM final_edits fe WHERE fe.creative_asset_id = ca.id)
+          AND NOT EXISTS (SELECT 1 FROM ad_setups au WHERE au.creative_asset_id = ca.id)
+          AND NOT EXISTS (SELECT 1 FROM ai_builder_jobs j WHERE j.brief->'team_concepts'->0->>'creative_asset_id' = ca.id::text)))
+      ORDER BY s.slot_rank DESC
+      LIMIT GREATEST(0, (SELECT count(*) FROM drop_product_plan_slots WHERE plan_id = $1) - $3)`,
+    [planId, PRE_PRODUCTION_STATUSES, target])).rows;
+  if (!extra.length) return 0;
+  const lifecycle = require('../lib/conceptLifecycle');
+  const { renumberPlan } = require('../lib/playbookRefresh');
+  for (const s of extra) {
+    // archive first (idempotent), then remove the slot: if anything fails in between, the next top-up finishes the job
+    if (s.asset_id) await lifecycle.applyAction(s.asset_id, 'archive', null, { reason: TRIM_REASON });
+    await pool.query('DELETE FROM drop_product_plan_slots WHERE id = $1', [s.slot_id]);
+  }
   const client = await pool.connect();
   try {
-    const { found, target, styles } = await computeProductTarget(dropId, productCode);
-    if (!found) return { notFound: true };
-    if (target == null) {
-      return { plan: null, slots: [], target: null, shortfall: null, reason: 'stock_unavailable' };
-    }
+    await client.query('BEGIN');
+    await renumberPlan(client, planId);
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+  return extra.length;
+}
 
+async function generateOrTopUpPlan(dropId, productCode) {
+  const { found, target, styles } = await computeProductTarget(dropId, productCode);
+  if (!found) return { notFound: true };
+  if (target == null) {
+    return { plan: null, slots: [], target: null, shortfall: null, reason: 'stock_unavailable' };
+  }
+  const existingPlan = (await pool.query('SELECT id FROM drop_product_plans WHERE drop_id = $1 AND product_code = $2', [dropId, productCode])).rows[0];
+  if (existingPlan) await trimToTarget(dropId, existingPlan.id, target);
+
+  const client = await pool.connect();
+  try {
     await client.query('BEGIN');
     const upserted = await client.query(
       `INSERT INTO drop_product_plans (drop_id, product_code, last_known_target)
@@ -258,7 +309,7 @@ async function ensureDropProductionLinkage(client, { assetId, styleId, styleCode
 
 // The Creative Playbook entry's "Default assigned to" flows to its Drop concepts (Settings > Creative Playbook is where it is set). It only ever fills a concept that has NO one assigned, or one that was itself
 // filled from the Playbook (assignee_from_playbook) so a later change of the Playbook person follows it. A hand-picked Assigned To is never replaced, and only concepts not yet in production (before Filming) are
-// touched, so nothing already shot or edited is re-queued. Choosing the person is what queues a Drop concept for Shooting, so this goes through the same ensureDropProductionLinkage as the dropdown.
+// touched. v2.1.6: choosing the person no longer queues the concept for Shooting (Upcoming Drops is tracked on its own page).
 // Clearing the Playbook person changes nothing. `slotId` limits it to one just-created concept.
 const PRE_PRODUCTION_STATUSES = ['not_started', 'awaiting_proven_concept', 'awaiting_concept_development', 'concept_script'];
 async function applyPlaybookAssignee(client, provenWinnerId, { slotId = null } = {}) {
@@ -277,28 +328,23 @@ async function applyPlaybookAssignee(client, provenWinnerId, { slotId = null } =
   for (const r of rows) {
     await client.query('UPDATE creative_assets SET concept_assignee = $1, updated_at = now() WHERE id = $2', [person, r.asset_id]);
     await client.query('UPDATE drop_product_plan_slots SET assignee_from_playbook = true WHERE id = $1', [r.slot_id]);
-    if (r.drop_id) await ensureDropProductionLinkage(client, { assetId: r.asset_id, styleId: r.style_id, styleCode: r.style_code, shootPlanItemId: r.shoot_plan_item_id, filmingPerson: person });
   }
   return rows.length;
 }
 
-// Default people for a NEW Required Concept (Settings > Shoot Prep). Only fills what is empty on a concept that was just created, so a manual choice is never
-// replaced and existing concepts are never touched. Choosing the filming person is what queues a Drop concept for Shooting (see
-// ensureDropProductionLinkage), so a configured default behaves exactly like picking that person by hand. Unconfigured = no change at all.
+// Default people for a NEW Required Concept. Only fills what is empty on a concept that was just created, so a manual choice (or the Creative Playbook's
+// own default person, applied just before this) is never replaced and existing concepts are never touched.
+// v2.1.6: Assigned To follows WNDRR's rule (lib/dropAssign.js: a still image or Concrete Drop -> Shez, anything else -> Mark), and it no longer queues the
+// concept for Shooting. The Editing default (Settings > Shoot Prep) still applies when one is set.
 async function applyDropAssignmentDefaults(client, assetId) {
-  const s = (await client.query('SELECT drop_default_assignee, drop_default_editor FROM planning_settings WHERE id = 1')).rows[0];
-  if (!s || (!s.drop_default_assignee && !s.drop_default_editor)) return false;
+  const s = (await client.query('SELECT drop_default_editor FROM planning_settings WHERE id = 1')).rows[0] || {};
   const cur = (await client.query(
-    `SELECT ca.concept_assignee, ca.editing_owner, ca.style_id, ca.shoot_plan_item_id, st.style_code, st.drop_id
-       FROM creative_assets ca LEFT JOIN styles st ON st.id = ca.style_id WHERE ca.id = $1 FOR UPDATE OF ca`, [assetId])).rows[0];
+    'SELECT concept_assignee, editing_owner, concept_name, format FROM creative_assets WHERE id = $1 FOR UPDATE', [assetId])).rows[0];
   if (!cur) return false;
-  const nextAssignee = cur.concept_assignee || s.drop_default_assignee || null;
+  const nextAssignee = cur.concept_assignee || autoAssignee(cur);
   const nextEditor = cur.editing_owner || s.drop_default_editor || null;
   if (nextAssignee === cur.concept_assignee && nextEditor === cur.editing_owner) return false;
   await client.query('UPDATE creative_assets SET concept_assignee = $1, editing_owner = $2, updated_at = now() WHERE id = $3', [nextAssignee, nextEditor, assetId]);
-  if (nextAssignee && !cur.concept_assignee && cur.drop_id) {
-    await ensureDropProductionLinkage(client, { assetId, styleId: cur.style_id, styleCode: cur.style_code, shootPlanItemId: cur.shoot_plan_item_id, filmingPerson: nextAssignee });
-  }
   return true;
 }
 
@@ -483,4 +529,4 @@ router.delete('/:id/slots/:slotId/fulfill', async (req, res, next) => {
   }
 });
 
-module.exports = { router, generateOrTopUpPlan, ensureDropProductionLinkage, applyDropAssignmentDefaults, applyPlaybookAssignee };
+module.exports = { router, generateOrTopUpPlan, ensureDropProductionLinkage, applyDropAssignmentDefaults, applyPlaybookAssignee, trimToTarget };

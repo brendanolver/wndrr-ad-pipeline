@@ -60,6 +60,9 @@ function dateStr(d) {
 // from the shoot's own scheduled_week_start/scheduled_day -- a Concept is
 // filtered into this week by WHEN IT'S BEING EDITED, not when it was
 // filmed, so it can carry across weeks independently of Shooting.
+// v2.1.6: Upcoming Drops concepts stay on the drop page (WNDRR, 5 Dec 2026): ones queued from there (shoot_plan_items.source = 'drop') are left out of Editing.
+const NOT_FROM_DROPS = `NOT EXISTS (SELECT 1 FROM shoot_plan_items dspi WHERE dspi.id = ca.shoot_plan_item_id AND dspi.source = 'drop')`;
+
 const CONCEPT_SELECT = `
   SELECT
     ss.id AS shoot_schedule_id, ss.scheduled_week_start, ss.shot_at,
@@ -71,7 +74,7 @@ const CONCEPT_SELECT = `
   FROM shoot_schedule ss
   JOIN creative_assets ca ON ca.id = ss.creative_asset_id
   LEFT JOIN shoot_plan_items spi ON spi.id = ca.shoot_plan_item_id
-  WHERE ss.ready_for_editing = true AND ss.editing_week_start = $1 AND ca.archived_at IS NULL AND ca.concept_dev_status <> 'killed'
+  WHERE ss.ready_for_editing = true AND ss.editing_week_start = $1 AND ca.archived_at IS NULL AND ca.concept_dev_status <> 'killed' AND ${NOT_FROM_DROPS}
   ORDER BY ca.concept_name ASC
 `;
 
@@ -517,7 +520,7 @@ router.get('/history', async (req, res, next) => {
          COUNT(*) FILTER (WHERE ca.editing_submitted_at IS NULL AND ss.editing_week_start = ss.editing_original_week_start)::int AS not_completed
        FROM shoot_schedule ss
        JOIN creative_assets ca ON ca.id = ss.creative_asset_id
-       WHERE ss.ready_for_editing = true AND ca.archived_at IS NULL AND ca.concept_dev_status <> 'killed'
+       WHERE ss.ready_for_editing = true AND ca.archived_at IS NULL AND ca.concept_dev_status <> 'killed' AND ${NOT_FROM_DROPS}
        GROUP BY ss.editing_original_week_start
        ORDER BY ss.editing_original_week_start DESC`
     );

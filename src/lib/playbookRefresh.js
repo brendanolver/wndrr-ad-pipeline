@@ -264,7 +264,79 @@ async function applyPlaybookReferenceUpdate(pool) {
   })));
 }
 
+// ── v2.1.6 (WNDRR, 5 Dec 2026) ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// 1. Two more Creative Playbook concepts after the current ones, so bigger products can fill their Required Concepts: POV iPhone, then Ecom BTS (both video). An old
+//    entry for the same idea ("POV from iPhone" from the first Playbook, "Ecom Shoot BTS") is brought back and renamed instead of adding a second one; one that's
+//    already active is left alone. Products top themselves up from these the next time their plan is made.
+// 2. Upcoming Drops concepts that have nobody in Assigned To get WNDRR's rule (lib/dropAssign.js: a still image or Concrete Drop -> Shez, anything else -> Mark), or
+//    the Playbook entry's own "Default assigned to" when it has one. Product concepts and Overall Drop Creative alike. Anyone already assigned stays.
+const CHANGE_KEY_3 = 'drop-playbook-additions-and-assignees-2026-12-05';
+const LOCK_KEY_3 = 815003;
+const NEW_CONCEPTS = [
+  { name: 'POV iPhone', format: 'video', reuse: ['pov iphone', 'pov from iphone', 'pov from an iphone', 'pov from the iphone'] },
+  { name: 'Ecom BTS', format: 'video', reuse: ['ecom bts', 'ecom shoot bts', 'ecom shoot behind the scenes', 'ecom behind the scenes'] },
+];
+
+async function addPlaybookConcepts(client) {
+  const out = { added: [], restored: [], already: [] };
+  const newIds = [];
+  for (const c of NEW_CONCEPTS) {
+    const rows = (await client.query('SELECT id, name, active FROM proven_winners ORDER BY rank ASC, id ASC')).rows;
+    const row = rows.find((r) => key(r.name) === key(c.name)) || rows.find((r) => c.reuse.includes(key(r.name)));
+    if (row && row.active) { out.already.push(row.name); continue; }
+    if (row) {
+      await client.query(
+        `UPDATE proven_winners SET name = $1, default_format = $2, default_classification = 'tested_proven', active = true, updated_at = now() WHERE id = $3`,
+        [c.name, c.format, row.id]);
+      out.restored.push(row.name === c.name ? c.name : `${row.name} -> ${c.name}`);
+      newIds.push(row.id);
+    } else {
+      newIds.push((await client.query(
+        `INSERT INTO proven_winners (name, rank, active, default_format, default_classification) VALUES ($1, 0, true, $2, 'tested_proven') RETURNING id`,
+        [c.name, c.format])).rows[0].id);
+      out.added.push(c.name);
+    }
+  }
+  if (newIds.length) {
+    // ranks: the active concepts first in their current order, then the new ones in this order, then the inactive ones (the same 1..N rewrite the Settings reorder does)
+    const rows = (await client.query('SELECT id, active FROM proven_winners ORDER BY rank ASC, id ASC')).rows;
+    const order = [
+      ...rows.filter((r) => r.active && !newIds.includes(r.id)).map((r) => r.id),
+      ...newIds,
+      ...rows.filter((r) => !r.active && !newIds.includes(r.id)).map((r) => r.id),
+    ];
+    for (let i = 0; i < order.length; i += 1) await client.query('UPDATE proven_winners SET rank = $1 WHERE id = $2', [i + 1, order[i]]);
+  }
+  return out;
+}
+
+async function assignUnassignedDropConcepts(client) {
+  const { autoAssigneeSql } = require('./dropAssign');
+  const products = await client.query(
+    `UPDATE creative_assets ca SET concept_assignee = COALESCE(pw.default_assignee, ${autoAssigneeSql('ca.concept_name', 'ca.format')}), updated_at = now()
+       FROM drop_product_plan_slots s
+       JOIN drop_product_plans p ON p.id = s.plan_id
+       JOIN drops d ON d.id = p.drop_id
+       LEFT JOIN proven_winners pw ON pw.id = s.proven_winner_id
+      WHERE s.fulfilled_by_asset_id = ca.id AND ca.concept_assignee IS NULL AND ca.archived_at IS NULL
+        AND (d.launch_date IS NULL OR d.launch_date >= (now() AT TIME ZONE 'Australia/Sydney')::date)`);
+  const whole = await client.query(
+    `UPDATE drop_creatives c SET assignee = ${autoAssigneeSql('c.concept_name', 'c.format')}, updated_at = now()
+       FROM drops d
+      WHERE d.id = c.drop_id AND c.assignee IS NULL
+        AND (d.launch_date IS NULL OR d.launch_date >= (now() AT TIME ZONE 'Australia/Sydney')::date)`);
+  return { product_concepts: products.rowCount, overall_drop_creative: whole.rowCount };
+}
+
+async function applyDropUpdatesDec5(pool) {
+  return runOnce(pool, CHANGE_KEY_3, LOCK_KEY_3, (client) => inTransaction(client, async () => ({
+    playbook: await addPlaybookConcepts(client),
+    assigned: await assignUnassignedDropConcepts(client),
+  })));
+}
+
 module.exports = {
-  CHANGE_KEY, CHANGE_KEY_2, PLAYBOOK, SUPERSEDED_LINKS, UNTOUCHED_SLOTS_SQL,
+  CHANGE_KEY, CHANGE_KEY_2, CHANGE_KEY_3, PLAYBOOK, SUPERSEDED_LINKS, UNTOUCHED_SLOTS_SQL, NEW_CONCEPTS,
   applyPlaybookRefresh, applyPlaybookReferenceUpdate, refreshPlaybook, refreshUpcomingPlans, renumberPlan, updateReferences, renameKeptSlots,
+  applyDropUpdatesDec5, addPlaybookConcepts, assignUnassignedDropConcepts,
 };

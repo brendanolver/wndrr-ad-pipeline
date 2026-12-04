@@ -6210,7 +6210,7 @@ button.cat2-prod:focus-visible,.cat2-view:focus-visible,.cat2-shoot:focus-visibl
 .dpv-count:empty{display:none;}
 .dpv-playbook-link{margin-left:auto;font-size:13px;font-weight:600;color:var(--accent-text);text-decoration:none;}
 .dpv-playbook-link:hover{text-decoration:underline;}
-.dpv-row{display:grid;grid-template-columns:34px minmax(200px,2fr) minmax(160px,1fr) 150px 170px 64px 64px 88px 90px;gap:16px;align-items:center;padding:11px 18px;background:#fff;border-bottom:1px solid var(--border);}
+.dpv-row{display:grid;grid-template-columns:34px minmax(200px,2fr) minmax(170px,1fr) 190px 170px 72px 72px 92px;gap:16px;align-items:center;padding:11px 18px;background:#fff;border-bottom:1px solid var(--border);}
 .dpv-row-head{border:1px solid var(--border);border-bottom:1px solid var(--border);border-radius:var(--r-lg) var(--r-lg) 0 0;padding:10px 18px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted);}
 .dpv-list{border:1px solid var(--border);border-top:0;border-radius:0 0 var(--r-lg) var(--r-lg);margin-bottom:14px;background:#fff;}
 .dpv-list .dpv-row:last-child{border-bottom:0;border-radius:0 0 var(--r-lg) var(--r-lg);}
@@ -6246,10 +6246,10 @@ button.cat2-prod:focus-visible,.cat2-view:focus-visible,.cat2-shoot:focus-visibl
 .dpv-other[open] > summary .dpv-other-chev{transform:rotate(45deg);}
 .dpv-other-help{flex:1 1 100%;margin-left:22px;font-size:13px;color:var(--text-muted);}
 .dpv-other .jobs-grid{padding:0 20px 18px;}
-@media (max-width:1500px){.dpv-head{grid-template-columns:auto minmax(0,1fr);}.dpv-head-side{grid-column:1 / -1;}.dpv-row{grid-template-columns:26px minmax(140px,1.4fr) minmax(130px,1fr) 132px 150px 58px 58px 80px 80px;gap:12px;padding:11px 14px;}}
-@media (max-width:1250px){.dpv-head{grid-template-columns:1fr;}.dpv-row{grid-template-columns:24px minmax(110px,1.3fr) minmax(104px,1fr) 116px 124px 50px 50px 70px 70px;gap:8px;padding:10px 10px;}.dpv-ref-thumb{flex-basis:36px;width:36px;height:36px;}.dpv-ref-btn{padding:5px 8px;font-size:12px;}}
-#planning-product-view .dpv-head #product-view-plan-btn{background:var(--accent-strong);border-color:var(--accent-strong);color:#fff;}
-#planning-product-view .dpv-head #product-view-plan-btn:hover{background:var(--accent-text);}
+@media (max-width:1500px){.dpv-head{grid-template-columns:auto minmax(0,1fr);}.dpv-head-side{grid-column:1 / -1;}.dpv-row{grid-template-columns:26px minmax(140px,1.4fr) minmax(168px,1fr) 160px 140px 58px 58px 80px;gap:12px;padding:11px 14px;}}
+@media (max-width:1250px){.dpv-head{grid-template-columns:1fr;}.dpv-row{grid-template-columns:24px minmax(110px,1.3fr) minmax(132px,1fr) 150px 120px 50px 50px 72px;gap:8px;padding:10px 10px;}.dpv-ref-thumb{flex-basis:36px;width:36px;height:36px;}.dpv-ref-btn{padding:5px 8px;font-size:12px;}}
+#planning-product-view #product-view-plan-btn{background:var(--accent-strong);border-color:var(--accent-strong);color:#fff;}
+#planning-product-view #product-view-plan-btn:hover{background:var(--accent-text);}
 
 .dpv-c-ms{display:flex;justify-content:center;align-items:center;text-align:center;}
 .dpv-row-head .dpv-c-ms{line-height:1.2;letter-spacing:.04em;}
@@ -6429,3 +6429,53 @@ button.cat2-prod:focus-visible,.cat2-view:focus-visible,.cat2-shoot:focus-visibl
 .sp4-counts{display:flex;flex-direction:column;gap:2px;font-size:12.5px;color:var(--text-muted);}
 .sp4-counts b{font-size:15.5px;color:var(--text);}
 @media (max-width:560px){.sp4-head,.sp4-foot,.sp4-owner{padding-left:16px;padding-right:16px;}.sp4-body{padding:0 16px;}.sp4-cols,.sp4-row{grid-template-columns:24px minmax(0,1fr) 78px 64px;gap:8px;}.sp4-thumb{width:44px;height:44px;}.sp4-foot{flex-wrap:wrap;}}
+
+/* ── v2.1.6: tidied and lined up (WNDRR, 5 Dec 2026) ─────────────────────────────────────────────────────────────── */
+/* "+ Plan Creative" sits in the Creative Production header, level with "View Creative Playbook →" */
+.dpv-prod-head{align-items:center;}
+#planning-product-view .dpv-prod-head #product-view-plan-btn{display:inline-flex;align-items:center;margin:0;}
+.dpv-prod-head .dpv-playbook-link{margin-left:auto;}
+/* every row the same height, whatever is in it */
+.dpv-list .dpv-row{min-height:68px;box-sizing:border-box;}
+.dpv-row > span{min-width:0;}
+.dpv-c-ai .aibp-chip-slot{flex-wrap:nowrap;}
+/* the AI ads dropdown under a concept */
+.dpv-ads{background:#fafafc;border-bottom:1px solid var(--border);padding:14px 18px 16px 68px;}
+.dpv-list .dpv-ads:last-child{border-bottom:0;border-radius:0 0 var(--r-lg) var(--r-lg);}
+.dpv-list .dpv-row:has(+ .dpv-ads:not([hidden])){border-bottom-color:transparent;}
+.dpv-list .dpv-row:last-child:has(+ .dpv-ads){border-radius:0;}
+.aibp-btn.done.open{border-color:var(--accent);color:var(--accent-text);background:var(--accent-soft);}
+.aibp-chev{display:inline-block;font-size:10px;transition:transform .15s;}
+.aibp-btn.open .aibp-chev{transform:rotate(180deg);}
+.aibp-btn .aibp-n-picked{font-weight:700;color:#15803d;}
+.aic-run{margin-bottom:12px;}
+.aic-run-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;font-size:12.5px;color:var(--text-secondary);margin-bottom:8px;}
+.aic-run-head b{color:var(--text);}
+.aic-run-head .aib-link{margin-left:auto;}
+.aic-run-fb{font-size:12.5px;color:var(--accent-text);background:var(--accent-soft);border-radius:var(--r);padding:6px 10px;margin-bottom:8px;}
+.aic-run .aib-grid{margin-top:0;}
+.aic-fb{margin-top:12px;padding:12px 14px;background:#fff;border:1px solid var(--border);border-radius:var(--r-lg);}
+.aic-fb label{display:block;font-size:12.5px;font-weight:700;color:var(--text);margin-bottom:6px;}
+.aic-fb-row{display:flex;gap:10px;align-items:flex-start;}
+.aic-fb-row textarea{flex:1;min-height:40px;padding:8px 10px;border:1px solid var(--border-strong);border-radius:var(--r);font:inherit;font-size:13px;resize:vertical;}
+.aic-fb-row .btn{white-space:nowrap;flex:none;}
+.aic-earlier{margin-top:10px;padding-top:10px;border-top:1px dashed var(--border);}
+/* the add-concept form: labels on one line, boxes the same height */
+.add-concept-panel-fields label{justify-content:flex-start;}
+.add-concept-panel-fields .acp-label{display:block;white-space:nowrap;line-height:16px;}
+.add-concept-panel-fields input,.add-concept-panel-fields select{height:36px;box-sizing:border-box;width:100%;margin:0;}
+/* Settings: every number box in one straight column */
+.wpc-field{grid-template-columns:minmax(220px,1fr) 110px 200px;}
+.wpc-field input{width:100%;box-sizing:border-box;}
+.wpc-field .hint{white-space:nowrap;text-align:left;}
+/* picked ads ready for Meta: a bar that stays at the bottom of the screen */
+.aim-dock{position:sticky;bottom:16px;z-index:30;display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:16px 0 0;padding:12px 16px;background:var(--text,#111);color:#fff;border-radius:14px;box-shadow:0 10px 30px rgba(17,17,17,.25);}
+.aim-dock[hidden]{display:none;}
+.aim-dock .btn{font-size:14px;padding:9px 18px;background:#fff;color:var(--text,#111);border-color:#fff;font-weight:700;}
+.aim-dock .btn:hover{background:var(--accent-soft);}
+.aim-dock-text{font-size:13px;opacity:.85;}
+.aim-dock-status{margin-left:auto;font-size:13px;font-weight:600;}
+.aim-dock-clear{background:none;border:0;color:#fff;opacity:.75;text-decoration:underline;font:inherit;font-size:12.5px;cursor:pointer;}
+.aim-dock-clear:hover{opacity:1;}
+/* v2.1.6: Settings single-number cards: every label the same width, so the boxes line up down the page */
+.st-card .settings-field-row label{min-width:280px;}

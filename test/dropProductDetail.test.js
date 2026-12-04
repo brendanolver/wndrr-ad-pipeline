@@ -71,7 +71,7 @@ test('reference: linked content opens in a new tab (video gets a play mark), not
 test('page markup: header + chips + progress, five-column table, collapsed Other Creative Concepts with a count', () => {
   for (const id of ['product-view-name', 'product-view-code', 'product-view-chips', 'product-view-colours', 'product-view-plan-btn', 'product-plan-slots-header', 'product-plan-slots', 'product-view-other-count', 'product-view-concepts']) assert.ok(html.includes(`id="${id}"`), id);
   const head = html.slice(html.indexOf('id="product-plan-slots-header"'), html.indexOf('id="product-plan-slots"'));
-  eq([...head.matchAll(/<span[^>]*>([^<]*)<\/span>/g)].map((m) => m[1]).filter((t) => t && t !== '#'), ['Concept', 'Reference', 'AI Ads', 'Assigned To', 'Filmed', 'Edited', 'Uploaded to Meta', 'Action']);
+  eq([...head.matchAll(/<span[^>]*>([^<]*)<\/span>/g)].map((m) => m[1]).filter((t) => t && t !== '#'), ['Concept', 'Reference', 'AI Ads', 'Assigned To', 'Filmed', 'Edited', 'Uploaded to Meta'], 'v2.1.6: no Action column');
   assert.match(html, /<details id="product-view-other-concepts-section" class="dpv-other"[^>]*>/); assert.ok(!/<details id="product-view-other-concepts-section"[^>]*\bopen\b/.test(html), 'collapsed by default (no open attribute)');
   assert.match(html, /Other Creative Concepts/);
   const sum = app.slice(app.indexOf('function renderProductSummary()'), app.indexOf('function renderProductSummary()') + 2400);
@@ -79,7 +79,7 @@ test('page markup: header + chips + progress, five-column table, collapsed Other
   assert.match(sum, /required creatives completed for this drop/, 'progress is completed against the existing target');
 });
 
-test('no stage timeline, deliverables counter or status text; save goes through the shared status endpoint; the existing assignment, editing-owner, link and remove actions are kept', () => {
+test('no stage timeline, deliverables counter or status text; save goes through the shared status endpoint; v2.1.6: the Action column (menu, editing owner, link, remove) is gone', () => {
   for (const gone of ['dropStepperHtml', 'dropStatusLine', 'DROP_STAGES', 'dpv-stepper', 'deliverables']) assert.ok(!app.includes(gone) && !css.includes(gone), gone);
   const tog = app.slice(app.indexOf('async function toggleDropMilestone('), app.indexOf('// The Creative Playbook entry'));
   assert.match(tog, /api\(`\/creative-assets\/\$\{assetId\}\/status`, \{ method: 'PATCH'/, 'the same endpoint the Board writes to, so every page agrees');
@@ -87,7 +87,9 @@ test('no stage timeline, deliverables counter or status text; save goes through 
   assert.match(tog, /await api\([\s\S]*\} catch \(e\) \{[\s\S]*return;[\s\S]*loadProductView\(/, 'the page only refreshes as saved after the save succeeded');
   assert.match(tog, /disabled = true/, 'locked while saving');
   const rows = app.slice(app.indexOf('function renderRequiredConcepts('), app.indexOf('function openDropReferenceModal'));
-  for (const kept of ['updateConceptAssignee', 'pw-slot-editing-select', 'dpv-menu', 'dropMilestonesHtml', 'dropReferenceHtml']) assert.ok(rows.includes(kept), kept);
+  for (const kept of ['updateConceptAssignee', 'dropMilestonesHtml', 'dropReferenceHtml']) assert.ok(rows.includes(kept), kept);
+  const fnOnly = app.slice(app.indexOf('function renderRequiredConcepts('), app.indexOf("document.getElementById('product-plan-playbook-link')"));
+  for (const gone of ['pw-slot-editing-select', 'dpv-menu', 'dpv-c-act', 'removeBtn', 'pw-slot-link-select']) assert.ok(!fnOnly.includes(gone), `${gone} is gone`);
   assert.match(rows, /PROVEN/); assert.ok(!rows.includes('dpv-thumb'), 'no repeated product thumbnail in each concept row');
 });
 
@@ -99,10 +101,11 @@ test('reference is a link to the Reference Library record from the Creative Play
   assert.match(route, /ca\.final_approval_status AS asset_final_approval[\s\S]*ss\.status AS shoot_status/, 'stage data is read from the existing pipeline');
 });
 
-test('no Edit button on a concept row; Assigned To, the milestones, the menu and the Playbook link remain', () => {
+test('no Edit button on a concept row; Assigned To, the milestones and the Playbook link remain (v2.1.6: no menu)', () => {
   const rows = app.slice(app.indexOf('function renderRequiredConcepts('), app.indexOf("document.getElementById('product-plan-playbook-link')"));
   assert.ok(!rows.includes('editConceptAsset') && !/>Edit</.test(rows), 'no Edit button');
-  for (const kept of ['dpv-assign', 'dropMilestonesHtml', 'dpv-menu', 'Create Asset']) assert.ok(rows.includes(kept), kept);
+  for (const kept of ['dpv-assign', 'dropMilestonesHtml', 'Create Asset']) assert.ok(rows.includes(kept), kept);
+  assert.ok(!rows.includes('dpv-menu'), 'v2.1.6: no options menu');
 });
 
 test('Settings > Creative Playbook: each entry has a Reference link and a Default assigned to, saved by the existing routes', () => {
@@ -123,7 +126,7 @@ test('Playbook person flow: only unassigned (or Playbook-filled) concepts before
   assert.match(fn, /ca\.concept_assignee IS NULL OR \(s\.assignee_from_playbook AND ca\.concept_assignee <> \$4\)/);
   assert.match(fn, /ca\.status = ANY\(\$3::text\[\]\)/); assert.match(route, /PRE_PRODUCTION_STATUSES = \['not_started', 'awaiting_proven_concept', 'awaiting_concept_development', 'concept_script'\]/);
   assert.match(fn, /ca\.archived_at IS NULL AND ca\.concept_dev_status <> 'killed'/);
-  assert.match(fn, /ensureDropProductionLinkage\(client/, 'same Shooting hand-off as picking the person by hand');
+  assert.ok(!/ensureDropProductionLinkage/.test(fn), 'v2.1.6: choosing the person no longer queues the concept for Shooting');
   assert.match(fn, /if \(!person\) return 0;/, 'clearing the Playbook person changes nothing');
   assert.match(route, /applyPlaybookAssignee\(client, pw\.id, \{ slotId: slotResult\.rows\[0\]\.id \}\);\s*await applyDropAssignmentDefaults/, 'new concepts take the Playbook person before the general default');
   assert.match(read('src', 'routes', 'creativeAssets.js'), /UPDATE drop_product_plan_slots SET assignee_from_playbook = false WHERE fulfilled_by_asset_id/);
@@ -176,10 +179,9 @@ test('the concept table does not clip the options menu: no overflow:hidden on th
   assert.match(css, /\.dpv-list \.dpv-row:last-child \.dpv-menu-pop\{top:auto;bottom:calc\(100% \+ 4px\);\}/);
 });
 
-test('Remove: only a manually added concept has a Remove button; the server archives it (history kept) and refuses Playbook and published concepts', () => {
+test('Remove: v2.1.6 has no Remove button on the drop page (WNDRR: not needed); the server route still archives (history kept) and refuses Playbook and published concepts', () => {
   const rows = app.slice(app.indexOf('function renderRequiredConcepts('), app.indexOf("document.getElementById('product-plan-playbook-link')"));
-  assert.match(rows, /const canRemove = s\.source === 'new' && !complete;/, 'never a Playbook (proven) concept, never one already Uploaded to Meta');
-  assert.match(rows, /\$\{primary\}\$\{menu\}\$\{removeBtn\}/);
+  assert.ok(!/deleteConceptSlot|canRemove|dpv-del/.test(rows), 'no bin on a concept row');
   const del = app.slice(app.indexOf('async function deleteConceptSlot('), app.indexOf('function showAddNewConceptForm()'));
   assert.match(del, /confirmDialog\(msg, \{ okLabel: 'Remove' \}\)/); assert.match(del, /history is kept and it can be restored/); assert.match(del, /method: 'DELETE'/);
   assert.match(del, /catch \(e\) \{\s*toast\(e\.message, true\);/, 'a refusal is shown, never a false success');

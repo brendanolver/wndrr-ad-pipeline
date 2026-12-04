@@ -227,6 +227,8 @@ async function runPlaybookRefresh() {
     const second = await refresh.applyPlaybookReferenceUpdate(pool); // v1.9.9: new Rug Drop / Styling references, Meta ad covers, kept concepts renamed
     if (!second.already) console.log('Creative Playbook references updated:', JSON.stringify(second));
     if (!first.already || !second.already) require('./lib/referencePreview').backfill(pool).catch(() => {}); // fetch the references' pictures in the background
+    const third = await refresh.applyDropUpdatesDec5(pool); // v2.1.6: POV iPhone + Ecom BTS in the Playbook; unassigned Upcoming Drops concepts get Shez / Mark
+    if (!third.already) console.log('Upcoming Drops update (v2.1.6) applied:', JSON.stringify(third));
   } catch (err) {
     console.error('Creative Playbook refresh failed (will retry on the next start-up):', err);
   }
@@ -245,6 +247,8 @@ async function start() {
     metaAutoSync.startScheduler();
     // AI Ads → Meta: carries on sending any picked ads that were waiting (paused drafts only; see routes/aiMeta.js).
     require('./routes/aiMeta').startQueue();
+    // v2.1.6: every upcoming drop's Dropbox folders (products, their video concepts, and Overall Drop Creative), a little after start-up and every 6 hours.
+    require('./lib/dropFolders').startScheduler();
   });
 }
 

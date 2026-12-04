@@ -18,6 +18,7 @@ const { fetchAmData, getRules } = require('../lib/planningData');
 const { isAdExcludedCategory } = require('../lib/apparelmagic');
 const { computeDropDisplayNames } = require('./drops');
 const { jobsWithVideos } = require('./aiBuilder');
+const { autoAssignee } = require('../lib/dropAssign');
 
 const router = express.Router();
 
@@ -101,11 +102,12 @@ async function addPlaceholders(dropId, userId) {
   const have = new Set((await pool.query('SELECT lower(concept_name) AS n FROM drop_creatives WHERE drop_id = $1', [dropId])).rows.map((r) => r.n));
   const missing = dc.PLACEHOLDERS.filter((p) => !have.has(p.concept_name.toLowerCase()));
   if (!missing.length) return;
+  // v2.1.6: each starts assigned by WNDRR's rule (a still image or Concrete Drop -> Shez, anything else -> Mark)
   await pool.query(
-    `INSERT INTO drop_creatives (drop_id, concept_name, format, sort_order, created_by_user_id)
-     SELECT $1, p.name, p.format, COALESCE((SELECT MAX(sort_order) FROM drop_creatives WHERE drop_id = $1), 0) + p.ord, $4
-       FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS p(name, format, ord)`,
-    [dropId, missing.map((p) => p.concept_name), missing.map((p) => p.format), userId]
+    `INSERT INTO drop_creatives (drop_id, concept_name, format, assignee, sort_order, created_by_user_id)
+     SELECT $1, p.name, p.format, p.who, COALESCE((SELECT MAX(sort_order) FROM drop_creatives WHERE drop_id = $1), 0) + p.ord, $5
+       FROM unnest($2::text[], $3::text[], $4::text[]) WITH ORDINALITY AS p(name, format, who, ord)`,
+    [dropId, missing.map((p) => p.concept_name), missing.map((p) => p.format), missing.map((p) => autoAssignee(p)), userId || null]
   );
 }
 
@@ -142,7 +144,8 @@ router.post('/', route(async (req, res) => {
   const row = (await pool.query(
     `INSERT INTO drop_creatives (drop_id, concept_name, reference_link, assignee, stage, format, sort_order, created_by_user_id)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-    [dropId, f.concept_name, f.reference_link || null, f.assignee || null, f.stage || 'planned', f.format || 'video', order, req.user.id]
+    // v2.1.6: nobody picked = WNDRR's rule (a still image or Concrete Drop -> Shez, anything else -> Mark)
+    [dropId, f.concept_name, f.reference_link || null, 'assignee' in f ? f.assignee : autoAssignee({ concept_name: f.concept_name, format: f.format || 'video' }), f.stage || 'planned', f.format || 'video', order, req.user.id]
   )).rows[0];
   res.status(201).json({ creative: row });
 }));
@@ -235,4 +238,4 @@ router.post('/:id/make-ads', route(async (req, res) => {
   res.status(201).json({ job });
 }));
 
-module.exports = { router };
+module.exports = { router, addPlaceholders };

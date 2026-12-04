@@ -2,6 +2,19 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.1.6",
+      "date": "2026-12-05",
+      "title": "Upcoming Drops: automatic assigning, tidier tables, AI feedback, ready-made folders",
+      "changes": [
+        "Assigned To fills itself in: a still image or Concrete Drop goes to Shez, everything else to Mark. Assigning no longer sends drop concepts into Shooting and Editing.",
+        "The Action column and the bin are gone from product pages and Overall Drop Creative. + Plan Creative sits in line with the table, and the tables, the Add New Concept form and the Settings number boxes all line up.",
+        "Each product shows the number of concepts its stock calls for (1-100 units: 4, 101-200: 6, 201-400: 8, 401+: 10). Extra Playbook concepts nobody has started are archived. POV iPhone and Ecom BTS added to the Creative Playbook.",
+        "AI ads open in a dropdown under their concept. Not happy with them? Type what to change and press Make again with these changes.",
+        "The Dropbox folders for every upcoming drop are made ahead of time: each product's video concepts and WHOLE DROP, ready for raw footage.",
+        "Send to Meta is a bar stuck to the bottom of the screen. Pick as many ads as you like (Pick all does a whole batch) and send them in one go."
+      ]
+    },
+    {
       "version": "2.1.5",
       "date": "2026-12-04",
       "title": "Overall Drop Creative placeholders; still images only need Uploaded to Meta",

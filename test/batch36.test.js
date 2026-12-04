@@ -113,8 +113,9 @@ test('Review creative modal keeps its element ids and shortcuts', () => {
   assert.match(html, /id="mm-modal-sub"/);
 });
 
-test('Settings: Upcoming Drops default assignment controls exist', () => {
-  assert.match(html, /id="drop-default-assignee"/);
+test('Settings: Upcoming Drops default assignment controls exist (v2.1.6: Assigned To is automatic, Shez / Mark)', () => {
+  assert.ok(!/id="drop-default-assignee"/.test(html));
+  assert.match(html, /still images and Concrete Drop go to <b>Shez<\/b>, everything else to <b>Mark<\/b>/);
   assert.match(html, /id="drop-default-editor"/);
   assert.match(html, /id="drop-defaults-save-btn"/);
 });

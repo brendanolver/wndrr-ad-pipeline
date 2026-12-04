@@ -186,7 +186,7 @@ On the Drop page, a product card whose creative coverage is complete (the green 
 
 ## Upcoming Drops: removing a manually added concept
 
-A concept added with `+ Add New Concept` has a small trash button beside its `···` menu (the Creative Playbook's concepts have none: they are fixed). After a confirmation it is removed from the drop and ARCHIVED through the concept lifecycle (`archive`): it leaves every active queue and count, its history stays and it can be restored; nothing is deleted. A concept already Uploaded to Meta (or matched to a live Meta ad) is protected and stays. Archived and killed concepts no longer appear under Other Creative Concepts or in the Link existing list.
+(Removed in v2.1.6 at the team's request: there is no bin any more. The archive step below still exists for the code that uses it.) A concept added with `+ Add New Concept` had a small trash button beside its `···` menu (the Creative Playbook's concepts have none: they are fixed). After a confirmation it is removed from the drop and ARCHIVED through the concept lifecycle (`archive`): it leaves every active queue and count, its history stays and it can be restored; nothing is deleted. A concept already Uploaded to Meta (or matched to a live Meta ad) is protected and stays. Archived and killed concepts no longer appear under Other Creative Concepts or in the Link existing list.
 
 ## Settings: Required Concepts by Stock
 
@@ -194,7 +194,13 @@ Settings > Creative Playbook, below Proven Winners. It edits the stock ranges (`
 
 * Only the END of each range and its number are typed; each range starts one above the previous end, the first starts at 1 and the last is "and above". `+ Add range`, the remove button, `Discard changes` and `Save` (enabled only when something changed and it is valid).
 * The server validates the whole set (`validateCreativeTargetRules`: no gap, no overlap, first at 1, last open-ended, whole numbers, required 0-50, at most 12 ranges) and swaps it in one transaction (`PUT /api/creative-target-rules`); a refused set changes nothing. A gap would otherwise silently take the lowest range's number, which is why gaps are refused.
-* Saving applies to every Upcoming Drop straight away. Concepts already planned are never removed; a product that now needs more gets extra Required Concepts the next time it is opened. Core and High Stocks recommendations do not use these ranges.
+* Saving applies to every Upcoming Drop straight away. A product that now needs more gets extra Required Concepts the next time it is opened. Core and High Stocks recommendations do not use these ranges.
+* **Fewer concepts (v2.1.6).** A product only shows its best N (the Playbook's order). When it has more than its stock calls for, the extra lowest-ranked Playbook concepts are taken off the next time it is opened, but only ones nobody has started: on a drop that hasn't launched, still in pre-production, no hooks, script, filming, edit, approval, Ad Setup or AI ads. Those are ARCHIVED (restorable, reason "Upcoming Drop needs fewer concepts for its stock") and their slot removed; a hand-added concept is never taken off. A started one stays, so a product can show more than N (`trimToTarget` in src/routes/dropProductPlans.js).
+* **More Playbook concepts (v2.1.6).** POV iPhone and Ecom BTS (both video) were added to the Creative Playbook, after the five already active. A product needing 8 or 10 concepts only gets as many as the Playbook has active concepts (7 now), so more need adding in Settings > Creative Playbook to fill 8 or 10.
+
+## Upcoming Drops: Assigned To is automatic (v2.1.6)
+
+A drop concept is assigned as it is made: a still image (Static) or **Concrete Drop** goes to **Shez**, anything else to **Mark** (`src/lib/dropAssign.js`). A Playbook concept's own "Default assigned to" still comes first, and anyone can change it by hand. Concepts on upcoming drops that had nobody were filled in once at the v2.1.6 deploy. The Action column (`···` menu, Link existing, Editing owner, remove) and the bin are gone from the product page and Overall Drop Creative. Assigning someone no longer puts a drop concept into Shooting and Editing: drop work stays on the Upcoming Drops page, and drop cards already queued are left out of both lists (not deleted). Settings > Upcoming Drops' default "Assigned To" became that rule; the Editing default stays.
 
 ## Core > Best Sellers (v2.0.0; ads made + last new ad v2.0.6)
 

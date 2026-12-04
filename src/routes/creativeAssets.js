@@ -4,7 +4,6 @@ const { STATUSES, CONCEPT_CLASSIFICATIONS, FORMATS, CONCEPT_ASSIGNEES } = requir
 const { assertCanEnterFilming, RuleViolationError } = require('../lib/rules');
 const { deriveProductCode } = require('../lib/apparelmagic');
 const { insertCreativeAsset } = require('../lib/assets');
-const { ensureDropProductionLinkage } = require('./dropProductPlans');
 
 const router = express.Router();
 
@@ -273,15 +272,7 @@ router.patch('/:id/status', async (req, res, next) => {
 // this" value for concept_assignee (the Unassigned option), not "leave
 // alone", so presence in the body (not nullness) is what decides whether a
 // field gets touched.
-// Assigning "Assigned To" on a Drop-sourced asset doubles as the Drop ->
-// Shooting production trigger (see ensureDropProductionLinkage's own
-// comment) -- only fires when a real person was just set (never on clearing
-// to Unassigned) and only for an asset whose style actually belongs to a
-// Drop (s.drop_id IS NOT NULL). Core/High Stock/Promotion assets, whose
-// "Assigned To" keeps its original concept-development-responsibility
-// meaning, are completely unaffected -- concept_assignee's own value and
-// every other consumer of it (Promotion Campaign Stage rows, Required
-// Concepts display) are untouched.
+// v2.1.6: Assigned To on an Upcoming Drop concept no longer queues it for Shooting / Editing (WNDRR, 5 Dec 2026: the drop page tracks it on its own).
 router.patch('/:id/assignee', async (req, res, next) => {
   const client = await pool.connect();
   try {
@@ -318,7 +309,7 @@ router.patch('/:id/assignee', async (req, res, next) => {
     // A hand-picked Assigned To on a Drop concept stops following the Creative Playbook person (see applyPlaybookAssignee).
     if (hasAssignee) await client.query('UPDATE drop_product_plan_slots SET assignee_from_playbook = false WHERE fulfilled_by_asset_id = $1', [req.params.id]);
 
-    let responseRow = result.rows[0];
+    const responseRow = result.rows[0];
     // A manually started ("ad-hoc") concept has one owner: changing its Assigned To in the editor also changes the owner its plan entry shows, but only while the entry holds just
     // this one live concept (several concepts may have different assignees). Nothing else on the concept or the entry is touched.
     if (hasAssignee && nextAssignee && row.shoot_plan_item_id) {
@@ -327,21 +318,6 @@ router.patch('/:id/assignee', async (req, res, next) => {
           WHERE spi.id = $2 AND spi.source = 'manual' AND spi.creator IS DISTINCT FROM $1
             AND (SELECT count(*) FROM creative_assets c WHERE c.shoot_plan_item_id = spi.id AND c.archived_at IS NULL AND c.concept_dev_status <> 'killed') = 1`,
         [nextAssignee, row.shoot_plan_item_id]);
-    }
-    if (hasAssignee && nextAssignee && row.drop_id) {
-      await ensureDropProductionLinkage(client, {
-        assetId: Number(req.params.id),
-        styleId: row.style_id,
-        styleCode: row.style_code,
-        shootPlanItemId: row.shoot_plan_item_id,
-        filmingPerson: nextAssignee,
-      });
-      // ensureDropProductionLinkage may have just set shoot_plan_item_id --
-      // re-fetch so the response (and any frontend state built from it)
-      // reflects the production linkage that was just created, not the
-      // pre-linkage snapshot from the UPDATE above.
-      const refetched = await client.query('SELECT * FROM creative_assets WHERE id = $1', [req.params.id]);
-      responseRow = refetched.rows[0];
     }
 
     await client.query('COMMIT');

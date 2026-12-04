@@ -386,9 +386,10 @@ test('wiring: the route is behind the Editing module, the queue starts with the 
   assert.match(read('src/routes/aiBuilder.js'), /v\.meta_status, v\.meta_step, v\.meta_ad_id/);
 });
 
-test('page: the AI Ads section has the Send to Meta bar and a preview window; sent ads show their state instead of Pick', () => {
+test('page: the Send to Meta bar (v2.1.6: stuck to the bottom of the screen) and a preview window; sent ads show their state instead of Pick', () => {
   const js = read('public/aiBuilder.js');
-  assert.match(js, /function aimBarHtml/);
+  assert.match(js, /function aimDockRender/);
+  assert.match(read('public/index.html'), /id="aim-dock" class="aim-dock" hidden/);
   assert.match(js, /'\/ai-meta\/preview'/);
   assert.match(js, /'\/ai-meta\/send'/);
   assert.match(js, /aimInMetaOrSending\(v\) \? aimTileChip\(v\)/);

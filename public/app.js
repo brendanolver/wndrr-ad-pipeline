@@ -6263,7 +6263,7 @@ let currentProductPlan = null;
 async function loadProductPlan(dropId, productCode) {
   try {
     let data = await api(`/drop-product-plans?drop_id=${dropId}&product_code=${encodeURIComponent(productCode)}`);
-    if (data.target != null && (data.plan === null || data.shortfall > 0)) {
+    if (data.target != null && (data.plan === null || data.shortfall > 0 || data.slots.length > data.target)) { // v2.1.6: also when it has more than its stock now asks for (the server trims untouched extras)
       data = await api('/drop-product-plans', {
         method: 'POST',
         body: JSON.stringify({ drop_id: dropId, product_code: productCode }),
@@ -6370,10 +6370,6 @@ function renderRequiredConcepts(data) {
   note.textContent = data.shortfall > 0 ? `${data.slots.length} / ${data.target} Concepts Assigned · ${data.shortfall} Additional Concept${data.shortfall === 1 ? '' : 's'} Required` : '';
   addBtn.style.display = 'inline-block';
 
-  const linkedAssetIds = new Set(data.slots.filter((s) => s.asset_id).map((s) => s.asset_id));
-  const eligibleAssets = (state.currentProductAssets || []).filter((a) => !linkedAssetIds.has(a.id));
-  const group = state.currentProduct || { styles: [], images: [] };
-
   if (!data.slots.length) {
     list.innerHTML = '<div class="attention-empty">No required concepts yet.</div>';
     header.style.display = 'none';
@@ -6386,36 +6382,16 @@ function renderRequiredConcepts(data) {
     // "Proven" (sourced from a Proven Winner) is the only sourcing badge shown (a manually added concept gets none); the underlying `source` column is untouched.
     const sourceBadge = s.source === 'proven' ? '<span class="dpv-proven">PROVEN</span>' : '';
     const complete = fulfilled && s.asset_status === 'uploaded_live';
-    // Only a fulfilled slot has an asset row to attach a person to; an open slot has nowhere to keep Assigned To yet.
+    // Only a fulfilled slot has an asset row to attach a person to. v2.1.6: the Action column (options menu, remove) is gone (WNDRR, 5 Dec 2026); a slot that
+    // somehow has no asset shows "+ Create Asset" here instead. Assigned To is filled automatically (Shez for still images and Concrete Drop, Mark for the rest).
     const assigneeControl = fulfilled ? `
         <select class="pw-slot-assignee-select dpv-assign" data-asset-id="${s.asset_id}" title="Assigned To">
           <option value=""${!s.asset_concept_assignee ? ' selected' : ''}>Unassigned</option>
           ${dropRosterWith(s.asset_concept_assignee).map((name) => `<option value="${escapeHtml(name)}"${s.asset_concept_assignee === name ? ' selected' : ''}>${escapeHtml(name)}</option>`).join('')}
-        </select>` : '<span class="pw-slot-control-empty">&mdash;</span>';
-    // The editing owner is still settable (it is the person the Editing page lists), now inside the options menu to keep the row compact.
-    const editingOption = fulfilled ? `
-        <label class="dpv-menu-field">Editing owner
-          <select class="pw-slot-editing-select" data-asset-id="${s.asset_id}">
-            <option value=""${!s.asset_editing_owner ? ' selected' : ''}>Unassigned</option>
-            ${dropRosterWith(s.asset_editing_owner).map((name) => `<option value="${escapeHtml(name)}"${s.asset_editing_owner === name ? ' selected' : ''}>${escapeHtml(name)}</option>`).join('')}
-          </select>
-        </label>` : '';
-    const linkOption = !fulfilled && eligibleAssets.length ? `
-        <label class="dpv-menu-field">Link existing
-          <select class="pw-slot-link-select" data-slot-id="${s.id}">
-            <option value="">Choose…</option>
-            ${eligibleAssets.map((a) => `<option value="${a.id}">${escapeHtml(a.style_code)} — ${escapeHtml(a.concept_name)}</option>`).join('')}
-          </select>
-        </label>` : '';
-    const menu = editingOption || linkOption ? `
-      <details class="dpv-menu"><summary class="btn btn-ghost btn-sm" aria-label="More options">&middot;&middot;&middot;</summary><div class="dpv-menu-pop">${editingOption}${linkOption}</div></details>` : '';
-    // A manually added concept (never one from the Creative Playbook, which is fixed) can be removed; one already Uploaded to Meta stays.
-    const canRemove = s.source === 'new' && !complete;
-    const removeBtn = canRemove ? `<button type="button" class="dpv-del" onclick="deleteConceptSlot(${s.id})" title="Remove this concept" aria-label="Remove ${escapeHtml(s.concept_name)}"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button>` : '';
-    // A slot's asset is created automatically with the slot, so a normal row has no primary button (no Edit; Assigned To, the milestones and the Playbook carry everything); "+ Create Asset" only appears for a slot that somehow has no asset.
-    const primary = fulfilled
-      ? ''
+        </select>`
       : `<button type="button" class="btn btn-ghost btn-sm dpv-edit" onclick="fulfillWithNewAsset(${s.id}, '${escapeHtml(s.concept_name).replace(/'/g, "\\'")}', '${s.source}', '${s.default_format || ''}', '${s.default_classification || ''}')">+ Create Asset</button>`;
+    // v2.1.6: a video concept's AI ads open as a dropdown right under its row (aiBuilder.js fills it).
+    const adsPanel = fulfilled && !dropSlotIsStatic(s) ? `<div class="dpv-ads" data-asset-id="${s.asset_id}" hidden></div>` : '';
     return `
     <div class="dpv-row${complete ? ' dpv-row-complete' : ''}">
       <span class="dpv-c-rank">${s.slot_rank}</span>
@@ -6424,16 +6400,8 @@ function renderRequiredConcepts(data) {
       <span class="dpv-c-ai"><span class="aibp-chip-slot" data-asset-id="${s.asset_id || ''}"></span></span>
       <span class="dpv-c-assign">${assigneeControl}</span>
       ${dropMilestonesHtml(s)}
-      <span class="dpv-c-act">${primary}${menu}${removeBtn}</span>
-    </div>`;
+    </div>${adsPanel}`;
   }).join('');
-
-  list.querySelectorAll('.pw-slot-link-select').forEach((sel) => {
-    sel.addEventListener('change', () => {
-      if (!sel.value) return;
-      linkExistingAsset(Number(sel.dataset.slotId), Number(sel.value));
-    });
-  });
 
   list.querySelectorAll('.dpv-ms input').forEach((cb) => {
     cb.addEventListener('change', () => toggleDropMilestone(cb));
@@ -6443,10 +6411,7 @@ function renderRequiredConcepts(data) {
     sel.addEventListener('change', () => updateConceptAssignee(Number(sel.dataset.assetId), sel.value || null));
   });
 
-  list.querySelectorAll('.pw-slot-editing-select').forEach((sel) => {
-    sel.addEventListener('change', () => updateConceptEditingOwner(Number(sel.dataset.assetId), sel.value || null));
-  });
-  // the AI Ads column: Make ads / Making ads… / N ads on each video concept (aiBuilder.js)
+  // the AI Ads column: Make ads / Making ads… / N ads on each video concept, and the dropdowns under the rows (aiBuilder.js)
   if (typeof aibpFillChips === 'function') aibpFillChips();
 }
 
@@ -19537,21 +19502,20 @@ function renderPlanningSettingsForm() {
 function renderDropDefaultAssignments() {
   const s = state.planningSettings;
   const roster = conceptAssignees();
-  for (const [id, field] of [['drop-default-assignee', 'drop_default_assignee'], ['drop-default-editor', 'drop_default_editor']]) {
+  // v2.1.6: Assigned To is automatic now (Shez / Mark, see lib/dropAssign.js); only the Editing default is still chosen here
+  for (const [id, field] of [['drop-default-editor', 'drop_default_editor']]) {
     const sel = document.getElementById(id);
     if (!sel) continue;
     sel.innerHTML = `<option value="">No default</option>${roster.map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('')}`;
     sel.value = (s && s[field]) || '';
   }
   const note = document.getElementById('drop-defaults-status');
-  if (note) note.innerHTML = s && (s.drop_default_assignee || s.drop_default_editor)
-    ? UX.badgeHtml('Configured', 'green') : UX.badgeHtml('Not configured', 'neutral');
+  if (note) note.innerHTML = UX.badgeHtml('Automatic', 'green');
 }
 
 async function saveDropDefaultAssignments() {
   try {
     const updated = await api('/planning-settings', { method: 'PUT', body: JSON.stringify({
-      drop_default_assignee: document.getElementById('drop-default-assignee').value || null,
       drop_default_editor: document.getElementById('drop-default-editor').value || null,
     }) });
     state.planningSettings = updated;
