@@ -88,11 +88,31 @@ async function dropFolderName(drop) {
   return (await pool.query('SELECT dropbox_folder FROM drops WHERE id = $1', [drop.id])).rows[0].dropbox_folder || label;
 }
 
+// v2.1.5: the first time an upcoming drop is opened, its table starts with the team's placeholder concepts. Claiming the
+// drop's flag first means two people opening it at once can't add them twice, and a placeholder someone removes stays
+// removed. A drop that has launched, or already has concepts of its own, is just marked and left as it is.
+async function addPlaceholders(dropId, userId) {
+  const claimed = await pool.query(
+    `UPDATE drops SET overall_creative_seeded = true
+      WHERE id = $1 AND overall_creative_seeded = false
+      RETURNING (launch_date IS NULL OR launch_date >= (now() AT TIME ZONE 'Australia/Sydney')::date) AS upcoming`, [dropId]
+  );
+  if (!claimed.rows.length || !claimed.rows[0].upcoming) return;
+  const has = await pool.query('SELECT 1 FROM drop_creatives WHERE drop_id = $1 LIMIT 1', [dropId]);
+  if (has.rows.length) return;
+  await pool.query(
+    `INSERT INTO drop_creatives (drop_id, concept_name, sort_order, created_by_user_id)
+     SELECT $1, name, ord, $3 FROM unnest($2::text[]) WITH ORDINALITY AS p(name, ord)`,
+    [dropId, dc.PLACEHOLDERS, userId]
+  );
+}
+
 // ---------- A drop's whole drop creatives ----------
 router.get('/', route(async (req, res) => {
   const dropId = ab.positiveId(req.query.drop_id);
   if (!dropId) return res.status(400).json({ error: 'Pick a drop.' });
   await loadDrop(dropId);
+  await addPlaceholders(dropId, req.user.id);
   const creatives = (await pool.query('SELECT * FROM drop_creatives WHERE drop_id = $1 ORDER BY sort_order, id', [dropId])).rows;
   const canMakeAds = await canAccessModule(req.user.id, 'editing');
   let jobs = [];

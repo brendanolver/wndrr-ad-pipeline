@@ -67,3 +67,16 @@ test('page wiring: the table sits under the product cards with the product page\
   assert.ok(!/creative_assets/.test(route.replace(/^\/\/.*$/gm, '')), 'never reads or writes product creative_assets');
   assert.match(route, /needsEditing\(req\)/);
 });
+
+test('v2.1.5: upcoming drops start with the team\'s placeholder concepts, once, and never past drops', () => {
+  assert.deepStrictEqual(dc.PLACEHOLDERS, [
+    'Range Layout', 'Unboxing', 'Roll Bar Talkthrough', 'Rug Drop', 'Green Screen (Replying to Comments)', 'Ladder Flatlay', 'Buying For Target (Son, Boyfriend etc.)',
+  ]);
+  dc.PLACEHOLDERS.forEach((name) => assert.strictEqual(dc.cleanFields({ concept_name: name }).concept_name, name, 'each is a valid concept name'));
+  const sql = fs.readFileSync(path.join(__dirname, '..', 'db', 'schema.sql'), 'utf8');
+  assert.match(sql, /ALTER TABLE drops ADD COLUMN IF NOT EXISTS overall_creative_seeded BOOLEAN NOT NULL DEFAULT false/);
+  const route = fs.readFileSync(path.join(__dirname, '..', 'src', 'routes', 'dropCreatives.js'), 'utf8');
+  assert.match(route, /WHERE id = \$1 AND overall_creative_seeded = false/, 'claims the drop first, so it only happens once');
+  assert.match(route, /launch_date >= \(now\(\) AT TIME ZONE 'Australia\/Sydney'\)::date/, 'only upcoming drops');
+  assert.ok(route.indexOf('await addPlaceholders(dropId') < route.indexOf("SELECT * FROM drop_creatives WHERE drop_id = $1 ORDER BY sort_order, id"), 'added before the list is read');
+});

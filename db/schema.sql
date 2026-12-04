@@ -3680,6 +3680,10 @@ CREATE TABLE IF NOT EXISTS drop_creatives (
 CREATE INDEX IF NOT EXISTS idx_drop_creatives_drop ON drop_creatives(drop_id);
 ALTER TABLE ai_builder_jobs ADD COLUMN IF NOT EXISTS drop_creative_id INTEGER REFERENCES drop_creatives(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_ai_builder_jobs_drop_creative ON ai_builder_jobs(drop_creative_id);
+-- v2.1.5: an upcoming drop's Overall Drop Creative table starts with the team's placeholder concepts (src/lib/dropCreatives.js
+-- PLACEHOLDERS), added once the first time the drop is opened. This marks that it's been done, so a placeholder the team
+-- removes doesn't come back. Additive; existing drops start false (past drops are never filled).
+ALTER TABLE drops ADD COLUMN IF NOT EXISTS overall_creative_seeded BOOLEAN NOT NULL DEFAULT false;
 
 -- Approved Ad Matching concepts + historical-spelling aliases
 -- =====================================================================

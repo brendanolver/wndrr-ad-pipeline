@@ -2,6 +2,15 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.1.5",
+      "date": "2026-12-04",
+      "title": "Overall Drop Creative: placeholder concepts",
+      "changes": [
+        "Every drop that hasn't launched yet starts its Overall Drop Creative table with the team's 7: Range Layout, Unboxing, Roll Bar Talkthrough, Rug Drop, Green Screen (Replying to Comments), Ladder Flatlay, Buying For Target (Son, Boyfriend etc.)",
+        "Added once per drop: a placeholder you remove stays removed, and past drops are left alone"
+      ]
+    },
+    {
       "version": "2.1.4",
       "date": "2026-12-04",
       "title": "Upcoming Drops: Overall Drop Creative",

@@ -8,6 +8,7 @@ Upcoming Drops → a drop → **Overall Drop Creative**, under the product cards
 
 | # | Concept | Reference | AI Ads | Assigned To | Filmed | Edited | Uploaded to Meta | Action |
 
+* **Placeholders (v2.1.5)**: the first time a drop that hasn't launched yet is opened, its table starts with the team's list: Range Layout, Unboxing, Roll Bar Talkthrough, Rug Drop, Green Screen (Replying to Comments), Ladder Flatlay, Buying For Target (Son, Boyfriend etc.) (`PLACEHOLDERS` in src/lib/dropCreatives.js). Added once per drop (`drops.overall_creative_seeded`), so one the team removes doesn't come back; past drops and drops that already have concepts are left alone.
 * **+ Add New Concept**: a name, and a reference link if there is one (a video or post to copy).
 * **Reference**: View example opens the link; **+ Add link** / Change pastes one.
 * **AI Ads** (Editing module only, like on a product): **✨ Make ads** opens a window with the concept's Dropbox folder, `AI ADS BUILDER/1. FOOTAGE IN/<DROP>/WHOLE DROP/<CONCEPT>` (made when the window opens), optional songs and a note for the AI. The cloud video maker makes 5 ads into the same path under `2. ADS OUT`; **▶ N ads** shows them under the table to watch and pick.

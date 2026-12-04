@@ -9,6 +9,18 @@ const { CONCEPT_ASSIGNEES } = require('./statuses');
 const STAGES = ['planned', 'filmed', 'edited', 'uploaded'];
 const WHOLE_DROP_FOLDER = 'WHOLE DROP';
 
+// v2.1.5: what an upcoming drop's table starts with (the team's list, 2026-12-04). Added once per drop; the team can
+// remove any of them, and a removed one doesn't come back.
+const PLACEHOLDERS = [
+  'Range Layout',
+  'Unboxing',
+  'Roll Bar Talkthrough',
+  'Rug Drop',
+  'Green Screen (Replying to Comments)',
+  'Ladder Flatlay',
+  'Buying For Target (Son, Boyfriend etc.)',
+];
+
 const oneLine = (v, max) => {
   if (v == null) return null;
   const s = String(v).replace(/\s+/g, ' ').trim();
@@ -65,4 +77,4 @@ function teamConcept(creative, dropName) {
   };
 }
 
-module.exports = { STAGES, WHOLE_DROP_FOLDER, cleanFields, folders, teamConcept };
+module.exports = { STAGES, WHOLE_DROP_FOLDER, PLACEHOLDERS, cleanFields, folders, teamConcept };
