@@ -5984,6 +5984,8 @@ async function loadDropView(dropId) {
       <div><strong>${drop.summary.totalCovered} / ${drop.summary.totalTarget}</strong><br>Creatives${drop.summary.overallPct !== null ? ' — ' + drop.summary.overallPct + '%' : ''}</div>
     `;
     renderCoverageGrid(drop.coverage);
+    // v2.1.2: Whole drop creatives, above the product cards (dropCreatives.js)
+    if (typeof loadDropCreatives === 'function') loadDropCreatives(dropId);
   } catch (e) {
     toast(e.message, true);
   }

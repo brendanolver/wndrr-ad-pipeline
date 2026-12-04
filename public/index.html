@@ -29,6 +29,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="aiBuilder.css">
+<link rel="stylesheet" href="dropCreatives.css">
 <!-- the Meta-native ad preview loads in an iframe from here: open the connection before it is needed -->
 <link rel="preconnect" href="https://business.facebook.com" crossorigin>
 </head>
@@ -608,6 +609,9 @@
           <span class="admin-note" id="drop-view-meta-ads-note"></span>
         </div>
         <div id="drop-view-summary" class="drop-view-summary"></div>
+        <!-- v2.1.2: Whole drop creatives (ads with several or all of the drop's products), filled by dropCreatives.js -->
+        <section id="dc-section" class="dc-section" aria-label="Whole drop creatives"></section>
+        <div class="dc-products-heading">Products</div>
         <div id="coverage-grid" class="coverage-grid"></div>
       </div>
 
@@ -4280,6 +4284,25 @@
     <div class="modal-body" id="aim-modal-body"></div>
   </div>
 </div>
+<!-- v2.1.2: Whole drop creatives: the edit window and the Make ads window (filled by dropCreatives.js) -->
+<div id="dc-modal" class="modal-backdrop">
+  <div class="modal dc-modal" role="dialog" aria-modal="true" aria-labelledby="dc-modal-title">
+    <div class="modal-header">
+      <h3 id="dc-modal-title">Whole drop creative</h3>
+      <button type="button" class="modal-close" onclick="dcCloseEdit()" aria-label="Close">&times;</button>
+    </div>
+    <div class="modal-body" id="dc-modal-body"></div>
+  </div>
+</div>
+<div id="dc-make-modal" class="modal-backdrop">
+  <div class="modal dc-make-modal" role="dialog" aria-modal="true" aria-labelledby="dc-make-title">
+    <div class="modal-header">
+      <h3 id="dc-make-title">Make ads</h3>
+      <button type="button" class="modal-close" onclick="dcCloseMake()" aria-label="Close">&times;</button>
+    </div>
+    <div class="modal-body" id="dc-make-body"></div>
+  </div>
+</div>
 <div class="aib-player" id="aib-player" hidden>
   <div class="aib-player-box" role="dialog" aria-modal="true" aria-label="Video preview">
     <button type="button" class="aib-player-close" id="aib-player-close" aria-label="Close">&times;</button>
@@ -4292,5 +4315,6 @@
 <script src="planningExplain.js"></script>
 <script src="planning.js"></script>
 <script src="aiBuilder.js"></script>
+<script src="dropCreatives.js"></script>
 </body>
 </html>

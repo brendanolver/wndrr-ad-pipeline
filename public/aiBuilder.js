@@ -296,12 +296,15 @@ function aibTileHtml(v) {
 
 // The videos are shown on the AI Ads Builder page and on Upcoming Drops product pages; redraw whichever is open.
 function aibAllVideos() {
-  return [aibState.data, aibpState.data].filter(Boolean).flatMap((d) => d.jobs.flatMap((j) => j.videos));
+  // v2.1.2: and under Whole drop creatives on the drop page (dropCreatives.js)
+  const wholeDrop = typeof dcState !== 'undefined' ? dcState.data : null;
+  return [aibState.data, aibpState.data, wholeDrop].filter(Boolean).flatMap((d) => d.jobs.flatMap((j) => j.videos));
 }
 function aibRedraw() {
   const page = document.getElementById('tab-ai-builder');
   if (aibState.data && page && page.classList.contains('active')) renderAiBuilder();
   if (aibpState.data && aibpVisible()) renderProductAiAds();
+  if (typeof dcRedraw === 'function') dcRedraw();
 }
 
 function aibToggleEarlier(folder) {

@@ -2,6 +2,18 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.1.2",
+      "date": "2026-12-04",
+      "title": "Upcoming Drops: Whole drop creatives",
+      "changes": [
+        "A Whole drop creatives box on each drop, above the products: ads that show several or all of the drop's products together (roll bar talk-through, rug drop with every style, founder video, ladder climb)",
+        "Quick add the team's examples, or ✨ Suggest ideas: Claude suggests whole drop concepts from the drop's products",
+        "Each one has its edit style (music, talking, static), the products in it, idea, script, hooks, what to shoot, status and who it's assigned to; ✨ Write it with AI fills them in",
+        "Music edits get ✨ Make ads: the cloud video maker makes 5 ads using clips of every product, from AI ADS BUILDER › 1. FOOTAGE IN › drop › WHOLE DROP › concept",
+        "Product coverage and planning numbers are unchanged"
+      ]
+    },
+    {
       "version": "2.1.1",
       "date": "2026-12-03",
       "title": "AI Ads → Meta: stop sending the enhancements setting Meta retired",

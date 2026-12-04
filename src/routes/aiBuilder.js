@@ -31,7 +31,7 @@ async function activeMachine() {
 // Jobs (newest first) with their videos' details, never the media itself.
 async function jobsWithVideos(where, params, limit) {
   const jobs = (await pool.query(
-    `SELECT j.id, j.folder_name, j.status, j.brief, j.remake, j.progress, j.error, j.result, j.drop_id, j.product_code, j.runner,
+    `SELECT j.id, j.folder_name, j.status, j.brief, j.remake, j.progress, j.error, j.result, j.drop_id, j.product_code, j.runner, j.drop_creative_id,
             j.created_at, j.started_at, j.finished_at, u.name AS requested_by
      FROM ai_builder_jobs j LEFT JOIN users u ON u.id = j.requested_by_user_id
      ${where} ORDER BY j.created_at DESC LIMIT ${Number(limit)}`, params
