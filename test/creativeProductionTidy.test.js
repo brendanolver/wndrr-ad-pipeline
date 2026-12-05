@@ -51,8 +51,9 @@ test('Write new text: a failure stays under the button in the Send window (not a
 });
 
 test('one Creative Production card: the AI ads strip (made / picked / in Meta, video maker, Dropbox folder, Send) above the column names', () => {
-  const card = html.slice(html.indexOf('<div class="dpv-table" id="product-plan-table">'), html.indexOf('id="product-plan-add-new-btn"'));
-  ['id="aibp-section"', 'id="aibp-count"', 'id="aibp-mac"', 'id="aibp-folder"', 'id="aim-dock" class="aim-dock" hidden', 'id="product-plan-slots-header"', 'id="product-plan-slots"'].forEach((s) => assert.ok(card.includes(s), s));
+  // v2.2.0: the strip is a card of its own right above the table
+  const card = html.slice(html.indexOf('<section id="aibp-section" class="aibp"'), html.indexOf('id="product-plan-add-new-btn"'));
+  ['id="aibp-section"', 'id="aibp-count"', 'id="aibp-mac"', 'id="aibp-folder"', 'id="aim-dock" class="aim-dock" hidden', '<div class="dpv-table" id="product-plan-table">', 'id="product-plan-slots-header"', 'id="product-plan-slots"'].forEach((s) => assert.ok(card.includes(s), s));
   assert.ok(!html.includes('<h2>AI Ads <span'), 'no AI Ads section under the table');
   assert.match(aib, /function aicNoticesHtml\(d\)/);
   assert.match(aib, /if \(!d\.dropbox\.connected \|\| !d\.dropbox\.base_path\) return aicConnectHtml\(d\);/, 'connecting Dropbox still works, shown only when needed');
@@ -85,10 +86,12 @@ test('ad cards: one size, 9:16, purple when picked, green "In Meta · paused" wh
 
 test('rows: one chevron for every open/close, the same AI Ads button on both tables, quiet Concept needed rows', () => {
   assert.match(app, /const DPV_CHEVRON = '<svg class="dpv-chev"/);
-  assert.match(css, /\.dpv-caret\.open \.dpv-chev,\.aibp-btn\.open \.dpv-chev,\.aic-earlier-btn\.open \.dpv-chev\{transform:rotate\(90deg\);\}/);
-  assert.match(aib, /function aibAdsChipHtml\(\{ make, toggle, busy = null, hasAds = false, open = false, shown = 0, picked = 0,/);
-  assert.match(dc, /return aibAdsChipHtml\(\{/);
-  assert.match(css, /\.dpv-table \.dpv-ref-btn,\.dpv-table \.cx-btn\{height:28px;/, 'one height for the controls in a row');
+  // v2.2.0: points down, up when open
+  assert.match(css, /\.dpv-caret \.dpv-chev,\.aibp-btn \.dpv-chev,\.aic-earlier-btn \.dpv-chev\{transform:rotate\(90deg\);\}/);
+  assert.match(css, /\.dpv-caret\.open \.dpv-chev,\.aibp-btn\.open \.dpv-chev,\.aic-earlier-btn\.open \.dpv-chev\{transform:rotate\(-90deg\);\}/);
+  assert.match(aib, /function aibGenHtml\(\{ toggle, hasAds = false, open = false, shown = 0, picked = 0 \}\)/);
+  assert.match(dc, /aibGenHtml\(\{ toggle: `dcToggleAds\(\$\{c\.id\}\)`/);
+  assert.match(css, /\.dpv-table \.dpv-assign\{height:28px;/, 'one height for the controls in a row');
   const needed = app.slice(app.indexOf('function dropNeededRowsHtml('), app.indexOf('async function addNeededConcept('));
   assert.match(needed, /placeholder="Concept needed: type a name"/);
   assert.match(needed, /class="btn btn-ghost btn-sm dpv-needed-add" onclick="addNeededConcept\(this\)">Add concept<\/button>/);

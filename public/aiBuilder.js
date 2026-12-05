@@ -948,7 +948,7 @@ function aicSetCaret(row, toggle, open) {
   const caret = row.querySelector('.dpv-caret');
   const name = row.querySelector('.dpv-name');
   if (!caret) return;
-  // v2.1.9: one chevron that turns down when open (the same on the AI Ads button and Show earlier ads); the open row is tinted
+  // v2.1.9: one chevron (v2.2.0: points down, up when open; the same on the N ads button and Show earlier ads); the open row is tinted
   row.classList.toggle('dpv-row-open', !!toggle && !!open);
   if (toggle) {
     caret.classList.remove('off');
@@ -970,43 +970,48 @@ function aicSetCaret(row, toggle, open) {
   }
 }
 
-// v2.1.9: the AI Ads button on a concept row, the same on a product and on Overall Drop Creative: Make ads, Making ads…,
-// or N ads (with how many are picked) that opens the panel under the row, plus + for 5 more.
-function aibAdsChipHtml({ make, toggle, busy = null, hasAds = false, open = false, shown = 0, picked = 0, makeTitle = 'Make 5 ads for this concept with AI' }) {
-  const chev = `<span class="aibp-chev">${DPV_CHEVRON}</span>`;
-  const toggleBtn = (inner, title) => `<button type="button" class="aibp-btn done${open ? ' open' : ''}" onclick="${toggle}" title="${title}" aria-expanded="${open}">${inner}</button>`;
-  if (busy) {
-    return `<button type="button" class="aibp-btn busy" onclick="${make}" title="${aibAttr(busy)}"><span class="aibp-spin" aria-hidden="true"></span>Making ads…</button>`
-      + (hasAds ? toggleBtn(chev, `${open ? 'Hide' : 'Show'} the ads made so far`) : '');
-  }
-  if (hasAds) {
-    return toggleBtn(`${AIB_PLAY_SVG}<span>${shown} ad${shown === 1 ? '' : 's'}</span>${picked ? `<span class="aibp-n-picked" title="${picked} picked">${AIB_CHECK_SVG}${picked}</span>` : ''}${chev}`, `${open ? 'Hide' : 'Watch, pick and send'} the ads`)
-      + `<button type="button" class="aibp-btn more" onclick="${make}" title="Make 5 more ads" aria-label="Make 5 more ads">${AIB_PLUS_SVG}</button>`;
-  }
-  return `<button type="button" class="aibp-btn make" onclick="${make}" title="${aibAttr(makeTitle)}">Make ads</button>`;
+// v2.2.0 (WNDRR: "separate generated ads and ad generation"): two columns on a concept row, the same on a product and on Overall Drop Creative.
+// Generated Ads: "N ads" (with how many are picked) and a chevron that opens the panel under the row, or "No ads yet".
+function aibGenHtml({ toggle, hasAds = false, open = false, shown = 0, picked = 0 }) {
+  if (!hasAds) return '<span class="aib-none">No ads yet</span>';
+  return `<button type="button" class="aibp-btn done${open ? ' open' : ''}" onclick="${toggle}" title="${open ? 'Hide' : 'Watch, pick and send'} the ads" aria-expanded="${open}">`
+    + `${AIB_PLAY_SVG}<span>${shown} ad${shown === 1 ? '' : 's'}</span>${picked ? `<span class="aibp-n-picked" title="${picked} picked">${AIB_CHECK_SVG}${picked}</span>` : ''}<span class="aibp-chev">${DPV_CHEVRON}</span></button>`;
 }
+// Action: + Make ads on every concept that can have AI ads, whether or not it has some (another batch of 5; the earlier ones stay, under
+// Show earlier ads), or Making ads… while the video maker works on it (opens the window with its progress and Cancel).
+function aibMakeHtml({ make, busy = null, makeTitle = 'Make 5 ads for this concept with AI' }) {
+  if (busy) return `<button type="button" class="aibp-btn busy" onclick="${make}" title="${aibAttr(busy)}"><span class="aibp-spin" aria-hidden="true"></span>Making ads…</button>`;
+  return `<button type="button" class="aibp-btn make" onclick="${make}" title="${aibAttr(makeTitle)}">${AIB_PLUS_SVG}<span>Make ads</span></button>`;
+}
+// A concept that can't have AI ads (a photo: the video maker only makes videos) keeps a dash in both columns.
+const AIB_NO_ADS = (why) => `<span class="pw-slot-control-empty" title="${aibAttr(why)}">&mdash;</span>`;
 
 function aibpFillChips() {
   const d = aibpState.data;
   const onScreen = typeof state !== 'undefined' && state.currentProduct ? `${state.currentDropId}|${state.currentProduct.product_code}` : null;
-  document.querySelectorAll('#product-plan-slots .aibp-chip-slot').forEach((slot) => {
+  document.querySelectorAll('#product-plan-slots .aib-gen-slot').forEach((slot) => {
     const id = Number(slot.dataset.assetId);
+    const row = slot.closest('.dpv-row');
+    const makeSlot = row ? row.querySelector('.aib-make-slot') : null;
+    const fill = (gen, make) => { slot.innerHTML = gen; if (makeSlot) makeSlot.innerHTML = make; };
     const concept = d && aibpState.key === onScreen && id ? aicConcept(id) : null;
-    if (!concept) { slot.innerHTML = ''; aicSetCaret(slot.closest('.dpv-row'), null); return; }
-    // the video maker only makes videos, so a photo concept gets a dash (keeps the column tidy)
-    if (concept.format !== 'video') { slot.innerHTML = '<span class="pw-slot-control-empty" title="A photo concept: AI ads are videos only for now">&mdash;</span>'; aicSetCaret(slot.closest('.dpv-row'), null); return; }
+    if (!concept) { fill('', ''); aicSetCaret(row, null); return; }
+    if (concept.format !== 'video') { const dash = AIB_NO_ADS('A photo concept: AI ads are videos only for now'); fill(dash, dash); aicSetCaret(row, null); return; }
     const jobs = aicJobsFor(id);
     const job = jobs[0];
     const picked = jobs.reduce((n, j) => n + j.videos.filter((v) => v.picked && !v.hidden_at && !aimInMetaOrSending(v)).length, 0);
     const lastWithVideos = jobs.find((j) => j.videos.length);
     const shownCount = lastWithVideos ? aibShown(lastWithVideos).length : 0;
     const open = aibpState.open.has(id);
-    aicSetCaret(slot.closest('.dpv-row'), lastWithVideos ? `aicToggleAds(${id})` : null, open);
-    const html = aibAdsChipHtml({
-      make: `aicOpen(${id})`, toggle: `aicToggleAds(${id})`, busy: aicBusy(job) ? (job.progress || 'Waiting for the video maker') : null,
-      hasAds: !!lastWithVideos, open, shown: shownCount, picked,
-    });
-    slot.innerHTML = html;
+    const failed = job && job.status === 'failed';
+    aicSetCaret(row, lastWithVideos ? `aicToggleAds(${id})` : null, open);
+    fill(
+      aibGenHtml({ toggle: `aicToggleAds(${id})`, hasAds: !!lastWithVideos, open, shown: shownCount, picked }),
+      aibMakeHtml({
+        make: `aicOpen(${id})`, busy: aicBusy(job) ? (job.progress || 'Waiting for the video maker') : null,
+        makeTitle: failed ? `The last try didn't work: ${job.error || ''}` : lastWithVideos ? 'Make 5 more ads (the ones made already stay)' : 'Make 5 ads for this concept with AI',
+      }),
+    );
   });
   aicFillPanels();
 }

@@ -13,12 +13,16 @@
 // ANTHROPIC_WORKSPACE_ID (optional, v2.1.9): needed only when the key is an "all workspaces" key (not made inside one workspace). Claude then answers
 // every request 400 "This API key is not scoped to a workspace, so this request must include the anthropic-workspace-id header". The value is the
 // workspace's ID (wrkspc_...) from the Claude Console, Settings > Workspaces; it is sent as the anthropic-workspace-id header.
+// COPY_AI_EFFORT (optional, v2.2.0): how hard Claude thinks before writing (low, medium, high, max; default low). The copy is a few short lines, and at the
+// model's own default a press of Write new text took about 22 s (WNDRR, 5 Dec 2026). "default" sends nothing and leaves it to the model.
 
 const { findUnsupportedClaims } = require('./copyClaims');
 const { similarity, contentWords, plain } = require('./copyText');
 const copyTypes = require('./copyTypes');
 
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
+const DEFAULT_EFFORT = 'low';
+const EFFORTS = ['low', 'medium', 'high', 'max'];
 const MAX_PRIMARY_TEXT = 2200;
 
 class AiError extends Error {
@@ -55,8 +59,10 @@ function aiConfig(env = process.env) {
   const rawValue = env.ANTHROPIC_API_KEY;
   const key = String(rawValue === undefined ? '' : rawValue).trim().replace(/^["']+|["']+$/g, '').trim();
   const model = (env.COPY_AI_MODEL || DEFAULT_MODEL).trim();
+  const effortSetting = String(env.COPY_AI_EFFORT || '').trim().toLowerCase();
+  const effort = effortSetting === 'default' ? null : (EFFORTS.includes(effortSetting) ? effortSetting : DEFAULT_EFFORT);
   const workspace = String(env.ANTHROPIC_WORKSPACE_ID || '').trim().replace(/^["']+|["']+$/g, '').trim() || null;
-  if (key) return { configured: true, model, key, workspace, reason: null };
+  if (key) return { configured: true, model, key, workspace, effort, reason: null };
   const near = Object.keys(env).filter((k) => /anthropic|claude/i.test(k) && k !== 'ANTHROPIC_API_KEY');
   let reason;
   if (rawValue !== undefined) reason = 'ANTHROPIC_API_KEY exists on the server but its value is empty. Set the key as the variable value and redeploy.';
@@ -66,7 +72,12 @@ function aiConfig(env = process.env) {
 }
 
 // An "all workspaces" key without ANTHROPIC_WORKSPACE_ID (the cause of "Generate Copy / Write new text doesn't work", WNDRR, Dec 2026).
-const WORKSPACE_NEEDED = /not scoped to a workspace|anthropic-workspace-id/i;
+const WORKSPACE_NEEDED = /not scoped to a workspace/i;
+// v2.2.0: the two other workspace answers met while fixing it, each with its own plain message (they used to read as "all workspaces" and "unknown model").
+const WORKSPACE_INVALID = /anthropic-workspace-id header must be a valid workspace id/i;
+const WORKSPACE_NOT_FOUND = /workspace\b.*\bnot found/i;
+const WORKSPACE_INVALID_HELP = 'ANTHROPIC_WORKSPACE_ID on the app\'s Railway service is not a workspace ID. A workspace ID starts with wrkspc_ (Claude Console, Settings > Workspaces). If the Claude key was made inside a workspace, delete ANTHROPIC_WORKSPACE_ID instead: the key needs nothing else.';
+const WORKSPACE_NOT_FOUND_HELP = 'Claude cannot find the workspace in ANTHROPIC_WORKSPACE_ID for this key, so the key and the workspace belong to different Claude accounts. Put a key made in the same Claude Console account in ANTHROPIC_API_KEY (Settings > API keys > Create key), or delete ANTHROPIC_WORKSPACE_ID.';
 const WORKSPACE_HELP = 'The Claude key on the server is an "all workspaces" key, so Claude needs to know which workspace to use. An admin adds ANTHROPIC_WORKSPACE_ID to the app\'s Railway service, set to the workspace ID from the Claude Console (Settings > Workspaces, it starts with wrkspc_), or replaces ANTHROPIC_API_KEY with a key made inside one workspace.';
 
 // No sampling parameters (temperature / top_p / top_k) are sent. The current Claude models reject a non-default value with HTTP 400 and default to adaptive thinking, whose tokens
@@ -82,7 +93,7 @@ async function callModel({ system, messages, maxTokens = 8000, env = process.env
     res = await fetchImpl(`${base}/v1/messages`, {
       method: 'POST', signal: controller.signal,
       headers: { 'content-type': 'application/json', 'x-api-key': cfg.key, 'anthropic-version': '2023-06-01', ...(cfg.workspace ? { 'anthropic-workspace-id': cfg.workspace } : {}) },
-      body: JSON.stringify({ model: cfg.model, max_tokens: maxTokens, system, messages }),
+      body: JSON.stringify({ model: cfg.model, max_tokens: maxTokens, system, messages, ...(cfg.effort ? { output_config: { effort: cfg.effort } } : {}) }),
     });
   } catch (e) {
     throw new AiError('network', e.name === 'AbortError' ? 'The AI provider took too long to answer. Try again.' : `Could not reach the AI provider: ${e.message}`);
@@ -94,6 +105,8 @@ async function callModel({ system, messages, maxTokens = 8000, env = process.env
     if (res.status === 401 || res.status === 403) throw new AiError('auth_failed', 'The AI provider rejected the API key.', res.status, detail);
     if (res.status === 429) throw new AiError('rate_limited', 'The AI provider is rate limiting requests. Try again shortly.', 429, detail);
     if (res.status === 400 && WORKSPACE_NEEDED.test(detail.message || '')) throw new AiError('workspace_needed', `${WORKSPACE_HELP}${ref}`, 400, detail);
+    if (res.status === 400 && WORKSPACE_INVALID.test(detail.message || '')) throw new AiError('workspace_invalid', `${WORKSPACE_INVALID_HELP}${ref}`, 400, detail);
+    if (res.status === 404 && WORKSPACE_NOT_FOUND.test(detail.message || '')) throw new AiError('workspace_not_found', `${WORKSPACE_NOT_FOUND_HELP}${ref}`, 404, detail);
     if (res.status === 400) throw new AiError('bad_request', `The AI provider rejected the request (400${detail.type ? ` ${detail.type}` : ''}). The cause is recorded in the server log.${ref}`, 400, detail);
     if (res.status === 404) throw new AiError('model_not_found', `The AI provider does not know the configured model (${cfg.model}). Check COPY_AI_MODEL.${ref}`, 404, detail);
     throw new AiError('api_error', `The AI provider returned an error (${res.status}).${ref}`, res.status, detail);

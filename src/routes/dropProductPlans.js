@@ -50,7 +50,7 @@ async function fetchPlanWithSlots(planId) {
             ca.final_approval_status AS asset_final_approval, ca.editing_started_at AS asset_editing_started_at, ca.editing_submitted_at AS asset_editing_submitted_at,
             sty.style_code AS asset_style_code,
             ss.status AS shoot_status, ss.scheduled_day AS shoot_day, to_char(ss.scheduled_week_start, 'YYYY-MM-DD') AS shoot_week_start,
-            pw.reference_id AS reference_id, rl.link AS reference_link, pw.default_format AS reference_format,
+            pw.reference_id AS reference_id, rl.link AS reference_link, pw.default_format AS reference_format, rl.meta_ad_id AS reference_meta_ad_id,
             EXISTS (SELECT 1 FROM reference_library_images i WHERE i.reference_id = rl.id) AS reference_has_thumb, COALESCE(rl.thumb_version, 0) AS reference_thumb_version
      FROM drop_product_plan_slots s
      LEFT JOIN creative_assets ca ON ca.id = s.fulfilled_by_asset_id

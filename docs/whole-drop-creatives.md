@@ -1,4 +1,4 @@
-# Overall drop creative (v2.1.4, updated v2.1.6, v2.1.7 and v2.1.8)
+# Overall drop creative (v2.1.4, updated v2.1.6, v2.1.7, v2.1.8 and v2.2.0)
 
 Ads that use several or all of a drop's products together in ONE creative, as opposed to the single-product concepts planned on each product page. The team's examples: a roll bar talk-through, a rug drop with every style, a founder video, a ladder climb.
 
@@ -6,15 +6,15 @@ Ads that use several or all of a drop's products together in ONE creative, as op
 
 Upcoming Drops → a drop → **Overall Drop Creative**, under the product cards. It is the same table as a product's Creative Production, with the same look:
 
-| # | Concept | Reference | AI Ads | Assigned To | Filmed | Edited | Uploaded to Meta |
+| # | Concept | Example | Generated Ads | Action | Assigned To | Filmed | Edited | Uploaded to Meta |
 
-(v2.1.6: no Action column and no bin, at the team's request.)
+(v2.1.6: no ··· menu and no bin, at the team's request. v2.2.0: Reference became Example, and AI Ads became Generated Ads and Action, like on a product; the new Action column only holds + Make ads.)
 
 * **Placeholders (v2.1.5)**: the first time a drop that hasn't launched yet is opened, its table starts with the team's list: Range Layout, Unboxing, Roll Bar Talkthrough, Rug Drop, Green Screen (Replying to Comments), Ladder Flatlay, Buying For Target (Son, Boyfriend etc.) (`PLACEHOLDERS` in src/lib/dropCreatives.js). Added once per drop (`drops.overall_creative_seeded`), skipping any the drop already has by name, so one the team removes doesn't come back; past drops are left alone. Range Layout is Static.
 * **Video / Static (v2.1.5)**: chosen when adding, like on a product. A Static one (a still image) only has the Uploaded to Meta box and no AI ads. Product pages do the same for their Static concepts (e.g. Concrete Flatlay).
 * **+ Add New Concept**: a name, Video or Static, and a reference link if there is one (a video or post to copy).
-* **Reference**: View example opens the link; **+ Add link** / Change pastes one. Under it, **▶ Examples (N)** plays the concept's example ads from Dropbox `AI ADS BUILDER/EXAMPLES/<CONCEPT>` (v2.1.8; see docs/ai-ads-builder.md).
-* **AI Ads** (AI Ads Builder page only since v2.1.7, like on a product; it used to be the Editing page): an arrow before the concept name opens its ads (v2.1.7), and each ad has a ✕ to hide it. **✨ Make ads** opens a window with the concept's Dropbox folder, `AI ADS BUILDER/1. FOOTAGE IN/<DROP>/WHOLE DROP/<CONCEPT>` (made when the window opens), optional songs and a note for the AI. The cloud video maker makes 5 ads into the same path under `2. ADS OUT`; **▶ N ads** opens them in a panel under the concept to watch and pick (v2.1.6), with the same **Edit & regenerate** card beside them as a product (v2.1.9; see docs/ai-ads-builder.md). There is no Send to Meta here, as before. The folders are made ahead of time too (v2.1.6, below).
+* **Example** (v2.2.0; it was Reference): a small picture of the concept's example link; clicking it opens the example in a window (it plays there when the site allows it, else **Open the original ↗**), and the same window has the link to change or **Remove**. With no link, a dashed **+** square opens the window to paste one. (v2.1.8's **▶ Examples (N)** is gone; see docs/ai-ads-builder.md.)
+* **AI Ads** (AI Ads Builder page only since v2.1.7, like on a product; it used to be the Editing page): an arrow before the concept name opens its ads (v2.1.7), and each ad has a ✕ to hide it. **+ Make ads** (the Action column since v2.2.0) opens a window with the concept's Dropbox folder, `AI ADS BUILDER/1. FOOTAGE IN/<DROP>/WHOLE DROP/<CONCEPT>` (made when the window opens), optional songs and a note for the AI. The cloud video maker makes 5 ads into the same path under `2. ADS OUT`; **N ads** in Generated Ads opens them in a panel under the concept to watch and pick (v2.1.6), with the same **Edit & regenerate** card beside them as a product (v2.1.9; see docs/ai-ads-builder.md). There is no Send to Meta here, as before. The folders are made ahead of time too (v2.1.6, below).
 * **Assigned To**: the same roster as Creative Production. Filled in automatically (v2.1.6): a Static concept or Concrete Drop is **Shez**, anything else **Mark** (`src/lib/dropAssign.js`); since v2.1.7 those two people are chosen in Settings › Shoot Prep. It can still be changed by hand.
 * **Filmed / Edited / Uploaded to Meta**: one line, like a product concept's status. Ticking a later box ticks the earlier ones; unticking one clears the later ones.
 

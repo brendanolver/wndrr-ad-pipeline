@@ -1,4 +1,14 @@
-# AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9)
+# AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0)
+
+## Creative Production columns (v2.2.0)
+
+A look-and-use change only (5 Dec 2026, from the team's mockup); nothing about statuses, assigning, making, picking or sending changed.
+
+* **Columns**, on a product and on Overall Drop Creative: `# | Concept | Example | Generated Ads | Action | Assigned To | Filmed | Edited | Uploaded to Meta`. Without the AI Ads Builder page, Generated Ads and Action are hidden.
+* **Example** (was Reference): one small square picture per concept (a play mark on a video, a quiet film or picture mark when there's no picture, a dash when there's no example). Clicking it opens the example in a window. A product's example is its Creative Playbook entry's, which are WNDRR's own Meta ads, so it opens in the app's ad preview (the same one Meta Performance uses; people with only Upcoming Drops can open it too, the creative only, no spend). If that ad isn't in the app's Meta data, or any other link, it plays in the window when the site allows it (Instagram, TikTok, YouTube, Vimeo, Google Drive, a Dropbox or direct file), otherwise it shows the picture and **Open the original ↗** (`public/examplePreview.js`). The View video / View example buttons and v2.1.8's **▶ Examples (N)** are gone: those Dropbox EXAMPLES folders are for the video maker only (below). The `/api/concept-examples` routes stay, unused by the page.
+* **Generated Ads**: **N ads** (with how many are picked) and a chevron that opens the ads panel under the concept, or a quiet **No ads yet**. A photo concept shows a dash. The chevron before the concept name only shows on concepts that have ads.
+* **Action**: the same **+ Make ads** on every video concept, ads or not; a new batch never replaces the earlier ones (they stay under **Show earlier ads**). While one is being made it says **Making ads…**. A photo concept shows a dash, as before.
+* **The AI ads toolbar** (made / picked / in Meta, the video maker's status, the Dropbox folder, Clear picks, Send N picked ads to Meta) is now its own card right above the table, without the "AI ads" label.
 
 ## Creative Production layout (v2.1.9)
 
@@ -21,7 +31,7 @@ The AI Ads Builder is its own page in **Settings › Users › Module Access** (
 
 The video maker copies the look of example ads in Dropbox `WNDRR/AI ADS BUILDER/EXAMPLES/<CONCEPT>` (folder named like the concept). It looks at **every** video in the folder (since 5 Dec 2026; it was 3), as 6 stills each; past 15 videos it takes fewer stills from each (at least 3) so it stays under Claude's 100-picture limit, and past 30 only the newest 30 are used. With no song uploaded it borrows songs from the newest 3. On 5 Dec 2026 finished ads from `WNDRR/META ADS` were sorted into these folders as **copies** (the originals are untouched), by file name: up to 10 per concept, whole-drop concepts included. Each folder has a `WHERE THESE CAME FROM.txt`. Guesses the sorter wasn't sure of are in `EXAMPLES/0. NOT SURE - CHECK THESE/<CONCEPT>`, which the video maker never looks in. To change what the AI copies, delete or add videos in a concept's folder: everything in it is used, so take out any that don't fit.
 
-**Watching them in the app (v2.1.8).** A video concept with example ads gets **▶ Examples (N)** in the Reference column, on a product's Creative Production and on Overall Drop Creative. It opens a window that plays them (newest first, the next one plays when one ends), from the same folder the video maker picks (`src/lib/conceptExamples.js` copies its matching; keep the two in step). Anyone with the Upcoming Drops page sees it, not only people with the AI Ads Builder. The counts are cached for a minute. `GET /api/concept-examples?c=<concept>` (counts), `/videos?concept=` (the list), `/play?path=` (a 4-hour Dropbox link; only videos inside EXAMPLES). A video a browser can't play (iPhone HEVC outside Safari/Chrome on a Mac) offers a download instead.
+**Watching them in the app (v2.1.8, taken off the table in v2.2.0).** A video concept with example ads got **▶ Examples (N)** in the Reference column, on a product's Creative Production and on Overall Drop Creative. It opens a window that plays them (newest first, the next one plays when one ends), from the same folder the video maker picks (`src/lib/conceptExamples.js` copies its matching; keep the two in step). Anyone with the Upcoming Drops page sees it, not only people with the AI Ads Builder. The counts are cached for a minute. `GET /api/concept-examples?c=<concept>` (counts), `/videos?concept=` (the list), `/play?path=` (a 4-hour Dropbox link; only videos inside EXAMPLES). A video a browser can't play (iPhone HEVC outside Safari/Chrome on a Mac) offers a download instead.
 
 **Production → AI Ads Builder.** Turns raw footage in Dropbox into finished ad videos the team can watch and pick from.
 
@@ -75,7 +85,7 @@ Code: `src/lib/metaWrite.js` (the only code that writes to Meta), `src/lib/aiMet
 
 ## Make ads in the cloud (v2.0.7)
 
-Any laptop can make ads now: nothing has to be open on a Mac. Every **video** concept in a product's Creative Production list (Upcoming Drops → a product) has a **✨ Make ads** button in the **AI Ads** column (between Reference and Assigned To; photo concepts show a dash).
+Any laptop can make ads now: nothing has to be open on a Mac. Every **video** concept in a product's Creative Production list (Upcoming Drops → a product) has a **✨ Make ads** button in the **AI Ads** column (between Reference and Assigned To; photo concepts show a dash). Since v2.2.0 it's **+ Make ads** in the **Action** column, with the ads count in **Generated Ads** (above).
 
 **Folders, made for you.** When a drop product's page opens, the app makes a folder for every video concept in that drop's plan, in two places:
 

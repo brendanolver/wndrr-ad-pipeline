@@ -1,7 +1,7 @@
 // Ad creative preview (video / image / carousel + Meta share link).
 //
-// Available to admins and to anyone with Planning or Promotions access: the Core creative plan and the Inspiration Library
-// links its evidence here. It returns ONLY the creative and its descriptive
+// Available to admins and to anyone with Planning, Promotions or Upcoming Drops access: the Core creative plan and the Inspiration Library
+// links its evidence here, and (v2.2.0) a drop product's Example column opens its Creative Playbook example (one of WNDRR's Meta ads) here. It returns ONLY the creative and its descriptive
 // context (name, product, concept) -- never spend / CPA / reach, which stay on the
 // admin-only Meta Performance endpoints. Fetches from Meta are read-only and
 // cached per ad (see src/lib/metaAdCreative.js); this route never writes to Meta.
@@ -17,8 +17,9 @@ const AD_ID_RE = /^[A-Za-z0-9_]{1,64}$/;
 router.use(async (req, res, next) => {
   try {
     if (!req.user) return res.status(401).json({ error: 'Not authenticated' });
-    // Planning (Core evidence) and Promotions (linked Inspiration cards) both show the creative; neither sees spend / CPA / reach here.
-    if (req.user.role === 'admin' || await canAccessModule(req.user.id, 'planning') || await canAccessModule(req.user.id, 'promotions')) return next();
+    // Planning (Core evidence), Promotions (linked Inspiration cards) and Upcoming Drops (the Example column) show the creative; none sees spend / CPA / reach here.
+    if (req.user.role === 'admin' || await canAccessModule(req.user.id, 'planning') || await canAccessModule(req.user.id, 'promotions')
+      || await canAccessModule(req.user.id, 'drops')) return next();
     return res.status(403).json({ error: 'You do not have access to this module.' });
   } catch (err) { return next(err); }
 });

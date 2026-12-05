@@ -6338,17 +6338,15 @@ async function toggleDropMilestone(input) {
   }
   if (changed.length) toast(`${ms.label} ${checked ? 'ticked' : 'unticked'}; ${changed.join(' and ')} ${checked ? 'also marked done' : 'also cleared'}.`);
 }
-// The Creative Playbook entry's reference: a thumbnail (a play mark for a video) and View video / View example, linked to the original Reference Library record; none set in the Playbook = a dash.
+// The Example column (v2.2.0, WNDRR: "each concept will only have one example"): the Creative Playbook entry's example as a small picture (a play mark for a video) that opens it in a
+// window (examplePreview.js; WNDRR's own Meta ads open in the app's ad preview). No View video / View example buttons. None set in the Playbook = a dash.
 function dropReferenceHtml(s) {
-  if (s.reference_link) {
-    // the reference belongs to the Playbook entry, so its own format decides View video / View example (a slot kept from an older Playbook can carry a different format)
-    const isVideo = (s.reference_format || s.asset_format || s.default_format) === 'video';
-    const play = '<svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>';
-    const thumb = s.reference_has_thumb ? `<img src="/api/drop-product-plans/reference-thumb/${s.reference_id}?v=${s.reference_thumb_version || 0}" alt="" loading="lazy" decoding="async">` : '<span class="dpv-ref-none"><svg class=ic aria-hidden=true focusable=false><use href=#i-image></use></svg></span>';
-    return `<a class="dpv-ref" href="${escapeHtml(s.reference_link)}" target="_blank" rel="noopener noreferrer" title="Open the reference"><span class="dpv-ref-thumb">${thumb}${isVideo ? `<span class="dpv-ref-play">${play}</span>` : ''}</span><span class="dpv-ref-btn">${isVideo ? `${play} View video` : 'View example'}</span></a>`;
-  }
-  // The reference is set once on the concept's Creative Playbook entry (Settings); a concept without one simply shows nothing here.
-  return '<span class="pw-slot-control-empty">&mdash;</span>';
+  // The example is set once on the concept's Creative Playbook entry (Settings); a concept without one simply shows a dash here.
+  if (!s.reference_link || typeof exThumbHtml !== 'function') return '<span class="pw-slot-control-empty">&mdash;</span>';
+  // the example belongs to the Playbook entry, so its own format decides video or picture (a slot kept from an older Playbook can carry a different format)
+  const isVideo = (s.reference_format || s.asset_format || s.default_format) === 'video';
+  const thumb = s.reference_has_thumb ? `/api/drop-product-plans/reference-thumb/${s.reference_id}?v=${s.reference_thumb_version || 0}` : '';
+  return exThumbHtml({ link: s.reference_link, title: s.concept_name, video: isVideo, thumb, metaAdId: s.reference_meta_ad_id || '' });
 }
 
 function renderRequiredConcepts(data) {
@@ -6398,8 +6396,9 @@ function renderRequiredConcepts(data) {
     <div class="dpv-row${complete ? ' dpv-row-complete' : ''}">
       <span class="dpv-c-rank">${s.slot_rank}</span>
       <span class="dpv-c-concept"><button type="button" class="dpv-caret off" data-asset-id="${s.asset_id || ''}" tabindex="-1" aria-hidden="true">${DPV_CHEVRON}</button><span class="dpv-name" title="${escapeHtml(s.concept_name)}">${escapeHtml(s.concept_name)}</span>${sourceBadge}</span>
-      <span class="dpv-c-ref"><span class="cx-ref">${dropReferenceHtml(s)}${typeof cxSlotHtml === 'function' ? cxSlotHtml(s.concept_name, dropSlotIsStatic(s)) : ''}</span></span>
-      <span class="dpv-c-ai"><span class="aibp-chip-slot" data-asset-id="${s.asset_id || ''}"></span></span>
+      <span class="dpv-c-ref">${dropReferenceHtml(s)}</span>
+      <span class="dpv-c-gen"><span class="aib-gen-slot" data-asset-id="${s.asset_id || ''}"></span></span>
+      <span class="dpv-c-make"><span class="aib-make-slot" data-asset-id="${s.asset_id || ''}"></span></span>
       <span class="dpv-c-assign">${assigneeControl}</span>
       ${dropMilestonesHtml(s)}
     </div>${adsPanel}`;
@@ -6416,10 +6415,8 @@ function renderRequiredConcepts(data) {
     sel.addEventListener('change', () => updateConceptAssignee(Number(sel.dataset.assetId), sel.value || null));
   });
 
-  // the AI Ads column: Make ads / Making ads… / N ads on each video concept, and the dropdowns under the rows (aiBuilder.js)
+  // Generated Ads (N ads, opening the panel under the row) and Action (+ Make ads / Making ads…) on each video concept (aiBuilder.js)
   if (typeof aibpFillChips === 'function') aibpFillChips();
-  // v2.1.8: ▶ Examples (N) in the Reference column (conceptExamples.js)
-  if (typeof cxFill === 'function') cxFill(list);
 }
 
 document.getElementById('product-plan-playbook-link').addEventListener('click', (e) => { e.preventDefault(); const tab = document.querySelector('.tab-btn[data-tab="settings"]'); if (tab) tab.click(); switchSettingsPanel('creative-playbook'); });
@@ -6535,9 +6532,8 @@ function dropNeededRowsHtml(data) {
   return Array.from({ length: missing }, (_, i) => `
     <div class="dpv-row dpv-row-needed">
       <span class="dpv-c-rank" title="Concept needed: this product's stock needs more concepts than the Creative Playbook has"><span class="dpv-needed-mark" aria-hidden="true">!</span></span>
-      <span class="dpv-c-concept"><input type="text" class="dpv-needed-input" maxlength="120" placeholder="Concept needed: type a name" aria-label="Concept needed: a new concept for this product"></span>
-      <span class="dpv-c-ref"><select class="dpv-needed-format" aria-label="Video or still image"><option value="video">Video</option><option value="static">Static</option></select></span>
-      <span class="dpv-c-ai"></span>
+      <span class="dpv-c-concept dpv-c-needed-name"><input type="text" class="dpv-needed-input" maxlength="120" placeholder="Concept needed: type a name" aria-label="Concept needed: a new concept for this product"><select class="dpv-needed-format" aria-label="Video or still image"><option value="video">Video</option><option value="static">Static</option></select></span>
+      <span class="dpv-c-gen"></span><span class="dpv-c-make"></span>
       <span class="dpv-c-assign"><button type="button" class="btn btn-ghost btn-sm dpv-needed-add" onclick="addNeededConcept(this)">Add concept</button></span>
       <span class="dpv-c-ms"></span><span class="dpv-c-ms"></span><span class="dpv-c-ms"></span>
     </div>`).join('');

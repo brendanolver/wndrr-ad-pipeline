@@ -640,22 +640,24 @@
         </div>
         <!-- v2.1.9: notices for the AI ads (connect Dropbox, video maker offline); empty, and so hidden, the rest of the time. Filled by renderProductAiAds() in aiBuilder.js. -->
         <div id="aibp-root" class="aibp-root"></div>
-        <!-- The compact production table (Concept | Reference | AI Ads | Assigned To | Filmed | Edited | Uploaded to Meta; v2.1.6: no Action column). Its column template is shared by the header and the rows (.dpv-row) so they always line up. A video concept's AI ads open in a panel under its row.
-             v2.1.9: one card. Its top strip (#aibp-section, aiBuilder.js) holds what the old AI Ads section under the table did: how many ads are made, picked and in Meta, the video maker's status,
-             the drop's Dropbox folder, and Send to Meta for every picked ad (#aim-dock). Hidden for anyone without the AI Ads Builder page. -->
+        <!-- v2.1.9/v2.2.0: the AI ads toolbar, a card of its own above the table (aiBuilder.js): how many ads are made, picked and in Meta, the video maker's status,
+             the drop's Dropbox folder, and Clear picks / Send to Meta for every picked ad (#aim-dock). Hidden for anyone without the AI Ads Builder page. -->
+        <section id="aibp-section" class="aibp" aria-label="AI ads">
+          <span class="aibp-stats" id="aibp-count"></span>
+          <span class="aib-mac" id="aibp-mac"></span>
+          <span class="aibp-folder" id="aibp-folder"></span>
+          <div id="aim-dock" class="aim-dock" hidden></div>
+        </section>
+        <!-- The compact production table (v2.2.0: # | Concept | Example | Generated Ads | Action | Assigned To | Filmed | Edited | Uploaded to Meta). Its column template is shared by the header and
+             the rows (.dpv-row) so they always line up. Example: the concept's one example as a small picture that opens it (examplePreview.js). Generated Ads: N ads, which opens them in a
+             panel under the row. Action: + Make ads (another batch; earlier ones stay). -->
         <div class="dpv-table" id="product-plan-table">
-          <section id="aibp-section" class="aibp" aria-label="AI ads">
-            <span class="aibp-title">AI ads</span>
-            <span class="aibp-stats" id="aibp-count"></span>
-            <span class="aib-mac" id="aibp-mac"></span>
-            <span class="aibp-folder" id="aibp-folder"></span>
-            <div id="aim-dock" class="aim-dock" hidden></div>
-          </section>
           <div id="product-plan-slots-header" class="dpv-row dpv-row-head" style="display:none;">
             <span class="dpv-c-rank">#</span>
             <span class="dpv-c-concept">Concept</span>
-            <span class="dpv-c-ref">Reference</span>
-            <span class="dpv-c-ai">AI Ads</span>
+            <span class="dpv-c-ref">Example</span>
+            <span class="dpv-c-gen">Generated Ads</span>
+            <span class="dpv-c-make">Action</span>
             <span class="dpv-c-assign">Assigned To</span>
             <span class="dpv-c-ms">Filmed</span>
             <span class="dpv-c-ms">Edited</span>
@@ -4271,13 +4273,14 @@
 
 <!-- AI ads video player: at page level, used by the AI Ads Builder page and Upcoming Drops product pages -->
 <!-- v2.0.7: Make ads for one Creative Production concept (filled by aiBuilder.js) -->
-<div id="cx-modal" class="modal-backdrop" onclick="if(event.target===this)cxClose()">
-  <div class="modal cx-modal" role="dialog" aria-modal="true" aria-labelledby="cx-modal-title">
+<!-- v2.2.0: a concept's example (the Example column; examplePreview.js) -->
+<div id="ex-modal" class="modal-backdrop" onclick="if(event.target===this)exClose()">
+  <div class="modal ex-modal" role="dialog" aria-modal="true" aria-labelledby="ex-modal-title">
     <div class="modal-header">
-      <h3 id="cx-modal-title">Example ads</h3>
-      <button type="button" class="modal-close" onclick="cxClose()" aria-label="Close">&times;</button>
+      <h3 id="ex-modal-title">Example</h3>
+      <button type="button" class="modal-close" onclick="exClose()" aria-label="Close">&times;</button>
     </div>
-    <div class="modal-body" id="cx-modal-body"></div>
+    <div class="modal-body" id="ex-modal-body"></div>
   </div>
 </div>
 
@@ -4323,6 +4326,6 @@
 <script src="planning.js"></script>
 <script src="aiBuilder.js"></script>
 <script src="dropCreatives.js"></script>
-<script src="conceptExamples.js"></script>
+<script src="examplePreview.js"></script>
 </body>
 </html>

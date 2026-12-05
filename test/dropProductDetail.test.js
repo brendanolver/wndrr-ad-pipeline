@@ -59,19 +59,25 @@ test('three checkboxes per row: ticked ones are marked, the rest are neutral, a 
   assert.equal((none.match(/disabled/g) || []).length, 3); assert.ok(!/dpv-ms done/.test(none));
 });
 
-test('reference: linked content opens in a new tab (video gets a play mark), nothing set in the Playbook = a dash (no Add reference on the drop page)', () => {
-  const video = dropReferenceHtml({ reference_link: 'https://example.com/v', reference_id: 4, reference_has_thumb: true, reference_thumb_version: 2, default_format: 'video' });
-  assert.match(video, /href="https:\/\/example.com\/v" target="_blank" rel="noopener noreferrer"/); assert.match(video, /dpv-ref-play/); assert.match(video, /View video/);
+test('example (v2.2.0): one small picture that opens the example in a window (a play mark on a video), no View video / View example; nothing set in the Playbook = a dash', () => {
+  // the shipped picture helper from examplePreview.js, in the same vm as dropReferenceHtml
+  const ex = { escapeHtml: ctx.escapeHtml, document: { addEventListener() {} } };
+  vm.createContext(ex);
+  vm.runInContext(`${read('public', 'examplePreview.js')}\n${refBlock}; this.api = { dropReferenceHtml };`, ex);
+  const video = ex.api.dropReferenceHtml({ concept_name: 'In the Wild', reference_link: 'https://example.com/v', reference_id: 4, reference_has_thumb: true, reference_thumb_version: 2, default_format: 'video', reference_meta_ad_id: '1202' });
+  assert.match(video, /^<button type="button" class="dpv-ex" onclick="exOpenFrom\(this\)" title="Watch the example"/); assert.match(video, /dpv-ex-play/);
+  assert.match(video, /data-ex-link="https:\/\/example.com\/v"/); assert.match(video, /data-ex-ad="1202"/, "WNDRR's own Meta ad opens in the app's ad preview");
   assert.match(video, /\/api\/drop-product-plans\/reference-thumb\/4\?v=2/);
-  const still = dropReferenceHtml({ reference_link: 'https://example.com/i', reference_id: 5, default_format: 'static' });
-  assert.match(still, /View example/); assert.ok(!/dpv-ref-play/.test(still));
-  for (const none of [{ id: 9, proven_winner_id: 3 }, { id: 9 }]) assert.ok(!/Add reference|<button/.test(dropReferenceHtml(none)) && /&mdash;/.test(dropReferenceHtml(none)));
+  assert.ok(!/View video|View example|target="_blank"/.test(video), 'no separate buttons, no new tab');
+  const still = ex.api.dropReferenceHtml({ concept_name: 'Flatlay', reference_link: 'https://example.com/i', reference_id: 5, default_format: 'static' });
+  assert.match(still, /class="dpv-ex no-pic"/); assert.match(still, /title="See the example"/); assert.ok(!/dpv-ex-play/.test(still));
+  for (const none of [{ id: 9, proven_winner_id: 3 }, { id: 9 }]) assert.ok(!/Add reference|<button/.test(ex.api.dropReferenceHtml(none)) && /&mdash;/.test(ex.api.dropReferenceHtml(none)));
 });
 
 test('page markup: header + chips + progress, five-column table, collapsed Other Creative Concepts with a count', () => {
   for (const id of ['product-view-name', 'product-view-code', 'product-view-chips', 'product-view-colours', 'product-view-plan-btn', 'product-plan-slots-header', 'product-plan-slots', 'product-view-other-count', 'product-view-concepts']) assert.ok(html.includes(`id="${id}"`), id);
   const head = html.slice(html.indexOf('id="product-plan-slots-header"'), html.indexOf('id="product-plan-slots"'));
-  eq([...head.matchAll(/<span[^>]*>([^<]*)<\/span>/g)].map((m) => m[1]).filter((t) => t && t !== '#'), ['Concept', 'Reference', 'AI Ads', 'Assigned To', 'Filmed', 'Edited', 'Uploaded to Meta'], 'v2.1.6: no Action column');
+  eq([...head.matchAll(/<span[^>]*>([^<]*)<\/span>/g)].map((m) => m[1]).filter((t) => t && t !== '#'), ['Concept', 'Example', 'Generated Ads', 'Action', 'Assigned To', 'Filmed', 'Edited', 'Uploaded to Meta'], 'v2.2.0: Example, Generated Ads, Action (+ Make ads)');
   assert.match(html, /<details id="product-view-other-concepts-section" class="dpv-other"[^>]*>/); assert.ok(!/<details id="product-view-other-concepts-section"[^>]*\bopen\b/.test(html), 'collapsed by default (no open attribute)');
   assert.match(html, /Other Creative Concepts/);
   const sum = app.slice(app.indexOf('function renderProductSummary()'), app.indexOf('function renderProductSummary()') + 2400);

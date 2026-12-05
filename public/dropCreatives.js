@@ -10,7 +10,6 @@ const dcState = {
   dropId: null,
   data: null,
   adding: false, // the + Add New Concept form is open
-  linkFor: null, // the concept whose reference link is being typed
   make: null, // the Make ads window: { id, footage, loading, error, songs, starting }
   open: new Set(), // v2.1.6: concepts whose ads dropdown is open under their row
   showEarlier: new Set(),
@@ -33,7 +32,6 @@ const dcAttr = (v) => escapeHtml(String(v == null ? '' : v)).replace(/"/g, '&quo
 const dcCreative = (id) => ((dcState.data && dcState.data.creatives) || []).find((c) => c.id === id) || null;
 const dcJobsFor = (id) => ((dcState.data && dcState.data.jobs) || []).filter((j) => j.drop_creative_id === id);
 const dcBusy = (job) => job && (job.status === 'queued' || job.status === 'working');
-const DC_PLAY = '<svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>';
 const DC_CHECK = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>';
 
 function dcVisible() {
@@ -46,7 +44,7 @@ async function loadDropCreatives(dropId) {
   const root = document.getElementById('dc-section');
   if (!root) return;
   if (dcState.dropId !== dropId) {
-    Object.assign(dcState, { dropId, data: null, adding: false, linkFor: null, open: new Set(), showEarlier: new Set() });
+    Object.assign(dcState, { dropId, data: null, adding: false, open: new Set(), showEarlier: new Set() });
     root.innerHTML = '';
   }
   let data;
@@ -96,8 +94,9 @@ function dcRender() {
     <div class="dpv-row dpv-row-head">
       <span class="dpv-c-rank">#</span>
       <span class="dpv-c-concept">Concept</span>
-      <span class="dpv-c-ref">Reference</span>
-      <span class="dpv-c-ai">AI Ads</span>
+      <span class="dpv-c-ref">Example</span>
+      <span class="dpv-c-gen">Generated Ads</span>
+      <span class="dpv-c-make">Action</span>
       <span class="dpv-c-assign">Assigned To</span>
       <span class="dpv-c-ms">Filmed</span>
       <span class="dpv-c-ms">Edited</span>
@@ -106,12 +105,6 @@ function dcRender() {
     <div class="dpv-list">${list.map(dcRowHtml).join('')}</div>
     </div>` : '<div class="dc-empty">No overall drop concepts yet.</div>'}
     ${dcState.adding ? dcAddHtml() : '<div class="dc-add-row"><button type="button" class="btn btn-ghost btn-sm" onclick="dcShowAdd()">+ Add New Concept</button></div>'}`;
-  if (dcState.linkFor) {
-    const input = document.getElementById(`dc-link-${dcState.linkFor}`);
-    if (input) input.focus();
-  }
-  // v2.1.8: ▶ Examples (N) in the Reference column (conceptExamples.js)
-  if (typeof cxFill === 'function') cxFill(root);
 }
 
 function dcRowHtml(c, i) {
@@ -130,8 +123,8 @@ function dcRowHtml(c, i) {
     <div class="dpv-row${complete ? ' dpv-row-complete' : ''}${open ? ' dpv-row-open' : ''}">
       <span class="dpv-c-rank">${i + 1}</span>
       <span class="dpv-c-concept">${caret}<span class="dpv-name${hasAds ? ' dpv-name-click' : ''}" title="${dcAttr(c.concept_name)}"${hasAds ? ` onclick="dcToggleAds(${c.id})"` : ''}>${escapeHtml(c.concept_name)}</span></span>
-      <span class="dpv-c-ref"><span class="cx-ref">${dcRefHtml(c)}${dcState.linkFor === c.id || typeof cxSlotHtml !== 'function' ? '' : cxSlotHtml(c.concept_name, dcIsStatic(c))}</span></span>
-      <span class="dpv-c-ai"><span class="aibp-chip-slot">${dcAiHtml(c)}</span></span>
+      <span class="dpv-c-ref">${dcRefHtml(c)}</span>
+      ${dcAdsCellsHtml(c)}
       <span class="dpv-c-assign">
         <select class="pw-slot-assignee-select dpv-assign" title="Assigned To" onchange="dcSave(${c.id}, { assignee: this.value || null })">
           <option value=""${!c.assignee ? ' selected' : ''}>Unassigned</option>
@@ -146,35 +139,36 @@ function dcRowHtml(c, i) {
     </div>${panel}`;
 }
 
-// A link to an example of the idea (a video, a post): View example, or + Add link to paste one.
+// The Example column (v2.2.0): the concept's example link as a small picture that opens it in a window (examplePreview.js), where the
+// link is also changed or removed; with none, a dashed + square (the size of a picture) opens the same window to paste one. (A YouTube link gets
+// YouTube's picture; others a film or picture mark.)
 function dcRefHtml(c) {
-  if (dcState.linkFor === c.id) {
-    return `<input type="url" class="dc-link-input" id="dc-link-${c.id}" placeholder="Paste a link, then Enter" value="${dcAttr(c.reference_link || '')}"
-      onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}else if(event.key==='Escape'){dcState.linkFor=null;dcRender();}"
-      onblur="dcSaveLink(${c.id}, this.value)">`;
+  if (!c.reference_link || typeof exThumbHtml !== 'function') {
+    return `<button type="button" class="dpv-ex dpv-ex-add" onclick="exOpenDcLink(${c.id})" title="Add a link to an example" aria-label="Add a link to an example: ${dcAttr(c.concept_name)}">`
+      + '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>';
   }
-  if (c.reference_link) {
-    return `<span class="dc-ref"><a class="dpv-ref" href="${dcAttr(c.reference_link)}" target="_blank" rel="noopener noreferrer" title="Open the reference"><span class="dpv-ref-btn">${DC_PLAY} View example</span></a><button type="button" class="dc-ref-change" onclick="dcEditLink(${c.id})" title="Change the link" aria-label="Change the link">Change</button></span>`;
-  }
-  return `<button type="button" class="dpv-ref-btn dc-ref-add" onclick="dcEditLink(${c.id})">+ Add link</button>`;
+  const yt = typeof bfVideoPreviewInfo === 'function' ? bfVideoPreviewInfo(c.reference_link) : null;
+  return exThumbHtml({ link: c.reference_link, title: c.concept_name, video: !dcIsStatic(c), thumb: (yt && yt.thumbnailUrl) || '', dcId: c.id });
 }
 
-// The same AI Ads button as on a product: Make ads, what's happening, or how many ads there are.
-function dcAiHtml(c) {
-  if (!dcState.data.can_make_ads) return '';
-  if (dcIsStatic(c)) return '<span class="pw-slot-control-empty" title="A still image: AI ads are videos only">&mdash;</span>';
+// Generated Ads and Action (v2.2.0), the same as on a product (aiBuilder.js): N ads to open them under the row, and + Make ads / Making ads….
+function dcAdsCellsHtml(c) {
+  const cells = (gen, make) => `<span class="dpv-c-gen">${gen}</span><span class="dpv-c-make">${make}</span>`;
+  if (!dcState.data.can_make_ads || typeof aibGenHtml !== 'function') return cells('', '');
+  if (dcIsStatic(c)) { const dash = AIB_NO_ADS('A still image: AI ads are videos only'); return cells(dash, dash); }
   const jobs = dcJobsFor(c.id);
   const job = jobs[0];
   const withVideos = jobs.find((j) => (j.videos || []).length);
   const shown = withVideos ? (typeof aibShown === 'function' ? aibShown(withVideos).length : withVideos.videos.length) : 0;
   const picked = jobs.reduce((n, j) => n + (j.videos || []).filter((v) => v.picked && !v.hidden_at).length, 0);
   const failed = job && job.status === 'failed';
-  // v2.1.9: the same button as on a product (aiBuilder.js): Make ads, Making ads…, or N ads to open them under the row
-  return aibAdsChipHtml({
-    make: `dcOpenMake(${c.id})`, toggle: `dcToggleAds(${c.id})`, busy: dcBusy(job) ? (job.progress || 'Waiting for the video maker') : null,
-    hasAds: !!withVideos, open: dcState.open.has(c.id), shown, picked,
-    makeTitle: failed ? `The last try didn't work: ${job.error || ''}` : 'Make 5 ads for this concept with AI',
-  });
+  return cells(
+    aibGenHtml({ toggle: `dcToggleAds(${c.id})`, hasAds: !!withVideos, open: dcState.open.has(c.id), shown, picked }),
+    aibMakeHtml({
+      make: `dcOpenMake(${c.id})`, busy: dcBusy(job) ? (job.progress || 'Waiting for the video maker') : null,
+      makeTitle: failed ? `The last try didn't work: ${job.error || ''}` : withVideos ? 'Make 5 more ads (the ones made already stay)' : 'Make 5 ads for this concept with AI',
+    }),
+  );
 }
 
 // Saves one change, then redraws (a failed save puts the row back the way it was).
@@ -202,20 +196,6 @@ async function dcTick(id, key, checked) {
   if (await dcSave(id, { stage: next }) && changed.length) {
     toast(`${m.label} ${checked ? 'ticked' : 'unticked'}; ${changed.join(' and ')} ${checked ? 'also marked done' : 'also cleared'}.`);
   }
-}
-
-function dcEditLink(id) {
-  dcState.linkFor = id;
-  dcRender();
-}
-
-async function dcSaveLink(id, value) {
-  if (dcState.linkFor !== id) return;
-  dcState.linkFor = null;
-  const c = dcCreative(id);
-  const link = String(value || '').trim();
-  if (!c || link === (c.reference_link || '')) { dcRender(); return; }
-  await dcSave(id, { reference_link: link || null });
 }
 
 // ---------- + Add New Concept (the same form as on a product) ----------

@@ -53,7 +53,8 @@ test('1. assigning no longer queues a drop concept for Shooting / Editing, and d
 
 test('2-4. no Action column or bin, Plan Creative lines up with the table, rows and forms lined up', () => {
   const head = html.slice(html.indexOf('id="product-plan-slots-header"'), html.indexOf('id="product-plan-slots"'));
-  assert.ok(!head.includes('Action'));
+  // v2.2.0: WNDRR asked for an Action column again, holding only + Make ads (no menu, no bin)
+  assert.ok(head.includes('<span class="dpv-c-make">Action</span>') && !head.includes('dpv-c-act'));
   const dcHead = dcPage.slice(dcPage.indexOf('dpv-row dpv-row-head'), dcPage.indexOf('dpv-row dpv-row-head') + 600);
   assert.ok(!dcHead.includes('dpv-c-act') && !dcPage.includes('dcDelete') && !dcPage.includes('DC_BIN'), 'Overall Drop Creative: no Action column, no bin');
   const prodHead = html.slice(html.indexOf('<div class="dpv-prod-head">'), html.indexOf('id="product-plan-slots-header"'));

@@ -73,6 +73,9 @@ Configuration (environment variables only; nothing is stored in the repository a
 | `ANTHROPIC_API_KEY` | Enables Generate Copy and refinement. |
 | `ANTHROPIC_WORKSPACE_ID` | Only for an **"all workspaces"** key (one not made inside a workspace): the workspace's ID from the Claude Console, Settings > Workspaces (starts `wrkspc_`), sent as the `anthropic-workspace-id` header (v2.1.9). Without it such a key gets 400 "This API key is not scoped to a workspace" on every request; the app then says to set this variable (or use a key made inside a workspace) instead of "rejected the request". This was why Generate Copy and the Send window's Write new text stopped working in December 2026. |
 | `COPY_AI_MODEL` | Optional model override (default `claude-sonnet-5-5`). |
+| `COPY_AI_EFFORT` | How hard the model thinks: `low` (the default since v2.2.0, sent as `output_config.effort`), `medium`, `high`, `max`, or `default` to send nothing and leave it to the model. Write new text took about 22 seconds before; low makes the copy buttons quicker. Anything else counts as low. |
+
+Two other workspace answers get their own plain message since v2.2.0 (they used to read as "all workspaces" or "unknown model"): **`ANTHROPIC_WORKSPACE_ID` is not a workspace ID** (400 "header must be a valid workspace ID", for example a key pasted there by mistake) and **the key and the workspace belong to different Claude accounts** (404 "Workspace … not found": delete `ANTHROPIC_WORKSPACE_ID`, or make the key in that workspace's own account). Both answer 503 with the Claude request ID.
 
 Setup: create a Google service account with the Sheets API enabled, **share the spreadsheet with its `client_email` (Viewer)**, set the variables above, then Settings > Copy Library > **Refresh library**. The client asks for the read-only scope (`spreadsheets.readonly`) and only ever issues GET requests: the spreadsheet is never modified. Writing back to the sheet is not implemented.
 

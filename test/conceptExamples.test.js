@@ -70,18 +70,13 @@ test('the server: behind the Upcoming Drops page, read only, and it only plays v
   assert.match(read('src', 'lib', 'dropbox.js'), /async playLink\(p\) \{\n    return this\.temporaryLink\(p\);/);
 });
 
-test('the page: ▶ Examples (N) in the Reference column of a product and of Overall Drop Creative, and a window that plays them', () => {
+test('the page (v2.2.0): no ▶ Examples (N) button any more (WNDRR: each concept has one example; the EXAMPLES folders are for the AI video maker); the server stays', () => {
   const app = read('public', 'app.js');
-  assert.match(app, /<span class="dpv-c-ref"><span class="cx-ref">\$\{dropReferenceHtml\(s\)\}\$\{typeof cxSlotHtml === 'function' \? cxSlotHtml\(s\.concept_name, dropSlotIsStatic\(s\)\) : ''\}<\/span><\/span>/);
-  assert.match(app, /if \(typeof cxFill === 'function'\) cxFill\(list\);/);
   const dc = read('public', 'dropCreatives.js');
-  assert.match(dc, /cxSlotHtml\(c\.concept_name, dcIsStatic\(c\)\)/);
-  assert.match(dc, /if \(typeof cxFill === 'function'\) cxFill\(root\);/);
   const html = read('public', 'index.html');
-  assert.match(html, /<script src="conceptExamples\.js"><\/script>/);
-  assert.match(html, /<div id="cx-modal" class="modal-backdrop"/);
-  const cx = read('public', 'conceptExamples.js');
-  assert.match(cx, /if \(isStatic \|\| !conceptName\) return '';/, 'no button on a still image');
-  assert.match(cx, /Examples \(\$\{found\.count\}\)/);
-  assert.match(cx, /api\(`\/concept-examples\/play\?path=\$\{encodeURIComponent\(v\.path\)\}`\)/);
+  for (const [name, src] of [['app.js', app], ['dropCreatives.js', dc], ['index.html', html]]) {
+    assert.ok(!/cxSlotHtml|cxFill|cx-modal|conceptExamples\.js/.test(src), `${name}: the button and its window are gone`);
+  }
+  assert.ok(!fs.existsSync(path.join(__dirname, '..', 'public', 'conceptExamples.js')));
+  assert.match(html, /<script src="examplePreview\.js"><\/script>/);
 });

@@ -20,7 +20,7 @@ const server = read('src', 'server.js');
 test('an arrow before the concept name opens its AI ads (product page and Overall Drop Creative); the name works too', () => {
   assert.match(app, /<button type="button" class="dpv-caret off" data-asset-id="\$\{s\.asset_id \|\| ''\}" tabindex="-1" aria-hidden="true">\$\{DPV_CHEVRON\}<\/button><span class="dpv-name"/);
   assert.match(aib, /function aicSetCaret\(row, toggle, open\)/);
-  assert.match(aib, /aicSetCaret\(slot\.closest\('\.dpv-row'\), lastWithVideos \? `aicToggleAds\(\$\{id\}\)` : null, open\);/, 'only a concept with ads gets one');
+  assert.match(aib, /aicSetCaret\(row, lastWithVideos \? `aicToggleAds\(\$\{id\}\)` : null, open\);/, 'only a concept with ads gets one');
   assert.match(aib, /caret\.classList\.toggle\('open', !!open\);/, 'v2.1.9: the chevron turns down when open');
   assert.match(dcPage, /const hasAds = !!dcState\.data\.can_make_ads && !dcIsStatic\(c\) && jobs\.some/);
   assert.match(dcPage, /class="dpv-caret\$\{open \? ' open' : ''\}" onclick="dcToggleAds\(\$\{c\.id\}\)"/); // v2.1.9: the chevron turns when open
@@ -64,7 +64,7 @@ test('AI Ads Builder is its own page in Settings › Users; on for Lucy, Max and
   assert.match(server, /refresh\.applyAiBuilderAccess\(pool\)/);
   assert.match(app, /document\.body\.classList\.toggle\('no-ai-ads', restricted\.has\('ai-builder'\)\);/);
   assert.match(app, /'ai-builder': 'AI Ads Builder \(and AI Ads on Upcoming Drops\)'/);
-  assert.match(css, /body\.no-ai-ads \.dpv-c-ai,body\.no-ai-ads #aibp-section,body\.no-ai-ads #aim-dock/);
+  assert.match(css, /body\.no-ai-ads \.dpv-c-ai,body\.no-ai-ads \.dpv-c-gen,body\.no-ai-ads \.dpv-c-make,body\.no-ai-ads #aibp-section,body\.no-ai-ads #aim-dock/);
   assert.match(aib, /\(state\.restrictedModules \|\| \[\]\)\.includes\('ai-builder'\)\) \{ section\.hidden = true; return; \}/);
   const seeds = read('src', 'db.js');
   for (const name of ['Steve', 'Sheridan', 'Mark', 'Tllestio']) assert.match(seeds, new RegExp(`name: '${name}'.*'ai-builder'`), `${name} starts without it`);

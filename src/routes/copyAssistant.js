@@ -258,7 +258,7 @@ async function run(req, res, next, mode) {
     });
   } catch (err) {
     if (err instanceof ai.AiError) {
-      const status = { not_configured: 503, workspace_needed: 503, auth_failed: 502, rate_limited: 429, network: 502, rejected: 422, bad_output: 502, empty: 502, api_error: 502, bad_request: 502, model_not_found: 502, truncated: 502, billing: 402 }[err.code] || 502;
+      const status = { not_configured: 503, workspace_needed: 503, workspace_invalid: 503, workspace_not_found: 503, auth_failed: 502, rate_limited: 429, network: 502, rejected: 422, bad_output: 502, empty: 502, api_error: 502, bad_request: 502, model_not_found: 502, truncated: 502, billing: 402 }[err.code] || 502;
       return res.status(status).json({ code: err.code, error: err.message });
     }
     next(err);

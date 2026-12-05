@@ -137,14 +137,16 @@ test('wiring: AI ads in the Creative Production card (v2.1.9: its top strip), pl
   const product = html.indexOf('id="planning-product-view"');
   const section = html.indexOf('id="aibp-section"');
   // v2.1.9: the strip at the top of the Creative Production card, above the column names; no AI Ads section under the table
-  assert.ok(product > 0 && section > html.indexOf('id="product-plan-table"') && section < html.indexOf('id="product-plan-slots-header"'));
+  // v2.2.0: the toolbar is a card of its own, between the notices and the table
+  assert.ok(product > 0 && section > html.indexOf('id="aibp-root"') && section < html.indexOf('id="product-plan-table"'));
   assert.ok(html.indexOf('id="aibp-root"') < html.indexOf('id="product-plan-table"'), 'notices (connect Dropbox, video maker offline) above the table');
   // the player sits outside every tab panel, so it opens on Upcoming Drops too
   const player = html.indexOf('id="aib-player"');
   assert.ok(player > html.lastIndexOf('</section>') && player < html.indexOf('<script src="aiBuilder.js"></script>'));
   const app = read('public/app.js');
   assert.match(app, /if \(typeof loadProductAiAds === 'function'\) loadProductAiAds\(dropId, group\);/);
-  assert.match(app, /<span class="aibp-chip-slot" data-asset-id="\$\{s\.asset_id \|\| ''\}"><\/span>/);
+  assert.match(app, /<span class="dpv-c-gen"><span class="aib-gen-slot" data-asset-id="\$\{s\.asset_id \|\| ''\}"><\/span><\/span>/);
+  assert.match(app, /<span class="dpv-c-make"><span class="aib-make-slot" data-asset-id="\$\{s\.asset_id \|\| ''\}"><\/span><\/span>/);
   assert.match(app, /if \(typeof aibpFillChips === 'function'\) aibpFillChips\(\);/);
   const schema = read('db/schema.sql');
   assert.match(schema, /ALTER TABLE ai_builder_jobs ADD COLUMN IF NOT EXISTS drop_id INTEGER REFERENCES drops\(id\) ON DELETE SET NULL;/);

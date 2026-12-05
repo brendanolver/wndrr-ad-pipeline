@@ -190,7 +190,8 @@ test('claude: the request is unchanged by the provider work', async () => {
   let seen;
   await providers.callProvider('anthropic', { system: 's', messages: [{ role: 'user', content: 'x' }], env: ENV, fetchImpl: async (u, o) => { seen = { u, o, b: JSON.parse(o.body) }; return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ model: 'm', content: [{ type: 'text', text: 'hi' }] }) }; } });
   assert.equal(seen.u, 'http://anthropic-mock/v1/messages');
-  assert.deepEqual(Object.keys(seen.b).sort(), ['max_tokens', 'messages', 'model', 'system']);
+  assert.deepEqual(Object.keys(seen.b).sort(), ['max_tokens', 'messages', 'model', 'output_config', 'system']);
+  assert.deepEqual(seen.b.output_config, { effort: 'low' }, 'v2.2.0: low effort (COPY_AI_EFFORT), so Write new text is quicker');
   assert.equal(seen.o.headers['x-api-key'], ANTHROPIC_KEY); assert.equal(seen.b.model, ai.DEFAULT_MODEL);
   assert.ok(!seen.o.headers.authorization);
 });

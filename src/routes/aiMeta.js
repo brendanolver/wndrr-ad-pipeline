@@ -37,7 +37,7 @@ function route(handler) {
     } catch (err) {
       if (res.headersSent) throw err;
       if (err instanceof copyAi.AiError) {
-        const status = { not_configured: 503, workspace_needed: 503, rate_limited: 429, rejected: 422, billing: 402 }[err.code] || 502;
+        const status = { not_configured: 503, workspace_needed: 503, workspace_invalid: 503, workspace_not_found: 503, rate_limited: 429, rejected: 422, billing: 402 }[err.code] || 502;
         return res.status(status).json({ error: err.message, code: err.code });
       }
       if (err instanceof meta.MetaWriteError || (err.status >= 400 && err.status < 500)) {

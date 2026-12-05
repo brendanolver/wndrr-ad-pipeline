@@ -6460,7 +6460,9 @@ button.cat2-prod:focus-visible,.cat2-view:focus-visible,.cat2-shoot:focus-visibl
 .dpv-caret:focus-visible{outline:2px solid var(--accent);outline-offset:1px;}
 .dpv-caret.open{color:var(--accent-text);}
 .dpv-chev{display:block;transition:transform .15s;}
-.dpv-caret.open .dpv-chev,.aibp-btn.open .dpv-chev,.aic-earlier-btn.open .dpv-chev{transform:rotate(90deg);}
+/* v2.2.0: the chevron points down, and up when open (the row arrow, the N ads button, Show earlier ads) */
+.dpv-caret .dpv-chev,.aibp-btn .dpv-chev,.aic-earlier-btn .dpv-chev{transform:rotate(90deg);}
+.dpv-caret.open .dpv-chev,.aibp-btn.open .dpv-chev,.aic-earlier-btn.open .dpv-chev{transform:rotate(-90deg);}
 .dpv-caret.off{visibility:hidden;pointer-events:none;}
 .dpv-name-click{cursor:pointer;}
 .dpv-name-click:hover{text-decoration:underline;text-underline-offset:3px;}
@@ -6480,35 +6482,11 @@ button.cat2-prod:focus-visible,.cat2-view:focus-visible,.cat2-shoot:focus-visibl
 .dpv-c-assign .dpv-needed-add{height:28px;padding:0 12px;border-color:var(--accent-border);color:var(--accent-text);}
 .dpv-c-assign .dpv-needed-add:hover:not(:disabled){background:var(--accent-softer);border-color:var(--accent);}
 /* v2.1.7: someone without the AI Ads Builder page (Settings › Users) sees no AI Ads column, ads under concepts or Send to Meta bar */
-body.no-ai-ads .dpv-c-ai,body.no-ai-ads #aibp-section,body.no-ai-ads #aim-dock,body.no-ai-ads #aibp-root,body.no-ai-ads .dpv-ads,body.no-ai-ads .dpv-caret{display:none !important;}
+body.no-ai-ads .dpv-c-ai,body.no-ai-ads .dpv-c-gen,body.no-ai-ads .dpv-c-make,body.no-ai-ads #aibp-section,body.no-ai-ads #aim-dock,body.no-ai-ads #aibp-root,body.no-ai-ads .dpv-ads,body.no-ai-ads .dpv-caret{display:none !important;}
 body.no-ai-ads .dpv-row-head .dpv-c-concept{padding-left:0;}
 body.no-ai-ads .dpv-row{grid-template-columns:34px minmax(200px,2fr) minmax(170px,1fr) 170px 72px 72px 92px;}
 @media (max-width:1500px){body.no-ai-ads .dpv-row{grid-template-columns:26px minmax(140px,1.4fr) minmax(168px,1fr) 140px 58px 58px 80px;}}
 @media (max-width:1250px){body.no-ai-ads .dpv-row{grid-template-columns:24px minmax(110px,1.3fr) minmax(132px,1fr) 120px 50px 50px 72px;}}
-
-/* v2.1.8: ▶ Examples (N) in the Reference column, and the window that plays them */
-.cx-ref{display:inline-flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0;}
-.cx-ref:has(.cx-slot.has-examples) > .pw-slot-control-empty{display:none;}
-.cx-slot:empty{display:none;}
-.cx-btn{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid #c9c2f5;border-radius:999px;background:#f4f2ff;color:#4b3fc4;font-size:12px;font-weight:600;white-space:nowrap;cursor:pointer;}
-.cx-btn:hover{border-color:var(--accent);background:#ebe7ff;}
-.cx-modal{width:min(980px,94vw);max-height:92vh;display:flex;flex-direction:column;}
-.cx-modal .modal-body{overflow:auto;}
-.cx-where{font-size:13px;color:var(--text-muted);margin-bottom:14px;line-height:1.45;}
-.cx-wrap{display:grid;grid-template-columns:minmax(260px,360px) 1fr;gap:18px;align-items:start;}
-.cx-player{position:sticky;top:0;}
-.cx-stage{aspect-ratio:9/16;width:100%;max-height:70vh;background:#111;border-radius:12px;overflow:hidden;display:flex;align-items:center;justify-content:center;}
-.cx-stage video{width:100%;height:100%;object-fit:contain;background:#111;}
-.cx-stage .cx-empty,.cx-stage .cx-loading{color:#e5e7eb;padding:18px;text-align:center;font-size:13px;}
-.cx-stage .cx-empty a{color:#c7bfff;}
-.cx-now{font-size:12px;color:var(--text-muted);margin-top:8px;word-break:break-word;}
-.cx-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;}
-.cx-item{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:8px 10px;border:1px solid var(--border);border-radius:var(--r);background:#fff;font-size:13px;cursor:pointer;color:var(--text);}
-.cx-item:hover{border-color:var(--accent);}
-.cx-item.on{border-color:var(--accent);background:#f4f2ff;color:#4b3fc4;font-weight:600;}
-.cx-item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.cx-loading,.cx-empty{font-size:13px;color:var(--text-muted);padding:10px 0;}
-@media (max-width:760px){.cx-wrap{grid-template-columns:1fr;}.cx-player{position:static;}}
 
 /* ── v2.1.9: Creative Production, tidied (WNDRR, 5 Dec 2026) ─────────────────────────────────────────────────────────
    One card: the AI ads strip at the top (aiBuilder.css), the column names, the rows. Compact rows, one height for every
@@ -6527,14 +6505,6 @@ body.no-ai-ads .dpv-table .dpv-row{grid-template-columns:28px minmax(180px,1.5fr
 body.no-ai-ads .dpv-table .dpv-row-head .dpv-c-concept{padding-left:0;}
 .dpv-table .dpv-name{font-size:13.5px;font-weight:600;}
 .dpv-table .dpv-proven{padding:1px 6px;border:1px solid #cdebd8;background:#f0f9f3;color:#18794a;font-size:9.5px;font-weight:700;letter-spacing:.07em;}
-/* Reference: a small picture, View video, and ▶ Examples beside it (under it when there's no room) */
-.dpv-table .cx-ref{flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px 8px;}
-.dpv-table .dpv-ref{gap:8px;}
-.dpv-table .dpv-ref-thumb{flex-basis:32px;width:32px;height:32px;border-radius:6px;}
-.dpv-table .dpv-ref-play{right:2px;bottom:2px;width:14px;height:14px;}
-.dpv-table .dpv-ref-play svg{width:8px;height:8px;}
-.dpv-table .dpv-ref-btn,.dpv-table .cx-btn{height:28px;box-sizing:border-box;padding:0 10px;font-size:12px;border-radius:7px;}
-.dpv-table .cx-btn{gap:5px;}
 .dpv-table .dpv-assign{height:28px;box-sizing:border-box;padding:0 8px;font-size:12.5px;border-radius:7px;}
 .dpv-table .dpv-edit{height:28px;padding:0 12px;}
 .dpv-table .dpv-ms-box{width:20px;height:20px;border-radius:5px;}
@@ -6560,3 +6530,63 @@ body.no-ai-ads .dpv-table .dpv-row-head .dpv-c-concept{padding-left:0;}
   .dpv-table > *{min-width:860px;}
 }
 
+/* ── v2.2.0: Creative Production, Example | Generated Ads | Action (WNDRR, 5 Dec 2026) ────────────────────────────────
+   Example: the concept's one example as a small picture that opens it (examplePreview.js), a dash when there's none.
+   Generated Ads: N ads (opens the panel under the row) or "No ads yet". Action: + Make ads on every concept that can have
+   AI ads (or Making ads…). Same rows, statuses and buttons otherwise; Overall Drop Creative uses it too. */
+.dpv-table .dpv-row{grid-template-columns:28px minmax(200px,1.7fr) 64px minmax(132px,1fr) 136px minmax(130px,170px) 60px 60px 84px;}
+body.no-ai-ads .dpv-table .dpv-row{grid-template-columns:28px minmax(200px,1.7fr) 64px minmax(130px,170px) 60px 60px 84px;}
+.dpv-table .dpv-list .dpv-row{min-height:64px;}
+.dpv-table .dpv-c-ref,.dpv-table .dpv-c-gen,.dpv-table .dpv-c-make{display:flex;align-items:center;min-width:0;}
+.dpv-table .dpv-c-gen .aib-gen-slot,.dpv-table .dpv-c-make .aib-make-slot{display:flex;align-items:center;min-width:0;}
+/* the example: one size for every row, a soft play mark on a video */
+.dpv-ex{position:relative;flex:none;width:48px;height:48px;padding:0;border:1px solid var(--border);border-radius:8px;background:var(--surface2);color:var(--text-muted);overflow:hidden;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:border-color .12s,box-shadow .12s;}
+.dpv-ex:hover{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-softer);}
+.dpv-ex:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+.dpv-ex img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;}
+.dpv-ex .ic{width:18px;height:18px;}
+.dpv-ex-play{position:absolute;left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:rgba(17,17,17,.45);color:#fff;display:inline-flex;align-items:center;justify-content:center;pointer-events:none;}
+.dpv-ex-play svg{width:10px;height:10px;margin-left:1px;}
+.dpv-ex.no-pic .dpv-ex-play{display:none;}
+/* Overall Drop Creative, no example yet: a dashed + square the size of a picture (opens the window to paste a link) */
+.dpv-ex.dpv-ex-add{border-style:dashed;border-color:var(--border-strong);background:#fff;}
+.dpv-ex.dpv-ex-add:hover{color:var(--accent-text);}
+/* the row arrow: a small bordered square (only on a concept with ads; the others keep the space so the names line up) */
+.dpv-table .dpv-caret{flex:0 0 26px;width:26px;height:26px;border:1px solid var(--border-strong);border-radius:7px;background:#fff;margin-right:2px;}
+.dpv-table .dpv-caret:hover{background:var(--accent-softer);border-color:var(--accent);}
+.dpv-table .dpv-caret.open{border-color:var(--accent);background:var(--accent-soft);}
+.dpv-table .dpv-row-head .dpv-c-concept{padding-left:36px;}
+/* a "Concept needed" row: the name box and Video / Static run across Concept and Example (so they stay for people without the AI columns) */
+.dpv-table .dpv-row-needed .dpv-c-needed-name{grid-column:span 2;}
+@media (max-width:1500px){
+  .dpv-table .dpv-row{grid-template-columns:24px minmax(160px,1.5fr) 62px minmax(120px,1fr) 124px minmax(118px,150px) 54px 54px 76px;}
+  body.no-ai-ads .dpv-table .dpv-row{grid-template-columns:24px minmax(160px,1.5fr) 62px minmax(118px,150px) 54px 54px 76px;}
+}
+@media (max-width:1250px){
+  .dpv-table .dpv-row{grid-template-columns:22px minmax(130px,1.4fr) 60px minmax(104px,1fr) 116px minmax(108px,130px) 48px 48px 68px;}
+  body.no-ai-ads .dpv-table .dpv-row{grid-template-columns:22px minmax(130px,1.4fr) 60px minmax(108px,130px) 48px 48px 68px;}
+  .dpv-ex{width:44px;height:44px;}
+}
+@media (max-width:1100px){.dpv-table > *{min-width:920px;}}
+
+/* the example's window (examplePreview.js) */
+.ex-modal{width:min(560px,94vw);max-height:94vh;display:flex;flex-direction:column;}
+.ex-modal .modal-body{overflow:auto;display:flex;flex-direction:column;gap:12px;}
+.ex-stage{width:100%;aspect-ratio:16/9;background:#111;border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center;}
+.ex-stage.tall{aspect-ratio:auto;height:min(72vh,680px);max-width:400px;margin:0 auto;}
+.ex-stage iframe{width:100%;height:100%;border:0;background:#fff;}
+.ex-stage video{width:100%;height:100%;object-fit:contain;background:#111;}
+.ex-stage.pic{aspect-ratio:auto;flex-direction:column;gap:10px;padding:14px;background:var(--surface2);}
+.ex-stage.pic img{max-width:100%;max-height:60vh;border-radius:8px;object-fit:contain;}
+.ex-note{margin:0;font-size:13px;color:var(--text-muted);text-align:center;}
+.ex-stage:not(.pic) .ex-note{color:#e5e7eb;padding:18px;}
+.ex-foot{display:flex;justify-content:flex-end;}
+.ex-edit{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--border);padding-top:12px;}
+.ex-edit:first-child{border-top:0;padding-top:0;}
+.ex-edit label{font-size:12px;font-weight:600;color:var(--text-secondary);}
+.ex-edit-row{display:flex;gap:8px;}
+.ex-edit-row input{flex:1;min-width:0;height:32px;box-sizing:border-box;border:1px solid var(--border-strong);border-radius:7px;padding:0 10px;font:inherit;font-size:13px;}
+.ex-edit-row input:focus{outline:none;border-color:var(--accent);box-shadow:var(--focus-ring);}
+.ex-edit-row .btn{height:32px;}
+.ex-edit .btn-primary{background:var(--accent-strong);color:#fff;border:0;}
+.ex-edit .btn-primary:hover{background:var(--accent-text);}

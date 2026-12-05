@@ -2,6 +2,19 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.2.0",
+      "date": "2026-12-05",
+      "title": "Creative Production: Example, Generated Ads and Action columns; quicker copy",
+      "changes": [
+        "Creative Production (a product and Overall Drop Creative): Reference is now Example, one small picture per concept that opens the example in a window (WNDRR's own Meta ads in the app's ad preview); no View video / View example or Examples (N) buttons",
+        "AI Ads is now two columns: Generated Ads (N ads with a chevron to open them, or No ads yet) and Action (the same + Make ads on every video concept; earlier batches stay)",
+        "The AI ads toolbar (counts, video maker, Dropbox, Send to Meta) is its own card above the table",
+        "Overall Drop Creative: the example link is added, changed or removed in the example window",
+        "Write new text and Generate Copy are quicker (the model thinks less: COPY_AI_EFFORT, low by default)",
+        "Clearer copy errors when ANTHROPIC_WORKSPACE_ID holds something that isn't a workspace ID, or a workspace from a different Claude account"
+      ]
+    },
+    {
       "version": "2.1.9",
       "date": "2026-12-05",
       "title": "Creative Production tidied, copy buttons fixed",
