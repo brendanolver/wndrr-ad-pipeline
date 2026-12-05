@@ -6297,6 +6297,8 @@ function dropMilestoneChange(status, ms, checked) {
 // v2.1.5: a still image (a Static concept) isn't filmed or edited, so it only gets the Uploaded to Meta box.
 const dropSlotIsStatic = (s) => (s.asset_format || s.default_format) === 'static';
 const dropMilestonesFor = (s) => (dropSlotIsStatic(s) ? DROP_MILESTONES.filter((m) => m.key === 'uploaded') : DROP_MILESTONES);
+// v2.1.9: the one chevron for every open/close control on the Creative Production tables (it turns down when open; aiBuilder.js and dropCreatives.js use it too)
+const DPV_CHEVRON = '<svg class="dpv-chev" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 function dropMilestonesHtml(s) {
   const check = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>';
   const shown = dropMilestonesFor(s);
@@ -6395,7 +6397,7 @@ function renderRequiredConcepts(data) {
     return `
     <div class="dpv-row${complete ? ' dpv-row-complete' : ''}">
       <span class="dpv-c-rank">${s.slot_rank}</span>
-      <span class="dpv-c-concept"><button type="button" class="dpv-caret off" data-asset-id="${s.asset_id || ''}" tabindex="-1" aria-hidden="true">▸</button><span class="dpv-name" title="${escapeHtml(s.concept_name)}">${escapeHtml(s.concept_name)}</span>${sourceBadge}</span>
+      <span class="dpv-c-concept"><button type="button" class="dpv-caret off" data-asset-id="${s.asset_id || ''}" tabindex="-1" aria-hidden="true">${DPV_CHEVRON}</button><span class="dpv-name" title="${escapeHtml(s.concept_name)}">${escapeHtml(s.concept_name)}</span>${sourceBadge}</span>
       <span class="dpv-c-ref"><span class="cx-ref">${dropReferenceHtml(s)}${typeof cxSlotHtml === 'function' ? cxSlotHtml(s.concept_name, dropSlotIsStatic(s)) : ''}</span></span>
       <span class="dpv-c-ai"><span class="aibp-chip-slot" data-asset-id="${s.asset_id || ''}"></span></span>
       <span class="dpv-c-assign">${assigneeControl}</span>
@@ -6524,18 +6526,19 @@ function hideAddNewConceptForm() {
   document.getElementById('product-plan-add-new-form').style.display = 'none';
 }
 
-// v2.1.7 (WNDRR, 5 Dec 2026): when a product's stock needs more concepts than the Creative Playbook has, the gap shows as red
+// v2.1.7 (WNDRR, 5 Dec 2026): when a product's stock needs more concepts than the Creative Playbook has, the gap shows as
 // "Concept needed" rows for the team to fill in for this product. Adding the concepts to the Playbook later fills them by itself.
+// v2.1.9: quieter: a white row with a small amber mark instead of a red one; the name box, Video/Static and Add concept line up.
 function dropNeededRowsHtml(data) {
   const missing = Math.max(0, Number(data.shortfall) || 0);
   if (!missing || !currentProductPlan || !currentProductPlan.plan) return '';
   return Array.from({ length: missing }, (_, i) => `
     <div class="dpv-row dpv-row-needed">
-      <span class="dpv-c-rank">${data.slots.length + i + 1}</span>
-      <span class="dpv-c-concept"><span class="dpv-needed-flag">Concept needed</span><input type="text" class="dpv-needed-input" maxlength="120" placeholder="Type the concept here" aria-label="New concept for this product"></span>
+      <span class="dpv-c-rank" title="Concept needed: this product's stock needs more concepts than the Creative Playbook has"><span class="dpv-needed-mark" aria-hidden="true">!</span></span>
+      <span class="dpv-c-concept"><input type="text" class="dpv-needed-input" maxlength="120" placeholder="Concept needed: type a name" aria-label="Concept needed: a new concept for this product"></span>
       <span class="dpv-c-ref"><select class="dpv-needed-format" aria-label="Video or still image"><option value="video">Video</option><option value="static">Static</option></select></span>
       <span class="dpv-c-ai"></span>
-      <span class="dpv-c-assign"><button type="button" class="btn btn-primary btn-sm dpv-needed-add" onclick="addNeededConcept(this)">Add concept</button></span>
+      <span class="dpv-c-assign"><button type="button" class="btn btn-ghost btn-sm dpv-needed-add" onclick="addNeededConcept(this)">Add concept</button></span>
       <span class="dpv-c-ms"></span><span class="dpv-c-ms"></span><span class="dpv-c-ms"></span>
     </div>`).join('');
 }

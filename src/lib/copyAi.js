@@ -10,6 +10,9 @@
 // not facts, and every generated option is checked against the VERIFIED FACTS the application holds (creative concept / hook / angle are creative direction, not facts).
 //
 // Configuration: ANTHROPIC_API_KEY (required), COPY_AI_MODEL (optional, default below). ANTHROPIC_API_BASE exists for tests only.
+// ANTHROPIC_WORKSPACE_ID (optional, v2.1.9): needed only when the key is an "all workspaces" key (not made inside one workspace). Claude then answers
+// every request 400 "This API key is not scoped to a workspace, so this request must include the anthropic-workspace-id header". The value is the
+// workspace's ID (wrkspc_...) from the Claude Console, Settings > Workspaces; it is sent as the anthropic-workspace-id header.
 
 const { findUnsupportedClaims } = require('./copyClaims');
 const { similarity, contentWords, plain } = require('./copyText');
@@ -52,14 +55,19 @@ function aiConfig(env = process.env) {
   const rawValue = env.ANTHROPIC_API_KEY;
   const key = String(rawValue === undefined ? '' : rawValue).trim().replace(/^["']+|["']+$/g, '').trim();
   const model = (env.COPY_AI_MODEL || DEFAULT_MODEL).trim();
-  if (key) return { configured: true, model, key, reason: null };
+  const workspace = String(env.ANTHROPIC_WORKSPACE_ID || '').trim().replace(/^["']+|["']+$/g, '').trim() || null;
+  if (key) return { configured: true, model, key, workspace, reason: null };
   const near = Object.keys(env).filter((k) => /anthropic|claude/i.test(k) && k !== 'ANTHROPIC_API_KEY');
   let reason;
   if (rawValue !== undefined) reason = 'ANTHROPIC_API_KEY exists on the server but its value is empty. Set the key as the variable value and redeploy.';
   else if (near.length) reason = `ANTHROPIC_API_KEY is not set on this server. Variables with similar names were found (${near.join(', ')}); the assistant only reads ANTHROPIC_API_KEY.`;
   else reason = 'ANTHROPIC_API_KEY is not set on this server. Add it to the Railway service that runs the app (not another service or a different environment) and let it redeploy.';
-  return { configured: false, model, key: null, reason };
+  return { configured: false, model, key: null, workspace: null, reason };
 }
+
+// An "all workspaces" key without ANTHROPIC_WORKSPACE_ID (the cause of "Generate Copy / Write new text doesn't work", WNDRR, Dec 2026).
+const WORKSPACE_NEEDED = /not scoped to a workspace|anthropic-workspace-id/i;
+const WORKSPACE_HELP = 'The Claude key on the server is an "all workspaces" key, so Claude needs to know which workspace to use. An admin adds ANTHROPIC_WORKSPACE_ID to the app\'s Railway service, set to the workspace ID from the Claude Console (Settings > Workspaces, it starts with wrkspc_), or replaces ANTHROPIC_API_KEY with a key made inside one workspace.';
 
 // No sampling parameters (temperature / top_p / top_k) are sent. The current Claude models reject a non-default value with HTTP 400 and default to adaptive thinking, whose tokens
 // count toward max_tokens -- so the default limit leaves room for the reasoning as well as three Primary Text options. Variety between options comes from the prompt (one angle each).
@@ -73,7 +81,7 @@ async function callModel({ system, messages, maxTokens = 8000, env = process.env
   try {
     res = await fetchImpl(`${base}/v1/messages`, {
       method: 'POST', signal: controller.signal,
-      headers: { 'content-type': 'application/json', 'x-api-key': cfg.key, 'anthropic-version': '2023-06-01' },
+      headers: { 'content-type': 'application/json', 'x-api-key': cfg.key, 'anthropic-version': '2023-06-01', ...(cfg.workspace ? { 'anthropic-workspace-id': cfg.workspace } : {}) },
       body: JSON.stringify({ model: cfg.model, max_tokens: maxTokens, system, messages }),
     });
   } catch (e) {
@@ -85,6 +93,7 @@ async function callModel({ system, messages, maxTokens = 8000, env = process.env
     const ref = detail.request_id ? ` Reference: ${detail.request_id}.` : '';
     if (res.status === 401 || res.status === 403) throw new AiError('auth_failed', 'The AI provider rejected the API key.', res.status, detail);
     if (res.status === 429) throw new AiError('rate_limited', 'The AI provider is rate limiting requests. Try again shortly.', 429, detail);
+    if (res.status === 400 && WORKSPACE_NEEDED.test(detail.message || '')) throw new AiError('workspace_needed', `${WORKSPACE_HELP}${ref}`, 400, detail);
     if (res.status === 400) throw new AiError('bad_request', `The AI provider rejected the request (400${detail.type ? ` ${detail.type}` : ''}). The cause is recorded in the server log.${ref}`, 400, detail);
     if (res.status === 404) throw new AiError('model_not_found', `The AI provider does not know the configured model (${cfg.model}). Check COPY_AI_MODEL.${ref}`, 404, detail);
     throw new AiError('api_error', `The AI provider returned an error (${res.status}).${ref}`, res.status, detail);

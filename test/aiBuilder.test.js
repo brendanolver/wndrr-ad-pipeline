@@ -132,11 +132,13 @@ test('a drop product finds its own footage folder, not a generic one', () => {
   assert.equal(ab.suggestedFolder(ab.foldersForProduct(folders, 'RAIDER HEAVYWEIGHT TEE'), []), null, 'no match, no guess');
 });
 
-test('wiring: AI Ads section under Creative Production, player at page level, jobs remember the drop product', () => {
+test('wiring: AI ads in the Creative Production card (v2.1.9: its top strip), player at page level, jobs remember the drop product', () => {
   const html = read('public/index.html');
   const product = html.indexOf('id="planning-product-view"');
   const section = html.indexOf('id="aibp-section"');
-  assert.ok(product > 0 && section > html.indexOf('id="product-plan-slots"') && section < html.indexOf('id="product-view-other-concepts-section"'));
+  // v2.1.9: the strip at the top of the Creative Production card, above the column names; no AI Ads section under the table
+  assert.ok(product > 0 && section > html.indexOf('id="product-plan-table"') && section < html.indexOf('id="product-plan-slots-header"'));
+  assert.ok(html.indexOf('id="aibp-root"') < html.indexOf('id="product-plan-table"'), 'notices (connect Dropbox, video maker offline) above the table');
   // the player sits outside every tab panel, so it opens on Upcoming Drops too
   const player = html.indexOf('id="aib-player"');
   assert.ok(player > html.lastIndexOf('</section>') && player < html.indexOf('<script src="aiBuilder.js"></script>'));

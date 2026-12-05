@@ -71,6 +71,7 @@ Configuration (environment variables only; nothing is stored in the repository a
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | The service-account key JSON (raw, or base64-encoded). |
 | `WNDRR_COPY_SHEET_ID` | The spreadsheet id (defaults to the WNDRR copy library sheet). |
 | `ANTHROPIC_API_KEY` | Enables Generate Copy and refinement. |
+| `ANTHROPIC_WORKSPACE_ID` | Only for an **"all workspaces"** key (one not made inside a workspace): the workspace's ID from the Claude Console, Settings > Workspaces (starts `wrkspc_`), sent as the `anthropic-workspace-id` header (v2.1.9). Without it such a key gets 400 "This API key is not scoped to a workspace" on every request; the app then says to set this variable (or use a key made inside a workspace) instead of "rejected the request". This was why Generate Copy and the Send window's Write new text stopped working in December 2026. |
 | `COPY_AI_MODEL` | Optional model override (default `claude-sonnet-5-5`). |
 
 Setup: create a Google service account with the Sheets API enabled, **share the spreadsheet with its `client_email` (Viewer)**, set the variables above, then Settings > Copy Library > **Refresh library**. The client asks for the read-only scope (`spreadsheets.readonly`) and only ever issues GET requests: the spreadsheet is never modified. Writing back to the sheet is not implemented.

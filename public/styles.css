@@ -6440,26 +6440,9 @@ button.cat2-prod:focus-visible,.cat2-view:focus-visible,.cat2-shoot:focus-visibl
 .dpv-row > span{min-width:0;}
 .dpv-c-ai .aibp-chip-slot{flex-wrap:nowrap;}
 /* the AI ads dropdown under a concept */
-.dpv-ads{background:#fafafc;border-bottom:1px solid var(--border);padding:14px 18px 16px 68px;}
 .dpv-list .dpv-ads:last-child{border-bottom:0;border-radius:0 0 var(--r-lg) var(--r-lg);}
 .dpv-list .dpv-row:has(+ .dpv-ads:not([hidden])){border-bottom-color:transparent;}
 .dpv-list .dpv-row:last-child:has(+ .dpv-ads){border-radius:0;}
-.aibp-btn.done.open{border-color:var(--accent);color:var(--accent-text);background:var(--accent-soft);}
-.aibp-chev{display:inline-block;font-size:10px;transition:transform .15s;}
-.aibp-btn.open .aibp-chev{transform:rotate(180deg);}
-.aibp-btn .aibp-n-picked{font-weight:700;color:#15803d;}
-.aic-run{margin-bottom:12px;}
-.aic-run-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;font-size:12.5px;color:var(--text-secondary);margin-bottom:8px;}
-.aic-run-head b{color:var(--text);}
-.aic-run-head .aib-link{margin-left:auto;}
-.aic-run-fb{font-size:12.5px;color:var(--accent-text);background:var(--accent-soft);border-radius:var(--r);padding:6px 10px;margin-bottom:8px;}
-.aic-run .aib-grid{margin-top:0;}
-.aic-fb{margin-top:12px;padding:12px 14px;background:#fff;border:1px solid var(--border);border-radius:var(--r-lg);}
-.aic-fb label{display:block;font-size:12.5px;font-weight:700;color:var(--text);margin-bottom:6px;}
-.aic-fb-row{display:flex;gap:10px;align-items:flex-start;}
-.aic-fb-row textarea{flex:1;min-height:40px;padding:8px 10px;border:1px solid var(--border-strong);border-radius:var(--r);font:inherit;font-size:13px;resize:vertical;}
-.aic-fb-row .btn{white-space:nowrap;flex:none;}
-.aic-earlier{margin-top:10px;padding-top:10px;border-top:1px dashed var(--border);}
 /* the add-concept form: labels on one line, boxes the same height */
 .add-concept-panel-fields label{justify-content:flex-start;}
 .add-concept-panel-fields .acp-label{display:block;white-space:nowrap;line-height:16px;}
@@ -6468,43 +6451,36 @@ button.cat2-prod:focus-visible,.cat2-view:focus-visible,.cat2-shoot:focus-visibl
 .wpc-field{grid-template-columns:minmax(220px,1fr) 110px 200px;}
 .wpc-field input{width:100%;box-sizing:border-box;}
 .wpc-field .hint{white-space:nowrap;text-align:left;}
-/* picked ads ready for Meta: a bar that stays at the bottom of the screen */
-.aim-dock{position:sticky;bottom:16px;z-index:30;display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:16px 0 0;padding:12px 16px;background:var(--text,#111);color:#fff;border-radius:14px;box-shadow:0 10px 30px rgba(17,17,17,.25);}
-.aim-dock[hidden]{display:none;}
-.aim-dock .btn{font-size:14px;padding:9px 18px;background:#fff;color:var(--text,#111);border-color:#fff;font-weight:700;}
-.aim-dock .btn:hover{background:var(--accent-soft);}
-.aim-dock-text{font-size:13px;opacity:.85;}
-.aim-dock-status{margin-left:auto;font-size:13px;font-weight:600;}
-.aim-dock-clear{background:none;border:0;color:#fff;opacity:.75;text-decoration:underline;font:inherit;font-size:12.5px;cursor:pointer;}
-.aim-dock-clear:hover{opacity:1;}
 /* v2.1.6: Settings single-number cards: every label the same width, so the boxes line up down the page */
 .st-card .settings-field-row label{min-width:280px;}
 
 /* v2.1.7: the arrow before a concept's name opens its AI ads; concepts without ads keep the space so the names line up */
-.dpv-caret{flex:0 0 22px;width:22px;height:22px;margin-right:-3px;border:1px solid var(--border);border-radius:6px;background:#fff;color:var(--text);font-size:11px;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;}
-.dpv-caret:hover{border-color:var(--accent,#5b4bdb);color:var(--accent,#5b4bdb);}
+.dpv-caret{flex:0 0 22px;width:22px;height:22px;margin-right:-2px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--text-muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;transition:background .12s,color .12s,border-color .12s;}
+.dpv-caret:hover{background:var(--accent-softer);border-color:var(--accent-border);color:var(--accent-text);}
+.dpv-caret:focus-visible{outline:2px solid var(--accent);outline-offset:1px;}
+.dpv-caret.open{color:var(--accent-text);}
+.dpv-chev{display:block;transition:transform .15s;}
+.dpv-caret.open .dpv-chev,.aibp-btn.open .dpv-chev,.aic-earlier-btn.open .dpv-chev{transform:rotate(90deg);}
 .dpv-caret.off{visibility:hidden;pointer-events:none;}
 .dpv-name-click{cursor:pointer;}
 .dpv-name-click:hover{text-decoration:underline;text-underline-offset:3px;}
 .dpv-row-head .dpv-c-concept{padding-left:30px;}
 
-/* v2.1.7: ✕ on an ad hides it (Bring back undoes it) */
-.aib-tile{position:relative;}
-.aib-hide{position:absolute;top:6px;right:6px;z-index:2;width:24px;height:24px;border-radius:50%;border:0;background:rgba(17,17,17,.72);color:#fff;font-size:12px;line-height:24px;padding:0;cursor:pointer;opacity:.85;}
-.aib-hide:hover{opacity:1;background:#c62828;}
-.aib-tile-hidden{display:flex;flex-direction:column;justify-content:center;gap:6px;min-height:80px;padding:10px;border:1px dashed var(--border);border-radius:10px;opacity:.8;}
-.aic-unhide{margin-left:auto;}
 
-/* v2.1.7: red "Concept needed" rows: the product's stock needs more concepts than the Playbook has */
-.dpv-list .dpv-row.dpv-row-needed{background:#fdecec;box-shadow:inset 3px 0 0 #d93025;}
-.dpv-row-needed .dpv-c-rank{color:#b3261e;font-weight:700;}
-.dpv-needed-flag{flex:0 0 auto;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#b3261e;background:#fff;border:1px solid #f1b5b0;border-radius:999px;padding:3px 9px;margin-left:25px;}
-.dpv-needed-input{flex:1 1 auto;min-width:0;height:34px;border:1px solid #f1b5b0;border-radius:8px;padding:0 10px;font-size:13px;background:#fff;}
-.dpv-needed-input:focus{outline:none;border-color:#d93025;box-shadow:0 0 0 3px rgba(217,48,37,.12);}
-.dpv-needed-format{height:34px;border:1px solid #f1b5b0;border-radius:8px;padding:0 8px;font-size:13px;background:#fff;}
-.dpv-needed-hint{font-size:12px;color:#b3261e;}
+/* v2.1.7: "Concept needed" rows: the product's stock needs more concepts than the Playbook has.
+   v2.1.9: quiet: a white row, a small amber mark where the number goes, and the box, Video/Static and Add concept lined up with the columns. */
+.dpv-list .dpv-row.dpv-row-needed{background:#fff;}
+.dpv-row-needed .dpv-c-rank{display:flex;align-items:center;}
+.dpv-needed-mark{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:var(--amber-light);color:#b45309;font-size:11px;font-weight:800;line-height:1;}
+.dpv-needed-input{flex:1 1 auto;min-width:0;height:28px;box-sizing:border-box;margin-left:28px;border:1px solid var(--border-strong);border-radius:7px;padding:0 9px;font:inherit;font-size:12.5px;background:#fff;}
+.dpv-needed-input::placeholder{color:#b45309;opacity:.85;}
+.dpv-needed-input:focus{outline:none;border-color:var(--accent);box-shadow:var(--focus-ring);}
+.dpv-needed-format{height:28px;box-sizing:border-box;border:1px solid var(--border-strong);border-radius:7px;padding:0 8px;font:inherit;font-size:12.5px;background:#fff;}
+.dpv-needed-format:focus{outline:none;border-color:var(--accent);box-shadow:var(--focus-ring);}
+.dpv-c-assign .dpv-needed-add{height:28px;padding:0 12px;border-color:var(--accent-border);color:var(--accent-text);}
+.dpv-c-assign .dpv-needed-add:hover:not(:disabled){background:var(--accent-softer);border-color:var(--accent);}
 /* v2.1.7: someone without the AI Ads Builder page (Settings › Users) sees no AI Ads column, ads under concepts or Send to Meta bar */
-body.no-ai-ads .dpv-c-ai,body.no-ai-ads #aibp-section,body.no-ai-ads #aim-dock,body.no-ai-ads .dpv-ads,body.no-ai-ads .dpv-caret{display:none !important;}
+body.no-ai-ads .dpv-c-ai,body.no-ai-ads #aibp-section,body.no-ai-ads #aim-dock,body.no-ai-ads #aibp-root,body.no-ai-ads .dpv-ads,body.no-ai-ads .dpv-caret{display:none !important;}
 body.no-ai-ads .dpv-row-head .dpv-c-concept{padding-left:0;}
 body.no-ai-ads .dpv-row{grid-template-columns:34px minmax(200px,2fr) minmax(170px,1fr) 170px 72px 72px 92px;}
 @media (max-width:1500px){body.no-ai-ads .dpv-row{grid-template-columns:26px minmax(140px,1.4fr) minmax(168px,1fr) 140px 58px 58px 80px;}}
@@ -6533,3 +6509,54 @@ body.no-ai-ads .dpv-row{grid-template-columns:34px minmax(200px,2fr) minmax(170p
 .cx-item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .cx-loading,.cx-empty{font-size:13px;color:var(--text-muted);padding:10px 0;}
 @media (max-width:760px){.cx-wrap{grid-template-columns:1fr;}.cx-player{position:static;}}
+
+/* ── v2.1.9: Creative Production, tidied (WNDRR, 5 Dec 2026) ─────────────────────────────────────────────────────────
+   One card: the AI ads strip at the top (aiBuilder.css), the column names, the rows. Compact rows, one height for every
+   control in them (28px), quieter badges, and a panel under an open concept that reads as part of it. Same columns and
+   the same buttons as before; Overall Drop Creative uses it too. */
+.dpv-table{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);margin-bottom:12px;box-shadow:var(--shadow-xs);overflow:hidden;}
+.dpv-table > .dpv-row-head{border:0;border-bottom:1px solid var(--border);border-radius:0;background:var(--surface2);padding-top:8px;padding-bottom:8px;font-size:10.5px;font-weight:600;letter-spacing:.07em;}
+.dpv-table > .dpv-list{border:0;border-radius:0;margin:0;background:transparent;}
+.dpv-table .dpv-list .dpv-row:last-child,.dpv-table .dpv-list .dpv-ads:last-child{border-bottom:0;border-radius:0;}
+.dpv-table .dpv-row{grid-template-columns:28px minmax(180px,1.5fr) minmax(250px,1.4fr) 176px 150px 60px 60px 84px;gap:14px;padding:8px 16px;}
+.dpv-table .dpv-list .dpv-row{min-height:56px;}
+body.no-ai-ads .dpv-table .dpv-row{grid-template-columns:28px minmax(180px,1.5fr) minmax(250px,1.4fr) 150px 60px 60px 84px;}
+.dpv-table .dpv-c-rank{font-size:12px;font-variant-numeric:tabular-nums;}
+.dpv-table .dpv-c-concept{gap:8px;}
+.dpv-table .dpv-row-head .dpv-c-concept{padding-left:28px;}
+body.no-ai-ads .dpv-table .dpv-row-head .dpv-c-concept{padding-left:0;}
+.dpv-table .dpv-name{font-size:13.5px;font-weight:600;}
+.dpv-table .dpv-proven{padding:1px 6px;border:1px solid #cdebd8;background:#f0f9f3;color:#18794a;font-size:9.5px;font-weight:700;letter-spacing:.07em;}
+/* Reference: a small picture, View video, and ▶ Examples beside it (under it when there's no room) */
+.dpv-table .cx-ref{flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px 8px;}
+.dpv-table .dpv-ref{gap:8px;}
+.dpv-table .dpv-ref-thumb{flex-basis:32px;width:32px;height:32px;border-radius:6px;}
+.dpv-table .dpv-ref-play{right:2px;bottom:2px;width:14px;height:14px;}
+.dpv-table .dpv-ref-play svg{width:8px;height:8px;}
+.dpv-table .dpv-ref-btn,.dpv-table .cx-btn{height:28px;box-sizing:border-box;padding:0 10px;font-size:12px;border-radius:7px;}
+.dpv-table .cx-btn{gap:5px;}
+.dpv-table .dpv-assign{height:28px;box-sizing:border-box;padding:0 8px;font-size:12.5px;border-radius:7px;}
+.dpv-table .dpv-edit{height:28px;padding:0 12px;}
+.dpv-table .dpv-ms-box{width:20px;height:20px;border-radius:5px;}
+/* an open concept: a light purple row and edge that run on into its panel */
+.dpv-table .dpv-row.dpv-row-open:not(.dpv-row-complete){background:var(--accent-softer);box-shadow:inset 3px 0 0 var(--accent);}
+.dpv-table .dpv-row.dpv-row-open.dpv-row-complete{box-shadow:inset 3px 0 0 var(--accent);}
+.dpv-table .dpv-ads{background:var(--bg);border-bottom:1px solid var(--border);border-top:1px solid var(--border);padding:16px 16px 18px 58px;box-shadow:inset 3px 0 0 var(--accent);}
+.dpv-table .dpv-list .dpv-row:has(+ .dpv-ads:not([hidden])){border-bottom-color:transparent;}
+@media (max-width:1500px){
+  .dpv-table .dpv-row{grid-template-columns:24px minmax(150px,1.4fr) minmax(190px,1.1fr) 168px 132px 54px 54px 76px;gap:10px;padding:8px 12px;}
+  body.no-ai-ads .dpv-table .dpv-row{grid-template-columns:24px minmax(150px,1.4fr) minmax(190px,1.1fr) 132px 54px 54px 76px;}
+  .dpv-table .dpv-ads{padding-left:46px;}
+}
+@media (max-width:1250px){
+  .dpv-table .dpv-row{grid-template-columns:22px minmax(120px,1.3fr) minmax(150px,1fr) 160px 116px 48px 48px 68px;gap:8px;padding:8px 10px;}
+  body.no-ai-ads .dpv-table .dpv-row{grid-template-columns:22px minmax(120px,1.3fr) minmax(150px,1fr) 116px 48px 48px 68px;}
+  .dpv-table .dpv-ads{padding:14px 12px 16px 40px;}
+  .dpv-table .dpv-name{white-space:normal;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
+}
+/* a narrow window: the table keeps its columns and scrolls sideways rather than squashing */
+@media (max-width:1100px){
+  .dpv-table{overflow-x:auto;}
+  .dpv-table > *{min-width:860px;}
+}
+

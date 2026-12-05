@@ -2,6 +2,18 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.1.9",
+      "date": "2026-12-05",
+      "title": "Creative Production tidied, copy buttons fixed",
+      "changes": [
+        "Creative Production on a drop product is one compact card: a thin AI ads strip at the top (made, picked, in Meta, video maker, Dropbox folder, Send) replaces the AI Ads section under the table",
+        "The ads under a concept sit in a shaded panel with one card size (9:16), purple when picked and green when in Meta; Edit & regenerate and Send to Meta sit beside them",
+        "The black Send to Meta bar at the bottom of the screen is gone; Send and Clear picks are in the strip and beside the ads",
+        "Concept needed rows are quiet (a small amber mark, no red) with controls lined up with the other rows",
+        "Generate Copy and Write new text: the app now works with an all-workspaces Claude key once ANTHROPIC_WORKSPACE_ID is set in Railway, and says exactly that instead of a vague error"
+      ]
+    },
+    {
       "version": "2.1.8",
       "date": "2026-12-05",
       "title": "▶ Examples button in the Reference column",

@@ -288,17 +288,29 @@ function aibJobHtml(job, earlierRuns) {
 const aibShown = (job) => ((job && job.videos) || []).filter((v) => !v.hidden_at);
 const aibHidden = (job) => ((job && job.videos) || []).filter((v) => v.hidden_at);
 
+// v2.1.9: every card the same size (a 9:16 picture, the hook, the song); a picked ad has the purple edge and tick,
+// one in Meta (or on its way) a green "In Meta · paused" instead of Pick, so the two never look alike.
+const AIB_PLAY_SVG = '<svg viewBox="0 0 24 24" width="10" height="10" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>';
+const AIB_CHECK_SVG = '<svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const AIB_PLUS_SVG = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+const AIB_MUSIC_SVG = '<svg class="ic" aria-hidden="true"><use href="#i-music"></use></svg>';
+
 function aibTileHtml(v) {
   if (v.hidden_at) {
     return `<div class="aib-tile aib-tile-hidden"><div class="aib-muted">Hidden: ${escapeHtml(v.hook || 'ad')}</div><button type="button" class="aib-link" onclick="aibHide(${v.id}, false)">Bring back</button></div>`;
   }
+  const sent = aimInMetaOrSending(v);
   const hideBtn = aimInMetaOrSending(v) ? '' : `<button type="button" class="aib-hide" onclick="aibHide(${v.id}, true)" title="Hide this ad (it stays in Dropbox)" aria-label="Hide this ad">✕</button>`;
   const thumb = v.has_thumb ? `<img src="/api/ai-builder/videos/${v.id}/thumb" alt="" loading="lazy">` : '<div class="aib-nothumb"></div>';
-  return `<div class="aib-tile${v.picked ? ' picked' : ''}">${hideBtn}
-    <button type="button" class="aib-thumb" ${v.has_preview ? `onclick="aibPlay(${v.id})"` : 'disabled'} aria-label="Play ${aibAttr(v.hook || 'video')}">${thumb}<span class="aib-play">▶</span></button>
-    <div class="aib-hook">${escapeHtml(v.hook || '')}</div>
-    <div class="aib-muted aib-meta">${escapeHtml(v.song || '')}${v.seconds ? ` · ${Number(v.seconds).toFixed(0)}s` : ''}</div>
-    ${aimInMetaOrSending(v) ? aimTileChip(v) : `<label class="aib-pick"><input type="checkbox" ${v.picked ? 'checked' : ''} onchange="aibPick(${v.id}, this.checked)"> Pick</label>${aimTileChip(v)}`}
+  const secs = v.seconds ? `<span class="aib-dur">${Number(v.seconds).toFixed(0)}s</span>` : '';
+  const tick = v.picked && !sent ? `<span class="aib-picked-badge" aria-hidden="true">${AIB_CHECK_SVG}</span>` : '';
+  return `<div class="aib-tile${sent ? ' in-meta' : v.picked ? ' picked' : ''}">${hideBtn}
+    <button type="button" class="aib-thumb" ${v.has_preview ? `onclick="aibPlay(${v.id})"` : 'disabled'} aria-label="Play ${aibAttr(v.hook || 'video')}">${thumb}<span class="aib-play">${AIB_PLAY_SVG}</span>${secs}${tick}</button>
+    <div class="aib-tile-body">
+      <div class="aib-hook" title="${aibAttr(v.hook || '')}">${escapeHtml(v.hook || '')}</div>
+      ${v.song ? `<div class="aib-meta" title="${aibAttr(v.song)}">${AIB_MUSIC_SVG}<span>${escapeHtml(v.song)}</span></div>` : ''}
+      <div class="aib-tile-foot">${aimInMetaOrSending(v) ? aimTileChip(v) : `<label class="aib-pick"><input type="checkbox" ${v.picked ? 'checked' : ''} onchange="aibPick(${v.id}, this.checked)"><span>${v.picked ? 'Picked' : 'Pick'}</span></label>${aimTileChip(v)}`}</div>
+    </div>
   </div>`;
 }
 
@@ -395,8 +407,10 @@ async function loadProductAiAds(dropId, group) {
   const key = `${dropId}|${group.product_code}`;
   if (aibpState.key !== key) {
     Object.assign(aibpState, { key, data: null, showEarlier: new Set(), open: new Set(), connect: { url: null } });
-    root.innerHTML = '<div class="aib-muted">Loading…</div>';
-    document.getElementById('aibp-count').textContent = '';
+    root.innerHTML = '';
+    document.getElementById('aibp-count').textContent = 'Loading…';
+    aicFolderInfo(document.getElementById('aibp-folder'), null);
+    aimDockRender();
   }
   aibpState.dropId = dropId;
   aibpState.product = { product_code: group.product_code, product_name: group.product_name };
@@ -406,7 +420,8 @@ async function loadProductAiAds(dropId, group) {
   } catch (err) {
     if (aibpState.key !== key) return;
     section.hidden = err.status === 403; // no Editing module: no AI Ads
-    root.innerHTML = `<div class="aib-muted">${escapeHtml(err.message)}</div>`;
+    root.innerHTML = '';
+    document.getElementById('aibp-count').textContent = err.message;
     aibpFillChips();
     return;
   }
@@ -459,51 +474,41 @@ function aicWorkerPill(el, worker) {
   el.title = worker && worker.online ? (worker.activity || 'Ready') : (worker && worker.last_seen_at ? `Last seen ${aibAgo(worker.last_seen_at)}` : 'Not set up yet');
 }
 
+// v2.1.9: no AI Ads section under the table any more. Its facts sit in the strip at the top of the Creative Production card
+// (ads made / picked / in Meta, the video maker, the drop's Dropbox folder, Send to Meta), and a notice shows above the
+// table only when something needs doing (connect Dropbox, video maker offline).
 function renderProductAiAds() {
   const d = aibpState.data;
   const root = document.getElementById('aibp-root');
   if (!d || !root) return;
   aicWorkerPill(document.getElementById('aibp-mac'), d.worker);
-  const latest = aicLatestPerConcept(d);
   const all = aimAllProductVideos(d);
   const made = all.filter((v) => !v.hidden_at).length; // every ad made for this product (earlier batches too), less the ones hidden with ✕
-  const picked = all.filter((v) => v.picked).length;
+  const picked = all.filter((v) => v.picked && !v.hidden_at && !aimInMetaOrSending(v)).length; // picked and not sent yet
   const inMeta = all.filter((v) => v.meta_status === 'done').length;
-  document.getElementById('aibp-count').textContent = made ? `${made} ads · ${picked} picked${inMeta ? ` · ${inMeta} in Meta` : ''}` : '';
-  root.innerHTML = aicSectionHtml(d, latest);
+  document.getElementById('aibp-count').innerHTML = made
+    ? `<b>${made}</b> made<span class="aibp-sep">·</span><b>${picked}</b> picked${inMeta ? `<span class="aibp-sep">·</span><b>${inMeta}</b> in Meta` : ''}`
+    : 'None made yet';
+  aicFolderInfo(document.getElementById('aibp-folder'), d);
+  root.innerHTML = aicNoticesHtml(d);
   aibpFillChips();
   aimDockRender();
 }
 
-// The newest run of each concept, in the order of the Creative Production list.
-function aicLatestPerConcept(d) {
-  const seen = new Set();
-  const latest = d.jobs.filter((j) => {
-    const id = aicAssetOf(j);
-    if (seen.has(id)) return false;
-    seen.add(id);
-    return true;
-  });
-  const rank = (j) => { const c = aicConcept(aicAssetOf(j)); return c ? c.rank : 999; };
-  return latest.sort((a, b) => rank(a) - rank(b));
+// Only when something needs doing: an admin connects Dropbox, or the video maker is offline while ads are waiting.
+function aicNoticesHtml(d) {
+  if (!d.dropbox.connected || !d.dropbox.base_path) return aicConnectHtml(d);
+  if (!d.worker.online && d.jobs.some(aicBusy)) return '<div class="aib-banner warn">The cloud video maker is offline right now. Ads you asked for are made as soon as it\'s back.</div>';
+  return '';
 }
 
-// v2.1.6: the ads themselves sit in a dropdown under each concept (aicFillPanels); this section keeps Dropbox, the video maker and where footage goes.
-function aicSectionHtml(d, latest) {
-  const parts = [];
-  if (!d.dropbox.connected || !d.dropbox.base_path) parts.push(aicConnectHtml(d));
-  else if (!d.worker.online && d.jobs.some(aicBusy)) parts.push('<div class="aib-banner warn">The cloud video maker is offline right now. Ads you asked for are made as soon as it\'s back.</div>');
-  const f = aibpState.folders[aibpState.dropId];
-  const where = f && f.footage_root
-    ? `<div class="aib-muted aibp-where">📁 Each concept has a folder in Dropbox: <b>AI ADS BUILDER › ${escapeHtml(f.footage_root)} › style › concept</b>. Put the footage and a song in it, then press ✨ Make ads. The ads land in <b>${escapeHtml(f.out_root)}</b>.</div>`
-    : '';
-  if (d.dropbox.connected && d.dropbox.base_path) {
-    parts.push(latest.length
-      ? '<div class="aib-card aibp-card aib-muted">Press <b>▶ ads</b> on a concept above to watch its ads, tick <b>Pick</b> on the ones you want (as many as you like) and send them to Meta. Not happy with them? Say what to change under the ads and the AI makes them again.</div>'
-      : '<div class="aib-card aibp-card aib-muted">Press <b>✨ Make ads</b> on a concept above. The app finds its footage in Dropbox and makes 5 ads, which open under that concept to watch and pick.</div>');
-  }
-  if (where) parts.push(where);
-  return parts.join('');
+// Where the drop's footage goes in Dropbox (the full how-to is in the tooltip).
+function aicFolderInfo(el, d) {
+  if (!el) return;
+  const f = d && aibpState.folders[aibpState.dropId];
+  if (!d || !d.dropbox.connected || !d.dropbox.base_path || !f || !f.footage_root) { el.innerHTML = ''; el.removeAttribute('title'); return; }
+  el.innerHTML = `<svg class="ic" aria-hidden="true"><use href="#i-layers"></use></svg><span class="aibp-folder-path">AI ADS BUILDER › ${escapeHtml(f.footage_root)}</span>`;
+  el.title = `Each concept has a folder in Dropbox: AI ADS BUILDER › ${f.footage_root} › style › concept. Put the footage and a song in it, then press Make ads. The ads land in ${f.out_root}.`;
 }
 
 function aicRunFolder(job) {
@@ -527,39 +532,72 @@ function aicRunHtml(job, { label = 'Latest ads' } = {}) {
   const videos = aibShown(job);
   const hidden = aibHidden(job);
   const canPick = videos.filter((v) => !v.picked && !aimInMetaOrSending(v));
-  const pickAll = canPick.length > 1 ? `<button type="button" class="aib-link" onclick="aibPickAll(${job.id})">Pick all ${canPick.length}</button>` : '';
-  const unhide = hidden.length ? `<button type="button" class="aib-link aic-unhide" onclick="aibUnhideJob(${job.id})" title="Show the ads hidden with ✕ again">${hidden.length} hidden · Bring back</button>` : '';
+  const pickAll = canPick.length > 1 ? `<button type="button" class="aic-act" onclick="aibPickAll(${job.id})">Pick all ${canPick.length}</button>` : '';
+  const unhide = hidden.length ? `<button type="button" class="aic-act aic-unhide" onclick="aibUnhideJob(${job.id})" title="Show the ads hidden with ✕ again">${hidden.length} hidden · Bring back</button>` : '';
   return `<div class="aic-run">
-    <div class="aic-run-head"><b>${escapeHtml(label)}</b><span>${escapeHtml(aibAgo(job.finished_at || job.created_at))}${job.requested_by ? ` · by ${escapeHtml(job.requested_by)}` : ''}${cost}</span>${state}${unhide}${pickAll}</div>
-    ${fb && fb.text ? `<div class="aic-run-fb">🔁 Made again with your changes: “${escapeHtml(fb.text)}”</div>` : ''}
+    <div class="aic-run-head"><b>${escapeHtml(label)}</b><span class="aic-run-when">${escapeHtml(aibAgo(job.finished_at || job.created_at))}${job.requested_by ? ` · by ${escapeHtml(job.requested_by)}` : ''}${cost}</span>${state}${unhide || pickAll ? `<span class="aic-run-acts">${unhide}${pickAll}</span>` : ''}</div>
+    ${fb && fb.text ? `<div class="aic-run-fb">Made again with your changes: “${escapeHtml(fb.text)}”</div>` : ''}
     ${job.result && job.result.why ? `<div class="aib-why">${escapeHtml(job.result.why)}</div>` : ''}
     ${videos.length ? `<div class="aib-grid">${videos.map(aibTileHtml).join('')}</div>` : ''}
-    ${where ? `<div class="aib-muted aic-from">Saved in Dropbox: <b>${escapeHtml(where)}</b></div>` : ''}
+    ${where ? `<div class="aic-from">Saved in Dropbox: <b>${escapeHtml(where)}</b></div>` : ''}
   </div>`;
 }
 
-// Not happy? Say what to change: the same footage and songs are made again with that for the AI.
+// Edit & regenerate (beside the ads): say what to change and the same footage and songs are made again with that for the AI.
 function aicFeedbackHtml(job) {
   if (!job || job.status !== 'done' || !(job.videos || []).length) return '';
   const draft = aicFeedbackDrafts[job.id] || '';
-  return `<div class="aic-fb">
-    <label for="aic-fb-${job.id}">Not quite right? Tell the AI what to change</label>
-    <div class="aic-fb-row">
-      <textarea id="aic-fb-${job.id}" rows="2" maxlength="1000" placeholder="e.g. Quicker cuts at the start, show the back print more, end on the full outfit" oninput="aicFeedbackDrafts[${job.id}] = this.value">${escapeHtml(draft)}</textarea>
-      <button type="button" class="btn btn-primary btn-sm" onclick="aicRedo(${job.id}, this)">🔁 Make again with these changes</button>
+  return `<div class="aic-card aic-fb">
+    <label class="aic-card-title" for="aic-fb-${job.id}">Edit &amp; regenerate</label>
+    <p class="aic-card-text">Not quite right? Say what to change and the AI makes these ads again from the same footage and songs.</p>
+    <div class="aic-compose">
+      <textarea id="aic-fb-${job.id}" rows="3" maxlength="1000" placeholder="e.g. Quicker cuts at the start, show the back print more, end on the full outfit" oninput="aicFeedbackDrafts[${job.id}] = this.value">${escapeHtml(draft)}</textarea>
+      <div class="aic-compose-bar"><button type="button" class="btn btn-primary btn-sm" onclick="aicRedo(${job.id}, this)">Make again with these changes</button></div>
     </div>
   </div>`;
 }
 
-// The whole dropdown: the newest batch (with the feedback box), then earlier batches behind a toggle.
-function aicRunsHtml(jobs, { earlierOpen = false, toggleEarlier = '' } = {}) {
+// v2.1.9: Send to Meta beside a product concept's ads (instead of the black bar at the bottom of the screen). One press sends
+// every picked ad on the product, from any concept, as paused drafts after the check window, exactly as before.
+function aicSendHtml(jobs) {
+  const d = aibpState.data;
+  if (!d) return '';
+  const ready = (v) => v.picked && !v.hidden_at && (!v.meta_status || v.meta_status === 'failed');
+  const here = jobs.reduce((n, j) => n + (j.videos || []).filter(ready).length, 0);
+  const sendable = aimSendable(d).length;
+  const elsewhere = Math.max(0, sendable - here);
+  const sending = aimAllProductVideos(d).filter(aimBusyVideo).length;
+  const inMetaHere = jobs.reduce((n, j) => n + (j.videos || []).filter((v) => v.meta_status === 'done').length, 0);
+  const text = sendable
+    ? `<b>${here}</b> picked here${elsewhere ? ` and <b>${elsewhere}</b> on other concepts` : ''}. They go together, as paused drafts, and you check everything first.`
+    : 'Tick <b>Pick</b> on the ads you want, here or on other concepts. They go to Meta together, as paused drafts.';
+  const status = [inMetaHere ? `${inMetaHere} from this concept in Meta (paused)` : '', sending ? `${sending} sending now` : ''].filter(Boolean).join(' · ');
+  return `<div class="aic-card aic-send">
+    <div class="aic-card-title">Send to Meta</div>
+    <p class="aic-card-text">${text}</p>
+    <div class="aic-send-row">
+      <button type="button" class="btn btn-primary btn-sm" onclick="aimOpen()"${sendable ? '' : ' disabled'}>${sendable ? `Send ${sendable} ad${sendable === 1 ? '' : 's'} to Meta` : 'Send to Meta'}</button>
+      ${sendable ? '<button type="button" class="aic-act" onclick="aimUnpickAll()">Clear picks</button>' : ''}
+    </div>
+    ${status ? `<div class="aic-card-status">${status}</div>` : ''}
+  </div>`;
+}
+
+// The whole panel under a concept: the newest batch, earlier batches behind a toggle, and beside them Edit & regenerate
+// (and, on a product, Send to Meta). On a narrow screen the side cards go under the ads.
+function aicRunsHtml(jobs, { earlierOpen = false, toggleEarlier = '', send = false } = {}) {
   if (!jobs.length) return '';
   const [latest, ...earlier] = jobs;
   const lastDone = jobs.find((j) => j.status === 'done' && (j.videos || []).length);
-  return `${aicRunHtml(latest)}
-    ${aicBusy(latest) ? '' : aicFeedbackHtml(lastDone)}
-    ${earlier.length ? `<div class="aic-earlier"><button type="button" class="aib-link" onclick="${toggleEarlier}">${earlierOpen ? 'Hide' : 'Show'} earlier ads (${earlier.length} batch${earlier.length === 1 ? '' : 'es'})</button>
-      ${earlierOpen ? earlier.map((j) => aicRunHtml(j, { label: 'Earlier ads' })).join('') : ''}</div>` : ''}`;
+  const side = (aicBusy(latest) ? '' : aicFeedbackHtml(lastDone)) + (send ? aicSendHtml(jobs) : '');
+  const earlierHtml = earlier.length
+    ? `<div class="aic-earlier"><button type="button" class="aic-act aic-earlier-btn${earlierOpen ? ' open' : ''}" onclick="${toggleEarlier}" aria-expanded="${earlierOpen}">${DPV_CHEVRON}${earlierOpen ? 'Hide' : 'Show'} earlier ads (${earlier.length} batch${earlier.length === 1 ? '' : 'es'})</button>
+      ${earlierOpen ? earlier.map((j) => aicRunHtml(j, { label: 'Earlier ads' })).join('') : ''}</div>`
+    : '';
+  return `<div class="aic-panel${side ? ' has-side' : ''}">
+    <div class="aic-main">${aicRunHtml(latest)}${earlierHtml}</div>
+    ${side ? `<aside class="aic-side">${side}</aside>` : ''}
+  </div>`;
 }
 
 function aicToggleEarlier(assetId) {
@@ -582,7 +620,7 @@ function aicFillPanels() {
     const open = aibpState.open.has(id) && jobs.length > 0;
     if (!open) { panel.hidden = true; panel.innerHTML = ''; return; }
     if (!panel.hidden && panel.contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA') return;
-    panel.innerHTML = aicRunsHtml(jobs, { earlierOpen: aibpState.showEarlier.has(id), toggleEarlier: `aicToggleEarlier(${id})` });
+    panel.innerHTML = aicRunsHtml(jobs, { earlierOpen: aibpState.showEarlier.has(id), toggleEarlier: `aicToggleEarlier(${id})`, send: true });
     panel.hidden = false;
   });
 }
@@ -910,11 +948,13 @@ function aicSetCaret(row, toggle, open) {
   const caret = row.querySelector('.dpv-caret');
   const name = row.querySelector('.dpv-name');
   if (!caret) return;
+  // v2.1.9: one chevron that turns down when open (the same on the AI Ads button and Show earlier ads); the open row is tinted
+  row.classList.toggle('dpv-row-open', !!toggle && !!open);
   if (toggle) {
     caret.classList.remove('off');
+    caret.classList.toggle('open', !!open);
     caret.removeAttribute('tabindex');
     caret.removeAttribute('aria-hidden');
-    caret.textContent = open ? '▾' : '▸';
     caret.title = `${open ? 'Hide' : 'Show'} the AI ads`;
     caret.setAttribute('aria-label', caret.title);
     caret.setAttribute('aria-expanded', String(open));
@@ -922,12 +962,28 @@ function aicSetCaret(row, toggle, open) {
     if (name) { name.classList.add('dpv-name-click'); name.setAttribute('onclick', toggle); }
   } else {
     caret.classList.add('off');
+    caret.classList.remove('open');
     caret.setAttribute('tabindex', '-1');
     caret.setAttribute('aria-hidden', 'true');
     caret.removeAttribute('onclick');
-    caret.textContent = '▸';
     if (name) { name.classList.remove('dpv-name-click'); name.removeAttribute('onclick'); }
   }
+}
+
+// v2.1.9: the AI Ads button on a concept row, the same on a product and on Overall Drop Creative: Make ads, Making ads…,
+// or N ads (with how many are picked) that opens the panel under the row, plus + for 5 more.
+function aibAdsChipHtml({ make, toggle, busy = null, hasAds = false, open = false, shown = 0, picked = 0, makeTitle = 'Make 5 ads for this concept with AI' }) {
+  const chev = `<span class="aibp-chev">${DPV_CHEVRON}</span>`;
+  const toggleBtn = (inner, title) => `<button type="button" class="aibp-btn done${open ? ' open' : ''}" onclick="${toggle}" title="${title}" aria-expanded="${open}">${inner}</button>`;
+  if (busy) {
+    return `<button type="button" class="aibp-btn busy" onclick="${make}" title="${aibAttr(busy)}"><span class="aibp-spin" aria-hidden="true"></span>Making ads…</button>`
+      + (hasAds ? toggleBtn(chev, `${open ? 'Hide' : 'Show'} the ads made so far`) : '');
+  }
+  if (hasAds) {
+    return toggleBtn(`${AIB_PLAY_SVG}<span>${shown} ad${shown === 1 ? '' : 's'}</span>${picked ? `<span class="aibp-n-picked" title="${picked} picked">${AIB_CHECK_SVG}${picked}</span>` : ''}${chev}`, `${open ? 'Hide' : 'Watch, pick and send'} the ads`)
+      + `<button type="button" class="aibp-btn more" onclick="${make}" title="Make 5 more ads" aria-label="Make 5 more ads">${AIB_PLUS_SVG}</button>`;
+  }
+  return `<button type="button" class="aibp-btn make" onclick="${make}" title="${aibAttr(makeTitle)}">Make ads</button>`;
 }
 
 function aibpFillChips() {
@@ -941,19 +997,15 @@ function aibpFillChips() {
     if (concept.format !== 'video') { slot.innerHTML = '<span class="pw-slot-control-empty" title="A photo concept: AI ads are videos only for now">&mdash;</span>'; aicSetCaret(slot.closest('.dpv-row'), null); return; }
     const jobs = aicJobsFor(id);
     const job = jobs[0];
-    const picked = jobs.reduce((n, j) => n + j.videos.filter((v) => v.picked).length, 0);
+    const picked = jobs.reduce((n, j) => n + j.videos.filter((v) => v.picked && !v.hidden_at && !aimInMetaOrSending(v)).length, 0);
     const lastWithVideos = jobs.find((j) => j.videos.length);
     const shownCount = lastWithVideos ? aibShown(lastWithVideos).length : 0;
     const open = aibpState.open.has(id);
     aicSetCaret(slot.closest('.dpv-row'), lastWithVideos ? `aicToggleAds(${id})` : null, open);
-    let html;
-    if (aicBusy(job)) {
-      html = `<button type="button" class="aibp-btn busy" onclick="aicOpen(${id})" title="${aibAttr(job.progress || 'Waiting for the video maker')}">⏳ Making ads…</button>`
-        + (lastWithVideos ? `<button type="button" class="aibp-btn done${open ? ' open' : ''}" onclick="aicToggleAds(${id})" title="${open ? 'Hide' : 'Show'} the ads made so far" aria-expanded="${open}"><span class="aibp-chev">▾</span></button>` : '');
-    } else if (lastWithVideos) {
-      html = `<button type="button" class="aibp-btn done${open ? ' open' : ''}" onclick="aicToggleAds(${id})" title="${open ? 'Hide' : 'Watch, pick and send'} the ads" aria-expanded="${open}">▶ ${shownCount} ad${shownCount === 1 ? '' : 's'}${picked ? ` · <span class="aibp-n-picked">${picked} ✓</span>` : ''} <span class="aibp-chev">▾</span></button>`
-        + `<button type="button" class="aibp-btn more" onclick="aicOpen(${id})" title="Make 5 more ads" aria-label="Make 5 more ads">✨</button>`;
-    } else html = `<button type="button" class="aibp-btn make" onclick="aicOpen(${id})" title="Make 5 ads for this concept with AI">✨ Make ads</button>`;
+    const html = aibAdsChipHtml({
+      make: `aicOpen(${id})`, toggle: `aicToggleAds(${id})`, busy: aicBusy(job) ? (job.progress || 'Waiting for the video maker') : null,
+      hasAds: !!lastWithVideos, open, shown: shownCount, picked,
+    });
     slot.innerHTML = html;
   });
   aicFillPanels();
@@ -1024,33 +1076,28 @@ const aimSendable = (d) => aimAllProductVideos(d).filter((v) => v.picked && (!v.
 function aimTileChip(v) {
   if (v.meta_status === 'done') {
     const warn = Array.isArray(v.meta_warnings) && v.meta_warnings.length
-      ? `<span class="aib-chip wait" title="${aibAttr(v.meta_warnings.join(' '))}">⚠️ Check in Ads Manager</span>` : '';
-    return `<a class="aib-chip done aim-chip" href="https://adsmanager.facebook.com/adsmanager/manage/ads?selected_ad_ids=${encodeURIComponent(v.meta_ad_id || '')}" target="_blank" rel="noopener" title="${aibAttr(`${v.meta_ad_name || ''} · ${v.meta_adset_name || ''}`)}">✅ In Meta · paused</a>${warn}`;
+      ? `<span class="aib-chip wait" title="${aibAttr(v.meta_warnings.join(' '))}">Check in Ads Manager</span>` : '';
+    return `<a class="aib-chip done aim-chip" href="https://adsmanager.facebook.com/adsmanager/manage/ads?selected_ad_ids=${encodeURIComponent(v.meta_ad_id || '')}" target="_blank" rel="noopener" title="${aibAttr(`${v.meta_ad_name || ''} · ${v.meta_adset_name || ''}`)}">In Meta · paused</a>${warn}`;
   }
-  if (v.meta_status === 'queued') return '<span class="aib-chip wait aim-chip">⏳ Waiting to send to Meta</span>';
+  if (v.meta_status === 'queued') return '<span class="aib-chip wait aim-chip">Waiting to send to Meta</span>';
   if (v.meta_status === 'working') return `<span class="aib-chip busy aim-chip">${escapeHtml(AIM_STEPS[v.meta_step] || 'Sending to Meta…')}</span>`;
-  if (v.meta_status === 'failed') return `<span class="aib-chip fail aim-chip" title="${aibAttr(v.meta_error || '')}">⚠️ Didn't reach Meta: ${escapeHtml(v.meta_error || 'unknown problem')}</span>`;
+  if (v.meta_status === 'failed') return `<span class="aib-chip fail aim-chip" title="${aibAttr(v.meta_error || '')}">Didn't reach Meta: ${escapeHtml(v.meta_error || 'unknown problem')}</span>`;
   return '';
 }
 
-// v2.1.6: the Send to Meta bar sticks to the bottom of the screen while any picked ad is ready to go (WNDRR: "more prominent and in a better spot").
-// Pick as many ads as you like, across every concept on the product: one press sends them all (as paused drafts, after the check window).
+// v2.1.9: Send to Meta sits on the right of the strip at the top of the Creative Production card (no more black bar at the
+// bottom of the screen) and beside each concept's ads. Pick as many ads as you like, across every concept on the product:
+// one press sends them all, as paused drafts, after the check window.
 function aimDockRender() {
   const dock = document.getElementById('aim-dock');
   if (!dock) return;
   const d = aibpState.data;
-  const all = aimAllProductVideos(d);
   const sendable = d ? aimSendable(d).length : 0;
-  const inMeta = all.filter((v) => v.meta_status === 'done').length;
-  const sending = all.filter(aimBusyVideo).length;
+  const sending = aimAllProductVideos(d).filter(aimBusyVideo).length;
   if (!sendable && !sending) { dock.hidden = true; dock.innerHTML = ''; return; }
-  const status = [inMeta ? `✅ ${inMeta} in Meta (paused)` : '', sending ? `⏳ ${sending} sending` : ''].filter(Boolean).join(' · ');
-  dock.innerHTML = sendable
-    ? `<button type="button" class="btn" onclick="aimOpen()">📤 Send ${sendable} picked ad${sendable === 1 ? '' : 's'} to Meta</button>
-       <span class="aim-dock-text">They go into the Creative Library as <b>paused</b> drafts. You check everything first.</span>
-       <button type="button" class="aim-dock-clear" onclick="aimUnpickAll()">Clear picks</button>
-       ${status ? `<span class="aim-dock-status">${status}</span>` : ''}`
-    : `<span class="aim-dock-text">Sending your picked ads to Meta…</span>${status ? `<span class="aim-dock-status">${status}</span>` : ''}`;
+  dock.innerHTML = (sending ? `<span class="aim-dock-status"><span class="aibp-spin" aria-hidden="true"></span>Sending ${sending} to Meta…</span>` : '')
+    + (sendable ? `<button type="button" class="aim-dock-clear" onclick="aimUnpickAll()">Clear picks</button>
+       <button type="button" class="btn btn-primary btn-sm aim-dock-send" onclick="aimOpen()" title="They go into the Creative Library as paused drafts. You check everything first.">Send ${sendable} picked ad${sendable === 1 ? '' : 's'} to Meta</button>` : '');
   dock.hidden = false;
 }
 
@@ -1211,6 +1258,7 @@ async function aimWriteCopy(i) {
   if (it.primary_text && !it._seen.includes(it.primary_text)) it._seen.push(it.primary_text);
   if (!(it._options && it._options.length)) {
     it._writing = true;
+    it._copyError = null;
     aimRender();
     try {
       const r = await api('/ai-meta/write-copy', {
@@ -1218,9 +1266,9 @@ async function aimWriteCopy(i) {
         body: JSON.stringify({ drop_id: aibpState.dropId, product_code: aibpState.product.product_code, video_id: it.video_id, previous: it._seen.slice(-9) }),
       });
       it._options = (r.options || []).filter((t) => t && !it._seen.includes(t));
-      if (!it._options.length) toast('The AI had nothing new this time. Try again.', true);
+      if (!it._options.length) it._copyError = 'The AI had nothing new this time. Try again.';
     } catch (err) {
-      toast(err.message, true);
+      it._copyError = err.message; // v2.1.9: stays under the button (it used to flash by in a 3-second message)
     }
     it._writing = false;
   }
@@ -1333,6 +1381,7 @@ function aimItemHtml(it, i) {
         ${it._history && it._history.length ? `<button type="button" class="aib-link" onclick="aimUndoCopy(${i})">↩ Undo</button>` : ''}
         ${i === 0 && many ? '<button type="button" class="aib-link" onclick="aimSameTextForAll()">Use this text for all the ads</button>' : ''}
       </div>
+      ${it._copyError ? `<div class="aim-copy-err" role="alert">New text didn't work: ${escapeHtml(it._copyError)}</div>` : ''}
       <div class="aim-row">
         <label class="aim-label">Headline<input type="text" class="aic-input" value="${aibAttr(it.headline)}" oninput="aimEdit(${i}, 'headline', this.value)"></label>
         <label class="aim-label">Description<input type="text" class="aic-input" value="${aibAttr(it.description || '')}" oninput="aimEdit(${i}, 'description', this.value)"></label>

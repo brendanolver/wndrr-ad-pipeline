@@ -95,13 +95,13 @@ test('6. not happy with the ads? the feedback goes to the AI with the last hooks
   assert.match(redo, /already being made/);
   assert.match(redo, /cloud: \{ \.\.\.prev\.brief\.cloud, feedback: \{ text: feedback, from_job_id: prev\.id \} \}/, 'same footage and songs');
   assert.match(aib, /api\('\/ai-cloud\/redo'/);
-  assert.match(aib, /Not quite right\? Tell the AI what to change/);
+  assert.match(aib, /Edit &amp; regenerate/); // v2.1.9: beside the ads
 });
 
 test('6. the ads sit in a dropdown under each concept (product and Overall Drop Creative)', () => {
   assert.match(app, /<div class="dpv-ads" data-asset-id="\$\{s\.asset_id\}" hidden><\/div>/);
   assert.match(aib, /function aicFillPanels\(\)/);
-  assert.match(aib, /onclick="aicToggleAds\(\$\{id\}\)"/);
+  assert.match(aib, /toggle: `aicToggleAds\(\$\{id\}\)`/);
   assert.match(aib, /document\.activeElement\.tagName === 'TEXTAREA'\) return;/, 'never redrawn under someone typing');
   assert.match(dcPage, /aicRunsHtml\(jobs, \{ earlierOpen: dcState\.showEarlier\.has\(c\.id\), toggleEarlier: `dcToggleEarlier\(\$\{c\.id\}\)` \}\)/);
   assert.ok(!aib.includes('function aicJobHtml'), 'the old list of runs under the table is gone');
@@ -118,9 +118,9 @@ test('7. every upcoming drop gets its Dropbox folders ahead of time (products, t
   assert.match(read('src', 'server.js'), /require\('\.\/lib\/dropFolders'\)\.startScheduler\(\);/);
 });
 
-test('8. Send to Meta: a bar stuck to the bottom of the screen, many picks at once, Pick all on a batch', () => {
-  assert.match(css, /\.aim-dock\{position:sticky;bottom:16px;/);
-  assert.match(aib, /📤 Send \$\{sendable\} picked ad\$\{sendable === 1 \? '' : 's'\} to Meta/);
+test('8. Send to Meta: many picks at once, Pick all on a batch (v2.1.9: in the Creative Production strip and beside the ads, no black bar)', () => {
+  assert.doesNotMatch(css, /\.aim-dock\{position:sticky/);
+  assert.match(aib, /Send \$\{sendable\} picked ad\$\{sendable === 1 \? '' : 's'\} to Meta/);
   assert.match(aib, /function aibPickAll\(jobId\)/);
   assert.match(aib, /Pick all \$\{canPick\.length\}/);
   assert.match(aib, /function aimUnpickAll\(\)/);

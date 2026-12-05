@@ -18,12 +18,12 @@ const schema = read('db', 'schema.sql');
 const server = read('src', 'server.js');
 
 test('an arrow before the concept name opens its AI ads (product page and Overall Drop Creative); the name works too', () => {
-  assert.match(app, /<button type="button" class="dpv-caret off" data-asset-id="\$\{s\.asset_id \|\| ''\}" tabindex="-1" aria-hidden="true">▸<\/button><span class="dpv-name"/);
+  assert.match(app, /<button type="button" class="dpv-caret off" data-asset-id="\$\{s\.asset_id \|\| ''\}" tabindex="-1" aria-hidden="true">\$\{DPV_CHEVRON\}<\/button><span class="dpv-name"/);
   assert.match(aib, /function aicSetCaret\(row, toggle, open\)/);
   assert.match(aib, /aicSetCaret\(slot\.closest\('\.dpv-row'\), lastWithVideos \? `aicToggleAds\(\$\{id\}\)` : null, open\);/, 'only a concept with ads gets one');
-  assert.match(aib, /caret\.textContent = open \? '▾' : '▸';/);
+  assert.match(aib, /caret\.classList\.toggle\('open', !!open\);/, 'v2.1.9: the chevron turns down when open');
   assert.match(dcPage, /const hasAds = !!dcState\.data\.can_make_ads && !dcIsStatic\(c\) && jobs\.some/);
-  assert.match(dcPage, /class="dpv-caret" onclick="dcToggleAds\(\$\{c\.id\}\)"/);
+  assert.match(dcPage, /class="dpv-caret\$\{open \? ' open' : ''\}" onclick="dcToggleAds\(\$\{c\.id\}\)"/); // v2.1.9: the chevron turns when open
   assert.match(css, /\.dpv-caret\.off\{visibility:hidden;pointer-events:none;\}/, 'the space is kept so names line up');
 });
 
@@ -43,13 +43,14 @@ test('✕ hides an ad (unpicks it, never one in Meta), Bring back undoes it, and
   assert.match(dcPage, /aibShown\(withVideos\)\.length/);
 });
 
-test('a product short of concepts gets red "Concept needed" rows to fill in', () => {
+test('a product short of concepts gets "Concept needed" rows to fill in (v2.1.9: quiet, an amber mark, not red)', () => {
   assert.match(app, /\}\)\.join\(''\) \+ dropNeededRowsHtml\(data\);/);
   const fn = app.slice(app.indexOf('function dropNeededRowsHtml('), app.indexOf('async function addNewConceptSlot('));
   assert.match(fn, /Math\.max\(0, Number\(data\.shortfall\) \|\| 0\)/);
   assert.match(fn, /Concept needed/);
   assert.match(fn, /api\(`\/drop-product-plans\/\$\{currentProductPlan\.plan\.id\}\/slots`/, 'adds a concept for this product, like + Add New Concept');
-  assert.match(css, /\.dpv-list \.dpv-row\.dpv-row-needed\{background:#fdecec;/);
+  assert.match(css, /\.dpv-list \.dpv-row\.dpv-row-needed\{background:#fff;\}/);
+  assert.match(fn, /dpv-needed-mark/);
 });
 
 test('AI Ads Builder is its own page in Settings › Users; on for Lucy, Max and Brendan only', () => {
