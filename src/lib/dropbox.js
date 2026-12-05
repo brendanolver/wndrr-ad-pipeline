@@ -207,6 +207,11 @@ class DropboxClient {
     return r.link;
   }
 
+  // v2.1.8: a link to watch a video in the browser (an example ad): the same 4-hour Dropbox link.
+  async playLink(p) {
+    return this.temporaryLink(p);
+  }
+
   // Up to 150 MB in one go (songs and finished ads are far smaller). Never overwrites: a clash gets " (1)".
   async upload(p, buffer) {
     const res = await fetch(`${CONTENT}/2/files/upload`, {
@@ -238,7 +243,7 @@ class LocalDropbox {
 
   entry(full, p) {
     const st = fs.statSync(full);
-    return { '.tag': st.isDirectory() ? 'folder' : 'file', name: path.basename(full), path_display: p, path_lower: p.toLowerCase(), size: st.isDirectory() ? undefined : st.size };
+    return { '.tag': st.isDirectory() ? 'folder' : 'file', name: path.basename(full), path_display: p, path_lower: p.toLowerCase(), size: st.isDirectory() ? undefined : st.size, client_modified: st.isDirectory() ? undefined : st.mtime.toISOString() };
   }
 
   async listFolder(folder, { recursive = false } = {}) {
@@ -291,6 +296,12 @@ class LocalDropbox {
       if (!fs.existsSync(full)) { fs.mkdirSync(full, { recursive: true }); created += 1; }
     });
     return { created };
+  }
+
+  // Watching an example ad from a test folder: the app sends the file itself (/api/concept-examples/local-file).
+  async playLink(p) {
+    if (!fs.existsSync(this.local(p))) throw new DropboxError('Dropbox said: path/not_found/', 409, 'path/not_found/');
+    return `/api/concept-examples/local-file?path=${encodeURIComponent(p)}`;
   }
 
   // A test folder has no web address Meta could download from.

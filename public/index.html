@@ -4270,6 +4270,16 @@
 
 <!-- AI ads video player: at page level, used by the AI Ads Builder page and Upcoming Drops product pages -->
 <!-- v2.0.7: Make ads for one Creative Production concept (filled by aiBuilder.js) -->
+<div id="cx-modal" class="modal-backdrop" onclick="if(event.target===this)cxClose()">
+  <div class="modal cx-modal" role="dialog" aria-modal="true" aria-labelledby="cx-modal-title">
+    <div class="modal-header">
+      <h3 id="cx-modal-title">Example ads</h3>
+      <button type="button" class="modal-close" onclick="cxClose()" aria-label="Close">&times;</button>
+    </div>
+    <div class="modal-body" id="cx-modal-body"></div>
+  </div>
+</div>
+
 <div id="aic-modal" class="modal-backdrop">
   <div class="modal aic-modal" role="dialog" aria-modal="true" aria-labelledby="aic-modal-title">
     <div class="modal-header">
@@ -4312,5 +4322,6 @@
 <script src="planning.js"></script>
 <script src="aiBuilder.js"></script>
 <script src="dropCreatives.js"></script>
+<script src="conceptExamples.js"></script>
 </body>
 </html>

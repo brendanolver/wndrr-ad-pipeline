@@ -108,6 +108,8 @@ function dcRender() {
     const input = document.getElementById(`dc-link-${dcState.linkFor}`);
     if (input) input.focus();
   }
+  // v2.1.8: ▶ Examples (N) in the Reference column (conceptExamples.js)
+  if (typeof cxFill === 'function') cxFill(root);
 }
 
 function dcRowHtml(c, i) {
@@ -126,7 +128,7 @@ function dcRowHtml(c, i) {
     <div class="dpv-row${complete ? ' dpv-row-complete' : ''}">
       <span class="dpv-c-rank">${i + 1}</span>
       <span class="dpv-c-concept">${caret}<span class="dpv-name${hasAds ? ' dpv-name-click' : ''}" title="${dcAttr(c.concept_name)}"${hasAds ? ` onclick="dcToggleAds(${c.id})"` : ''}>${escapeHtml(c.concept_name)}</span></span>
-      <span class="dpv-c-ref">${dcRefHtml(c)}</span>
+      <span class="dpv-c-ref"><span class="cx-ref">${dcRefHtml(c)}${dcState.linkFor === c.id || typeof cxSlotHtml !== 'function' ? '' : cxSlotHtml(c.concept_name, dcIsStatic(c))}</span></span>
       <span class="dpv-c-ai"><span class="aibp-chip-slot">${dcAiHtml(c)}</span></span>
       <span class="dpv-c-assign">
         <select class="pw-slot-assignee-select dpv-assign" title="Assigned To" onchange="dcSave(${c.id}, { assignee: this.value || null })">

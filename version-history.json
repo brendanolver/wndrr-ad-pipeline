@@ -2,6 +2,16 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.1.8",
+      "date": "2026-12-05",
+      "title": "▶ Examples button in the Reference column",
+      "changes": [
+        "A video concept with example ads in Dropbox (AI ADS BUILDER › EXAMPLES) shows '▶ Examples (N)' in the Reference column, on a product page and on Overall Drop Creative.",
+        "It opens a window that plays them, newest first: the same videos the AI video maker learns from, so changing a folder changes both.",
+        "Anyone with the Upcoming Drops page can watch them; + Add link stays for a specific reference."
+      ]
+    },
+    {
       "version": "2.1.7",
       "date": "2026-12-05",
       "title": "Upcoming Drops: arrow, hide ads, red rows, AI access",

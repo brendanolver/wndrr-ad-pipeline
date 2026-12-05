@@ -6396,7 +6396,7 @@ function renderRequiredConcepts(data) {
     <div class="dpv-row${complete ? ' dpv-row-complete' : ''}">
       <span class="dpv-c-rank">${s.slot_rank}</span>
       <span class="dpv-c-concept"><button type="button" class="dpv-caret off" data-asset-id="${s.asset_id || ''}" tabindex="-1" aria-hidden="true">▸</button><span class="dpv-name" title="${escapeHtml(s.concept_name)}">${escapeHtml(s.concept_name)}</span>${sourceBadge}</span>
-      <span class="dpv-c-ref">${dropReferenceHtml(s)}</span>
+      <span class="dpv-c-ref"><span class="cx-ref">${dropReferenceHtml(s)}${typeof cxSlotHtml === 'function' ? cxSlotHtml(s.concept_name, dropSlotIsStatic(s)) : ''}</span></span>
       <span class="dpv-c-ai"><span class="aibp-chip-slot" data-asset-id="${s.asset_id || ''}"></span></span>
       <span class="dpv-c-assign">${assigneeControl}</span>
       ${dropMilestonesHtml(s)}
@@ -6416,6 +6416,8 @@ function renderRequiredConcepts(data) {
 
   // the AI Ads column: Make ads / Making ads… / N ads on each video concept, and the dropdowns under the rows (aiBuilder.js)
   if (typeof aibpFillChips === 'function') aibpFillChips();
+  // v2.1.8: ▶ Examples (N) in the Reference column (conceptExamples.js)
+  if (typeof cxFill === 'function') cxFill(list);
 }
 
 document.getElementById('product-plan-playbook-link').addEventListener('click', (e) => { e.preventDefault(); const tab = document.querySelector('.tab-btn[data-tab="settings"]'); if (tab) tab.click(); switchSettingsPanel('creative-playbook'); });
