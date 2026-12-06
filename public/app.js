@@ -6383,7 +6383,7 @@ function renderRequiredConcepts(data) {
     const sourceBadge = s.source === 'proven' ? '<span class="dpv-proven">PROVEN</span>' : '';
     const complete = fulfilled && s.asset_status === 'uploaded_live';
     // Only a fulfilled slot has an asset row to attach a person to. v2.1.6: the Action column (options menu, remove) is gone (WNDRR, 5 Dec 2026); a slot that
-    // somehow has no asset shows "+ Create Asset" here instead. Assigned To is filled automatically (Shez for still images and Concrete Drop, Mark for the rest).
+    // somehow has no asset shows "+ Create Asset" here instead. Assigned To is filled automatically (Shez for still images, Concrete Drop, Unboxing and UGC, Mark for the rest).
     const assigneeControl = fulfilled ? `
         <select class="pw-slot-assignee-select dpv-assign" data-asset-id="${s.asset_id}" title="Assigned To">
           <option value=""${!s.asset_concept_assignee ? ' selected' : ''}>Unassigned</option>
@@ -19543,7 +19543,7 @@ function renderPlanningSettingsForm() {
 function renderDropDefaultAssignments() {
   const s = state.planningSettings;
   const roster = conceptAssignees();
-  // v2.1.7: who the automatic Assigned To gives still images / Concrete Drop and everything else to (Shez and Mark to start), and the Editing default
+  // v2.1.7: who the automatic Assigned To gives still images / Concrete Drop (v2.3.1: and Unboxing / UGC) and everything else to (Shez and Mark to start), and the Editing default
   const rosterOptions = (names) => names.map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('');
   for (const [id, field, fallback] of [['drop-assign-stills', 'drop_assign_stills', 'Shez'], ['drop-assign-video', 'drop_assign_video', 'Mark']]) {
     const sel = document.getElementById(id);

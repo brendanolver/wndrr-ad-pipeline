@@ -3626,7 +3626,7 @@ ALTER TABLE copy_reference_syncs ADD COLUMN IF NOT EXISTS source VARCHAR(12) NOT
 -- Upcoming Drops: default people applied to NEW Required Concepts (never to existing ones, never over a manual choice). Both are optional; unset = no default.
 ALTER TABLE planning_settings ADD COLUMN IF NOT EXISTS drop_default_assignee VARCHAR(60);
 ALTER TABLE planning_settings ADD COLUMN IF NOT EXISTS drop_default_editor VARCHAR(60);
--- v2.1.7: who Upcoming Drops concepts go to automatically (Settings › Upcoming Drops): still images and Concrete Drop, and everything else
+-- v2.1.7: who Upcoming Drops concepts go to automatically (Settings › Upcoming Drops): still images and Concrete Drop (v2.3.1: and Unboxing / UGC), and everything else
 ALTER TABLE planning_settings ADD COLUMN IF NOT EXISTS drop_assign_stills VARCHAR(60) DEFAULT 'Shez';
 ALTER TABLE planning_settings ADD COLUMN IF NOT EXISTS drop_assign_video VARCHAR(60) DEFAULT 'Mark';
 

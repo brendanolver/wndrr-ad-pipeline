@@ -100,7 +100,7 @@ async function addPlaceholders(dropId, userId) {
   const have = new Set((await pool.query('SELECT lower(concept_name) AS n FROM drop_creatives WHERE drop_id = $1', [dropId])).rows.map((r) => r.n));
   const missing = dc.PLACEHOLDERS.filter((p) => !have.has(p.concept_name.toLowerCase()));
   if (!missing.length) return;
-  // v2.1.6: each starts assigned by WNDRR's rule (a still image or Concrete Drop -> Shez, anything else -> Mark; v2.1.7: the people are set in Settings)
+  // v2.1.6: each starts assigned by WNDRR's rule (a still image, Concrete Drop, Unboxing or UGC -> Shez, anything else -> Mark; v2.1.7: the people are set in Settings)
   const people = await assignPeople(pool);
   // v2.2.3: the team's example for the concept (a Meta ad, by its name), when that ad is in the app's Meta data
   const ads = await Promise.all(missing.map((p) => (p.example ? exampleAds.findAd(pool, p.example).catch(() => null) : null)));
@@ -164,7 +164,7 @@ router.post('/', route(async (req, res) => {
   const row = (await pool.query(
     `INSERT INTO drop_creatives (drop_id, concept_name, reference_link, assignee, stage, format, sort_order, created_by_user_id, reference_meta_ad_id)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
-    // v2.1.6: nobody picked = WNDRR's rule (a still image or Concrete Drop -> Shez, anything else -> Mark)
+    // v2.1.6: nobody picked = WNDRR's rule (a still image, Concrete Drop, Unboxing or UGC -> Shez, anything else -> Mark)
     [dropId, f.concept_name, f.reference_link || null, 'assignee' in f ? f.assignee : autoAssignee({ concept_name: f.concept_name, format: f.format || 'video' }, people), f.stage || 'planned', f.format || 'video', order, req.user.id, f.reference_meta_ad_id || null]
   )).rows[0];
   res.status(201).json({ creative: await withAdName(row) });

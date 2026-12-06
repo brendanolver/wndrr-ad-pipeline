@@ -2,6 +2,14 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.3.1",
+      "date": "2026-12-07",
+      "title": "Unboxing and UGC go to Shez",
+      "changes": [
+        "Upcoming Drops concepts named Unboxing or UGC are now auto-assigned to Shez (the stills person) instead of Mark. The ones already with Mark on upcoming drops moved to Shez once."
+      ]
+    },
+    {
       "version": "2.3.0",
       "date": "2026-12-07",
       "title": "Range Layout example that has run",

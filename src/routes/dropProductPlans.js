@@ -334,7 +334,7 @@ async function applyPlaybookAssignee(client, provenWinnerId, { slotId = null } =
 
 // Default people for a NEW Required Concept. Only fills what is empty on a concept that was just created, so a manual choice (or the Creative Playbook's
 // own default person, applied just before this) is never replaced and existing concepts are never touched.
-// v2.1.6: Assigned To follows WNDRR's rule (lib/dropAssign.js: a still image or Concrete Drop -> Shez, anything else -> Mark), and it no longer queues the
+// v2.1.6: Assigned To follows WNDRR's rule (lib/dropAssign.js: a still image, Concrete Drop, Unboxing or UGC -> Shez, anything else -> Mark), and it no longer queues the
 // concept for Shooting. The Editing default (Settings > Shoot Prep) still applies when one is set.
 async function applyDropAssignmentDefaults(client, assetId) {
   const s = (await client.query('SELECT drop_default_editor FROM planning_settings WHERE id = 1')).rows[0] || {};

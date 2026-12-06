@@ -21,9 +21,9 @@ test('1. Assigned To: a still image or Concrete Drop is Shez, anything else Mark
   assert.strictEqual(autoAssignee({ concept_name: 'Range Layout', format: 'static' }), 'Shez');
   assert.strictEqual(autoAssignee({ concept_name: 'Concrete Drop', format: 'video' }), 'Shez');
   assert.strictEqual(autoAssignee({ concept_name: '  concrete   DROP ', format: 'video' }), 'Shez', 'any spacing or case');
-  for (const name of ['In the Wild', 'Rug Drop', 'Styling', 'POV iPhone', 'Ecom BTS', 'Unboxing']) assert.strictEqual(autoAssignee({ concept_name: name, format: 'video' }), 'Mark', name);
+  for (const name of ['In the Wild', 'Rug Drop', 'Styling', 'POV iPhone', 'Ecom BTS']) assert.strictEqual(autoAssignee({ concept_name: name, format: 'video' }), 'Mark', name);
   const sql = autoAssigneeSql('ca.concept_name', 'ca.format');
-  assert.match(sql, /CASE WHEN ca\.format = 'static' OR lower\(btrim\(regexp_replace\(ca\.concept_name, '\\s\+', ' ', 'g'\)\)\) = ANY\(ARRAY\['concrete drop'\]\) THEN 'Shez' ELSE 'Mark' END/);
+  assert.match(sql, /CASE WHEN ca\.format = 'static' OR lower\(btrim\(regexp_replace\(ca\.concept_name, '\\s\+', ' ', 'g'\)\)\) = ANY\(ARRAY\['concrete drop'\]\) OR ca\.concept_name ~\* '\\m\(unbox\|unboxing\|ugc\)\\M' THEN 'Shez' ELSE 'Mark' END/, 'v2.3.1: Unboxing / UGC too');
 });
 
 test('1. used for new product concepts, Overall Drop Creative and, once, the ones nobody had', () => {

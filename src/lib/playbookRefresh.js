@@ -268,7 +268,7 @@ async function applyPlaybookReferenceUpdate(pool) {
 // 1. Two more Creative Playbook concepts after the current ones, so bigger products can fill their Required Concepts: POV iPhone, then Ecom BTS (both video). An old
 //    entry for the same idea ("POV from iPhone" from the first Playbook, "Ecom Shoot BTS") is brought back and renamed instead of adding a second one; one that's
 //    already active is left alone. Products top themselves up from these the next time their plan is made.
-// 2. Upcoming Drops concepts that have nobody in Assigned To get WNDRR's rule (lib/dropAssign.js: a still image or Concrete Drop -> Shez, anything else -> Mark), or
+// 2. Upcoming Drops concepts that have nobody in Assigned To get WNDRR's rule (lib/dropAssign.js: a still image, Concrete Drop, Unboxing or UGC -> Shez, anything else -> Mark), or
 //    the Playbook entry's own "Default assigned to" when it has one. Product concepts and Overall Drop Creative alike. Anyone already assigned stays.
 const CHANGE_KEY_3 = 'drop-playbook-additions-and-assignees-2026-12-05';
 const LOCK_KEY_3 = 815003;
@@ -360,8 +360,47 @@ async function applyAiBuilderAccess(pool) {
   return runOnce(pool, CHANGE_KEY_4, LOCK_KEY_4, (client) => inTransaction(client, () => restrictAiBuilder(client)));
 }
 
+// v2.3.1 (WNDRR, 7 Dec 2026): Unboxing and UGC concepts are the stills person's (Shez) now, not the video person's (Mark): lib/dropAssign.js.
+// Once, on upcoming drops: product concepts and Overall Drop Creative with Unboxing or UGC in the name that are with the video person move to
+// the stills person, and a Creative Playbook entry like that whose "Default assigned to" is the video person changes too, so new ones follow.
+// Anyone else picked by hand stays; past drops stay as they were.
+const CHANGE_KEY_5 = 'drop-assign-unboxing-ugc-to-stills-2026-12-07';
+const LOCK_KEY_5 = 815009;
+
+async function moveUnboxingUgcToStills(client) {
+  const { shezWordsSql, assignPeople } = require('./dropAssign');
+  const people = await assignPeople(client);
+  const out = { from: people.video, to: people.stills, product_concepts: 0, overall_drop_creative: 0, playbook: [] };
+  if (key(people.video) === key(people.stills)) return out;
+  const upcoming = `(d.launch_date IS NULL OR d.launch_date >= (now() AT TIME ZONE 'Australia/Sydney')::date)`;
+  out.playbook = (await client.query(
+    `UPDATE proven_winners SET default_assignee = $1, updated_at = now()
+      WHERE ${shezWordsSql('name')} AND lower(btrim(default_assignee)) = lower(btrim($2)) RETURNING name`,
+    [people.stills, people.video])).rows.map((r) => r.name);
+  out.product_concepts = (await client.query(
+    `UPDATE creative_assets ca SET concept_assignee = $1, updated_at = now()
+       FROM drop_product_plan_slots s
+       JOIN drop_product_plans p ON p.id = s.plan_id
+       JOIN drops d ON d.id = p.drop_id
+      WHERE s.fulfilled_by_asset_id = ca.id AND ca.archived_at IS NULL AND ${shezWordsSql('ca.concept_name')}
+        AND lower(btrim(ca.concept_assignee)) = lower(btrim($2)) AND ${upcoming}`,
+    [people.stills, people.video])).rowCount;
+  out.overall_drop_creative = (await client.query(
+    `UPDATE drop_creatives c SET assignee = $1, updated_at = now()
+       FROM drops d
+      WHERE d.id = c.drop_id AND ${shezWordsSql('c.concept_name')}
+        AND lower(btrim(c.assignee)) = lower(btrim($2)) AND ${upcoming}`,
+    [people.stills, people.video])).rowCount;
+  return out;
+}
+
+async function applyUnboxingUgcToStills(pool) {
+  return runOnce(pool, CHANGE_KEY_5, LOCK_KEY_5, (client) => inTransaction(client, () => moveUnboxingUgcToStills(client)));
+}
+
 module.exports = {
   CHANGE_KEY_4, AI_BUILDER_PEOPLE, applyAiBuilderAccess, restrictAiBuilder,
+  CHANGE_KEY_5, applyUnboxingUgcToStills, moveUnboxingUgcToStills,
   CHANGE_KEY, CHANGE_KEY_2, CHANGE_KEY_3, PLAYBOOK, SUPERSEDED_LINKS, UNTOUCHED_SLOTS_SQL, NEW_CONCEPTS,
   applyPlaybookRefresh, applyPlaybookReferenceUpdate, refreshPlaybook, refreshUpcomingPlans, renumberPlan, updateReferences, renameKeptSlots,
   applyDropUpdatesDec5, addPlaybookConcepts, assignUnassignedDropConcepts,
