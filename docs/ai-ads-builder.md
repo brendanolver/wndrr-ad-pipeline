@@ -9,6 +9,7 @@ WNDRR, 6 Dec 2026: "only need to create 5 option if we have put in no music or h
 * Left empty, the hooks work as before: the ones written for the concept first, word for word, then the AI's.
 * The server decides (`videosFor` in src/lib/aiCloud.js, after adding the songs found beside the footage) and stores it as `brief.cloud.videos` (1 or 5) and `brief.cloud.hook`; the typed hook also goes first in the concept's hooks. The cloud video maker makes that many videos and always opens the first on the typed hook (an older video maker ignored the number and made 5). **Edit & regenerate** keeps the same song, hook and number.
 * Generated Ads' **N ads** button lost its chevron (the one before the concept name opens the ads).
+* v2.2.2: it lost its small ▸ play mark too, so it's just **N ads** and the picked count.
 
 ## Creative Production columns (v2.2.0)
 

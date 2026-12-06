@@ -2,6 +2,14 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.2.2",
+      "date": "2026-12-06",
+      "title": "Ads button: no play mark",
+      "changes": [
+        "The Generated Ads button on Creative Production is just the number of ads and how many are picked; the small play mark inside it is gone (the arrow before the concept name opens the ads)."
+      ]
+    },
+    {
       "version": "2.2.1",
       "date": "2026-12-06",
       "title": "Make ads: 1 ad with a song or a hook line, else 5; no arrow in Generated Ads",

@@ -1017,7 +1017,7 @@ function aicSetCaret(row, toggle, open) {
 function aibGenHtml({ toggle, hasAds = false, open = false, shown = 0, picked = 0 }) {
   if (!hasAds) return '<span class="aib-none">No ads yet</span>';
   return `<button type="button" class="aibp-btn done${open ? ' open' : ''}" onclick="${toggle}" title="${open ? 'Hide' : 'Watch, pick and send'} the ads" aria-expanded="${open}">`
-    + `${AIB_PLAY_SVG}<span>${shown} ad${shown === 1 ? '' : 's'}</span>${picked ? `<span class="aibp-n-picked" title="${picked} picked">${AIB_CHECK_SVG}${picked}</span>` : ''}</button>`;
+    + `<span>${shown} ad${shown === 1 ? '' : 's'}</span>${picked ? `<span class="aibp-n-picked" title="${picked} picked">${AIB_CHECK_SVG}${picked}</span>` : ''}</button>`;
 }
 // Action: + Make ads on every concept that can have AI ads, whether or not it has some (another batch; the earlier ones stay, under
 // Show earlier ads), or Making ads… while the video maker works on it (opens the window with its progress and Cancel).

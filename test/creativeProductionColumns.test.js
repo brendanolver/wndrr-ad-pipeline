@@ -36,13 +36,15 @@ test('column order: # | Concept | Example | Generated Ads | Action | Assigned To
   assert.match(css, /body\.no-ai-ads \.dpv-table \.dpv-row\{grid-template-columns:28px minmax\(200px,1\.7fr\) 64px minmax\(130px,170px\) 60px 60px 84px;\}/, 'without the AI Ads Builder page: no Generated Ads or Action');
 });
 
-test('Generated Ads: "N ads" with picked that opens the panel (v2.2.1: no chevron in it, the one before the name does it), or "No ads yet"', () => {
+test('Generated Ads: "N ads" with picked that opens the panel (v2.2.1: no chevron in it, the one before the name does it; v2.2.2: no play mark either), or "No ads yet"', () => {
   const { aibGenHtml } = aibCtx.api;
   assert.strictEqual(aibGenHtml({ toggle: 'aicToggleAds(4)' }), '<span class="aib-none">No ads yet</span>');
   const some = aibGenHtml({ toggle: 'aicToggleAds(4)', hasAds: true, shown: 5, picked: 1 });
   assert.match(some, /onclick="aicToggleAds\(4\)"/);
   assert.match(some, /<span>5 ads<\/span><span class="aibp-n-picked" title="1 picked"><check>1<\/span><\/button>$/);
   assert.ok(!some.includes('<chev>') && !aib.includes('aibp-chev'), 'no chevron in the button');
+  assert.ok(!some.includes('<play>'), 'no play mark in the button');
+  assert.match(some, /aria-expanded="false"><span>5 ads<\/span>/, 'the button starts with the words');
   assert.match(aibGenHtml({ toggle: 't', hasAds: true, shown: 1, open: true }), /class="aibp-btn done open"[^>]*aria-expanded="true"[\s\S]*<span>1 ad<\/span>/);
 });
 
