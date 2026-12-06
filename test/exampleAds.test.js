@@ -131,7 +131,9 @@ test('v2.2.6: the team\'s Overall Drop Creative examples for Roll Bar Talkthroug
   // v2.2.7
   assert.strictEqual(ex['Green Screen (Replying to Comments)'], 'BF RELOADED LIVE 12 #337_26-WK48_25-11_*_SALE_REPLY TO COMMENT_Video_Single_MARK_GREEN SCREEN_Sale/Bundle Page');
   assert.strictEqual(ex['Ladder Flatlay'], 'MID SALE 65 #338_26-WK45_02-11_SALE_50% OFF_Video_Single_MARK_CONCRETE FLAT LAY_New Arrivals');
-  assert.deepStrictEqual(dc.PLACEHOLDERS.filter((p) => !p.example).map((p) => p.concept_name), ['Unboxing'], 'still waiting for the team');
+  // v2.2.9
+  assert.strictEqual(ex.Unboxing, '#332_26-WK42_16-10_OCTOBER DEL. 2_OTHER_UNBOXING_Video_Single_DEZZY B_UGC TRY ON_New Arrivals');
+  assert.deepStrictEqual(dc.PLACEHOLDERS.filter((p) => !p.example).map((p) => p.concept_name), [], 'every Overall Drop Creative concept has the team\'s example');
 });
 
 test('v2.2.7: a sale ad has a label in front of its number ("BF RELOADED LIVE 12 #337_…"); typed with or without the label, it is found', async () => {
