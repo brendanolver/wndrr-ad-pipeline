@@ -127,5 +127,8 @@ test('v2.2.6: the team\'s Overall Drop Creative examples for Roll Bar Talkthroug
   assert.strictEqual(ex['Rug Drop'], '#331_26-WK42_13-10_BLACK FRIDAY CAPSULE_OTHER_CONFIDENT_Video_Single_MARK_RUG DROP_New Arrivals');
   assert.strictEqual(ex['Buying For Target (Son, Boyfriend etc.)'], '#328_26-WK41_05-10_KACIE HAUL_OTHER_BUYING CLOTHES FOR TEENAGE BOYS_Video_Single_KACIE STEPHENS_UNBOXING HAUL_New Arrivals');
   assert.ok(ex['Range Layout'].startsWith('#345_'));
-  assert.deepStrictEqual(['Unboxing', 'Green Screen (Replying to Comments)', 'Ladder Flatlay'].filter((c) => ex[c]), [], 'still waiting for the team');
+  // v2.2.7
+  assert.strictEqual(ex['Green Screen (Replying to Comments)'], '#337_26-WK48_25-11_*_SALE_REPLY TO COMMENT_Video_Single_MARK_GREEN SCREEN_Sale/Bundle Page');
+  assert.strictEqual(ex['Ladder Flatlay'], '#338_26-WK45_02-11_SALE_50% OFF_Video_Single_MARK_CONCRETE FLAT LAY_New Arrivals');
+  assert.deepStrictEqual(dc.PLACEHOLDERS.filter((p) => !p.example).map((p) => p.concept_name), ['Unboxing'], 'still waiting for the team');
 });
