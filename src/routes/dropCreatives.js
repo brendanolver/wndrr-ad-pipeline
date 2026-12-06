@@ -82,12 +82,9 @@ async function workerSummary() {
   return { online: Boolean(m) && ab.isOnline(m.last_seen_at), activity: m ? m.activity : null };
 }
 
-// The drop's Dropbox folder name, fixed the first time it's used (the same one the product AI Ads use).
+// The drop's Dropbox folder name (the same one the product AI Ads use). v2.2.5: it follows the drop's name (lib/dropFolders.js).
 async function dropFolderName(drop) {
-  if (drop.dropbox_folder) return drop.dropbox_folder;
-  const label = dbx.safeName(drop.display_name, 120) || `Drop ${drop.id}`;
-  await pool.query('UPDATE drops SET dropbox_folder = $2 WHERE id = $1 AND dropbox_folder IS NULL', [drop.id, label]);
-  return (await pool.query('SELECT dropbox_folder FROM drops WHERE id = $1', [drop.id])).rows[0].dropbox_folder || label;
+  return require('../lib/dropFolders').folderFor(drop.id);
 }
 
 // v2.1.5: the first time an upcoming drop is opened, its table gets the team's placeholder concepts (any it already has

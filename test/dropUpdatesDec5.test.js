@@ -115,7 +115,7 @@ test('7. every upcoming drop gets its Dropbox folders ahead of time (products, t
   assert.match(lib, /cloud\.dropFolderPaths\(base, drop,/);
   assert.match(lib, /dc\.folders\(base, drop, c\.concept_name, cloud\.FOLDERS\)/);
   assert.match(lib, /format = 'video'/);
-  assert.ok(!/delete|move/i.test(lib.replace(/\/\/.*$/gm, '').replace(/client\.createFolders/g, '')), 'only ever makes folders');
+  assert.ok(!/delete/i.test(lib.replace(/\/\/.*$/gm, '')), 'never deletes (v2.2.5: it moves a drop\'s folders when the drop\'s name changes, see dropFolderNames.test.js)');
   assert.match(read('src', 'server.js'), /require\('\.\/lib\/dropFolders'\)\.startScheduler\(\);/);
 });
 

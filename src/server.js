@@ -255,6 +255,12 @@ async function start() {
     require('./routes/aiMeta').startQueue();
     // v2.1.6: every upcoming drop's Dropbox folders (products, their video concepts, and Overall Drop Creative), a little after start-up and every 6 hours.
     require('./lib/dropFolders').startScheduler();
+    // v2.2.5: a team example whose Meta ad isn't in the app yet (Range Layout's #345 runs from the drop's launch) is tried again every 3 hours.
+    setInterval(() => {
+      require('./lib/exampleAds').applyTeamExamples(require('./db').pool)
+        .then((r) => { if (r.set.length) console.log('Team examples (v2.2.5 retry):', JSON.stringify(r)); })
+        .catch((err) => console.error('Team examples retry failed:', err.message));
+    }, 3 * 60 * 60 * 1000).unref();
   });
 }
 

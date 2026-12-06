@@ -12,7 +12,6 @@ const dbx = require('../lib/dropbox');
 const store = require('../lib/dropboxStore');
 const { deriveProductCode } = require('../lib/apparelmagic');
 const { jobsWithVideos } = require('./aiBuilder');
-const { computeDropDisplayNames } = require('./drops');
 
 const router = express.Router();
 
@@ -60,25 +59,17 @@ async function productConcepts(dropId, productCode, assetId = null) {
 }
 
 // ---------- A drop's folder names ----------
-// The drop's folder name: its name, or for an unnamed drop the name the page shows ("December Drop 2").
-// Fixed the first time it's used, because that shown name is a number that moves when another drop lands
-// earlier in the same month (and the team may rename the drop after footage is already in its folder).
+// The drop's folder name: the name Upcoming Drops shows ("December Drop 2" for an unnamed drop). v2.2.5: it follows the drop's
+// name, moving the drop's folders when the name changes (lib/dropFolders.js folderFor).
 async function dropName(dropId) {
-  const r = (await pool.query('SELECT id, name, launch_date, dropbox_folder FROM drops WHERE id = $1', [dropId])).rows[0];
-  if (!r) throw Object.assign(new Error("That drop isn't there any more."), { status: 404 });
-  if (r.dropbox_folder) return r.dropbox_folder;
-  let label = r.name;
-  if (!label) label = computeDropDisplayNames((await pool.query('SELECT id, name, launch_date FROM drops')).rows).get(r.id);
-  label = dbx.safeName(label, 120) || `Drop ${r.id}`;
-  await pool.query('UPDATE drops SET dropbox_folder = $2 WHERE id = $1 AND dropbox_folder IS NULL', [r.id, label]);
-  return (await pool.query('SELECT dropbox_folder FROM drops WHERE id = $1', [r.id])).rows[0].dropbox_folder || label;
+  return require('../lib/dropFolders').folderFor(dropId);
 }
 
 // product code -> the name its folders use (its first colourway's style name, the same name the drop page shows
 // without ApparelMagic), so the footage folder and the ADS OUT folder always agree.
-async function productNames(dropId) {
+async function productNames(dropId, db = pool) {
   const names = new Map();
-  (await pool.query('SELECT style_code, name FROM styles WHERE drop_id = $1 ORDER BY style_code', [dropId])).rows.forEach((s) => {
+  (await db.query('SELECT style_code, name FROM styles WHERE drop_id = $1 ORDER BY style_code', [dropId])).rows.forEach((s) => {
     const code = deriveProductCode(s.style_code);
     if (!names.has(code) && s.name) names.set(code, s.name);
   });

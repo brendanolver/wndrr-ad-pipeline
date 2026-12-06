@@ -2,6 +2,14 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.2.5",
+      "date": "2026-12-07",
+      "title": "Drop folders follow the drop's name",
+      "changes": [
+        "An upcoming drop's Dropbox folders (FOOTAGE IN and ADS OUT) now follow its name on Upcoming Drops: renamed or renumbered drops have their folders moved (unless someone already renamed them), and their AI ads jobs follow. One-product drops get no WHOLE DROP folders ahead of time. A team example still waiting for its Meta ad is retried every 3 hours."
+      ]
+    },
+    {
       "version": "2.2.4",
       "date": "2026-12-07",
       "title": "Examples: find the ad more forgivingly",

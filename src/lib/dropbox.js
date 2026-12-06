@@ -185,6 +185,12 @@ class DropboxClient {
     return (r.matches || []).map((m) => m.metadata && m.metadata.metadata).filter(Boolean);
   }
 
+  // v2.2.5: moves (renames) a file or folder. Never on top of something already there: Dropbox refuses, and that error comes back.
+  async move(from, to) {
+    const r = await this.rpc('files/move_v2', { from_path: from, to_path: to, autorename: false, allow_ownership_transfer: false });
+    return r.metadata || r;
+  }
+
   // Makes folders (and any missing parents) in one call; ones that already exist are left alone.
   // Returns how many were new. Dropbox may finish a big batch in the background, so it's checked for up to ~30s.
   async createFolders(list) {
@@ -296,6 +302,16 @@ class LocalDropbox {
       if (!fs.existsSync(full)) { fs.mkdirSync(full, { recursive: true }); created += 1; }
     });
     return { created };
+  }
+
+  async move(from, to) {
+    const src = this.local(from);
+    const dest = this.local(to);
+    if (!fs.existsSync(src)) throw new DropboxError('Dropbox said: from_lookup/not_found/', 409, 'from_lookup/not_found/');
+    if (fs.existsSync(dest)) throw new DropboxError('Dropbox said: to/conflict/folder/', 409, 'to/conflict/folder/');
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.renameSync(src, dest);
+    return this.entry(dest, to);
   }
 
   // Watching an example ad from a test folder: the app sends the file itself (/api/concept-examples/local-file).

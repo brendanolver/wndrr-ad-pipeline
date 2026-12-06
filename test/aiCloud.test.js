@@ -146,7 +146,7 @@ test('each drop gets Drop › Style › Concept folders in FOOTAGE IN and ADS OU
   assert.ok(cloud.SONG_FILE.test('team pick.m4a') && cloud.SONG_FILE.test('x.MP3') && !cloud.SONG_FILE.test('clip.mov'));
 });
 
-test('an unnamed drop gets the name the page shows ("December Drop 2"), fixed the first time its folders are made', () => {
+test('an unnamed drop gets the name the page shows ("December Drop 2"); since v2.2.5 the folder follows the drop\'s name', () => {
   const { computeDropDisplayNames } = require('../src/routes/drops');
   const names = computeDropDisplayNames([
     { id: 7, name: null, launch_date: '2026-12-05' },
@@ -157,9 +157,11 @@ test('an unnamed drop gets the name the page shows ("December Drop 2"), fixed th
   assert.equal(names.has(8), false, 'a named drop keeps its own name');
   const route = fs.readFileSync(path.join(__dirname, '../src/routes/aiCloud.js'), 'utf8');
   const fn = route.slice(route.indexOf('async function dropName('), route.indexOf('async function productNames('));
-  assert.match(fn, /if \(r\.dropbox_folder\) return r\.dropbox_folder;/, 'once set, the folder name never changes');
-  assert.match(fn, /computeDropDisplayNames\(/, 'an unnamed drop uses the shown name, never "UNNAMED"');
-  assert.match(fn, /dropbox_folder IS NULL/, 'first use wins');
+  assert.match(fn, /return require\('\.\.\/lib\/dropFolders'\)\.folderFor\(dropId\);/);
+  const lib = fs.readFileSync(path.join(__dirname, '../src/lib/dropFolders.js'), 'utf8');
+  assert.match(lib, /computeDropDisplayNames\(all\)/, 'an unnamed drop uses the shown name, never "UNNAMED"');
+  assert.match(lib, /dropbox_folder IS NULL/, 'the first time, the shown name');
+  assert.match(lib, /d\.upcoming && d\.dropbox_folder && folderKey\(d\.dropbox_folder\) !== folderKey\(d\.wanted\)/, 'an upcoming drop follows its name; a launched one keeps its folder');
   assert.match(fs.readFileSync(path.join(__dirname, '../db/schema.sql'), 'utf8'), /ALTER TABLE drops ADD COLUMN IF NOT EXISTS dropbox_folder VARCHAR\(255\);/);
 });
 

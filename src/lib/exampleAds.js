@@ -96,7 +96,7 @@ const LOCK_KEY = 815007;
 const ADDED_BY = { name: 'Team example (v2.2.3)', id: null };
 
 // Start-up: each team example once (a marker per concept + ad in app_one_time_changes). One whose ad isn't in the app's Meta data yet
-// (or whose concept isn't there) is tried again at the next start-up. Returns { set, kept, waiting } (descriptions, for the log).
+// (or whose concept isn't there) is tried again at the next start-up, and every 3 hours (v2.2.5). Returns { set, kept, waiting } (descriptions, for the log).
 async function applyTeamExamples(pool, { teamExamples = TEAM_EXAMPLES, placeholders = dc.PLACEHOLDERS } = {}) {
   const out = { set: [], kept: [], waiting: [] };
   const fetch = [];

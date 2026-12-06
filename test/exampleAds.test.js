@@ -114,3 +114,9 @@ test('the page: the example box takes a link or an ad\'s name; a Meta ad shows i
   assert.ok(!/Paste a full link, starting with https/.test(exJs), 'the server checks it (a name is fine)');
   assert.match(read('public', 'dropCreatives.js'), /if \(typeof exFillAdCovers === 'function'\) exFillAdCovers\(root\);/);
 });
+
+test('v2.2.5: a team example still waiting for its Meta ad is tried again every 3 hours, not only at start-up', () => {
+  const server = read('src/server.js');
+  assert.match(server, /setInterval\(\(\) => \{\s+require\('\.\/lib\/exampleAds'\)\.applyTeamExamples\(require\('\.\/db'\)\.pool\)/);
+  assert.match(server, /3 \* 60 \* 60 \* 1000\)\.unref\(\)/);
+});

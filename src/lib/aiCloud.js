@@ -252,6 +252,6 @@ module.exports = {
   MAX_HOOK, FULL_SET, cleanHook, videosFor, withHook,
   FOLDERS, WEEKS_TO_SEARCH, MAX_SONGS, MAX_MUSIC_BYTES, MUSIC_EXTENSIONS, VIDEO_FILE, SONG_FILE,
   weekOf, conceptWords, conceptScore, formatHint, productMatch, splitFolderName, rankFootage,
-  paths, conceptFolders, dropFolderPaths, outputRoot, shortLabel, validMusicName, musicPath,
+  upperName, paths, conceptFolders, dropFolderPaths, outputRoot, shortLabel, validMusicName, musicPath,
   MAX_FEEDBACK, cleanFeedback, feedbackNotes,
 };
