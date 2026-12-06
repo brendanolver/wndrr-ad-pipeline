@@ -13,14 +13,16 @@ const WHOLE_DROP_FOLDER = 'WHOLE DROP';
 // remove any of them, and a removed one doesn't come back. Range Layout is a still image (Static).
 // v2.2.3: `example` = the Meta ad the team picked as the concept's example (by its name; lib/exampleAds.js): new drops start with it,
 // and upcoming drops that have no example for the concept get it once.
+// example: the team's example (a Meta ad's name), set once on upcoming drops' concepts that have none (exampleAds.applyTeamExamples).
+// v2.2.6 (WNDRR, 7 Dec 2026): Roll Bar Talkthrough #320, Rug Drop #331, Buying For Target #328.
 const PLACEHOLDERS = [
   { concept_name: 'Range Layout', format: 'static', example: '#345_26-WK48_24-11_DECEMBER INJECTION DEL. 2_OTHER_*_Image_Single_*_RANGE LAYOUT_New Arrivals' },
   { concept_name: 'Unboxing', format: 'video' },
-  { concept_name: 'Roll Bar Talkthrough', format: 'video' },
-  { concept_name: 'Rug Drop', format: 'video' },
+  { concept_name: 'Roll Bar Talkthrough', format: 'video', example: '#320_26-WK35_25-08_OCT DEL. 1_OTHER_TOP PICKS_Video_Single_MARK_ROLL BAR TALK-THROUGH_New Arrivals' },
+  { concept_name: 'Rug Drop', format: 'video', example: '#331_26-WK42_13-10_BLACK FRIDAY CAPSULE_OTHER_CONFIDENT_Video_Single_MARK_RUG DROP_New Arrivals' },
   { concept_name: 'Green Screen (Replying to Comments)', format: 'video' },
   { concept_name: 'Ladder Flatlay', format: 'video' },
-  { concept_name: 'Buying For Target (Son, Boyfriend etc.)', format: 'video' },
+  { concept_name: 'Buying For Target (Son, Boyfriend etc.)', format: 'video', example: '#328_26-WK41_05-10_KACIE HAUL_OTHER_BUYING CLOTHES FOR TEENAGE BOYS_Video_Single_KACIE STEPHENS_UNBOXING HAUL_New Arrivals' },
 ];
 const FORMATS = ['video', 'static'];
 // v2.2.3: text that is a link but not a whole https:// one ("instagram.com/reel/…", "javascript:…"), as opposed to a Meta ad's name

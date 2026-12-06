@@ -120,3 +120,12 @@ test('v2.2.5: a team example still waiting for its Meta ad is tried again every 
   assert.match(server, /setInterval\(\(\) => \{\s+require\('\.\/lib\/exampleAds'\)\.applyTeamExamples\(require\('\.\/db'\)\.pool\)/);
   assert.match(server, /3 \* 60 \* 60 \* 1000\)\.unref\(\)/);
 });
+
+test('v2.2.6: the team\'s Overall Drop Creative examples for Roll Bar Talkthrough, Rug Drop and Buying For Target (7 Dec)', () => {
+  const ex = Object.fromEntries(dc.PLACEHOLDERS.filter((p) => p.example).map((p) => [p.concept_name, p.example]));
+  assert.strictEqual(ex['Roll Bar Talkthrough'], '#320_26-WK35_25-08_OCT DEL. 1_OTHER_TOP PICKS_Video_Single_MARK_ROLL BAR TALK-THROUGH_New Arrivals');
+  assert.strictEqual(ex['Rug Drop'], '#331_26-WK42_13-10_BLACK FRIDAY CAPSULE_OTHER_CONFIDENT_Video_Single_MARK_RUG DROP_New Arrivals');
+  assert.strictEqual(ex['Buying For Target (Son, Boyfriend etc.)'], '#328_26-WK41_05-10_KACIE HAUL_OTHER_BUYING CLOTHES FOR TEENAGE BOYS_Video_Single_KACIE STEPHENS_UNBOXING HAUL_New Arrivals');
+  assert.ok(ex['Range Layout'].startsWith('#345_'));
+  assert.deepStrictEqual(['Unboxing', 'Green Screen (Replying to Comments)', 'Ladder Flatlay'].filter((c) => ex[c]), [], 'still waiting for the team');
+});

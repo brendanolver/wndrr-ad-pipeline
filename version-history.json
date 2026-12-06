@@ -2,6 +2,14 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.2.6",
+      "date": "2026-12-07",
+      "title": "Team examples for three more drop concepts",
+      "changes": [
+        "Overall Drop Creative examples from the team: Roll Bar Talkthrough (#320), Rug Drop (#331) and Buying For Target (#328), set once on upcoming drops' concepts that have no example."
+      ]
+    },
+    {
       "version": "2.2.5",
       "date": "2026-12-07",
       "title": "Drop folders follow the drop's name",
