@@ -106,6 +106,7 @@ function dcRender() {
     <div class="dpv-list">${list.map(dcRowHtml).join('')}</div>
     </div>` : '<div class="dc-empty">No overall drop concepts yet.</div>'}
     ${dcState.adding ? dcAddHtml() : '<div class="dc-add-row"><button type="button" class="btn btn-ghost btn-sm" onclick="dcShowAdd()">+ Add New Concept</button></div>'}`;
+  if (typeof exFillAdCovers === 'function') exFillAdCovers(root); // v2.2.3: Meta ad examples get the ad's cover
 }
 
 function dcRowHtml(c, i) {
@@ -145,11 +146,13 @@ function dcRowHtml(c, i) {
 // YouTube's picture; others a film or picture mark.)
 function dcRefHtml(c) {
   if (!c.reference_link || typeof exThumbHtml !== 'function') {
-    return `<button type="button" class="dpv-ex dpv-ex-add" onclick="exOpenDcLink(${c.id})" title="Add a link to an example" aria-label="Add a link to an example: ${dcAttr(c.concept_name)}">`
+    return `<button type="button" class="dpv-ex dpv-ex-add" onclick="exOpenDcLink(${c.id})" title="Add an example: a link, or a Meta ad's name" aria-label="Add an example: ${dcAttr(c.concept_name)}">`
       + '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>';
   }
   const yt = typeof bfVideoPreviewInfo === 'function' ? bfVideoPreviewInfo(c.reference_link) : null;
-  return exThumbHtml({ link: c.reference_link, title: c.concept_name, video: !dcIsStatic(c), thumb: (yt && yt.thumbnailUrl) || '', dcId: c.id });
+  // v2.2.3: one of WNDRR's Meta ads (typed by its name): its cover is filled in after drawing (exFillAdCovers) and it plays in the window
+  return exThumbHtml({ link: c.reference_link, title: c.concept_name, video: !dcIsStatic(c), thumb: (yt && yt.thumbnailUrl) || '', dcId: c.id,
+    metaAdId: c.reference_meta_ad_id || '', adName: c.reference_ad_name || '' });
 }
 
 // Generated Ads and Action (v2.2.0), the same as on a product (aiBuilder.js): N ads to open them under the row, and + Make ads / Making ads….

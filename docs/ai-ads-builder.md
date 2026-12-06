@@ -1,4 +1,14 @@
-# AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1)
+# AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3)
+
+## Examples that are Meta ads (v2.2.3)
+
+WNDRR, 7 Dec 2026, sending examples as Meta ad names ("here is the iphone POV example #285_…").
+
+* The example box takes **a link or a Meta ad's name** (or its ad ID), as it reads in Ads Manager: Settings > Creative Playbook (**Example**, was Reference link) and an Overall Drop Creative concept's example window. Spaces, case and the leading # don't matter.
+* A name is looked up in the app's Meta data (`meta_ads`, kept up to date by the Meta sync; `src/lib/exampleAds.js`). Not found: a plain message, nothing saved. Found: the example is that ad. Its picture is the ad's own cover, and it plays in the app: on a product in the ad preview, on Overall Drop Creative in the example window (where it can still be changed). The stored link is the ad in Ads Manager, only a fallback.
+* The box shows the ad's name afterwards; saving the same ad (or the same link) again changes nothing, so a v1.9.9 example keeps its Instagram link. A new link drops the old ad (before, the old ad's cover stayed).
+* The team's examples are set once at start-up on concepts that have none (a person's own is never replaced): **POV iPhone** (#285 … FIT CHECK) and **Ecom BTS** (#344 … E-COMM BTS_Product) in the Playbook (`TEAM_EXAMPLES`), and **Range Layout** (#345 … RANGE LAYOUT_New Arrivals) on every upcoming drop's Overall Drop Creative, which new drops also start with (`dropCreatives.PLACEHOLDERS[].example`). An ad that isn't in the app's Meta data yet is tried again at the next start-up. To add more, add them to those lists.
+* `drop_creatives.reference_meta_ad_id` is new.
 
 ## 1 ad or 5 (v2.2.1)
 

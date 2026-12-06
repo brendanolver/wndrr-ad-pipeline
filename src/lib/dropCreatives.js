@@ -11,8 +11,10 @@ const WHOLE_DROP_FOLDER = 'WHOLE DROP';
 
 // v2.1.5: what an upcoming drop's table starts with (the team's list, 2026-12-04). Added once per drop; the team can
 // remove any of them, and a removed one doesn't come back. Range Layout is a still image (Static).
+// v2.2.3: `example` = the Meta ad the team picked as the concept's example (by its name; lib/exampleAds.js): new drops start with it,
+// and upcoming drops that have no example for the concept get it once.
 const PLACEHOLDERS = [
-  { concept_name: 'Range Layout', format: 'static' },
+  { concept_name: 'Range Layout', format: 'static', example: '#345_26-WK48_24-11_DECEMBER INJECTION DEL. 2_OTHER_*_Image_Single_*_RANGE LAYOUT_New Arrivals' },
   { concept_name: 'Unboxing', format: 'video' },
   { concept_name: 'Roll Bar Talkthrough', format: 'video' },
   { concept_name: 'Rug Drop', format: 'video' },
@@ -21,6 +23,8 @@ const PLACEHOLDERS = [
   { concept_name: 'Buying For Target (Son, Boyfriend etc.)', format: 'video' },
 ];
 const FORMATS = ['video', 'static'];
+// v2.2.3: text that is a link but not a whole https:// one ("instagram.com/reel/…", "javascript:…"), as opposed to a Meta ad's name
+const badLink = (s) => /^[a-z][a-z0-9+.-]*:/i.test(s) && !/^https?:\/\//i.test(s) || /^(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+\/\S*$/i.test(s);
 
 const oneLine = (v, max) => {
   if (v == null) return null;
@@ -40,8 +44,17 @@ function cleanFields(body) {
   }
   if (has('reference_link')) {
     const link = oneLine(b.reference_link, 2000);
-    if (link && !/^https?:\/\/\S+$/i.test(link)) throw bad('Paste the whole link, starting with https://');
-    out.reference_link = link;
+    // v2.2.3: anything that isn't a link is a Meta ad's name, looked up by the route (reference_ad); a link clears the ad
+    if (link && (/^https?:\/\//i.test(link) || badLink(link))) {
+      if (!/^https?:\/\/\S+$/i.test(link)) throw bad('Paste the whole link, starting with https://');
+      out.reference_link = link;
+      out.reference_meta_ad_id = null;
+    } else if (link) {
+      out.reference_ad = link;
+    } else {
+      out.reference_link = null;
+      out.reference_meta_ad_id = null;
+    }
   }
   if (has('assignee')) {
     const a = b.assignee || null;
@@ -82,4 +95,4 @@ function teamConcept(creative, dropName) {
   };
 }
 
-module.exports = { STAGES, WHOLE_DROP_FOLDER, PLACEHOLDERS, FORMATS, cleanFields, folders, teamConcept };
+module.exports = { STAGES, WHOLE_DROP_FOLDER, PLACEHOLDERS, FORMATS, badLink, cleanFields, folders, teamConcept };

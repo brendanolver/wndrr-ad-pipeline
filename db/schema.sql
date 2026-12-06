@@ -3694,6 +3694,8 @@ ALTER TABLE drops ADD COLUMN IF NOT EXISTS overall_creative_seeded BOOLEAN NOT N
 -- v2.1.5: Video or Static (a still image), like a product concept's format. A Static one only has the Uploaded to Meta box
 -- and no AI ads (the video maker makes videos). Existing rows are videos.
 ALTER TABLE drop_creatives ADD COLUMN IF NOT EXISTS format VARCHAR(10) NOT NULL DEFAULT 'video' CHECK (format IN ('video', 'static'));
+-- v2.2.3: an Overall Drop Creative example can be one of WNDRR's Meta ads (typed by its name); it then plays in the app with the ad's own cover
+ALTER TABLE drop_creatives ADD COLUMN IF NOT EXISTS reference_meta_ad_id VARCHAR(64);
 
 -- Approved Ad Matching concepts + historical-spelling aliases
 -- =====================================================================
@@ -3792,4 +3794,3 @@ INSERT INTO meta_matching_concept_aliases (alias, alias_key, approved_name, remo
   ('TALKTHROUGH', 'talkthrough', 'TALK THROUGH', false),
   ('FLATLAY PHOTO', 'flatlay photo', 'FLAT LAY', false)
 ON CONFLICT (alias_key) DO NOTHING;
-

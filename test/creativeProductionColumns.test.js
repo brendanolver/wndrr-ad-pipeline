@@ -92,8 +92,8 @@ test("the example's window: WNDRR's own Meta ad in the app's ad preview (falling
 });
 
 test('Overall Drop Creative: its example link is added, changed or removed in the same window (a dashed + square when there is none)', () => {
-  assert.match(dc, /class="dpv-ex dpv-ex-add" onclick="exOpenDcLink\(\$\{c\.id\}\)" title="Add a link to an example"/);
-  assert.match(dc, /exThumbHtml\(\{ link: c\.reference_link, title: c\.concept_name, video: !dcIsStatic\(c\), thumb: \(yt && yt\.thumbnailUrl\) \|\| '', dcId: c\.id \}\)/);
+  assert.match(dc, /class="dpv-ex dpv-ex-add" onclick="exOpenDcLink\(\$\{c\.id\}\)" title="Add an example: a link, or a Meta ad's name"/);
+  assert.match(dc, /exThumbHtml\(\{ link: c\.reference_link, title: c\.concept_name, video: !dcIsStatic\(c\), thumb: \(yt && yt\.thumbnailUrl\) \|\| '', dcId: c\.id,\s+metaAdId: c\.reference_meta_ad_id \|\| '', adName: c\.reference_ad_name \|\| '' \}\)/);
   assert.match(exJs, /if \(typeof dcSave === 'function' && await dcSave\(id, \{ reference_link: link \|\| null \}\)\) exClose\(\);/, 'the same save as before');
   assert.match(exJs, /onclick="exSaveLink\(true\)">Remove<\/button>/);
   assert.ok(!dc.includes('linkFor') && !dc.includes('dc-link-input'), 'the old typing box in the row is gone');

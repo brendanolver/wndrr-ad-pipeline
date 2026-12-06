@@ -10,8 +10,9 @@ const cloud = require('../src/lib/aiCloud');
 test('cleanFields keeps only the fields sent, and refuses bad values in plain words', () => {
   assert.deepStrictEqual(dc.cleanFields({ stage: 'filmed' }), { stage: 'filmed' });
   const f = dc.cleanFields({ concept_name: '  Rug   drop  ', assignee: '', reference_link: '  https://www.instagram.com/reel/abc/  ', ignored: 'x' });
-  assert.deepStrictEqual(f, { concept_name: 'Rug drop', assignee: null, reference_link: 'https://www.instagram.com/reel/abc/' });
-  assert.strictEqual(dc.cleanFields({ reference_link: '' }).reference_link, null, 'an empty link clears it');
+  assert.deepStrictEqual(f, { concept_name: 'Rug drop', assignee: null, reference_link: 'https://www.instagram.com/reel/abc/', reference_meta_ad_id: null }, 'v2.2.3: a link replaces a Meta ad');
+  assert.deepStrictEqual(dc.cleanFields({ reference_link: '' }), { reference_link: null, reference_meta_ad_id: null }, 'an empty link clears it');
+  assert.deepStrictEqual(dc.cleanFields({ reference_link: ' #345_26-WK48  RANGE LAYOUT ' }), { reference_ad: '#345_26-WK48 RANGE LAYOUT' }, 'v2.2.3: anything else is a Meta ad\'s name, looked up by the route');
   assert.strictEqual(dc.cleanFields({ assignee: 'Shez' }).assignee, 'Shez');
   assert.throws(() => dc.cleanFields({ concept_name: '   ' }), (e) => e.status === 400);
   assert.throws(() => dc.cleanFields({ reference_link: 'instagram.com/reel/abc' }), (e) => e.status === 400 && /https/.test(e.message));
@@ -73,14 +74,14 @@ test('v2.1.5: upcoming drops start with the team\'s placeholder concepts, once, 
     'Range Layout', 'Unboxing', 'Roll Bar Talkthrough', 'Rug Drop', 'Green Screen (Replying to Comments)', 'Ladder Flatlay', 'Buying For Target (Son, Boyfriend etc.)',
   ]);
   assert.deepStrictEqual(dc.PLACEHOLDERS.filter((p) => p.format === 'static').map((p) => p.concept_name), ['Range Layout'], 'Range Layout is a still image');
-  dc.PLACEHOLDERS.forEach((p) => assert.deepStrictEqual(dc.cleanFields(p), p, 'each is a valid concept'));
+  dc.PLACEHOLDERS.forEach(({ example, ...p }) => assert.deepStrictEqual(dc.cleanFields(p), p, 'each is a valid concept'));
   const sql = fs.readFileSync(path.join(__dirname, '..', 'db', 'schema.sql'), 'utf8');
   assert.match(sql, /ALTER TABLE drops ADD COLUMN IF NOT EXISTS overall_creative_seeded BOOLEAN NOT NULL DEFAULT false/);
   assert.match(sql, /ALTER TABLE drop_creatives ADD COLUMN IF NOT EXISTS format VARCHAR\(10\) NOT NULL DEFAULT 'video' CHECK \(format IN \('video', 'static'\)\)/);
   const route = fs.readFileSync(path.join(__dirname, '..', 'src', 'routes', 'dropCreatives.js'), 'utf8');
   assert.match(route, /WHERE id = \$1 AND overall_creative_seeded = false/, 'claims the drop first, so it only happens once');
   assert.match(route, /launch_date >= \(now\(\) AT TIME ZONE 'Australia\/Sydney'\)::date/, 'only upcoming drops');
-  assert.ok(route.indexOf('await addPlaceholders(dropId') < route.indexOf("SELECT * FROM drop_creatives WHERE drop_id = $1 ORDER BY sort_order, id"), 'added before the list is read');
+  assert.ok(route.indexOf('await addPlaceholders(dropId') < route.indexOf('SELECT c.*, m.ad_name AS reference_ad_name FROM drop_creatives c'), 'added before the list is read');
   assert.match(route, /still image, so there are no videos to make/, 'no AI ads for a still image');
 });
 

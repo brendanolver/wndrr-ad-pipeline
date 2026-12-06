@@ -232,6 +232,9 @@ async function runPlaybookRefresh() {
     if (!third.already) console.log('Upcoming Drops update (v2.1.6) applied:', JSON.stringify(third));
     const fourth = await refresh.applyAiBuilderAccess(pool); // v2.1.7: AI Ads Builder is its own page, on for Lucy, Max and Brendan only
     if (!fourth.already) console.log('AI Ads Builder access (v2.1.7) applied:', JSON.stringify(fourth));
+    // v2.2.3: the examples the team sent (Meta ads by name) on concepts that have none; one whose ad isn't in the Meta data yet waits for the next start-up
+    const examples = await require('./lib/exampleAds').applyTeamExamples(pool);
+    if (examples.set.length || examples.kept.length || examples.waiting.length) console.log('Team examples (v2.2.3):', JSON.stringify(examples));
   } catch (err) {
     console.error('Creative Playbook refresh failed (will retry on the next start-up):', err);
   }

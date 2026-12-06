@@ -2,6 +2,15 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.2.3",
+      "date": "2026-12-07",
+      "title": "Examples can be Meta ads",
+      "changes": [
+        "The example box (Settings > Creative Playbook, and an Overall Drop Creative concept's example window) takes a link or a Meta ad's name; a Meta ad shows its own cover and plays in the app.",
+        "The team's examples are set: POV iPhone (#285), Ecom BTS (#344) and Range Layout (#345, on every upcoming drop and new ones)."
+      ]
+    },
+    {
       "version": "2.2.2",
       "date": "2026-12-06",
       "title": "Ads button: no play mark",

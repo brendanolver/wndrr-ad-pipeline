@@ -6417,6 +6417,8 @@ function renderRequiredConcepts(data) {
 
   // Generated Ads (N ads, opening the panel under the row) and Action (+ Make ads / Making ads…) on each video concept (aiBuilder.js)
   if (typeof aibpFillChips === 'function') aibpFillChips();
+  // v2.2.3: an example that is a Meta ad and has no stored picture yet shows the ad's cover
+  if (typeof exFillAdCovers === 'function') exFillAdCovers(list);
 }
 
 document.getElementById('product-plan-playbook-link').addEventListener('click', (e) => { e.preventDefault(); const tab = document.querySelector('.tab-btn[data-tab="settings"]'); if (tab) tab.click(); switchSettingsPanel('creative-playbook'); });
@@ -19785,7 +19787,8 @@ function openPwModal(id) {
   const as = document.getElementById('pw-assignee');
   as.innerHTML = `<option value="">No one</option>${dropRosterWith(pw && pw.default_assignee).map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('')}`;
   as.value = (pw && pw.default_assignee) || '';
-  document.getElementById('pw-reference').value = (pw && pw.reference_link) || '';
+  // v2.2.3: an example that is one of WNDRR's Meta ads shows the ad's name
+  document.getElementById('pw-reference').value = (pw && (pw.reference_ad_name || pw.reference_link)) || '';
   document.getElementById('pw-position-row').style.display = pw ? 'none' : 'flex';
   document.getElementById('pw-position').value = '';
   document.getElementById('pw-active-row').style.display = pw ? 'flex' : 'none';

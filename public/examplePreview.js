@@ -3,18 +3,20 @@
 // same one Meta Performance uses, which plays the real ad). Any other link plays in this window when the site allows it (Instagram,
 // TikTok, YouTube, Vimeo, Google Drive, a Dropbox or direct video or picture file); otherwise the window shows the picture and a link
 // to the original. Overall Drop Creative's examples are pasted links, added and changed in the same window.
+// v2.2.3: an example can also be one of WNDRR's Meta ads, typed by its name (Settings > Creative Playbook, or this window): it shows the
+// ad's cover and plays the ad (a product: the app's ad preview; Overall Drop Creative: this window, where it can still be changed).
 // (It replaced v2.1.8's "▶ Examples (N)" button: those Dropbox EXAMPLES folders are only what the AI video maker copies.)
 
 const exState = { dcId: null };
 const exAttr = (v) => escapeHtml(String(v == null ? '' : v)).replace(/"/g, '&quot;').replace(/'/g, '&#39;'); // escapeHtml leaves quotes
 const EX_PLAY = '<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>';
 
-// The small picture in the Example column. `thumb` is a picture URL (none: a quiet film or picture mark), `metaAdId` one of
-// WNDRR's Meta ads, `dcId` an Overall Drop Creative concept (its window can change the link).
-function exThumbHtml({ link, title, video, thumb = '', metaAdId = '', dcId = '' }) {
+// The small picture in the Example column. `thumb` is a picture URL (none: a quiet film or picture mark, or the Meta ad's cover once
+// exFillAdCovers finds it), `metaAdId` one of WNDRR's Meta ads (`adName` its name), `dcId` an Overall Drop Creative concept (its window can change it).
+function exThumbHtml({ link, title, video, thumb = '', metaAdId = '', dcId = '', adName = '' }) {
   const what = video ? 'Watch the example' : 'See the example';
   return `<button type="button" class="dpv-ex${thumb ? '' : ' no-pic'}" onclick="exOpenFrom(this)" title="${what}" aria-label="${exAttr(`${what}: ${title || ''}`)}"`
-    + ` data-ex-link="${exAttr(link)}" data-ex-title="${exAttr(title)}" data-ex-video="${video ? '1' : ''}" data-ex-thumb="${exAttr(thumb)}" data-ex-ad="${exAttr(metaAdId)}" data-ex-dc="${exAttr(dcId)}">`
+    + ` data-ex-link="${exAttr(link)}" data-ex-title="${exAttr(title)}" data-ex-video="${video ? '1' : ''}" data-ex-thumb="${exAttr(thumb)}" data-ex-ad="${exAttr(metaAdId)}" data-ex-dc="${exAttr(dcId)}" data-ex-adname="${exAttr(adName)}">`
     + `<svg class="ic" aria-hidden="true"><use href="#i-${video ? 'film' : 'image'}"></use></svg>`
     + (thumb ? `<img src="${exAttr(thumb)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">` : '')
     + (video ? `<span class="dpv-ex-play">${EX_PLAY}</span>` : '')
@@ -24,6 +26,8 @@ function exThumbHtml({ link, title, video, thumb = '', metaAdId = '', dcId = '' 
 async function exOpenFrom(btn) {
   const d = btn.dataset;
   const asLink = () => exOpen({ link: d.exLink, title: d.exTitle, video: !!d.exVideo, thumb: d.exThumb, dcId: d.exDc ? Number(d.exDc) : null });
+  // Overall Drop Creative's Meta ad: plays in this window, so it can still be changed or removed there
+  if (d.exAd && d.exDc) return exOpen({ link: d.exLink, title: d.exTitle, video: !!d.exVideo, dcId: Number(d.exDc), metaAdId: d.exAd, adName: d.exAdname });
   // one of WNDRR's own Meta ads: the app's ad preview (Meta's own preview of the real ad)
   if (d.exAd && typeof openAdPreview === 'function') {
     await openAdPreview(d.exAd, null);
@@ -74,23 +78,78 @@ function exMediaFailed(el) {
   if (stage) stage.innerHTML = '<p class="ex-note">This won\'t play in this browser. Open the original to see it.</p>';
 }
 
-function exOpen({ link = '', title = '', video = true, thumb = '', dcId = null }) {
+function exOpen({ link = '', title = '', video = true, thumb = '', dcId = null, metaAdId = '', adName = '' }) {
   exState.dcId = dcId;
   document.getElementById('ex-modal-title').textContent = link ? `Example: ${title}` : `Add an example: ${title}`;
-  const original = link ? `<a class="btn btn-ghost btn-sm" href="${exAttr(link)}" target="_blank" rel="noopener noreferrer">Open the original &#8599;</a>` : '';
-  // Overall Drop Creative: its example is a pasted link, added or changed here
+  // a Meta ad's "original" is Meta's own preview link, shown once the ad has loaded (exShowAd)
+  const original = link && !metaAdId ? `<a class="btn btn-ghost btn-sm" href="${exAttr(link)}" target="_blank" rel="noopener noreferrer">Open the original &#8599;</a>` : '';
+  // Overall Drop Creative: its example is a pasted link or a Meta ad's name, added or changed here
   const edit = dcId ? `
     <div class="ex-edit">
-      <label for="ex-link-input">Link to the example</label>
+      <label for="ex-link-input">The example: a link, or a Meta ad's name</label>
       <div class="ex-edit-row">
-        <input type="url" id="ex-link-input" value="${exAttr(link)}" placeholder="Paste a link to a video or post" onkeydown="if(event.key==='Enter'){event.preventDefault();exSaveLink();}">
+        <input type="text" id="ex-link-input" value="${exAttr(adName || link)}" placeholder="Paste a link, or the ad's name from Ads Manager" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();exSaveLink();}">
         <button type="button" class="btn btn-primary btn-sm" onclick="exSaveLink()">Save</button>
         ${link ? '<button type="button" class="btn btn-ghost btn-sm" onclick="exSaveLink(true)">Remove</button>' : ''}
       </div>
     </div>` : '';
-  document.getElementById('ex-modal-body').innerHTML = `${link ? exMediaHtml(link, thumb, video) : ''}${original ? `<div class="ex-foot">${original}</div>` : ''}${edit}`;
+  const media = metaAdId ? '<div class="ex-stage pic" id="ex-ad-stage"><p class="ex-note">Loading the ad…</p></div>' : link ? exMediaHtml(link, thumb, video) : '';
+  document.getElementById('ex-modal-body').innerHTML = `${media}<div class="ex-foot" id="ex-foot"${original ? '' : ' hidden'}>${original}</div>${edit}`;
   openModal('ex-modal');
   if (dcId && !link) document.getElementById('ex-link-input').focus();
+  if (metaAdId) exShowAd(metaAdId);
+}
+
+// One of WNDRR's Meta ads, played in this window: its video or picture from the app's Meta data (the same lookup as the ad preview).
+async function exShowAd(adId) {
+  let out = null;
+  try { out = await api(`/ad-creative/${encodeURIComponent(adId)}`); } catch (e) { out = null; }
+  const stage = document.getElementById('ex-ad-stage');
+  if (!stage || !document.getElementById('ex-modal').classList.contains('show')) return; // closed or replaced meanwhile
+  const c = out && out.creative;
+  const main = c && c.main;
+  if (main && main.video_url) {
+    stage.className = 'ex-stage tall';
+    stage.innerHTML = `<video controls autoplay playsinline src="${exAttr(main.video_url)}"${main.poster_url ? ` poster="${exAttr(main.poster_url)}"` : ''} onerror="exMediaFailed(this)"></video>`;
+  } else if (c && c.preview_iframe_src && (!main || c.kind === 'carousel')) {
+    stage.className = 'ex-stage tall';
+    stage.innerHTML = `<iframe src="${exAttr(c.preview_iframe_src)}" loading="lazy" title="Example"></iframe>`;
+  } else if (main && main.image_url) {
+    stage.innerHTML = `<img src="${exAttr(main.image_url)}" alt="Example" onerror="exMediaFailed(this)">`;
+  } else {
+    stage.innerHTML = `<p class="ex-note">${out ? "Meta didn't send this ad's picture or video." : "Couldn't load this ad from Meta just now."} Try again in a minute.</p>`;
+  }
+  const foot = document.getElementById('ex-foot');
+  if (foot && c && c.share_link) {
+    foot.innerHTML = `<a class="btn btn-ghost btn-sm" href="${exAttr(c.share_link)}" target="_blank" rel="noopener noreferrer">Open in Meta &#8599;</a>`;
+    foot.hidden = false;
+  }
+}
+
+// Example pictures for Meta ads that have none stored yet (an Overall Drop Creative ad, or a Playbook example still fetching its cover):
+// the ad's own cover, from the same cached lookup as Meta Performance's thumbnails. Missing ones just keep their film or picture mark.
+const exCovers = new Map(); // ad id -> cover URL
+async function exFillAdCovers(root) {
+  const btns = [...(root || document).querySelectorAll('.dpv-ex.no-pic[data-ex-ad]')].filter((b) => b.dataset.exAd);
+  if (!btns.length) return;
+  const need = [...new Set(btns.map((b) => b.dataset.exAd).filter((id) => !exCovers.has(id)))];
+  if (need.length) {
+    try {
+      const r = await api('/ad-creative/thumbnails', { method: 'POST', body: JSON.stringify({ ad_ids: need, size: 'large' }) });
+      need.forEach((id) => { const t = r && r.thumbs && r.thumbs[id]; if (t && t.thumb_url) exCovers.set(id, t.thumb_url); });
+    } catch (e) { return; }
+  }
+  btns.forEach((b) => {
+    const url = exCovers.get(b.dataset.exAd);
+    if (!url || !b.isConnected || b.querySelector('img')) return;
+    const img = document.createElement('img');
+    img.alt = '';
+    img.decoding = 'async';
+    img.onerror = () => { img.remove(); b.classList.add('no-pic'); };
+    img.src = url;
+    b.insertBefore(img, b.querySelector('.dpv-ex-play'));
+    b.classList.remove('no-pic');
+  });
 }
 
 // Overall Drop Creative: + Add link opens the window to paste one
@@ -104,8 +163,8 @@ async function exSaveLink(remove) {
   const id = exState.dcId;
   const input = document.getElementById('ex-link-input');
   if (!id || !input) return;
+  // a link, or a Meta ad's name (the server finds the ad, or says it can't)
   const link = remove ? '' : input.value.trim();
-  if (link && !/^https?:\/\//i.test(link)) { input.focus(); return toast('Paste a full link, starting with https://', true); }
   if (typeof dcSave === 'function' && await dcSave(id, { reference_link: link || null })) exClose();
 }
 

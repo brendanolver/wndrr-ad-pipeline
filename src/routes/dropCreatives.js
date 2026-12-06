@@ -10,6 +10,7 @@ const { pool } = require('../db');
 const ab = require('../lib/aiBuilder');
 const cloud = require('../lib/aiCloud');
 const dc = require('../lib/dropCreatives');
+const exampleAds = require('../lib/exampleAds');
 const dbx = require('../lib/dropbox');
 const store = require('../lib/dropboxStore');
 const { canAccessModule } = require('../lib/permissions');
@@ -104,12 +105,30 @@ async function addPlaceholders(dropId, userId) {
   if (!missing.length) return;
   // v2.1.6: each starts assigned by WNDRR's rule (a still image or Concrete Drop -> Shez, anything else -> Mark; v2.1.7: the people are set in Settings)
   const people = await assignPeople(pool);
+  // v2.2.3: the team's example for the concept (a Meta ad, by its name), when that ad is in the app's Meta data
+  const ads = await Promise.all(missing.map((p) => (p.example ? exampleAds.findAd(pool, p.example).catch(() => null) : null)));
   await pool.query(
-    `INSERT INTO drop_creatives (drop_id, concept_name, format, assignee, sort_order, created_by_user_id)
-     SELECT $1, p.name, p.format, p.who, COALESCE((SELECT MAX(sort_order) FROM drop_creatives WHERE drop_id = $1), 0) + p.ord, $5
-       FROM unnest($2::text[], $3::text[], $4::text[]) WITH ORDINALITY AS p(name, format, who, ord)`,
-    [dropId, missing.map((p) => p.concept_name), missing.map((p) => p.format), missing.map((p) => autoAssignee(p, people)), userId || null]
+    `INSERT INTO drop_creatives (drop_id, concept_name, format, assignee, sort_order, created_by_user_id, reference_link, reference_meta_ad_id)
+     SELECT $1, p.name, p.format, p.who, COALESCE((SELECT MAX(sort_order) FROM drop_creatives WHERE drop_id = $1), 0) + p.ord, $5, p.link, p.ad
+       FROM unnest($2::text[], $3::text[], $4::text[], $6::text[], $7::text[]) WITH ORDINALITY AS p(name, format, who, link, ad, ord)`,
+    [dropId, missing.map((p) => p.concept_name), missing.map((p) => p.format), missing.map((p) => autoAssignee(p, people)), userId || null,
+      ads.map((a) => (a ? exampleAds.adsManagerLink(a.meta_ad_id) : null)), ads.map((a) => (a ? a.meta_ad_id : null))]
   );
+}
+
+// v2.2.3: an example typed as a Meta ad's name -> that ad (400 when it isn't one of WNDRR's); the row going back carries the ad's name
+async function resolveAdExample(f) {
+  if (!f.reference_ad) return f;
+  const ex = await exampleAds.resolveExample(pool, f.reference_ad);
+  delete f.reference_ad;
+  f.reference_link = ex.link;
+  f.reference_meta_ad_id = ex.meta_ad_id;
+  return f;
+}
+async function withAdName(row) {
+  if (!row || !row.reference_meta_ad_id) return row && { ...row, reference_ad_name: null };
+  const ad = (await pool.query('SELECT ad_name FROM meta_ads WHERE meta_ad_id = $1', [row.reference_meta_ad_id])).rows[0];
+  return { ...row, reference_ad_name: ad ? ad.ad_name : null };
 }
 
 // ---------- A drop's whole drop creatives ----------
@@ -118,7 +137,9 @@ router.get('/', route(async (req, res) => {
   if (!dropId) return res.status(400).json({ error: 'Pick a drop.' });
   await loadDrop(dropId);
   await addPlaceholders(dropId, req.user.id);
-  const creatives = (await pool.query('SELECT * FROM drop_creatives WHERE drop_id = $1 ORDER BY sort_order, id', [dropId])).rows;
+  const creatives = (await pool.query(
+    `SELECT c.*, m.ad_name AS reference_ad_name FROM drop_creatives c LEFT JOIN meta_ads m ON m.meta_ad_id = c.reference_meta_ad_id
+      WHERE c.drop_id = $1 ORDER BY c.sort_order, c.id`, [dropId])).rows;
   const canMakeAds = await canAccessModule(req.user.id, 'ai-builder'); // v2.1.7: AI Ads Builder is its own page in Settings › Users
   let jobs = [];
   let worker = null;
@@ -140,29 +161,29 @@ router.post('/', route(async (req, res) => {
   const dropId = ab.positiveId(req.body && req.body.drop_id);
   if (!dropId) return res.status(400).json({ error: 'Pick a drop.' });
   await loadDrop(dropId);
-  const f = dc.cleanFields({ concept_name: '', ...req.body });
+  const f = await resolveAdExample(dc.cleanFields({ concept_name: '', ...req.body }));
   const order = (await pool.query('SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM drop_creatives WHERE drop_id = $1', [dropId])).rows[0].n;
   const people = 'assignee' in f ? null : await assignPeople(pool);
   const row = (await pool.query(
-    `INSERT INTO drop_creatives (drop_id, concept_name, reference_link, assignee, stage, format, sort_order, created_by_user_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+    `INSERT INTO drop_creatives (drop_id, concept_name, reference_link, assignee, stage, format, sort_order, created_by_user_id, reference_meta_ad_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
     // v2.1.6: nobody picked = WNDRR's rule (a still image or Concrete Drop -> Shez, anything else -> Mark)
-    [dropId, f.concept_name, f.reference_link || null, 'assignee' in f ? f.assignee : autoAssignee({ concept_name: f.concept_name, format: f.format || 'video' }, people), f.stage || 'planned', f.format || 'video', order, req.user.id]
+    [dropId, f.concept_name, f.reference_link || null, 'assignee' in f ? f.assignee : autoAssignee({ concept_name: f.concept_name, format: f.format || 'video' }, people), f.stage || 'planned', f.format || 'video', order, req.user.id, f.reference_meta_ad_id || null]
   )).rows[0];
-  res.status(201).json({ creative: row });
+  res.status(201).json({ creative: await withAdName(row) });
 }));
 
 router.put('/:id', route(async (req, res) => {
   const current = await loadCreative(ab.positiveId(req.params.id));
-  const f = dc.cleanFields(req.body);
+  const f = await resolveAdExample(dc.cleanFields(req.body));
   const keys = Object.keys(f);
-  if (!keys.length) return res.json({ creative: current });
+  if (!keys.length) return res.json({ creative: await withAdName(current) });
   const sets = keys.map((k, i) => `${k} = $${i + 2}`);
   const row = (await pool.query(
     `UPDATE drop_creatives SET ${sets.join(', ')}, updated_at = now() WHERE id = $1 RETURNING *`,
     [current.id, ...keys.map((k) => f[k])]
   )).rows[0];
-  res.json({ creative: row });
+  res.json({ creative: await withAdName(row) });
 }));
 
 router.delete('/:id', route(async (req, res) => {
