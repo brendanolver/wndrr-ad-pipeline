@@ -91,7 +91,7 @@ test('the team\'s examples: POV iPhone, Ecom BTS (Playbook) and Range Layout (Ov
   assert.deepStrictEqual(ex.TEAM_EXAMPLES.map((e) => e.concept), ['POV iPhone', 'Ecom BTS']);
   assert.match(ex.TEAM_EXAMPLES[0].ad, /^#285_26-WK20_14-05_INSTITUTE 1\/4 ZIP_/);
   assert.match(ex.TEAM_EXAMPLES[1].ad, /^#344_26-WK48_24-11_NIMBUS_HEAVY WEIGHT TEES_/);
-  assert.match(dc.PLACEHOLDERS.find((p) => p.concept_name === 'Range Layout').example, /^#345_26-WK48_24-11_DECEMBER INJECTION DEL\. 2_OTHER_\*_Image_Single_\*_RANGE LAYOUT_New Arrivals$/);
+  assert.match(dc.PLACEHOLDERS.find((p) => p.concept_name === 'Range Layout').example, /^#335_26-WK46_13-11_DEC DEL\. 2_OTHER_\*_Image_Single_\*_RANGE LAYOUT_New Arrivals$/);
   const lib = read('src', 'lib', 'exampleAds.js');
   assert.match(lib, /if \(pw\.reference_id\) \{ await mark\(k\); out\.kept\.push/, 'a concept that already has an example keeps it');
   assert.match(lib, /if \(!ad\) \{ out\.waiting\.push\(`\$\{e\.concept\}: ad not in the app's Meta data yet \$\{JSON\.stringify\(await nearAds\(client, e\.ad\)\)\}`\); continue; \}/, 'not marked: tried again next start-up');
@@ -127,7 +127,7 @@ test('v2.2.6: the team\'s Overall Drop Creative examples for Roll Bar Talkthroug
   assert.strictEqual(ex['Roll Bar Talkthrough'], '#320_26-WK35_25-08_OCT DEL. 1_OTHER_TOP PICKS_Video_Single_MARK_ROLL BAR TALK-THROUGH_New Arrivals');
   assert.strictEqual(ex['Rug Drop'], '#331_26-WK42_13-10_BLACK FRIDAY CAPSULE_OTHER_CONFIDENT_Video_Single_MARK_RUG DROP_New Arrivals');
   assert.strictEqual(ex['Buying For Target (Son, Boyfriend etc.)'], '#328_26-WK41_05-10_KACIE HAUL_OTHER_BUYING CLOTHES FOR TEENAGE BOYS_Video_Single_KACIE STEPHENS_UNBOXING HAUL_New Arrivals');
-  assert.ok(ex['Range Layout'].startsWith('#345_'));
+  assert.ok(ex['Range Layout'].startsWith('#335_'), 'v2.3.0: #335 (DEC DEL. 2), an ad that has run');
   // v2.2.7
   assert.strictEqual(ex['Green Screen (Replying to Comments)'], 'BF RELOADED LIVE 12 #337_26-WK48_25-11_*_SALE_REPLY TO COMMENT_Video_Single_MARK_GREEN SCREEN_Sale/Bundle Page');
   assert.strictEqual(ex['Ladder Flatlay'], 'MID SALE 65 #338_26-WK45_02-11_SALE_50% OFF_Video_Single_MARK_CONCRETE FLAT LAY_New Arrivals');

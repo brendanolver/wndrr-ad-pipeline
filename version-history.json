@@ -2,6 +2,14 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.3.0",
+      "date": "2026-12-07",
+      "title": "Range Layout example that has run",
+      "changes": [
+        "Range Layout's team example is now #335 (DEC DEL. 2), an ad that has run, instead of #345, which the app couldn't find."
+      ]
+    },
+    {
       "version": "2.2.9",
       "date": "2026-12-07",
       "title": "Team example for Unboxing",
