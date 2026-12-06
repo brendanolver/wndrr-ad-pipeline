@@ -228,7 +228,28 @@ function feedbackNotes(feedback, hooks = [], earlierNotes = '') {
   return lines.join('\n').slice(0, MAX_NOTES);
 }
 
+// v2.2.1 (WNDRR: "only need to create 5 options if we have put in no music or hook line. if the user has then only need to produce one
+// video"): a song (uploaded in the Make ads window, or put in beside the footage) or a hook line typed in the window makes ONE ad with
+// it; neither makes 5 to pick from. The browser shows the same rule (aicAdCount in public/aiBuilder.js). The video maker reads
+// brief.cloud.videos (and puts brief.cloud.hook first, word for word); an older video maker ignores both and makes 5.
+const MAX_HOOK = 150;
+const FULL_SET = 5;
+function cleanHook(text) {
+  return String(text == null ? '' : text).replace(/\s+/g, ' ').trim().slice(0, MAX_HOOK);
+}
+function videosFor({ musicPaths = [], hook = '' } = {}) {
+  return (musicPaths && musicPaths.length) || cleanHook(hook) ? 1 : FULL_SET;
+}
+// The typed hook goes first in the concept's hooks (the AI uses the team's hooks word for word, in order).
+function withHook(teamConcept, hook) {
+  const h = cleanHook(hook);
+  if (!teamConcept || !h) return teamConcept;
+  const rest = (teamConcept.hooks || []).filter((x) => String(x).trim().toLowerCase() !== h.toLowerCase());
+  return Object.assign(teamConcept, { hooks: [h, ...rest] });
+}
+
 module.exports = {
+  MAX_HOOK, FULL_SET, cleanHook, videosFor, withHook,
   FOLDERS, WEEKS_TO_SEARCH, MAX_SONGS, MAX_MUSIC_BYTES, MUSIC_EXTENSIONS, VIDEO_FILE, SONG_FILE,
   weekOf, conceptWords, conceptScore, formatHint, productMatch, splitFolderName, rankFootage,
   paths, conceptFolders, dropFolderPaths, outputRoot, shortLabel, validMusicName, musicPath,

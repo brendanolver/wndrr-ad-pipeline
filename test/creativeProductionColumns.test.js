@@ -36,23 +36,24 @@ test('column order: # | Concept | Example | Generated Ads | Action | Assigned To
   assert.match(css, /body\.no-ai-ads \.dpv-table \.dpv-row\{grid-template-columns:28px minmax\(200px,1\.7fr\) 64px minmax\(130px,170px\) 60px 60px 84px;\}/, 'without the AI Ads Builder page: no Generated Ads or Action');
 });
 
-test('Generated Ads: "N ads" with picked and a chevron that opens the panel, or "No ads yet"', () => {
+test('Generated Ads: "N ads" with picked that opens the panel (v2.2.1: no chevron in it, the one before the name does it), or "No ads yet"', () => {
   const { aibGenHtml } = aibCtx.api;
   assert.strictEqual(aibGenHtml({ toggle: 'aicToggleAds(4)' }), '<span class="aib-none">No ads yet</span>');
   const some = aibGenHtml({ toggle: 'aicToggleAds(4)', hasAds: true, shown: 5, picked: 1 });
   assert.match(some, /onclick="aicToggleAds\(4\)"/);
-  assert.match(some, /<span>5 ads<\/span><span class="aibp-n-picked" title="1 picked"><check>1<\/span><span class="aibp-chev"><chev><\/span>/);
+  assert.match(some, /<span>5 ads<\/span><span class="aibp-n-picked" title="1 picked"><check>1<\/span><\/button>$/);
+  assert.ok(!some.includes('<chev>') && !aib.includes('aibp-chev'), 'no chevron in the button');
   assert.match(aibGenHtml({ toggle: 't', hasAds: true, shown: 1, open: true }), /class="aibp-btn done open"[^>]*aria-expanded="true"[\s\S]*<span>1 ad<\/span>/);
 });
 
 test('Action: the same + Make ads on every concept that can have AI ads, ads or not (earlier batches stay); Making ads… while busy; a dash for a photo', () => {
   const { aibMakeHtml, AIB_NO_ADS } = aibCtx.api;
-  assert.strictEqual(aibMakeHtml({ make: 'aicOpen(4)' }), '<button type="button" class="aibp-btn make" onclick="aicOpen(4)" title="Make 5 ads for this concept with AI"><plus><span>Make ads</span></button>');
+  assert.strictEqual(aibMakeHtml({ make: 'aicOpen(4)' }), '<button type="button" class="aibp-btn make" onclick="aicOpen(4)" title="Make ads for this concept with AI"><plus><span>Make ads</span></button>');
   assert.match(aibMakeHtml({ make: 'aicOpen(4)', busy: 'Rendering 2 of 5' }), /class="aibp-btn busy" onclick="aicOpen\(4\)" title="Rendering 2 of 5"><span class="aibp-spin" aria-hidden="true"><\/span>Making ads…/);
   assert.match(AIB_NO_ADS('A photo'), /&mdash;/);
   assert.ok(!aib.includes('aibp-btn more'), 'the small separate + button is gone');
-  assert.match(aib, /lastWithVideos \? 'Make 5 more ads \(the ones made already stay\)'/);
-  assert.match(dc, /withVideos \? 'Make 5 more ads \(the ones made already stay\)'/);
+  assert.match(aib, /lastWithVideos \? 'Make more ads \(the ones made already stay\)'/);
+  assert.match(dc, /withVideos \? 'Make more ads \(the ones made already stay\)'/);
   assert.match(aib, /if \(concept\.format !== 'video'\) \{ const dash = AIB_NO_ADS\('A photo concept: AI ads are videos only for now'\); fill\(dash, dash\);/);
 });
 

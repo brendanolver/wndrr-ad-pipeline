@@ -2,7 +2,8 @@
 // all of the drop's products together (roll bar talk-through, rug drop with every style, founder video, ladder climb).
 // The same table as a product's Creative Production, with the same look (the dpv-* styles): #, Concept, Reference,
 // AI Ads, Assigned To, Filmed, Edited, Uploaded to Meta (v2.1.6: no Action column). AI Ads opens the Make ads window: the cloud video
-// maker makes 5 ads from the concept's Dropbox folder; ▶ N ads opens them in a dropdown under the concept to watch, pick and redo with feedback.
+// maker makes 5 ads from the concept's Dropbox folder (1 with a song or a hook line, v2.2.1); N ads opens them in a dropdown under the concept to watch,
+// pick and redo with feedback.
 // Uses api(), escapeHtml(), toast(), openModal(), closeModal(), confirmDialog() and dropRosterWith() from app.js, and
 // the video tiles/player from aiBuilder.js. See docs/whole-drop-creatives.md.
 
@@ -166,7 +167,7 @@ function dcAdsCellsHtml(c) {
     aibGenHtml({ toggle: `dcToggleAds(${c.id})`, hasAds: !!withVideos, open: dcState.open.has(c.id), shown, picked }),
     aibMakeHtml({
       make: `dcOpenMake(${c.id})`, busy: dcBusy(job) ? (job.progress || 'Waiting for the video maker') : null,
-      makeTitle: failed ? `The last try didn't work: ${job.error || ''}` : withVideos ? 'Make 5 more ads (the ones made already stay)' : 'Make 5 ads for this concept with AI',
+      makeTitle: failed ? `The last try didn't work: ${job.error || ''}` : withVideos ? 'Make more ads (the ones made already stay)' : 'Make ads for this concept with AI',
     }),
   );
 }
@@ -257,7 +258,7 @@ async function dcAdd() {
 
 // ---------- ✨ Make ads ----------
 async function dcOpenMake(id) {
-  dcState.make = { id, footage: null, loading: true, error: null, songs: [], starting: false };
+  dcState.make = { id, footage: null, loading: true, error: null, songs: [], starting: false, hook: '', notes: '' };
   dcRenderMake();
   openModal('dc-make-modal');
   await dcLoadFootage();
@@ -309,6 +310,7 @@ function dcRenderMake() {
   }
   const uploading = m.songs.some((s) => s.uploading);
   const canStart = f && f.videos > 0 && !m.starting && !uploading && !dcBusy(job);
+  const count = dcCount(m);
   body.innerHTML = `
     <ol class="dc-steps">
       <li><strong>Put the footage in this Dropbox folder</strong> (every product in one folder is fine: the AI sorts the clips).
@@ -316,15 +318,18 @@ function dcRenderMake() {
       <li><strong>Songs (optional).</strong> Upload up to ${d.max_songs}, or put them in the folder with the footage. With none, it picks one.
         <div class="dc-songs">${m.songs.map((s, i) => `<span class="dc-song">${escapeHtml(s.name)} ${s.uploading ? '(uploading…)' : s.error ? `<span class="dc-failed-inline">(${escapeHtml(s.error)})</span>` : '✓'} <button type="button" class="dc-x" onclick="dcRemoveSong(${i})" aria-label="Remove">&times;</button></span>`).join('')}
           ${m.songs.length < d.max_songs ? '<label class="btn btn-ghost btn-sm dc-upload">+ Upload songs<input type="file" accept="audio/*,video/*" multiple hidden onchange="dcAddSongs(this.files)"></label>' : ''}</div></li>
+      <li><strong>Hook line (optional).</strong> The words on screen, used word for word. Left empty, the AI writes the hooks.
+        <input type="text" id="dc-make-hook" class="dc-input" maxlength="150" value="${dcAttr(m.hook)}" placeholder="e.g. the whole drop in 15 seconds" oninput="dcHookTyped(this.value)"></li>
       <li><strong>Anything else for the AI? (optional)</strong>
-        <textarea id="dc-make-notes" class="dc-input" rows="2" placeholder="e.g. end on all the tees laid out together"></textarea></li>
+        <textarea id="dc-make-notes" class="dc-input" rows="2" placeholder="e.g. end on all the tees laid out together" oninput="dcState.make.notes = this.value">${escapeHtml(m.notes)}</textarea></li>
     </ol>
-    <div class="dc-make-note">The AI uses clips of every product in the drop and writes the hooks. 5 ads land in ${f ? `<code>${escapeHtml(f.out_label)}</code>` : 'Dropbox'} and show on this page to watch and pick.</div>
+    <div class="dc-make-note">The AI uses clips of every product in the drop. The ads land in ${f ? `<code>${escapeHtml(f.out_label)}</code>` : 'Dropbox'} and show on this page to watch and pick.</div>
+    <div class="aic-count" id="dc-make-count">${aicCountText(count)}</div>
     ${d.worker && !d.worker.online ? '<div class="dc-warn">The video maker is offline right now. Your ads start as soon as it\'s back.</div>' : ''}
     ${dcBusy(job) ? `<div class="dc-making"><span class="dc-spinner"></span>${escapeHtml(job.progress || 'Making ads')} <button type="button" class="btn btn-ghost btn-sm" onclick="dcCancel(${job.id})">Stop</button></div>` : ''}
     <div class="modal-footer">
       <button type="button" class="btn btn-ghost" onclick="dcCloseMake()">Close</button>
-      <button type="button" class="btn btn-primary" onclick="dcMakeAds()" ${canStart ? '' : 'disabled'}>✨ Make 5 ads</button>
+      <button type="button" class="btn btn-primary" id="dc-make-go" onclick="dcMakeAds()" ${canStart ? '' : 'disabled'}>${aicAdCount(count) === 1 ? 'Make 1 ad' : 'Make 5 ads'}</button>
     </div>`;
 }
 
@@ -354,6 +359,22 @@ function dcAddSongs(files) {
   dcRenderMake();
 }
 
+// v2.2.1: a song (uploaded here or in the folder) or a hook line makes 1 ad; neither makes 5 (the same rule as a product, aicAdCount).
+function dcCount(m) {
+  const inFolder = m.footage && m.footage.songs ? m.footage.songs.length : 0;
+  return { songs: m.songs.filter((s) => !s.error).length + inFolder, hook: m.hook };
+}
+function dcHookTyped(value) {
+  const m = dcState.make;
+  if (!m) return;
+  m.hook = value;
+  const count = dcCount(m);
+  const line = document.getElementById('dc-make-count');
+  if (line) line.textContent = aicCountText(count);
+  const btn = document.getElementById('dc-make-go');
+  if (btn) btn.textContent = aicAdCount(count) === 1 ? 'Make 1 ad' : 'Make 5 ads';
+}
+
 function dcRemoveSong(i) {
   dcState.make.songs.splice(i, 1);
   dcRenderMake();
@@ -364,10 +385,14 @@ async function dcMakeAds() {
   if (!m || m.starting) return;
   m.starting = true;
   const notesEl = document.getElementById('dc-make-notes');
-  const notes = notesEl ? notesEl.value : '';
+  const notes = notesEl ? notesEl.value : m.notes;
+  const hookEl = document.getElementById('dc-make-hook');
+  const hook = hookEl ? hookEl.value : m.hook;
+  m.notes = notes;
+  m.hook = hook;
   dcRenderMake();
   try {
-    await api(`/drop-creatives/${m.id}/make-ads`, { method: 'POST', body: JSON.stringify({ music_paths: m.songs.filter((s) => s.path).map((s) => s.path), notes }) });
+    await api(`/drop-creatives/${m.id}/make-ads`, { method: 'POST', body: JSON.stringify({ music_paths: m.songs.filter((s) => s.path).map((s) => s.path), hook, notes }) });
     toast(dcState.data.worker && dcState.data.worker.online ? 'Started. Your ads are being made (about 5 to 10 minutes).' : 'Queued. It starts when the video maker is back.');
     m.starting = false;
     dcCloseMake();

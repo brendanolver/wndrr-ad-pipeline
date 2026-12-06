@@ -376,7 +376,8 @@ function aibCopyCode() {
 
 // ---------- Upcoming Drops product page: Make ads on each concept (v2.0.7, the cloud ads maker) ----------
 // Each Creative Production row gets "Make ads". The app finds that concept's raw footage in Dropbox, takes
-// optional songs, and the cloud video maker makes 5 ads, saved to Dropbox and shown here to watch and pick.
+// optional songs and a hook line, and the cloud video maker makes the ads (5 to pick from, or 1 with a song or a hook line: v2.2.1),
+// saved to Dropbox and shown here to watch and pick.
 // The AI Ads section under Creative Production lists the ads per concept. Any laptop works: nothing runs here.
 
 const aibpState = {
@@ -724,7 +725,7 @@ async function aicSetBase() {
 async function aicOpen(assetId) {
   const concept = aicConcept(assetId);
   if (!concept) return;
-  aibpState.modal = { assetId, footage: null, footageError: null, loading: false, chosen: null, songs: [], notes: '' };
+  aibpState.modal = { assetId, footage: null, footageError: null, loading: false, chosen: null, songs: [], notes: '', hook: '' };
   aicRenderModal();
   openModal('aic-modal');
 }
@@ -773,6 +774,8 @@ function aicRenderModal(light) {
   if (light && !document.getElementById('aic-status') && !aicBusy(job)) return;
   const notes = document.getElementById('aic-notes');
   if (notes) m.notes = notes.value;
+  const hook = document.getElementById('aic-hook');
+  if (hook) m.hook = hook.value;
   body.innerHTML = aicModalHtml(m, concept, job);
   const dbxReady = aibpState.data.dropbox.connected && aibpState.data.dropbox.base_path;
   if (!aicBusy(job) && dbxReady && !m.footage && !m.footageError && !m.loading) aicLoadFootage(false);
@@ -799,18 +802,18 @@ function aicModalHtml(m, concept, job) {
       <div class="aib-form-actions"><button type="button" class="btn btn-primary btn-sm" onclick="aicClose(); document.getElementById('aibp-section').scrollIntoView({ behavior: 'smooth' })">OK</button></div>`;
   }
   const done = job && job.status === 'done' && job.videos.length
-    ? `<div class="aib-banner">Made ${job.videos.length} ads ${escapeHtml(aibAgo(job.finished_at))}. Making again keeps those and adds 5 new ones.</div>` : '';
+    ? `<div class="aib-banner">Made ${job.videos.length} ads ${escapeHtml(aibAgo(job.finished_at))}. Making again keeps those and adds the new ones.</div>` : '';
   const failed = job && job.status === 'failed' ? `<div class="aib-banner warn">Last try didn't work: ${escapeHtml(job.error || 'unknown problem')}</div>` : '';
   const hooks = concept.hooks.length
-    ? `Uses the ${concept.hooks.length} hook${concept.hooks.length === 1 ? '' : 's'} written for this concept, word for word${concept.hooks.length < 5 ? `, and the AI writes ${5 - concept.hooks.length} more` : ''}.`
-    : 'No hooks written for this concept yet, so the AI writes 5.';
+    ? `Left empty, it uses the ${concept.hooks.length} hook${concept.hooks.length === 1 ? '' : 's'} written for this concept, word for word${concept.hooks.length < 5 ? ', and the AI writes the rest' : ''}.`
+    : 'Left empty, the AI writes the hooks.';
   const uploading = m.songs.some((s) => s.uploading);
   const ready = m.chosen && !uploading;
-  const cf = m.footage && m.footage.concept_folder;
-  const beside = cf && m.chosen === cf.path ? cf.songs : [];
+  const beside = aicBesideSongs(m);
   const songNote = m.songs.length || beside.length
-    ? (m.songs.length + beside.length === 1 ? 'All 5 ads use this song.' : 'The ads take turns with these songs.')
-    : `No song? It uses songs from older ${escapeHtml(concept.concept_name)} ads (a different one per ad).`;
+    ? ''
+    : `<div class="aib-muted">No song? It uses songs from older ${escapeHtml(concept.concept_name)} ads (a different one per ad).</div>`;
+  const count = { songs: aicSongCount(m), hook: m.hook };
   return `<div class="aic-product">${product}</div>
     ${failed}${done}
     <div class="aic-step"><div class="aic-num">1</div><div class="aic-step-body">
@@ -822,18 +825,55 @@ function aicModalHtml(m, concept, job) {
       ${m.songs.map((s, i) => `<div class="aic-song">${s.uploading ? '⏳' : s.error ? '⚠️' : '🎵'} ${escapeHtml(s.name)}${s.error ? ` <span class="aic-err">${escapeHtml(s.error)}</span>` : ''}
         ${s.uploading ? '' : `<button type="button" class="aib-link aic-x" onclick="aicRemoveSong(${i})" aria-label="Remove">✕</button>`}</div>`).join('')}
       ${m.songs.length + beside.length < d.max_songs ? `<label class="btn btn-ghost btn-sm aic-upload">⬆ Upload song${m.songs.length ? ' (another)' : ''}<input type="file" accept="audio/*,video/mp4,video/quicktime,.mp3,.m4a,.wav,.aac" multiple hidden onchange="aicAddSongs(this.files); this.value = ''"></label>` : ''}
-      <div class="aib-muted">${songNote}</div>
+      ${songNote}
     </div></div>
     <div class="aic-step"><div class="aic-num">3</div><div class="aic-step-body">
-      <div class="aic-step-title">Hooks</div>
+      <div class="aic-step-title">Hook line <span class="aib-muted">(optional)</span></div>
+      <input type="text" id="aic-hook" class="aic-hook" maxlength="150" value="${aibAttr(m.hook)}" placeholder="The words on screen, e.g. pov: you found the perfect tee" oninput="aicHookTyped(this.value)">
       <div class="aib-muted">${hooks}</div>
       <textarea id="aic-notes" rows="2" maxlength="2000" class="aic-notes" placeholder="Anything else the AI should know? (optional)">${escapeHtml(m.notes)}</textarea>
     </div></div>
+    <div class="aic-count" id="aic-count">${aicCountText(count)}</div>
     <div class="aib-form-actions">
       <button type="button" class="btn btn-ghost btn-sm" onclick="aicClose()">Cancel</button>
-      <button type="button" class="btn btn-primary" id="aic-generate" ${ready ? '' : 'disabled'} onclick="aicGenerate()">✨ Generate 5 ads</button>
+      <button type="button" class="btn btn-primary" id="aic-generate" ${ready ? '' : 'disabled'} onclick="aicGenerate()">${aicGenerateLabel(count)}</button>
     </div>
     ${!d.worker.online ? '<div class="aib-muted aic-note">The cloud video maker is offline right now. You can still press Generate: it starts when it\'s back.</div>' : ''}`;
+}
+
+// v2.2.1 (WNDRR: "only need to create 5 options if we have put in no music or hook line. if the user has then only need to produce one
+// video"): a song (uploaded here, or in the concept's folder beside the footage) or a hook line makes ONE ad with it; neither makes 5 to
+// pick from. The server decides the same way (videosFor in src/lib/aiCloud.js). Overall Drop Creative's window uses these too.
+function aicAdCount({ songs = 0, hook = '' } = {}) {
+  return songs > 0 || String(hook || '').trim() ? 1 : 5;
+}
+function aicCountText({ songs = 0, hook = '' } = {}) {
+  if (aicAdCount({ songs, hook }) === 5) return 'No song or hook line, so it makes 5 ads to pick from.';
+  const typed = String(hook || '').trim();
+  const what = songs && typed ? 'your song and hook line' : songs ? (songs === 1 ? 'your song' : 'your first song') : 'your hook line';
+  return `Makes 1 ad with ${what}. Leave both empty for 5 to pick from.`;
+}
+function aicGenerateLabel(count) {
+  return aicAdCount(count) === 1 ? 'Generate 1 ad' : 'Generate 5 ads';
+}
+// songs in the concept's own folder (only known for that folder; the server adds any in another folder too)
+function aicBesideSongs(m) {
+  const cf = m.footage && m.footage.concept_folder;
+  return cf && m.chosen === cf.path ? cf.songs : [];
+}
+function aicSongCount(m) {
+  return m.songs.filter((s) => !s.error).length + aicBesideSongs(m).length;
+}
+// typing a hook line: the count and the button change as you type (no redraw, so nothing typed is lost)
+function aicHookTyped(value) {
+  const m = aibpState.modal;
+  if (!m) return;
+  m.hook = value;
+  const count = { songs: aicSongCount(m), hook: value };
+  const line = document.getElementById('aic-count');
+  if (line) line.textContent = aicCountText(count);
+  const btn = document.getElementById('aic-generate');
+  if (btn) btn.textContent = aicGenerateLabel(count);
 }
 
 function aicFootageHtml(m) {
@@ -918,6 +958,7 @@ async function aicGenerate() {
         asset_id: m.assetId,
         footage_path: m.chosen,
         music_paths: m.songs.filter((s) => s.path).map((s) => s.path),
+        hook: document.getElementById('aic-hook').value,
         notes: document.getElementById('aic-notes').value,
       }),
     });
@@ -971,15 +1012,16 @@ function aicSetCaret(row, toggle, open) {
 }
 
 // v2.2.0 (WNDRR: "separate generated ads and ad generation"): two columns on a concept row, the same on a product and on Overall Drop Creative.
-// Generated Ads: "N ads" (with how many are picked) and a chevron that opens the panel under the row, or "No ads yet".
+// Generated Ads: "N ads" (with how many are picked) that opens the panel under the row, or "No ads yet". v2.2.1 (WNDRR: "we dont need
+// the arrow under generated ads since we moved it to the left side"): no chevron in the button, the one before the concept name is it.
 function aibGenHtml({ toggle, hasAds = false, open = false, shown = 0, picked = 0 }) {
   if (!hasAds) return '<span class="aib-none">No ads yet</span>';
   return `<button type="button" class="aibp-btn done${open ? ' open' : ''}" onclick="${toggle}" title="${open ? 'Hide' : 'Watch, pick and send'} the ads" aria-expanded="${open}">`
-    + `${AIB_PLAY_SVG}<span>${shown} ad${shown === 1 ? '' : 's'}</span>${picked ? `<span class="aibp-n-picked" title="${picked} picked">${AIB_CHECK_SVG}${picked}</span>` : ''}<span class="aibp-chev">${DPV_CHEVRON}</span></button>`;
+    + `${AIB_PLAY_SVG}<span>${shown} ad${shown === 1 ? '' : 's'}</span>${picked ? `<span class="aibp-n-picked" title="${picked} picked">${AIB_CHECK_SVG}${picked}</span>` : ''}</button>`;
 }
-// Action: + Make ads on every concept that can have AI ads, whether or not it has some (another batch of 5; the earlier ones stay, under
+// Action: + Make ads on every concept that can have AI ads, whether or not it has some (another batch; the earlier ones stay, under
 // Show earlier ads), or Making ads… while the video maker works on it (opens the window with its progress and Cancel).
-function aibMakeHtml({ make, busy = null, makeTitle = 'Make 5 ads for this concept with AI' }) {
+function aibMakeHtml({ make, busy = null, makeTitle = 'Make ads for this concept with AI' }) {
   if (busy) return `<button type="button" class="aibp-btn busy" onclick="${make}" title="${aibAttr(busy)}"><span class="aibp-spin" aria-hidden="true"></span>Making ads…</button>`;
   return `<button type="button" class="aibp-btn make" onclick="${make}" title="${aibAttr(makeTitle)}">${AIB_PLUS_SVG}<span>Make ads</span></button>`;
 }
@@ -1009,7 +1051,7 @@ function aibpFillChips() {
       aibGenHtml({ toggle: `aicToggleAds(${id})`, hasAds: !!lastWithVideos, open, shown: shownCount, picked }),
       aibMakeHtml({
         make: `aicOpen(${id})`, busy: aicBusy(job) ? (job.progress || 'Waiting for the video maker') : null,
-        makeTitle: failed ? `The last try didn't work: ${job.error || ''}` : lastWithVideos ? 'Make 5 more ads (the ones made already stay)' : 'Make 5 ads for this concept with AI',
+        makeTitle: failed ? `The last try didn't work: ${job.error || ''}` : lastWithVideos ? 'Make more ads (the ones made already stay)' : 'Make ads for this concept with AI',
       }),
     );
   });

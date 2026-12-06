@@ -145,8 +145,6 @@
 .aibp-btn.done.open{border-color:var(--accent);color:var(--accent-text);background:var(--accent-soft);}
 .aibp-btn.more{width:28px;padding:0;justify-content:center;color:var(--text-muted);}
 .aibp-btn.more:hover{color:var(--accent-text);}
-.aibp-chev{display:inline-flex;color:var(--text-muted);}
-.aibp-btn.open .aibp-chev,.aibp-btn:hover .aibp-chev{color:inherit;}
 .aibp-n-picked{display:inline-flex;align-items:center;gap:2px;height:18px;padding:0 6px;border-radius:var(--r-pill);background:var(--accent-soft);color:var(--accent-text);font-size:11px;font-weight:700;}
 .aibp-btn.open .aibp-n-picked{background:#fff;}
 .aibp-spin{width:9px;height:9px;flex:none;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:aibp-spin .8s linear infinite;}
@@ -163,10 +161,13 @@
 .aic-found{font-size:var(--fs-md);overflow-wrap:anywhere;}
 .aic-inline{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap;}
 .aic-inline .aib-link{margin-top:0;}
-.aic-select,.aic-input,.aic-notes{font:inherit;font-size:var(--fs-md);padding:6px 9px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);max-width:100%;box-sizing:border-box;}
+.aic-select,.aic-input,.aic-notes,.aic-hook{font:inherit;font-size:var(--fs-md);padding:6px 9px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);max-width:100%;box-sizing:border-box;}
 .aic-select{flex:1;min-width:0;}
 .aic-input{flex:1;min-width:180px;}
 .aic-notes{width:100%;resize:vertical;}
+/* v2.2.1: the hook line, and how many ads it makes (1 with a song or a hook line, else 5) */
+.aic-hook{width:100%;margin-bottom:4px;}
+.aic-count{margin:12px 0 0;padding:8px 10px;border-radius:var(--r);background:var(--accent-softer);color:var(--text);font-size:var(--fs-sm);}
 .aic-song{display:flex;align-items:center;gap:6px;font-size:var(--fs-md);}
 .aic-x{margin:0 0 0 auto;color:var(--text-muted);}
 .aic-upload{align-self:flex-start;cursor:pointer;}

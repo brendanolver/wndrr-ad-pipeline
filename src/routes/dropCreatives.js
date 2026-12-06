@@ -220,7 +220,9 @@ router.post('/:id/make-ads', route(async (req, res) => {
     .forEach((p) => { if (musicPaths.length < cloud.MAX_SONGS && !musicPaths.includes(p)) musicPaths.push(p); });
   const busy = await pool.query(`SELECT id FROM ai_builder_jobs WHERE drop_creative_id = $1 AND status IN ('queued', 'working')`, [creative.id]);
   if (busy.rows.length) return res.status(409).json({ error: 'Ads for this one are already being made.' });
+  const hook = cloud.cleanHook(b.hook);
   const brief = ab.buildBrief({ concepts: [dc.teamConcept(creative, drop.display_name)], allowNewIdeas: false, notes: b.notes });
+  cloud.withHook(brief.team_concepts[0], hook);
   brief.cloud = {
     product_name: `${drop.display_name} (whole drop)`,
     concept_name: creative.concept_name,
@@ -229,7 +231,8 @@ router.post('/:id/make-ads', route(async (req, res) => {
     music_paths: musicPaths,
     examples_root: where.examples,
     output_root: f.out,
-    videos: 5,
+    videos: cloud.videosFor({ musicPaths, hook }), // v2.2.1: 1 with a song or a hook line, else 5
+    hook: hook || null,
     whole_drop: { drop_name: drop.display_name, products: products.map((p) => p.colours.length ? `${p.name} (${p.colours.join(', ')})` : p.name) },
   };
   const job = (await pool.query(

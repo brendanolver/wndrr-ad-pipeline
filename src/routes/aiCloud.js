@@ -300,6 +300,7 @@ router.post('/jobs', route(async (req, res) => {
     .filter((e) => e['.tag'] === 'file' && cloud.SONG_FILE.test(e.name) && !e.name.startsWith('.'))
     .map((e) => e.path_display).sort();
   beside.forEach((p) => { if (musicPaths.length < cloud.MAX_SONGS && !musicPaths.includes(p)) musicPaths.push(p); });
+  const hook = cloud.cleanHook(b.hook);
   const busy = await pool.query(
     `SELECT id FROM ai_builder_jobs WHERE runner = 'cloud' AND status IN ('queued', 'working') AND drop_id = $1 AND product_code = $2
        AND brief->'team_concepts'->0->>'creative_asset_id' = $3`, [dropId, productCode, String(concept.id)]
@@ -310,6 +311,7 @@ router.post('/jobs', route(async (req, res) => {
     allowNewIdeas: false,
     notes: b.notes,
   });
+  cloud.withHook(brief.team_concepts[0], hook);
   brief.cloud = {
     product_name: productName,
     concept_name: concept.concept_name,
@@ -318,7 +320,8 @@ router.post('/jobs', route(async (req, res) => {
     music_paths: musicPaths,
     examples_root: where.examples,
     output_root: cloud.outputRoot(base, productName, concept.concept_name, drop),
-    videos: 5,
+    videos: cloud.videosFor({ musicPaths, hook }), // v2.2.1: 1 with a song or a hook line, else 5
+    hook: hook || null,
   };
   const job = (await pool.query(
     `INSERT INTO ai_builder_jobs (folder_name, brief, remake, requested_by_user_id, progress, drop_id, product_code, runner)

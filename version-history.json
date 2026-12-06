@@ -2,6 +2,15 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.2.1",
+      "date": "2026-12-06",
+      "title": "Make ads: 1 ad with a song or a hook line, else 5; no arrow in Generated Ads",
+      "changes": [
+        "Make ads (a product concept and Overall Drop Creative) has a Hook line box. A song (uploaded or in the footage folder) or a hook line makes 1 ad with it; neither makes 5 to pick from. The window and button say which as you type",
+        "Generated Ads: the N ads button has no arrow any more (the one before the concept name opens the ads)"
+      ]
+    },
+    {
       "version": "2.2.0",
       "date": "2026-12-05",
       "title": "Creative Production: Example, Generated Ads and Action columns; quicker copy",

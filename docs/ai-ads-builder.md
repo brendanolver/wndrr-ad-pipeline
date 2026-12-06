@@ -1,4 +1,14 @@
-# AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0)
+# AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1)
+
+## 1 ad or 5 (v2.2.1)
+
+WNDRR, 6 Dec 2026: "only need to create 5 option if we have put in no music or hook line. if the user has then only need to produce one video".
+
+* The Make ads window (a product concept and Overall Drop Creative) has a **Hook line** box (optional): the words on screen, used word for word.
+* **A song** (uploaded in the window, or put in the footage folder) **or a hook line** makes **1 ad** with it. **Neither** makes **5** to pick from, as before. The window says which as you type ("Makes 1 ad with your hook line. Leave both empty for 5 to pick from."), and the button says **Generate 1 ad** or **Generate 5 ads**. With several songs, the 1 ad uses the first.
+* Left empty, the hooks work as before: the ones written for the concept first, word for word, then the AI's.
+* The server decides (`videosFor` in src/lib/aiCloud.js, after adding the songs found beside the footage) and stores it as `brief.cloud.videos` (1 or 5) and `brief.cloud.hook`; the typed hook also goes first in the concept's hooks. The cloud video maker makes that many videos and always opens the first on the typed hook (an older video maker ignored the number and made 5). **Edit & regenerate** keeps the same song, hook and number.
+* Generated Ads' **N ads** button lost its chevron (the one before the concept name opens the ads).
 
 ## Creative Production columns (v2.2.0)
 
