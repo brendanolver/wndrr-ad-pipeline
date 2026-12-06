@@ -9,6 +9,7 @@ WNDRR, 7 Dec 2026, sending examples as Meta ad names ("here is the iphone POV ex
 * The box shows the ad's name afterwards; saving the same ad (or the same link) again changes nothing, so a v1.9.9 example keeps its Instagram link. A new link drops the old ad (before, the old ad's cover stayed).
 * The team's examples are set once at start-up on concepts that have none (a person's own is never replaced): **POV iPhone** (#285 … FIT CHECK) and **Ecom BTS** (#344 … E-COMM BTS_Product) in the Playbook (`TEAM_EXAMPLES`), and **Range Layout** (#345 … RANGE LAYOUT_New Arrivals) on every upcoming drop's Overall Drop Creative, which new drops also start with (`dropCreatives.PLACEHOLDERS[].example`). An ad that isn't in the app's Meta data yet is tried again at the next start-up. To add more, add them to those lists.
 * `drop_creatives.reference_meta_ad_id` is new.
+* v2.2.4: when no ad has exactly the typed name, it takes an ad whose name starts with it (a copy, "… - Copy"), then the ad with the same opening code (#285_26-WK20_14-05_…) when every ad with that code is the same creative. When a team example's ad still isn't found, the start-up log says how many ads the app has and the nearest names (same #number).
 
 ## 1 ad or 5 (v2.2.1)
 

@@ -2,6 +2,14 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.2.4",
+      "date": "2026-12-07",
+      "title": "Examples: find the ad more forgivingly",
+      "changes": [
+        "A typed Meta ad name also finds a copy of the ad, or the ad with the same opening code (#285_26-WK20_14-05_...) when it is the only creative with that code; the start-up log names the nearest ads when one still isn't found."
+      ]
+    },
+    {
       "version": "2.2.3",
       "date": "2026-12-07",
       "title": "Examples can be Meta ads",

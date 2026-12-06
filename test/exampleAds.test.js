@@ -18,10 +18,11 @@ function fakeDb(ads = [AD], refs = {}) {
     seen,
     async query(sql, params = []) {
       seen.push({ sql, params });
-      if (/FROM meta_ads/.test(sql)) {
-        const [id, key] = params;
-        return { rows: ads.filter((a) => a.meta_ad_id === id || ex.adKey(a.ad_name) === key).slice(0, 1) };
-      }
+      if (/count\(\*\)::int AS ads/.test(sql)) return { rows: [{ ads: ads.length, named: ads.length, newest: null }] };
+      if (/FROM meta_ads WHERE meta_ad_id = \$1/.test(sql)) return { rows: ads.filter((a) => a.meta_ad_id === params[0]).slice(0, 1) };
+      if (/length\(\$1\) \+ 1\) = \$1 \|\| '_'/.test(sql)) return { rows: ads.filter((a) => ex.adKey(a.ad_name).startsWith(`${params[0]}_`)) };
+      if (/left\(.*length\(\$1\)\) = \$1/.test(sql)) return { rows: ads.filter((a) => ex.adKey(a.ad_name).startsWith(params[0])).slice(0, 1) };
+      if (/FROM meta_ads WHERE lower/.test(sql)) return { rows: ads.filter((a) => ex.adKey(a.ad_name) === params[0]).slice(0, 1) };
       if (/SELECT name, reference_id FROM proven_winners/.test(sql)) return { rows: [{ name: 'POV iPhone', reference_id: refs.id || null }] };
       if (/SELECT link, meta_ad_id FROM reference_library/.test(sql)) return { rows: [refs.row] };
       if (/INSERT INTO reference_library/.test(sql)) return { rows: [{ id: 77 }] };
@@ -34,7 +35,10 @@ test('an ad\'s name is matched with spaces squeezed, with or without its #, in a
   assert.strictEqual(ex.adKey('  #285_26-WK20   FIT CHECK '), '285_26-wk20 fit check');
   assert.strictEqual(ex.adKey('285_26-WK20 FIT CHECK'), ex.adKey('#285_26-WK20 FIT CHECK'));
   assert.ok(ex.isLink('https://www.instagram.com/p/x/') && !ex.isLink(AD.ad_name));
-  assert.match(read('src', 'lib', 'exampleAds.js'), /lower\(regexp_replace\(regexp_replace\(btrim\(COALESCE\(ad_name, ''\)\), '\\\\s\+', ' ', 'g'\), '\^#\\\\s\*', ''\)\) = \$2/, 'the same squeezing in SQL');
+  assert.strictEqual(ex.adKey('#285_A\u00a0 B'), '285_a b', 'a non-breaking space is a space');
+  assert.match(read('src', 'lib', 'exampleAds.js'), /lower\(regexp_replace\(regexp_replace\(btrim\(replace\(COALESCE\(ad_name, ''\), chr\(160\), ' '\)\), '\\\\s\+', ' ', 'g'\), '\^#\\\\s\*', ''\)\)/, 'the same squeezing in SQL');
+  assert.strictEqual(ex.adCode(ex.adKey('#285_26-WK20_14-05_INSTITUTE 1/4 ZIP_X')), '285_26-wk20_14-05');
+  assert.strictEqual(ex.adCode('range layout'), null);
 });
 
 test('typed text -> a link stays a link; a Meta ad\'s name (or ID) becomes that ad; anything else is refused in plain words', async () => {
@@ -50,6 +54,18 @@ test('typed text -> a link stays a link; a Meta ad\'s name (or ID) becomes that 
   assert.strictEqual(bare.status, 400);
   assert.match(bare.message, /starting with https:\/\//);
   assert.ok(dc.badLink('javascript:alert(1)') && dc.badLink('www.tiktok.com/@x/video/1') && !dc.badLink(AD.ad_name));
+});
+
+test('v2.2.4: no ad with exactly that name -> a copy of it ("… - Copy"), then the one creative with the same opening code (#285_26-WK20_14-05_)', async () => {
+  const copy = { ...AD, meta_ad_id: '2', ad_name: `${AD.ad_name} - Copy` };
+  assert.strictEqual((await ex.findAd(fakeDb([copy]), AD.ad_name)).meta_ad_id, '2', 'a copy');
+  const renamed = { ...AD, meta_ad_id: '3', ad_name: '#285_26-WK20_14-05_INSTITUTE QUARTER ZIP_SWEATS_COFFEE_Video_Single_MARK_FIT CHECK' };
+  assert.strictEqual((await ex.findAd(fakeDb([renamed, { ...renamed, meta_ad_id: '4' }]), AD.ad_name)).meta_ad_id, '3', 'the same code, one creative');
+  const other = { meta_ad_id: '5', meta_creative_id: '999', ad_name: '#285_26-WK20_14-05_SOMETHING ELSE' };
+  assert.strictEqual(await ex.findAd(fakeDb([renamed, other]), AD.ad_name), null, 'two different creatives share the code: not a guess');
+  assert.strictEqual(await ex.findAd(fakeDb([{ ...AD, ad_name: '#286_26-WK20_14-05_X' }]), AD.ad_name), null);
+  const near = await ex.nearAds(fakeDb([renamed]), AD.ad_name);
+  assert.deepStrictEqual(near.near, [renamed.ad_name], 'the start-up log names the nearest ads');
 });
 
 test('Playbook example: the same ad (or the same link) again changes nothing; a new one replaces the ad and its link together', async () => {
@@ -77,7 +93,7 @@ test('the team\'s examples: POV iPhone, Ecom BTS (Playbook) and Range Layout (Ov
   assert.match(dc.PLACEHOLDERS.find((p) => p.concept_name === 'Range Layout').example, /^#345_26-WK48_24-11_DECEMBER INJECTION DEL\. 2_OTHER_\*_Image_Single_\*_RANGE LAYOUT_New Arrivals$/);
   const lib = read('src', 'lib', 'exampleAds.js');
   assert.match(lib, /if \(pw\.reference_id\) \{ await mark\(k\); out\.kept\.push/, 'a concept that already has an example keeps it');
-  assert.match(lib, /if \(!ad\) \{ out\.waiting\.push\(`\$\{e\.concept\}: ad not in the app's Meta data yet`\); continue; \}/, 'not marked: tried again next start-up');
+  assert.match(lib, /if \(!ad\) \{ out\.waiting\.push\(`\$\{e\.concept\}: ad not in the app's Meta data yet \$\{JSON\.stringify\(await nearAds\(client, e\.ad\)\)\}`\); continue; \}/, 'not marked: tried again next start-up');
   assert.match(lib, /AND lower\(btrim\(c\.concept_name\)\) = lower\(\$3\) AND c\.reference_link IS NULL/, 'only drops with no example for it');
   assert.match(lib, /d\.launch_date >= \(now\(\) AT TIME ZONE 'Australia\/Sydney'\)::date/, 'only upcoming drops');
   assert.match(read('src', 'server.js'), /require\('\.\/lib\/exampleAds'\)\.applyTeamExamples\(pool\)/);

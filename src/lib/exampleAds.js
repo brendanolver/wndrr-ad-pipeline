@@ -13,22 +13,42 @@ const dc = require('./dropCreatives');
 const adsManagerLink = (id) => `https://adsmanager.facebook.com/adsmanager/manage/ads?selected_ad_ids=${encodeURIComponent(id)}`;
 const isLink = (s) => /^https?:\/\//i.test(String(s == null ? '' : s).trim());
 const oneLine = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
-// how an ad's name is compared: spaces squeezed, no leading #, any case
-const adKey = (s) => oneLine(s).replace(/^#\s*/, '').toLowerCase();
+// how an ad's name is compared: spaces (including non-breaking ones) squeezed, no leading #, any case
+const adKey = (s) => oneLine(String(s == null ? '' : s).replace(/\u00a0/g, ' ')).replace(/^#\s*/, '').toLowerCase();
 const AD_ID_RE = /^\d{6,30}$/;
+// the same squeezing in SQL
+const NAME_KEY = `lower(regexp_replace(regexp_replace(btrim(replace(COALESCE(ad_name, ''), chr(160), ' ')), '\\s+', ' ', 'g'), '^#\\s*', ''))`;
+const BEST = 'ORDER BY (meta_creative_id IS NOT NULL) DESC, last_seen_at DESC NULLS LAST, meta_ad_id DESC';
+// an ad's opening code in WNDRR's naming, e.g. "285_26-wk20_14-05" (number, week, date): null when the name doesn't start that way
+const adCode = (key) => { const m = String(key || '').match(/^(\d+_\d{2}-wk\d+_\d{2}-\d{2})_/); return m ? m[1] : null; };
 
 // The Meta ad with this name (or ID), or null. Several ads can share a name (copies in other ad sets): the one with a creative, seen last.
+// v2.2.4: when no ad has exactly that name, an ad whose name starts with it (a copy: "… - Copy"), then the ad with the same opening code
+// (#285_26-WK20_14-05_…) when all the ads with that code are the same creative.
 async function findAd(db, text) {
   const key = adKey(text);
   if (!key) return null;
   const id = AD_ID_RE.test(key) ? key : null;
-  const r = await db.query(
-    `SELECT meta_ad_id, meta_creative_id, ad_name FROM meta_ads
-      WHERE meta_ad_id = $1
-         OR lower(regexp_replace(regexp_replace(btrim(COALESCE(ad_name, '')), '\\s+', ' ', 'g'), '^#\\s*', '')) = $2
-      ORDER BY (meta_ad_id = COALESCE($1, '')) DESC, (meta_creative_id IS NOT NULL) DESC, last_seen_at DESC NULLS LAST, meta_ad_id DESC
-      LIMIT 1`, [id, key]);
-  return r.rows[0] || null;
+  const pick = async (where, params) => (await db.query(`SELECT meta_ad_id, meta_creative_id, ad_name FROM meta_ads WHERE ${where} ${BEST} LIMIT 1`, params)).rows[0] || null;
+  if (id) { const byId = await pick('meta_ad_id = $1', [id]); if (byId) return byId; }
+  const exact = await pick(`${NAME_KEY} = $1`, [key]);
+  if (exact) return exact;
+  const copy = await pick(`left(${NAME_KEY}, length($1)) = $1`, [key]);
+  if (copy) return copy;
+  const code = adCode(key);
+  if (!code) return null;
+  const same = (await db.query(`SELECT meta_ad_id, meta_creative_id, ad_name FROM meta_ads WHERE left(${NAME_KEY}, length($1) + 1) = $1 || '_' ${BEST} LIMIT 20`, [code])).rows;
+  const creatives = new Set(same.map((a) => a.meta_creative_id || `ad:${a.meta_ad_id}`));
+  return creatives.size === 1 ? same[0] : null;
+}
+
+// For the start-up log when an ad isn't found: how many ads the app has, and the names nearest to it (same number, e.g. #285_).
+async function nearAds(db, text) {
+  const key = adKey(text);
+  const num = (key.match(/^(\d+)_/) || [])[1];
+  const stats = (await db.query(`SELECT count(*)::int AS ads, count(ad_name)::int AS named, max(last_seen_at) AS newest FROM meta_ads`)).rows[0];
+  const near = num ? (await db.query(`SELECT ad_name FROM meta_ads WHERE left(${NAME_KEY}, length($1) + 1) = $1 || '_' ${BEST} LIMIT 5`, [num])).rows.map((r) => r.ad_name) : [];
+  return { ads: stats.ads, named: stats.named, newest: stats.newest, near };
 }
 
 const fromAd = (ad) => ({ link: adsManagerLink(ad.meta_ad_id), meta_ad_id: ad.meta_ad_id, meta_creative_id: ad.meta_creative_id || null, ad_name: ad.ad_name || null });
@@ -93,7 +113,7 @@ async function applyTeamExamples(pool, { teamExamples = TEAM_EXAMPLES, placehold
       if (!pw) { out.waiting.push(`${e.concept}: not in the Creative Playbook`); continue; }
       if (pw.reference_id) { await mark(k); out.kept.push(`${e.concept}: already has an example`); continue; }
       const ad = await findAd(client, e.ad);
-      if (!ad) { out.waiting.push(`${e.concept}: ad not in the app's Meta data yet`); continue; }
+      if (!ad) { out.waiting.push(`${e.concept}: ad not in the app's Meta data yet ${JSON.stringify(await nearAds(client, e.ad))}`); continue; }
       await client.query('BEGIN');
       try {
         const ref = await savePlaybookExample(client, pw.id, fromAd(ad), ADDED_BY);
@@ -108,7 +128,7 @@ async function applyTeamExamples(pool, { teamExamples = TEAM_EXAMPLES, placehold
       const k = `example:overall:${adKey(p.concept_name)}:${adKey(p.example)}`;
       if (await done(k)) continue;
       const ad = await findAd(client, p.example);
-      if (!ad) { out.waiting.push(`${p.concept_name} (Overall Drop Creative): ad not in the app's Meta data yet`); continue; }
+      if (!ad) { out.waiting.push(`${p.concept_name} (Overall Drop Creative): ad not in the app's Meta data yet ${JSON.stringify(await nearAds(client, p.example))}`); continue; }
       // every upcoming drop's concept of that name with no example (a drop that has launched is left as it is)
       const r = await client.query(
         `UPDATE drop_creatives c SET reference_link = $1, reference_meta_ad_id = $2, updated_at = now()
@@ -127,4 +147,4 @@ async function applyTeamExamples(pool, { teamExamples = TEAM_EXAMPLES, placehold
   return out;
 }
 
-module.exports = { adsManagerLink, isLink, adKey, findAd, fromAd, resolveExample, savePlaybookExample, TEAM_EXAMPLES, applyTeamExamples };
+module.exports = { adsManagerLink, isLink, adKey, adCode, findAd, nearAds, fromAd, resolveExample, savePlaybookExample, TEAM_EXAMPLES, applyTeamExamples };
