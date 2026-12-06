@@ -21,6 +21,7 @@ function fakeDb(ads = [AD], refs = {}) {
       if (/count\(\*\)::int AS ads/.test(sql)) return { rows: [{ ads: ads.length, named: ads.length, newest: null }] };
       if (/FROM meta_ads WHERE meta_ad_id = \$1/.test(sql)) return { rows: ads.filter((a) => a.meta_ad_id === params[0]).slice(0, 1) };
       if (/length\(\$1\) \+ 1\) = \$1 \|\| '_'/.test(sql)) return { rows: ads.filter((a) => ex.adKey(a.ad_name).startsWith(`${params[0]}_`)) };
+      if (/strpos\(.*\$1\) > 1/.test(sql)) return { rows: ads.filter((a) => ex.adKey(a.ad_name).indexOf(params[0]) > 0).slice(0, 1) };
       if (/left\(.*length\(\$1\)\) = \$1/.test(sql)) return { rows: ads.filter((a) => ex.adKey(a.ad_name).startsWith(params[0])).slice(0, 1) };
       if (/FROM meta_ads WHERE lower/.test(sql)) return { rows: ads.filter((a) => ex.adKey(a.ad_name) === params[0]).slice(0, 1) };
       if (/SELECT name, reference_id FROM proven_winners/.test(sql)) return { rows: [{ name: 'POV iPhone', reference_id: refs.id || null }] };
@@ -128,7 +129,16 @@ test('v2.2.6: the team\'s Overall Drop Creative examples for Roll Bar Talkthroug
   assert.strictEqual(ex['Buying For Target (Son, Boyfriend etc.)'], '#328_26-WK41_05-10_KACIE HAUL_OTHER_BUYING CLOTHES FOR TEENAGE BOYS_Video_Single_KACIE STEPHENS_UNBOXING HAUL_New Arrivals');
   assert.ok(ex['Range Layout'].startsWith('#345_'));
   // v2.2.7
-  assert.strictEqual(ex['Green Screen (Replying to Comments)'], '#337_26-WK48_25-11_*_SALE_REPLY TO COMMENT_Video_Single_MARK_GREEN SCREEN_Sale/Bundle Page');
-  assert.strictEqual(ex['Ladder Flatlay'], '#338_26-WK45_02-11_SALE_50% OFF_Video_Single_MARK_CONCRETE FLAT LAY_New Arrivals');
+  assert.strictEqual(ex['Green Screen (Replying to Comments)'], 'BF RELOADED LIVE 12 #337_26-WK48_25-11_*_SALE_REPLY TO COMMENT_Video_Single_MARK_GREEN SCREEN_Sale/Bundle Page');
+  assert.strictEqual(ex['Ladder Flatlay'], 'MID SALE 65 #338_26-WK45_02-11_SALE_50% OFF_Video_Single_MARK_CONCRETE FLAT LAY_New Arrivals');
   assert.deepStrictEqual(dc.PLACEHOLDERS.filter((p) => !p.example).map((p) => p.concept_name), ['Unboxing'], 'still waiting for the team');
+});
+
+test('v2.2.7: a sale ad has a label in front of its number ("BF RELOADED LIVE 12 #337_…"); typed with or without the label, it is found', async () => {
+  const sale = { meta_ad_id: '120254802189250754', meta_creative_id: '55', ad_name: 'BF RELOADED LIVE 12 #337_26-WK48_25-11_*_SALE_REPLY TO COMMENT_Video_Single_MARK_GREEN SCREEN_Sale/Bundle Page \u2013 Copy 2' };
+  const db = fakeDb([sale]);
+  assert.strictEqual((await ex.findAd(db, 'BF RELOADED LIVE 12 #337_26-WK48_25-11_*_SALE_REPLY TO COMMENT_Video_Single_MARK_GREEN SCREEN_Sale/Bundle Page')).meta_ad_id, sale.meta_ad_id, 'with the label: a copy of it');
+  assert.strictEqual((await ex.findAd(db, '#337_26-WK48_25-11_*_SALE_REPLY TO COMMENT_Video_Single_MARK_GREEN SCREEN_Sale/Bundle Page')).meta_ad_id, sale.meta_ad_id, 'without it');
+  assert.strictEqual(await ex.findAd(db, '#337_26-WK48_25-11_*_SALE_SOMETHING ELSE'), null);
+  assert.strictEqual(await ex.findAd(db, 'GREEN SCREEN'), null, 'a few words are never matched inside a name');
 });

@@ -23,8 +23,9 @@ const BEST = 'ORDER BY (meta_creative_id IS NOT NULL) DESC, last_seen_at DESC NU
 const adCode = (key) => { const m = String(key || '').match(/^(\d+_\d{2}-wk\d+_\d{2}-\d{2})_/); return m ? m[1] : null; };
 
 // The Meta ad with this name (or ID), or null. Several ads can share a name (copies in other ad sets): the one with a creative, seen last.
-// v2.2.4: when no ad has exactly that name, an ad whose name starts with it (a copy: "… - Copy"), then the ad with the same opening code
-// (#285_26-WK20_14-05_…) when all the ads with that code are the same creative.
+// v2.2.4: when no ad has exactly that name, an ad whose name starts with it (a copy: "… - Copy"), then (v2.2.7) one with a label in
+// front of it ("BF RELOADED LIVE 12 #337_…"), then the ad with the same opening code (#285_26-WK20_14-05_…) when all the ads with that
+// code are the same creative.
 async function findAd(db, text) {
   const key = adKey(text);
   if (!key) return null;
@@ -37,6 +38,9 @@ async function findAd(db, text) {
   if (copy) return copy;
   const code = adCode(key);
   if (!code) return null;
+  // v2.2.7: sale ads have a label in front ("BF RELOADED LIVE 12 #337_…"); the name typed without it finds them
+  const labelled = await pick(`strpos(${NAME_KEY}, $1) > 1`, [`#${key}`]);
+  if (labelled) return labelled;
   const same = (await db.query(`SELECT meta_ad_id, meta_creative_id, ad_name FROM meta_ads WHERE left(${NAME_KEY}, length($1) + 1) = $1 || '_' ${BEST} LIMIT 20`, [code])).rows;
   const creatives = new Set(same.map((a) => a.meta_creative_id || `ad:${a.meta_ad_id}`));
   return creatives.size === 1 ? same[0] : null;
@@ -47,7 +51,7 @@ async function nearAds(db, text) {
   const key = adKey(text);
   const num = (key.match(/^(\d+)_/) || [])[1];
   const stats = (await db.query(`SELECT count(*)::int AS ads, count(ad_name)::int AS named, max(last_seen_at) AS newest FROM meta_ads`)).rows[0];
-  const near = num ? (await db.query(`SELECT ad_name FROM meta_ads WHERE left(${NAME_KEY}, length($1) + 1) = $1 || '_' ${BEST} LIMIT 5`, [num])).rows.map((r) => r.ad_name) : [];
+  const near = num ? (await db.query(`SELECT ad_name FROM meta_ads WHERE left(${NAME_KEY}, length($1) + 1) = $1 || '_' OR strpos(${NAME_KEY}, '#' || $1 || '_') > 0 ${BEST} LIMIT 5`, [num])).rows.map((r) => r.ad_name) : [];
   return { ads: stats.ads, named: stats.named, newest: stats.newest, near };
 }
 

@@ -2,6 +2,14 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.2.8",
+      "date": "2026-12-07",
+      "title": "Find sale ads that have a label before their number",
+      "changes": [
+        "Green Screen and Ladder Flatlay examples use the ads' full names (BF RELOADED LIVE 12 #337…, MID SALE 65 #338…). An example typed without such a label still finds the ad."
+      ]
+    },
+    {
       "version": "2.2.7",
       "date": "2026-12-07",
       "title": "Team examples for Green Screen and Ladder Flatlay",

@@ -20,8 +20,8 @@ const PLACEHOLDERS = [
   { concept_name: 'Unboxing', format: 'video' },
   { concept_name: 'Roll Bar Talkthrough', format: 'video', example: '#320_26-WK35_25-08_OCT DEL. 1_OTHER_TOP PICKS_Video_Single_MARK_ROLL BAR TALK-THROUGH_New Arrivals' },
   { concept_name: 'Rug Drop', format: 'video', example: '#331_26-WK42_13-10_BLACK FRIDAY CAPSULE_OTHER_CONFIDENT_Video_Single_MARK_RUG DROP_New Arrivals' },
-  { concept_name: 'Green Screen (Replying to Comments)', format: 'video', example: '#337_26-WK48_25-11_*_SALE_REPLY TO COMMENT_Video_Single_MARK_GREEN SCREEN_Sale/Bundle Page' },
-  { concept_name: 'Ladder Flatlay', format: 'video', example: '#338_26-WK45_02-11_SALE_50% OFF_Video_Single_MARK_CONCRETE FLAT LAY_New Arrivals' },
+  { concept_name: 'Green Screen (Replying to Comments)', format: 'video', example: 'BF RELOADED LIVE 12 #337_26-WK48_25-11_*_SALE_REPLY TO COMMENT_Video_Single_MARK_GREEN SCREEN_Sale/Bundle Page' },
+  { concept_name: 'Ladder Flatlay', format: 'video', example: 'MID SALE 65 #338_26-WK45_02-11_SALE_50% OFF_Video_Single_MARK_CONCRETE FLAT LAY_New Arrivals' },
   { concept_name: 'Buying For Target (Son, Boyfriend etc.)', format: 'video', example: '#328_26-WK41_05-10_KACIE HAUL_OTHER_BUYING CLOTHES FOR TEENAGE BOYS_Video_Single_KACIE STEPHENS_UNBOXING HAUL_New Arrivals' },
 ];
 const FORMATS = ['video', 'static'];
