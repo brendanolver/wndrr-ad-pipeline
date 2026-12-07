@@ -99,7 +99,11 @@ test('the team\'s examples: POV iPhone, Ecom BTS (Playbook) and Range Layout (Ov
   assert.match(lib, /d\.launch_date >= \(now\(\) AT TIME ZONE 'Australia\/Sydney'\)::date/, 'only upcoming drops');
   assert.match(read('src', 'server.js'), /require\('\.\/lib\/exampleAds'\)\.applyTeamExamples\(pool\)/);
   const route = read('src', 'routes', 'dropCreatives.js');
-  assert.match(route, /p\.example \? exampleAds\.findAd\(pool, p\.example\)/, 'a new drop starts with it');
+  // v2.3.7: a new drop gets the Settings concept's example (lib/dropConcepts.js), looked up when it's added
+  const dk = read('src', 'lib', 'dropConcepts.js');
+  assert.match(dk, /const examples = await Promise\.all\(concepts\.map\(\(k\) => exampleFor\(db, k\.example\)\)\);/, 'a new drop starts with it');
+  assert.match(dk, /const ad = await exampleAds\.findAd\(db, t\)\.catch\(\(\) => null\);/);
+  assert.match(route, /dk\.addToDrop\(pool, dropId/);
   assert.match(read('db', 'schema.sql'), /ALTER TABLE drop_creatives ADD COLUMN IF NOT EXISTS reference_meta_ad_id VARCHAR\(64\);/);
 });
 

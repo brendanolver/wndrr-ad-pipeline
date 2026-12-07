@@ -22,7 +22,7 @@ let state = {
   currentUser: null,
   restrictedModules: [],
   usersAccess: null,
-  styles: [], categories: [], board: null, dashboard: null, drops: [], provenWinners: [],
+  styles: [], categories: [], board: null, dashboard: null, drops: [], provenWinners: [], dropConcepts: [],
   coreProducts: [], planningSettings: null, coreView: 'category', coreFilter: 'all', coreSearch: '',
   coreExpandedProducts: new Set(), coreShootExpandedCategories: new Set(), coreMoreOpen: new Set(),
   shootPlan: [], coverageImageIndex: new Map(),
@@ -491,7 +491,7 @@ const SETTINGS_PAGE_HEADERS = {
   'meta-mapping': ['Meta Mapping', 'Map each Meta product name combination once to a stable internal product family.'],
   classification: ['Creative Classification', 'Concepts, Creators and Creative Styles offered in Ad Matching. Renaming or merging always shows its impact first.'],
   planning: ['Planning', 'Thresholds and rules behind the weekly creative recommendations.'],
-  'creative-playbook': ['Creative Playbook', 'Proven winners, research resources and customer avatars used across planning and concept development.'],
+  'creative-playbook': ['Creative Playbook', 'Proven winners, overall drop creative, research resources and customer avatars used across planning and concept development.'],
 };
 function uxGroupIntoCards(container) {
   const kids = Array.from(container.children);
@@ -4956,7 +4956,7 @@ async function loadAll() {
     // not a real failure, so it resolves to a safe empty fallback instead
     // of rejecting the whole batch. Without this, one blocked module used
     // to abort loadAll() entirely -- see apiAllowedOr's comment.
-    const [board, styles, categories, dashboard, dropsRes, provenWinners, coreRes, planningSettings, shootPlan, contentCreators, highStockRes, promotions, weeklyConfirmation, weeklyPlanningProgress, salesCadence, metaProductMappings, metaProductFamilies, conceptDev, creativeResources, customerAvatars, tuesdayReview, shootingWeek, editingWeek, conceptDevLocations, conceptTypes] = await Promise.all([
+    const [board, styles, categories, dashboard, dropsRes, provenWinners, coreRes, planningSettings, shootPlan, contentCreators, highStockRes, promotions, weeklyConfirmation, weeklyPlanningProgress, salesCadence, metaProductMappings, metaProductFamilies, conceptDev, creativeResources, customerAvatars, tuesdayReview, shootingWeek, editingWeek, conceptDevLocations, conceptTypes, dropConcepts] = await Promise.all([
       apiAllowedOr('/board', null),
       apiAllowedOr('/styles', []),
       apiAllowedOr('/categories', []),
@@ -4982,6 +4982,7 @@ async function loadAll() {
       api(`/editing?week_start=${editingWeekStart()}`),
       api('/concept-development/locations'),
       api('/concept-types'),
+      apiAllowedOr('/drop-creative-concepts', []), // v2.3.7: Settings › Creative Playbook › Overall Drop Creative
     ]);
     state.board = board;
     state.styles = styles;
@@ -5016,6 +5017,7 @@ async function loadAll() {
     state.editing.data = editingWeek;
     state.conceptDevLocations = conceptDevLocations;
     state.conceptTypes = conceptTypes;
+    state.dropConcepts = dropConcepts;
     // Each render step runs independently -- a module a restricted user
     // can't see (e.g. Board/Core/Planning Settings for Mark, now resolved
     // to an empty/null fallback above) can make ITS OWN render step a
@@ -5026,7 +5028,7 @@ async function loadAll() {
     // ones the user IS allowed to use (Concept Dev, Shooting, Editing...).
     [
       renderBoard, renderMissingAd, renderStylesTable, renderCategoriesTable, populateStyleSelect, populateCategorySelect,
-      renderDashboard, renderPlanning, renderProvenWinners, renderCreativeResourcesSettings, renderCustomerAvatarsSettings,
+      renderDashboard, renderPlanning, renderProvenWinners, renderDropConceptsSettings, renderCreativeResourcesSettings, renderCustomerAvatarsSettings,
       renderCoreProducts, renderPlanningSettingsForm, renderContentCreators, renderMetaProductMappings, renderHighStockProducts,
       renderPromotionsRow, renderDropsRoute, renderPromotionsRoute, renderPlanningShootSummary, renderConceptDevWeekHeader,
       renderConceptDevList, renderTuesdayReviewWeekHeader, renderTuesdayReviewList, populateShootingOwnerFilters,
@@ -19886,6 +19888,156 @@ async function deletePw() {
 }
 
 document.getElementById('pw-add-btn').addEventListener('click', () => openPwModal(null));
+
+// ── Settings: Overall Drop Creative (v2.3.7) ─────────────────────────
+// The concepts an Upcoming Drop with 2+ products gets, in the order every drop's Overall Drop Creative table is listed in (WNDRR, 7 Dec 2026).
+// Same look and controls as Proven Winners: drag or the arrows to reorder, Edit to rename, change Video / Static or the example, make
+// Inactive, or delete. What a change does to drops is in src/lib/dropConcepts.js.
+let odcDragId = null;
+
+function renderDropConceptsSettings() {
+  const list = document.getElementById('odc-list');
+  if (!list) return;
+  const rows = state.dropConcepts || [];
+  if (!rows.length) {
+    list.innerHTML = '<div class="attention-empty">No Overall Drop Creative concepts yet. Add the first one below.</div>';
+    return;
+  }
+  list.innerHTML = rows.map((k, i) => `
+    <div class="pw-row" draggable="true" data-id="${k.id}">
+      <span class="pw-drag-handle" title="Drag to reorder">⠿</span>
+      <span class="pw-rank">${i + 1}</span>
+      <span class="pw-name ${k.active ? '' : 'inactive'}">${escapeHtml(k.name)}</span>
+      <span class="badge ${k.active ? 'badge-tested_proven' : 'badge-format'}">${k.active ? 'Active' : 'Inactive'}</span>
+      <button type="button" class="btn btn-ghost btn-sm" ${i === 0 ? 'disabled' : ''} onclick="moveOdc(${k.id}, -1)" title="Move up">&uarr;</button>
+      <button type="button" class="btn btn-ghost btn-sm" ${i === rows.length - 1 ? 'disabled' : ''} onclick="moveOdc(${k.id}, 1)" title="Move down">&darr;</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="openOdcModal(${k.id})">Edit</button>
+    </div>
+  `).join('');
+  list.querySelectorAll('.pw-row').forEach((row) => {
+    row.addEventListener('dragstart', () => { odcDragId = Number(row.dataset.id); row.classList.add('dragging'); });
+    row.addEventListener('dragend', () => {
+      row.classList.remove('dragging');
+      list.querySelectorAll('.pw-row').forEach((r) => r.classList.remove('drag-over'));
+    });
+    row.addEventListener('dragover', (e) => { e.preventDefault(); row.classList.add('drag-over'); });
+    row.addEventListener('dragleave', () => row.classList.remove('drag-over'));
+    row.addEventListener('drop', (e) => {
+      e.preventDefault();
+      row.classList.remove('drag-over');
+      const targetId = Number(row.dataset.id);
+      if (odcDragId == null || odcDragId === targetId) return;
+      const ids = rows.map((k) => k.id);
+      const from = ids.indexOf(odcDragId);
+      const to = ids.indexOf(targetId);
+      if (from === -1 || to === -1) return;
+      ids.splice(from, 1);
+      ids.splice(to, 0, odcDragId);
+      submitOdcReorder(ids);
+    });
+  });
+}
+
+function moveOdc(id, delta) {
+  const ids = (state.dropConcepts || []).map((k) => k.id);
+  const i = ids.indexOf(id);
+  const j = i + delta;
+  if (i === -1 || j < 0 || j >= ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  submitOdcReorder(ids);
+}
+
+async function submitOdcReorder(orderedIds) {
+  try {
+    state.dropConcepts = await api('/drop-creative-concepts/reorder', { method: 'PUT', body: JSON.stringify({ ordered_ids: orderedIds }) });
+    renderDropConceptsSettings();
+  } catch (e) {
+    toast(e.message, true);
+    refreshDropConceptsSettings();
+  }
+}
+
+async function refreshDropConceptsSettings() {
+  try {
+    state.dropConcepts = await api('/drop-creative-concepts');
+    renderDropConceptsSettings();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+function openOdcModal(id) {
+  const k = id ? (state.dropConcepts || []).find((x) => x.id === id) : null;
+  document.getElementById('odc-modal-title').textContent = k ? 'Edit Overall Drop Concept' : 'New Overall Drop Concept';
+  document.getElementById('odc-id').value = k ? k.id : '';
+  document.getElementById('odc-name').value = k ? k.name : '';
+  document.getElementById('odc-format').value = k ? k.format : 'video';
+  document.getElementById('odc-example').value = (k && k.example) || '';
+  document.getElementById('odc-hint').textContent = k
+    ? 'A new example also shows on Upcoming Drops that still have the old one. A new name or format is used for drops from now on: drops that already have this concept keep its name, because it names their Dropbox folder.'
+    : 'It is added to every Upcoming Drop with 2 or more products straight away.';
+  document.getElementById('odc-position-row').style.display = k ? 'none' : 'flex';
+  document.getElementById('odc-position').value = '';
+  document.getElementById('odc-active-row').style.display = k ? 'flex' : 'none';
+  document.getElementById('odc-active').checked = k ? k.active : true;
+  document.getElementById('odc-delete-btn').style.display = k ? 'inline-block' : 'none';
+  openModal('odc-modal');
+}
+
+// What a save did on drops, in one line for the toast.
+function odcDropsNote(r) {
+  const n = (x) => `${x} Upcoming Drop${x === 1 ? '' : 's'}`;
+  const bits = [];
+  if (r.added_to_drops) bits.push(`added to ${n(r.added_to_drops)}`);
+  if (r.removed_from_drops) bits.push(`taken off ${n(r.removed_from_drops)} where nothing had been done on it`);
+  if (r.examples_updated) bits.push(`example updated on ${r.examples_updated} drop concept${r.examples_updated === 1 ? '' : 's'}`);
+  return bits.length ? `: ${bits.join(', ')}` : '';
+}
+
+async function saveOdc() {
+  const id = document.getElementById('odc-id').value;
+  const name = document.getElementById('odc-name').value.trim();
+  if (!name) return toast('Give it a name', true);
+  const body = {
+    name,
+    format: document.getElementById('odc-format').value,
+    example: document.getElementById('odc-example').value.trim() || null,
+  };
+  try {
+    let r;
+    if (id) {
+      body.active = document.getElementById('odc-active').checked;
+      r = await api(`/drop-creative-concepts/${id}`, { method: 'PUT', body: JSON.stringify(body) });
+    } else {
+      const position = document.getElementById('odc-position').value;
+      if (position) body.position = Number(position);
+      r = await api('/drop-creative-concepts', { method: 'POST', body: JSON.stringify(body) });
+    }
+    closeModal('odc-modal');
+    toast(`Saved${odcDropsNote(r)}`);
+    refreshDropConceptsSettings();
+    if (r.added_to_drops || r.removed_from_drops) refreshDropsRow(); // the drops' Creatives totals change with them
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+async function deleteOdc() {
+  const id = document.getElementById('odc-id').value;
+  if (!id) return;
+  if (!(await confirmDialog('Delete this concept? It comes off Upcoming Drops where nothing has been done on it. Anywhere it has been filmed, edited, uploaded or had ads made, it stays.'))) return;
+  try {
+    const r = await api(`/drop-creative-concepts/${id}`, { method: 'DELETE' });
+    closeModal('odc-modal');
+    toast(`Deleted${odcDropsNote(r)}`);
+    refreshDropConceptsSettings();
+    if (r.removed_from_drops) refreshDropsRow();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+document.getElementById('odc-add-btn').addEventListener('click', () => openOdcModal(null));
 document.getElementById('cr-add-btn').addEventListener('click', () => openCrModal(null));
 document.getElementById('ca-add-btn').addEventListener('click', () => openCaModal(null));
 document.getElementById('weekly-target-save-btn').addEventListener('click', saveWeeklyTarget);

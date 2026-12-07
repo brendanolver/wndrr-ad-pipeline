@@ -2,6 +2,14 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.3.7",
+      "date": "2026-12-07",
+      "title": "Concepts follow Settings order",
+      "changes": [
+        "Product concepts follow the Proven Winners order; Overall Drop Creative concepts are now set in Settings (Creative Playbook) and every drop follows that order; a drop with one product has no Overall Drop Creative and its total doesn't count it"
+      ]
+    },
+    {
       "version": "2.3.6",
       "date": "2026-12-07",
       "title": "Drop sub-headings",

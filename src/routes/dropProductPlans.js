@@ -38,6 +38,49 @@ async function computeProductTarget(dropId, productCode) {
   return { found: true, target: coverage[0] ? coverage[0].creative_target : null, styles: matching };
 }
 
+// v2.3.7 (WNDRR, 7 Dec 2026: "needs to be in the order as per settings"): a product's concepts are listed in the Creative Playbook's
+// order (Settings › Creative Playbook › Proven Winners), and follow it when that order changes. A concept takes its Playbook entry's
+// place (the entry it came from, or for one added by hand, the entry with the same name); one that isn't in the Playbook goes at the
+// bottom, in the order it had. slot_rank is that order, so the # column, "Required Concept #N" and the trim to target all follow it.
+// Nothing else about a concept changes. `planIds` null = every plan. Run inside a transaction; returns how many plans were reordered.
+const PLAYBOOK_ORDER_SQL = `
+  SELECT s.id, s.plan_id, s.slot_rank,
+         ROW_NUMBER() OVER (PARTITION BY s.plan_id ORDER BY (r.rank IS NULL), r.rank, s.slot_rank, s.id)::int AS want
+    FROM drop_product_plan_slots s
+    LEFT JOIN LATERAL (
+      SELECT pw.rank FROM proven_winners pw
+       WHERE pw.id = s.proven_winner_id
+          OR (s.proven_winner_id IS NULL AND lower(btrim(pw.name)) = lower(btrim(s.concept_name)))
+       ORDER BY pw.rank LIMIT 1) r ON true
+   WHERE ($1::int[] IS NULL OR s.plan_id = ANY($1::int[]))`;
+async function orderPlansByPlaybook(client, planIds = null) {
+  const rows = (await client.query(PLAYBOOK_ORDER_SQL, [planIds])).rows;
+  const moved = new Set(rows.filter((r) => r.slot_rank !== r.want).map((r) => r.plan_id));
+  if (!moved.size) return 0;
+  const these = rows.filter((r) => moved.has(r.plan_id));
+  // slot_rank is UNIQUE per plan: step every slot of those plans aside (to minus its id) first, then put each in its place
+  await client.query('UPDATE drop_product_plan_slots SET slot_rank = -id WHERE plan_id = ANY($1::int[])', [[...moved]]);
+  await client.query(
+    `UPDATE drop_product_plan_slots s SET slot_rank = m.want FROM unnest($1::int[], $2::int[]) AS m(id, want) WHERE s.id = m.id`,
+    [these.map((r) => r.id), these.map((r) => r.want)]);
+  return moved.size;
+}
+// The same, in its own transaction (for callers holding the pool, not a client).
+async function orderPlansNow(planIds = null) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const n = await orderPlansByPlaybook(client, planIds);
+    await client.query('COMMIT');
+    return n;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 async function fetchPlanWithSlots(planId) {
   const planResult = await pool.query('SELECT * FROM drop_product_plans WHERE id = $1', [planId]);
   if (!planResult.rows.length) return null;
@@ -173,7 +216,10 @@ async function generateOrTopUpPlan(dropId, productCode) {
     return { plan: null, slots: [], target: null, shortfall: null, reason: 'stock_unavailable' };
   }
   const existingPlan = (await pool.query('SELECT id FROM drop_product_plans WHERE drop_id = $1 AND product_code = $2', [dropId, productCode])).rows[0];
-  if (existingPlan) await trimToTarget(dropId, existingPlan.id, target);
+  if (existingPlan) {
+    await orderPlansNow([existingPlan.id]); // v2.3.7: in the Playbook's order first, so a trim takes the lowest-ranked
+    await trimToTarget(dropId, existingPlan.id, target);
+  }
 
   const client = await pool.connect();
   try {
@@ -225,6 +271,7 @@ async function generateOrTopUpPlan(dropId, productCode) {
         nextRank += 1;
       }
     }
+    await orderPlansByPlaybook(client, [planId]); // v2.3.7: the Creative Playbook's order
 
     await client.query('COMMIT');
 
@@ -417,6 +464,7 @@ router.post('/:id/slots', async (req, res, next) => {
       ]);
     }
     await applyDropAssignmentDefaults(client, asset.id);
+    await orderPlansByPlaybook(client, [plan.id]); // v2.3.7: a Playbook concept's name takes its place; anything else stays at the bottom
     await client.query('COMMIT');
 
     const data = await fetchPlanWithSlots(req.params.id);
@@ -530,4 +578,4 @@ router.delete('/:id/slots/:slotId/fulfill', async (req, res, next) => {
   }
 });
 
-module.exports = { router, generateOrTopUpPlan, ensureDropProductionLinkage, applyDropAssignmentDefaults, applyPlaybookAssignee, trimToTarget };
+module.exports = { router, generateOrTopUpPlan, ensureDropProductionLinkage, applyDropAssignmentDefaults, applyPlaybookAssignee, trimToTarget, orderPlansByPlaybook, orderPlansNow, PLAYBOOK_ORDER_SQL };

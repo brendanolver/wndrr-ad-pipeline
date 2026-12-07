@@ -3,6 +3,7 @@ const { pool } = require('../db');
 const { buildCoverage } = require('../lib/coverage');
 const { fetchAmData, fetchMetaAdsData, getRules, getCompletedAssetCounts } = require('../lib/planningData');
 const { isAdExcludedCategory } = require('../lib/apparelmagic');
+const dropConcepts = require('../lib/dropConcepts');
 
 const router = express.Router();
 
@@ -27,8 +28,10 @@ function summarize(coverage, whole) {
   const red = coverage.filter((c) => c.status === 'red').length;
   const productCovered = coverage.reduce((sum, c) => sum + (c.creative_target != null ? Math.min(c.current_coverage, c.creative_target) : c.current_coverage), 0);
   const productTarget = coverage.reduce((sum, c) => sum + (c.creative_target || 0), 0);
-  const wholeDone = (whole && whole.uploaded) || 0;
-  const wholeTotal = (whole && whole.total) || 0;
+  // v2.3.7: a drop with one product has no Overall Drop Creative (lib/dropConcepts.js shown()), so its concepts don't count, unless work on one has started
+  const counted = whole && dropConcepts.shown(coverage.length, whole.started || 0);
+  const wholeDone = (counted && whole.uploaded) || 0;
+  const wholeTotal = (counted && whole.total) || 0;
   const totalCovered = productCovered + wholeDone;
   const totalTarget = productTarget + wholeTotal;
   const overallPct = totalTarget > 0 ? Math.round((totalCovered / totalTarget) * 100) : null;
@@ -36,12 +39,14 @@ function summarize(coverage, whole) {
   return { productCount: coverage.length, styleCount, green, amber, red, totalCovered, totalTarget, overallPct, productCovered, productTarget, wholeDone, wholeTotal };
 }
 
-// Each drop's Overall Drop Creative: how many concepts, and how many are uploaded to Meta. Map<drop_id, { total, uploaded }>.
+// Each drop's Overall Drop Creative: how many concepts, how many are uploaded to Meta, and (v2.3.7) on how many work has started.
+// Map<drop_id, { total, uploaded, started }>.
 async function wholeDropCounts(dropIds) {
   if (!dropIds.length) return new Map();
   const r = await pool.query(
-    `SELECT drop_id, count(*)::int AS total, count(*) FILTER (WHERE stage = 'uploaded')::int AS uploaded
-       FROM drop_creatives WHERE drop_id = ANY($1::int[]) GROUP BY drop_id`, [dropIds]);
+    `SELECT c.drop_id, count(*)::int AS total, count(*) FILTER (WHERE c.stage = 'uploaded')::int AS uploaded,
+            count(*) FILTER (WHERE ${dropConcepts.startedSql('c')})::int AS started
+       FROM drop_creatives c WHERE c.drop_id = ANY($1::int[]) GROUP BY c.drop_id`, [dropIds]);
   return new Map(r.rows.map((x) => [x.drop_id, x]));
 }
 

@@ -4,6 +4,7 @@
 // AI Ads, Assigned To, Filmed, Edited, Uploaded to Meta (v2.1.6: no Action column). AI Ads opens the Make ads window: the cloud video
 // maker makes 5 ads from the concept's Dropbox folder (1 with a song or a hook line, v2.2.1); N ads opens them in a dropdown under the concept to watch,
 // pick and redo with feedback.
+// v2.3.7: listed in the Settings order (Settings › Creative Playbook › Overall Drop Creative), and not shown for a drop with one product.
 // Uses api(), escapeHtml(), toast(), openModal(), closeModal(), confirmDialog() and dropRosterWith() from app.js, and
 // the video tiles/player from aiBuilder.js. See docs/whole-drop-creatives.md.
 
@@ -47,12 +48,14 @@ async function loadDropCreatives(dropId) {
   if (dcState.dropId !== dropId) {
     Object.assign(dcState, { dropId, data: null, adding: false, open: new Set(), showEarlier: new Set() });
     root.innerHTML = '';
+    root.style.display = 'none'; // shown once the drop's list says it has one (v2.3.7: not for a drop with one product)
   }
   let data;
   try {
     data = await api(`/drop-creatives?drop_id=${encodeURIComponent(dropId)}`);
   } catch (err) {
     if (dcState.dropId !== dropId) return;
+    root.style.display = '';
     root.innerHTML = `<div class="dpv-prod-head"><h2>Overall Drop Creative</h2><span class="admin-note">${escapeHtml(err.message)}</span></div>`;
     return;
   }
@@ -84,6 +87,9 @@ function dcRender() {
   const root = document.getElementById('dc-section');
   const d = dcState.data;
   if (!root || !d) return;
+  // v2.3.7: a drop with one product has no Overall Drop Creative (unless work on one of its concepts has already started)
+  root.style.display = d.shown === false ? 'none' : '';
+  if (d.shown === false) { root.innerHTML = ''; return; }
   const list = d.creatives;
   root.innerHTML = `
     <div class="dpv-prod-head">

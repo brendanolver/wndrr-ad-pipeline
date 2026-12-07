@@ -81,7 +81,7 @@ test('v2.1.5: upcoming drops start with the team\'s placeholder concepts, once, 
   const route = fs.readFileSync(path.join(__dirname, '..', 'src', 'routes', 'dropCreatives.js'), 'utf8');
   assert.match(route, /WHERE id = \$1 AND overall_creative_seeded = false/, 'claims the drop first, so it only happens once');
   assert.match(route, /launch_date >= \(now\(\) AT TIME ZONE 'Australia\/Sydney'\)::date/, 'only upcoming drops');
-  assert.ok(route.indexOf('await addPlaceholders(dropId') < route.indexOf('SELECT c.*, m.ad_name AS reference_ad_name FROM drop_creatives c'), 'added before the list is read');
+  assert.ok(route.indexOf('await addPlaceholders(dropId') < route.indexOf('SELECT c.*, m.ad_name AS reference_ad_name, '), 'added before the list is read');
   assert.match(route, /still image, so there are no videos to make/, 'no AI ads for a still image');
 });
 

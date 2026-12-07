@@ -31,7 +31,9 @@ test('1. used for new product concepts, Overall Drop Creative and, once, the one
   assert.match(plans, /applyPlaybookAssignee\(client, pw\.id, \{ slotId: slotResult\.rows\[0\]\.id \}\);\s*await applyDropAssignmentDefaults/, 'the Playbook person first, then the rule');
   const dcRoute = read('src', 'routes', 'dropCreatives.js');
   assert.match(dcRoute, /'assignee' in f \? f\.assignee : autoAssignee\(\{ concept_name: f\.concept_name, format: f\.format \|\| 'video' \}, people\)/);
-  assert.match(dcRoute, /missing\.map\(\(p\) => autoAssignee\(p, people\)\)/, 'placeholders start assigned');
+  // v2.3.7: the concepts come from Settings (lib/dropConcepts.js addToDrop), still assigned by the rule
+  assert.match(read('src', 'lib', 'dropConcepts.js'), /concepts\.map\(\(k\) => autoAssignee\(\{ concept_name: k\.name, format: k\.format \}, people\)\)/, 'placeholders start assigned');
+  assert.match(dcRoute, /dk\.addToDrop\(pool, dropId, await dk\.missingFor\(pool, dropId\), userId\)/);
   assert.match(read('src', 'server.js'), /refresh\.applyDropUpdatesDec5\(pool\)/);
   const fn = read('src', 'lib', 'playbookRefresh.js');
   assert.match(fn, /ca\.concept_assignee IS NULL AND ca\.archived_at IS NULL/);
@@ -75,7 +77,7 @@ test('5. a product shows the best N concepts for its stock: extras nobody starte
   assert.match(trim, /ca\.status = ANY\(\$2::text\[\]\)/);
   assert.match(trim, /NOT EXISTS \(SELECT 1 FROM ai_builder_jobs j WHERE j\.brief->'team_concepts'->0->>'creative_asset_id' = ca\.id::text\)/, 'never one with AI ads');
   assert.ok(trim.indexOf("'archive'") < trim.indexOf('DELETE FROM drop_product_plan_slots'), 'archived first (restorable), then the slot');
-  assert.match(plans, /if \(existingPlan\) await trimToTarget\(dropId, existingPlan\.id, target\);/);
+  assert.match(plans, /if \(existingPlan\) \{\s+await orderPlansNow\(\[existingPlan\.id\]\);[^\n]*\n\s+await trimToTarget\(dropId, existingPlan\.id, target\);/, 'v2.3.7: in the Playbook order first, so the lowest-ranked go');
   assert.match(app, /data\.shortfall > 0 \|\| data\.slots\.length > data\.target/, 'the page asks for it when there are too many');
   assert.deepStrictEqual(refresh.NEW_CONCEPTS.map((c) => [c.name, c.format]), [['POV iPhone', 'video'], ['Ecom BTS', 'video']]);
   assert.ok(refresh.NEW_CONCEPTS[0].reuse.includes('pov from iphone'), 'the old POV entry is brought back, not doubled');

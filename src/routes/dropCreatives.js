@@ -20,6 +20,7 @@ const { isAdExcludedCategory } = require('../lib/apparelmagic');
 const { computeDropDisplayNames } = require('./drops');
 const { jobsWithVideos } = require('./aiBuilder');
 const { autoAssignee, assignPeople } = require('../lib/dropAssign');
+const dk = require('../lib/dropConcepts');
 
 const router = express.Router();
 
@@ -87,30 +88,23 @@ async function dropFolderName(drop) {
   return require('../lib/dropFolders').folderFor(drop.id);
 }
 
-// v2.1.5: the first time an upcoming drop is opened, its table gets the team's placeholder concepts (any it already has
-// by name are skipped). Claiming the drop's flag first means two people opening it at once can't add them twice, and a
-// placeholder someone removes stays removed. A drop that has launched is just marked and left as it is.
+// v2.1.5: the first time an upcoming drop is opened, its table gets the team's concepts (any it already has by name are skipped).
+// Claiming the drop's flag first means two people opening it at once can't add them twice, and one someone removes stays removed.
+// A drop that has launched is just marked and left as it is.
+// v2.3.7: the concepts are the active ones in Settings › Creative Playbook › Overall Drop Creative, in its order (lib/dropConcepts.js),
+// and a drop with one product gets none (WNDRR, 7 Dec 2026: "if its an individual product, we don't need the overall drop creative"):
+// it isn't marked either, so it gets them when a second product joins it.
 async function addPlaceholders(dropId, userId) {
+  if ((await require('../lib/dropFolders').productCodes(dropId)).length < 2) return;
   const claimed = await pool.query(
     `UPDATE drops SET overall_creative_seeded = true
       WHERE id = $1 AND overall_creative_seeded = false
       RETURNING (launch_date IS NULL OR launch_date >= (now() AT TIME ZONE 'Australia/Sydney')::date) AS upcoming`, [dropId]
   );
   if (!claimed.rows.length || !claimed.rows[0].upcoming) return;
-  const have = new Set((await pool.query('SELECT lower(concept_name) AS n FROM drop_creatives WHERE drop_id = $1', [dropId])).rows.map((r) => r.n));
-  const missing = dc.PLACEHOLDERS.filter((p) => !have.has(p.concept_name.toLowerCase()));
-  if (!missing.length) return;
   // v2.1.6: each starts assigned by WNDRR's rule (a still image, Concrete Drop, Unboxing or UGC -> Shez, anything else -> Mark; v2.1.7: the people are set in Settings)
-  const people = await assignPeople(pool);
-  // v2.2.3: the team's example for the concept (a Meta ad, by its name), when that ad is in the app's Meta data
-  const ads = await Promise.all(missing.map((p) => (p.example ? exampleAds.findAd(pool, p.example).catch(() => null) : null)));
-  await pool.query(
-    `INSERT INTO drop_creatives (drop_id, concept_name, format, assignee, sort_order, created_by_user_id, reference_link, reference_meta_ad_id)
-     SELECT $1, p.name, p.format, p.who, COALESCE((SELECT MAX(sort_order) FROM drop_creatives WHERE drop_id = $1), 0) + p.ord, $5, p.link, p.ad
-       FROM unnest($2::text[], $3::text[], $4::text[], $6::text[], $7::text[]) WITH ORDINALITY AS p(name, format, who, link, ad, ord)`,
-    [dropId, missing.map((p) => p.concept_name), missing.map((p) => p.format), missing.map((p) => autoAssignee(p, people)), userId || null,
-      ads.map((a) => (a ? exampleAds.adsManagerLink(a.meta_ad_id) : null)), ads.map((a) => (a ? a.meta_ad_id : null))]
-  );
+  // v2.2.3: with the team's example for the concept (a Meta ad, by its name) when that ad is in the app's Meta data
+  await dk.addToDrop(pool, dropId, await dk.missingFor(pool, dropId), userId);
 }
 
 // v2.2.3: an example typed as a Meta ad's name -> that ad (400 when it isn't one of WNDRR's); the row going back carries the ad's name
@@ -134,9 +128,16 @@ router.get('/', route(async (req, res) => {
   if (!dropId) return res.status(400).json({ error: 'Pick a drop.' });
   await loadDrop(dropId);
   await addPlaceholders(dropId, req.user.id);
-  const creatives = (await pool.query(
-    `SELECT c.*, m.ad_name AS reference_ad_name FROM drop_creatives c LEFT JOIN meta_ads m ON m.meta_ad_id = c.reference_meta_ad_id
-      WHERE c.drop_id = $1 ORDER BY c.sort_order, c.id`, [dropId])).rows;
+  // v2.3.7: in the Settings order (Settings › Creative Playbook › Overall Drop Creative); one added on this drop alone sits at the bottom
+  const all = (await pool.query(
+    `SELECT c.*, m.ad_name AS reference_ad_name, ${dk.startedSql('c')} AS started
+       FROM drop_creatives c
+       LEFT JOIN meta_ads m ON m.meta_ad_id = c.reference_meta_ad_id
+       LEFT JOIN drop_creative_concepts k ON k.id = c.concept_id
+      WHERE c.drop_id = $1 ORDER BY (k.rank IS NULL), k.rank, c.sort_order, c.id`, [dropId])).rows;
+  // v2.3.7: a drop with one product has no Overall Drop Creative, unless work on one of its concepts has started (nothing done is hidden)
+  const shown = dk.shown((await require('../lib/dropFolders').productCodes(dropId)).length, all.filter((c) => c.started).length);
+  const creatives = shown ? all : [];
   const canMakeAds = await canAccessModule(req.user.id, 'ai-builder'); // v2.1.7: AI Ads Builder is its own page in Settings › Users
   let jobs = [];
   let worker = null;
@@ -145,6 +146,7 @@ router.get('/', route(async (req, res) => {
     worker = await workerSummary();
   }
   res.json({
+    shown,
     creatives,
     jobs,
     can_make_ads: canMakeAds,
@@ -162,8 +164,10 @@ router.post('/', route(async (req, res) => {
   const order = (await pool.query('SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM drop_creatives WHERE drop_id = $1', [dropId])).rows[0].n;
   const people = 'assignee' in f ? null : await assignPeople(pool);
   const row = (await pool.query(
-    `INSERT INTO drop_creatives (drop_id, concept_name, reference_link, assignee, stage, format, sort_order, created_by_user_id, reference_meta_ad_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
+    // v2.3.7: a name that's in Settings takes that concept's place in the order; any other name sits at the bottom
+    `INSERT INTO drop_creatives (drop_id, concept_name, reference_link, assignee, stage, format, sort_order, created_by_user_id, reference_meta_ad_id, concept_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
+             (SELECT id FROM drop_creative_concepts WHERE lower(btrim(name)) = lower(btrim($2)) ORDER BY rank, id LIMIT 1)) RETURNING *`,
     // v2.1.6: nobody picked = WNDRR's rule (a still image, Concrete Drop, Unboxing or UGC -> Shez, anything else -> Mark)
     [dropId, f.concept_name, f.reference_link || null, 'assignee' in f ? f.assignee : autoAssignee({ concept_name: f.concept_name, format: f.format || 'video' }, people), f.stage || 'planned', f.format || 'video', order, req.user.id, f.reference_meta_ad_id || null]
   )).rows[0];

@@ -1731,6 +1731,14 @@
         <div id="pw-list" class="pw-list"></div>
         <button class="btn btn-primary btn-sm" id="pw-add-btn">+ Add Proven Winner</button>
 
+        <!-- v2.3.7: the Overall Drop Creative concepts (app.js renderDropConceptsSettings) -->
+        <div class="planning-section-header">
+          <h2>Overall Drop Creative</h2>
+          <span class="admin-note">The concepts every Upcoming Drop with 2 or more products gets. Each drop's Overall Drop Creative table follows this order. A drop with just one product doesn't get them.</span>
+        </div>
+        <div id="odc-list" class="pw-list"></div>
+        <button class="btn btn-primary btn-sm" id="odc-add-btn">+ Add Overall Drop Concept</button>
+
         <div class="planning-section-header">
           <h2>Required Concepts by Stock</h2>
           <span class="admin-note">How many concepts each Upcoming Drop product needs, based on its stock. The figure used is the product's busiest colourway: Stock on Hand + On Order together.</span>
@@ -2364,6 +2372,46 @@
     <div class="modal-footer">
       <button class="btn btn-ghost" onclick="closeModal('promotion-stage-modal')">Cancel</button>
       <button class="btn btn-primary" onclick="addPromotionStage()">Add Stage</button>
+    </div>
+  </div>
+</div>
+
+<!-- v2.3.7: Overall Drop Creative concept (Settings › Creative Playbook) -->
+<div id="odc-modal" class="modal-backdrop">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="odc-modal-title">New Overall Drop Concept</h3>
+      <button class="modal-close" onclick="closeModal('odc-modal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="odc-id">
+      <label>Concept name
+        <input type="text" id="odc-name" maxlength="255" placeholder="e.g. Rug Drop">
+      </label>
+      <div class="field-row">
+        <label>Format
+          <select id="odc-format">
+            <option value="video">Video</option>
+            <option value="static">Static (still image)</option>
+          </select>
+        </label>
+        <label>Example <span class="hint">(optional: a link, or a Meta ad's name)</span>
+          <input type="text" id="odc-example" placeholder="https://… or the ad's name from Ads Manager" autocomplete="off">
+        </label>
+      </div>
+      <div class="hint" id="odc-hint"></div>
+      <label id="odc-position-row">Insert at position <span class="hint">(optional — default: bottom of the list)</span>
+        <input type="number" id="odc-position" min="1">
+      </label>
+      <label class="checkbox-label" id="odc-active-row" style="display:none;">
+        <input type="checkbox" id="odc-active">
+        Active (Upcoming Drops get it)
+      </label>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-danger" id="odc-delete-btn" style="display:none;" onclick="deleteOdc()">Delete</button>
+      <button class="btn btn-ghost" onclick="closeModal('odc-modal')">Cancel</button>
+      <button class="btn btn-primary" onclick="saveOdc()">Save</button>
     </div>
   </div>
 </div>

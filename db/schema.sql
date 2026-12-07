@@ -3699,6 +3699,24 @@ ALTER TABLE drops ADD COLUMN IF NOT EXISTS subheading VARCHAR(120);
 ALTER TABLE drop_creatives ADD COLUMN IF NOT EXISTS format VARCHAR(10) NOT NULL DEFAULT 'video' CHECK (format IN ('video', 'static'));
 -- v2.2.3: an Overall Drop Creative example can be one of WNDRR's Meta ads (typed by its name); it then plays in the app with the ad's own cover
 ALTER TABLE drop_creatives ADD COLUMN IF NOT EXISTS reference_meta_ad_id VARCHAR(64);
+-- v2.3.7 (WNDRR, 7 Dec 2026): the Overall Drop Creative concepts are set in Settings › Creative Playbook › Overall Drop Creative
+-- (until now the fixed list in src/lib/dropCreatives.js PLACEHOLDERS, which only fills this table the first time: lib/dropConcepts.js).
+--   rank:    the order; every drop's Overall Drop Creative table is listed in it
+--   active:  an inactive one isn't added to drops, and comes off upcoming drops where nothing has been done on it yet
+--   example: a link, or one of WNDRR's Meta ads by its name (looked up when a drop gets the concept)
+CREATE TABLE IF NOT EXISTS drop_creative_concepts (
+  id SERIAL PRIMARY KEY,
+  name VARCHAR(255) NOT NULL,
+  format VARCHAR(10) NOT NULL DEFAULT 'video' CHECK (format IN ('video', 'static')),
+  example TEXT,
+  rank INTEGER NOT NULL DEFAULT 0,
+  active BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- The Settings concept a drop's row came from (its place in the order). A row added on one drop under another name has none and sits at the bottom.
+ALTER TABLE drop_creatives ADD COLUMN IF NOT EXISTS concept_id INTEGER REFERENCES drop_creative_concepts(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_drop_creatives_concept ON drop_creatives(concept_id);
 
 -- Approved Ad Matching concepts + historical-spelling aliases
 -- =====================================================================

@@ -19,7 +19,8 @@ test('January Drop 1: 4 products (6, 6, 6, 4) and 7 Overall Drop Creative = 0 / 
 });
 
 test('an Overall Drop Creative concept counts once Uploaded to Meta is ticked', () => {
-  const s = summarize([product(6, 3, 'amber')], { total: 7, uploaded: 2 });
+  // v2.3.7: on a one-product drop it only counts because work on it has started (2 uploaded)
+  const s = summarize([product(6, 3, 'amber')], { total: 7, uploaded: 2, started: 2 });
   assert.strictEqual(s.totalCovered, 5);
   assert.strictEqual(s.totalTarget, 13);
   assert.strictEqual(s.overallPct, 38);
@@ -42,7 +43,8 @@ test('no Overall Drop Creative or no stock data: as before', () => {
 test('both drop routes count it; the page keeps it current when a concept is ticked or added', () => {
   const routes = read('src', 'routes', 'drops.js');
   assert.strictEqual((routes.match(/summary: summarize\(coverage, wholeCounts\.get\(drop\.id\)\)/g) || []).length, 2);
-  assert.match(routes, /count\(\*\) FILTER \(WHERE stage = 'uploaded'\)::int AS uploaded\s+FROM drop_creatives WHERE drop_id = ANY\(\$1::int\[\]\)/);
+  assert.match(routes, /count\(\*\) FILTER \(WHERE c\.stage = 'uploaded'\)::int AS uploaded,/);
+  assert.match(routes, /FROM drop_creatives c WHERE c\.drop_id = ANY\(\$1::int\[\]\) GROUP BY c\.drop_id/);
   const app = read('public', 'app.js');
   assert.match(app, /<span class="drop-card-pct" title="\$\{escapeHtml\(dropTotalsNote\(d\.summary\)\)\}">/);
   assert.match(app, /function dropWholeCountsChanged\(dropId, done, total\)/);

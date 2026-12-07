@@ -3,7 +3,7 @@ const { pool } = require('../db');
 const { FORMATS, CONCEPT_CLASSIFICATIONS, CONCEPT_ASSIGNEES } = require('../lib/statuses');
 const preview = require('../lib/referencePreview');
 const exampleAds = require('../lib/exampleAds');
-const { applyPlaybookAssignee } = require('./dropProductPlans');
+const { applyPlaybookAssignee, orderPlansByPlaybook } = require('./dropProductPlans');
 
 const router = express.Router();
 
@@ -87,6 +87,7 @@ router.post('/', async (req, res, next) => {
     existingIds.splice(pos - 1, 0, newId);
 
     await rewriteRanks(client, existingIds);
+    await orderPlansByPlaybook(client); // v2.3.7: every product's concepts follow the Playbook's order
     const fetchRef = example.ex ? await exampleAds.savePlaybookExample(client, newId, example.ex, req.user) : null;
     await client.query('COMMIT');
     if (fetchRef) await preview.requestPreview(pool, fetchRef.id, fetchRef.link).catch(() => {}); // the picture is fetched in the background after the save
@@ -122,6 +123,7 @@ router.put('/reorder', async (req, res, next) => {
 
     await client.query('BEGIN');
     await rewriteRanks(client, ordered_ids.map(Number));
+    await orderPlansByPlaybook(client); // v2.3.7: every product's concepts follow the new order
     await client.query('COMMIT');
 
     const result = await pool.query('SELECT * FROM proven_winners ORDER BY rank ASC');
@@ -161,6 +163,7 @@ router.put('/:id', async (req, res, next) => {
     const fetchRef = hasReference ? await exampleAds.savePlaybookExample(client, req.params.id, example.ex, req.user) : null;
     // the Playbook person flows to this concept on every drop (unassigned ones, and ones previously filled from here); saving the entry again is safe and re-applies it
     const applied = await applyPlaybookAssignee(client, Number(req.params.id));
+    if (name) await orderPlansByPlaybook(client); // v2.3.7: a concept added by hand under the new name takes this entry's place
     await client.query('COMMIT');
     if (fetchRef) await preview.requestPreview(pool, fetchRef.id, fetchRef.link).catch(() => {});
 
@@ -199,6 +202,7 @@ router.delete('/:id', async (req, res, next) => {
     }
     const remaining = await client.query('SELECT id FROM proven_winners ORDER BY rank ASC');
     await rewriteRanks(client, remaining.rows.map((r) => r.id));
+    await orderPlansByPlaybook(client); // v2.3.7: its concepts on drops aren't in the Playbook any more, so they go to the bottom
     await client.query('COMMIT');
     res.status(204).end();
   } catch (err) {

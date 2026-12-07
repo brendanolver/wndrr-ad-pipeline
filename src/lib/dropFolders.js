@@ -66,6 +66,7 @@ async function dropFolderList(dropId, base) {
   const paths = cloud.dropFolderPaths(base, drop, [...byProduct].map(([name, concepts]) => ({ name, concepts })));
   // v2.2.5: a drop with one product gets no WHOLE DROP folders ahead of time (WNDRR took them out of OZ OPEN CAPSULE, REAPER PANEL
   // TRACKSHORT and TAILGATE FEST on 7 Dec). They're still made when someone presses Make ads on one of its Overall Drop Creative concepts.
+  // v2.3.7: and a drop with one product has no Overall Drop Creative at all now (lib/dropConcepts.js), so that's where it stays.
   if (codes.length > 1) {
     const whole = (await pool.query(`SELECT concept_name FROM drop_creatives WHERE drop_id = $1 AND format = 'video' ORDER BY sort_order, id`, [dropId])).rows;
     whole.forEach((c) => { const f = dc.folders(base, drop, c.concept_name, cloud.FOLDERS); paths.push(f.footage, f.out); });
@@ -314,6 +315,6 @@ function startScheduler() {
 }
 
 module.exports = {
-  prepareAll, dropFolderList, upcomingDrops, startScheduler,
+  prepareAll, dropFolderList, upcomingDrops, productCodes, startScheduler,
   followDropNames, followNames, folderFor, renamesDue, feasibleMoves, dropsWithNames,
 };
