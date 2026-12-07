@@ -1,4 +1,15 @@
-# AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8)
+# AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9)
+
+## Who sees AI ads (v2.3.9)
+
+WNDRR: "they need it switched on in upcoming drops, i just meant to hide it from the sidebar so they dont accidentally use it there
+since its not ready there yet".
+
+* The **AI** switch in Settings › Users is the **AI Ads Builder page in the sidebar** only (still on for Lucy, Max and Brendan).
+* AI ads on Upcoming Drops (Generated Ads, Make ads, Edit & regenerate, Send to Meta, Overall Drop Creative's Make ads) come with
+  **Upcoming Drops**, so everyone who has Upcoming Drops can use them.
+* Code: `lib/permissions.js` AI_ADS_MODULES / canUseAiAds; `/api/ai-builder`, `/api/ai-cloud`, `/api/ai-meta` use
+  requireAnyModuleAccess('ai-builder', 'drops'); the browser hides the drop-page AI parts (`body.no-ai-ads`) only for someone without both.
 
 ## Ad text from the video's hook (v2.3.8)
 

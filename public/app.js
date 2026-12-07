@@ -215,9 +215,9 @@ function applySidebarModuleAccess() {
   document.querySelectorAll('.tab-btn[data-tab]').forEach((btn) => {
     btn.style.display = restricted.has(btn.dataset.tab) ? 'none' : '';
   });
-  // v2.1.7: AI Ads Builder is its own page in Settings › Users (it used to come with Editing). Without it, the AI Ads
-  // column, the ads under each concept and the Send to Meta bar are hidden on Upcoming Drops too.
-  document.body.classList.toggle('no-ai-ads', restricted.has('ai-builder'));
+  // v2.3.9: the AI switch in Settings › Users hides the AI Ads Builder page in the sidebar only. AI ads on Upcoming Drops
+  // (Generated Ads, Make ads, Send to Meta) come with Upcoming Drops, so they're hidden only for someone without both.
+  document.body.classList.toggle('no-ai-ads', restricted.has('ai-builder') && restricted.has('drops'));
   document.querySelectorAll('.dash-quick-card[data-go-tab]').forEach((card) => {
     card.style.display = restricted.has(card.dataset.goTab) ? 'none' : '';
   });
@@ -4703,7 +4703,7 @@ const MODULE_LABELS = {
   'tuesday-review': 'Tuesday Review', shooting: 'Shooting', editing: 'Editing',
   'final-approval': 'Final Approval', board: 'Board', admin: 'Styles & Categories',
   'reference-library': 'Reference Library', drops: 'Upcoming Drops', promotions: 'Promotions',
-  settings: 'Settings', 'ai-builder': 'AI Ads Builder (and AI Ads on Upcoming Drops)',
+  settings: 'Settings', 'ai-builder': 'AI Ads Builder page (AI ads on Upcoming Drops come with Upcoming Drops)',
 };
 // Only the three roles the brief actually wants offered going forward --
 // every current account already holds one of these three (see the Round 11

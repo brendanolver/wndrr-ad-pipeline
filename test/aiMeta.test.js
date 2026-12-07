@@ -377,7 +377,7 @@ test('guard: the read-only Meta client is untouched, and AI Ads → Meta only wr
 
 test('wiring: the route is behind the Editing module, the queue starts with the app, and the schema change is additive', () => {
   const server = read('src/server.js');
-  assert.match(server, /app\.use\('\/api\/ai-meta', requireAuth, requireModuleAccess\('ai-builder'\), require\('\.\/routes\/aiMeta'\)\.router\)/);
+  assert.match(server, /app\.use\('\/api\/ai-meta', requireAuth, requireAnyModuleAccess\(\.\.\.AI_ADS_MODULES\), require\('\.\/routes\/aiMeta'\)\.router\)/); // v2.3.9
   assert.match(server, /require\('\.\/routes\/aiMeta'\)\.startQueue\(\)/);
   const schema = read('db/schema.sql');
   ['meta_status', 'meta_payload', 'meta_adset_id', 'meta_video_id', 'meta_creative_id', 'meta_ad_id', 'meta_error', 'meta_warnings'].forEach((c) => {

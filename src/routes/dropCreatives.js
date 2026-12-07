@@ -13,7 +13,7 @@ const dc = require('../lib/dropCreatives');
 const exampleAds = require('../lib/exampleAds');
 const dbx = require('../lib/dropbox');
 const store = require('../lib/dropboxStore');
-const { canAccessModule } = require('../lib/permissions');
+const { canUseAiAds } = require('../lib/permissions');
 const { buildCoverage } = require('../lib/coverage');
 const { fetchAmData, getRules } = require('../lib/planningData');
 const { isAdExcludedCategory } = require('../lib/apparelmagic');
@@ -138,7 +138,7 @@ router.get('/', route(async (req, res) => {
   // v2.3.7: a drop with one product has no Overall Drop Creative, unless work on one of its concepts has started (nothing done is hidden)
   const shown = dk.shown((await require('../lib/dropFolders').productCodes(dropId)).length, all.filter((c) => c.started).length);
   const creatives = shown ? all : [];
-  const canMakeAds = await canAccessModule(req.user.id, 'ai-builder'); // v2.1.7: AI Ads Builder is its own page in Settings › Users
+  const canMakeAds = await canUseAiAds(req.user.id); // v2.3.9: comes with Upcoming Drops (the AI switch is the sidebar page only)
   let jobs = [];
   let worker = null;
   if (canMakeAds) {
@@ -195,7 +195,7 @@ router.delete('/:id', route(async (req, res) => {
 
 // ---------- Making ads (music edits, the cloud video maker) ----------
 async function needsEditing(req) {
-  if (!(await canAccessModule(req.user.id, 'ai-builder'))) throw Object.assign(new Error('Making AI ads needs the AI Ads Builder page (Settings › Users).'), { status: 403 });
+  if (!(await canUseAiAds(req.user.id))) throw Object.assign(new Error('Making AI ads needs Upcoming Drops (Settings › Users).'), { status: 403 });
 }
 
 // The creative's Dropbox folders (made if they aren't there yet) and what's in its footage folder so far.

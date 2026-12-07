@@ -53,19 +53,23 @@ test('a product short of concepts gets "Concept needed" rows to fill in (v2.1.9:
   assert.match(fn, /dpv-needed-mark/);
 });
 
-test('AI Ads Builder is its own page in Settings › Users; on for Lucy, Max and Brendan only', () => {
+test('AI Ads Builder is its own page in Settings › Users; on for Lucy, Max and Brendan only (v2.3.9: the sidebar page only)', () => {
   assert.ok(ALL_MODULE_KEYS.includes('ai-builder'));
-  for (const route of ['ai-builder', 'ai-cloud', 'ai-meta']) assert.match(server, new RegExp(`app\\.use\\('/api/${route}', requireAuth, requireModuleAccess\\('ai-builder'\\)`), route);
-  assert.match(read('src', 'routes', 'dropCreatives.js'), /canAccessModule\(req\.user\.id, 'ai-builder'\)/);
+  // v2.3.9: AI ads on Upcoming Drops come with Upcoming Drops; the AI switch only hides the sidebar page
+  for (const route of ['ai-builder', 'ai-cloud', 'ai-meta']) assert.match(server, new RegExp(`app\\.use\\('/api/${route}', requireAuth, requireAnyModuleAccess\\(\\.\\.\\.AI_ADS_MODULES\\)`), route);
+  assert.deepStrictEqual(require('../src/lib/permissions').AI_ADS_MODULES, ['ai-builder', 'drops']);
+  assert.match(read('src', 'routes', 'dropCreatives.js'), /const canMakeAds = await canUseAiAds\(req\.user\.id\);/);
+  assert.match(read('src', 'routes', 'dropCreatives.js'), /if \(!\(await canUseAiAds\(req\.user\.id\)\)\) throw/);
   assert.deepStrictEqual(refresh.AI_BUILDER_PEOPLE, ['lucy', 'max', 'brendan']);
   const fn = read('src', 'lib', 'playbookRefresh.js');
   assert.match(fn, /WHERE lower\(split_part\(btrim\(u\.name\), ' ', 1\)\) <> ALL\(\$1::text\[\]\)/);
   assert.match(fn, /ON CONFLICT DO NOTHING/);
   assert.match(server, /refresh\.applyAiBuilderAccess\(pool\)/);
-  assert.match(app, /document\.body\.classList\.toggle\('no-ai-ads', restricted\.has\('ai-builder'\)\);/);
-  assert.match(app, /'ai-builder': 'AI Ads Builder \(and AI Ads on Upcoming Drops\)'/);
+  assert.match(app, /document\.body\.classList\.toggle\('no-ai-ads', restricted\.has\('ai-builder'\) && restricted\.has\('drops'\)\);/);
+  assert.match(app, /'ai-builder': 'AI Ads Builder page \(AI ads on Upcoming Drops come with Upcoming Drops\)'/);
+  assert.match(app, /btn\.style\.display = restricted\.has\(btn\.dataset\.tab\) \? 'none' : '';/); // the sidebar entry still follows the AI switch
   assert.match(css, /body\.no-ai-ads \.dpv-c-ai,body\.no-ai-ads \.dpv-c-gen,body\.no-ai-ads \.dpv-c-make,body\.no-ai-ads #aibp-section,body\.no-ai-ads #aim-dock/);
-  assert.match(aib, /\(state\.restrictedModules \|\| \[\]\)\.includes\('ai-builder'\)\) \{ section\.hidden = true; return; \}/);
+  assert.match(aib, /\['ai-builder', 'drops'\]\.every\(\(k\) => \(state\.restrictedModules \|\| \[\]\)\.includes\(k\)\)\) \{ section\.hidden = true; return; \}/);
   const seeds = read('src', 'db.js');
   for (const name of ['Steve', 'Sheridan', 'Mark', 'Tllestio']) assert.match(seeds, new RegExp(`name: '${name}'.*'ai-builder'`), `${name} starts without it`);
 });

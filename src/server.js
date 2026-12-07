@@ -5,7 +5,7 @@ const metaAutoSync = require('./lib/metaAutoSync');
 const cookieParser = require('cookie-parser');
 const { runMigrations } = require('./db');
 const { requireAuth } = require('./auth');
-const { requireModuleAccess, requireAnyModuleAccess } = require('./lib/permissions');
+const { requireModuleAccess, requireAnyModuleAccess, AI_ADS_MODULES } = require('./lib/permissions');
 const { warmAmCache } = require('./lib/apparelmagic');
 const { warmPipelineCache } = require('./lib/reportPipeline');
 const { warmMetaAdsCache } = require('./lib/metaAds');
@@ -156,10 +156,10 @@ app.use('/api/customer-avatars', requireAuth, customerAvatarRoutes);
 app.use('/api/reference-library', requireAuth, requireModuleAccess('reference-library'), referenceLibraryRoutes);
 app.use('/api/users', requireAuth, userRoutes);
 app.use('/api/editing', requireAuth, requireModuleAccess('editing'), editingRoutes);
-app.use('/api/ai-builder', requireAuth, requireModuleAccess('ai-builder'), aiBuilderRoutes.userRouter);
+app.use('/api/ai-builder', requireAuth, requireAnyModuleAccess(...AI_ADS_MODULES), aiBuilderRoutes.userRouter);
 // v2.0.7: Generate on each Creative Production concept (the cloud video maker + Dropbox).
-app.use('/api/ai-cloud', requireAuth, requireModuleAccess('ai-builder'), require('./routes/aiCloud').router);
-app.use('/api/ai-meta', requireAuth, requireModuleAccess('ai-builder'), require('./routes/aiMeta').router);
+app.use('/api/ai-cloud', requireAuth, requireAnyModuleAccess(...AI_ADS_MODULES), require('./routes/aiCloud').router);
+app.use('/api/ai-meta', requireAuth, requireAnyModuleAccess(...AI_ADS_MODULES), require('./routes/aiMeta').router);
 // v2.1.4: Overall Drop Creative on Upcoming Drops (making their AI ads checks the Editing module itself).
 app.use('/api/drop-creatives', requireAuth, requireModuleAccess('drops'), require('./routes/dropCreatives').router);
 app.use('/api/concept-examples', requireAuth, requireModuleAccess('drops'), require('./routes/conceptExamples')); // v2.1.8: ▶ Examples (N)

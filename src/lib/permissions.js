@@ -87,7 +87,19 @@ function requireAnyModuleAccess(...moduleKeys) {
   };
 }
 
+// v2.3.9 (WNDRR, 7 Dec 2026: "they need it switched on in upcoming drops, i just meant to hide it from the sidebar so they dont
+// accidentally use it there since its not ready there yet"). The "AI" switch in Settings › Users is the AI Ads Builder PAGE only.
+// AI ads on Upcoming Drops (the Generated Ads column, Make ads, Send to Meta) come with Upcoming Drops, so the AI APIs let in
+// anyone with either one.
+const AI_ADS_MODULES = ['ai-builder', 'drops'];
+async function canUseAiAds(userId) {
+  for (const key of AI_ADS_MODULES) {
+    if (await canAccessModule(userId, key)) return true;
+  }
+  return false;
+}
+
 module.exports = {
   hasPermission, ALL_MODULE_KEYS, getRestrictedModules, canAccessModule,
-  requireModuleAccess, requireAnyModuleAccess, requireAdmin,
+  requireModuleAccess, requireAnyModuleAccess, requireAdmin, AI_ADS_MODULES, canUseAiAds,
 };

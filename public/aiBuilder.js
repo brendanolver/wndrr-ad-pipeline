@@ -403,8 +403,8 @@ async function loadProductAiAds(dropId, group) {
   const section = document.getElementById('aibp-section');
   const root = document.getElementById('aibp-root');
   if (!section || !root || !group) return;
-  // v2.1.7: no AI Ads Builder page (Settings › Users) = no AI Ads here either
-  if (typeof state !== 'undefined' && (state.restrictedModules || []).includes('ai-builder')) { section.hidden = true; return; }
+  // v2.3.9: AI ads here come with Upcoming Drops; the AI switch in Settings › Users is the sidebar page only
+  if (typeof state !== 'undefined' && ['ai-builder', 'drops'].every((k) => (state.restrictedModules || []).includes(k))) { section.hidden = true; return; }
   const key = `${dropId}|${group.product_code}`;
   if (aibpState.key !== key) {
     Object.assign(aibpState, { key, data: null, showEarlier: new Set(), open: new Set(), connect: { url: null } });

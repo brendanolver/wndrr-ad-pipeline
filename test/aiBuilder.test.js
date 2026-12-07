@@ -111,7 +111,7 @@ test('wiring: Production menu entry, page, script after app.js, styles, Editing 
   assert.match(app, /production: \['shooting', 'editing', 'ai-builder', 'final-approval'\]/);
   assert.match(app, /if \(name === 'ai-builder' && typeof loadAiBuilderPage === 'function'\) loadAiBuilderPage\(\);/);
   const server = read('src/server.js');
-  assert.match(server, /app\.use\('\/api\/ai-builder', requireAuth, requireModuleAccess\('ai-builder'\), aiBuilderRoutes\.userRouter\);/);
+  assert.match(server, /app\.use\('\/api\/ai-builder', requireAuth, requireAnyModuleAccess\(\.\.\.AI_ADS_MODULES\), aiBuilderRoutes\.userRouter\);/); // v2.3.9: AI page or Upcoming Drops
   const machineAt = server.indexOf("app.use('/api/ai-builder/machine'");
   assert.ok(machineAt > 0 && machineAt < server.indexOf('app.use(express.json());'), 'Mac routes get their own larger JSON limit');
   const schema = read('db/schema.sql');
