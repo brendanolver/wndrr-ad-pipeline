@@ -6105,8 +6105,9 @@ function renderCoverageGrid(coverage) {
     }).join('');
 
     // A card whose coverage is complete (the same green status that reads COVERAGE COMPLETE) is tinted green.
-    // v2.3.3: the numbers, "more required", "live on Meta" and the button sit together at the bottom of the card, so they line up
-    // across the row even when one product's name runs onto two lines.
+    // v2.3.3: the numbers, "more required" and "live on Meta" sit together at the bottom of the card, so they line up
+    // across the row even when one product's name runs onto two lines. v2.3.5: no "+ Shoot This Week" here any more: drop concepts
+    // don't go into Shooting and Editing (v2.1.6), they're tracked on the drop's own page; clicking the card opens the product.
     return `
     <div class="coverage-card${c.soh !== null && c.status === 'green' ? ' coverage-card-complete' : ''}" data-product-code="${c.product_code}">
       <div class="coverage-card-imgrow">${images}</div>
@@ -6120,7 +6121,6 @@ function renderCoverageGrid(coverage) {
           <div class="coverage-progress-track"><div class="coverage-progress-fill ${c.status}" style="width:${pct}%;"></div></div>
           <div class="coverage-card-gap ${c.status}">${coverageGapLabel(c)}</div>` : ''}
         ${c.live_meta_ads !== null ? `<div class="coverage-card-live-meta"><svg class=ic aria-hidden=true focusable=false><use href=#i-signal></use></svg> ${c.live_meta_ads} live on Meta</div>` : ''}
-        <button type="button" class="btn btn-primary btn-sm coverage-card-shoot-btn" onclick="event.stopPropagation(); shootThisWeekForCoverage('${c.product_code}')">+ Shoot This Week</button>
         </div>
       </div>
     </div>`;
@@ -8029,18 +8029,6 @@ function shootThisWeekForCore(productCode) {
     category: product.category,
     colours: product.colours,
     source: 'core',
-  });
-}
-
-function shootThisWeekForCoverage(productCode) {
-  const c = (state.currentDrop && state.currentDrop.coverage || []).find((x) => x.product_code === productCode);
-  if (!c) return;
-  openShootPlanModal({
-    productCode: c.product_code,
-    productName: c.product_name,
-    category: c.category,
-    colours: c.styles,
-    source: 'drop',
   });
 }
 

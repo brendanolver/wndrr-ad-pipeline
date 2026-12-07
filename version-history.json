@@ -2,6 +2,14 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.3.5",
+      "date": "2026-12-07",
+      "title": "No Shoot This Week on drop products",
+      "changes": [
+        "A drop's product cards no longer have the + Shoot This Week button: drop concepts don't go into Shooting and Editing any more, they're tracked on the drop's own page. Click a card to open the product."
+      ]
+    },
+    {
       "version": "2.3.4",
       "date": "2026-12-07",
       "title": "Users settings tidied",

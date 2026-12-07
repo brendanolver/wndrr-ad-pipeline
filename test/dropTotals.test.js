@@ -52,8 +52,10 @@ test('both drop routes count it; the page keeps it current when a concept is tic
   assert.match(dc, /dcRender\(\);\s+dcTotalsChanged\(\);/, 'after + Add New Concept');
 });
 
-test('v2.3.3: a drop\'s product cards keep their numbers and button level, at the bottom of each card', () => {
+test('v2.3.3: a drop\'s product cards keep their numbers level, at the bottom of each card; v2.3.5: no Shoot This Week button', () => {
   const app = read('public', 'app.js');
-  assert.match(app, /<div class="coverage-card-stats-stack">\$\{colourwayLines\}<\/div>\s+<div class="coverage-card-foot">[\s\S]*?coverage-card-ratio[\s\S]*?coverage-card-live-meta[\s\S]*?\+ Shoot This Week<\/button>\s+<\/div>\s+<\/div>/);
+  assert.match(app, /<div class="coverage-card-stats-stack">\$\{colourwayLines\}<\/div>\s+<div class="coverage-card-foot">[\s\S]*?coverage-card-ratio[\s\S]*?coverage-card-live-meta[^\n]*\n\s+<\/div>\s+<\/div>/);
+  assert.doesNotMatch(app, /shootThisWeekForCoverage/, 'drop product cards have no Shoot This Week');
+  assert.match(app, /function shootThisWeekForCore\(productCode\)/, 'Core products keep theirs');
   assert.match(read('public', 'styles.css'), /\.coverage-card-foot\{margin-top:auto;display:flex;flex-direction:column;\}/);
 });
