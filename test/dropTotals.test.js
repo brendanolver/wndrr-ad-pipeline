@@ -51,3 +51,9 @@ test('both drop routes count it; the page keeps it current when a concept is tic
   assert.match(dc, /if \('stage' in fields\) dcTotalsChanged\(\);/);
   assert.match(dc, /dcRender\(\);\s+dcTotalsChanged\(\);/, 'after + Add New Concept');
 });
+
+test('v2.3.3: a drop\'s product cards keep their numbers and button level, at the bottom of each card', () => {
+  const app = read('public', 'app.js');
+  assert.match(app, /<div class="coverage-card-stats-stack">\$\{colourwayLines\}<\/div>\s+<div class="coverage-card-foot">[\s\S]*?coverage-card-ratio[\s\S]*?coverage-card-live-meta[\s\S]*?\+ Shoot This Week<\/button>\s+<\/div>\s+<\/div>/);
+  assert.match(read('public', 'styles.css'), /\.coverage-card-foot\{margin-top:auto;display:flex;flex-direction:column;\}/);
+});

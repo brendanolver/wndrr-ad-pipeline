@@ -2,6 +2,14 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.3.3",
+      "date": "2026-12-07",
+      "title": "Product card numbers line up",
+      "changes": [
+        "On a drop's page, every product card's numbers (0 / 6, more required, live on Meta) and Shoot This Week button now sit level at the bottom, even when a product's name runs onto two lines."
+      ]
+    },
+    {
       "version": "2.3.2",
       "date": "2026-12-07",
       "title": "Drop totals count Overall Drop Creative",

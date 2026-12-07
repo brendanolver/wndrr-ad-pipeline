@@ -6104,6 +6104,8 @@ function renderCoverageGrid(coverage) {
     }).join('');
 
     // A card whose coverage is complete (the same green status that reads COVERAGE COMPLETE) is tinted green.
+    // v2.3.3: the numbers, "more required", "live on Meta" and the button sit together at the bottom of the card, so they line up
+    // across the row even when one product's name runs onto two lines.
     return `
     <div class="coverage-card${c.soh !== null && c.status === 'green' ? ' coverage-card-complete' : ''}" data-product-code="${c.product_code}">
       <div class="coverage-card-imgrow">${images}</div>
@@ -6111,12 +6113,14 @@ function renderCoverageGrid(coverage) {
         <div class="coverage-card-name">${escapeHtml(c.product_name)}</div>
         <div class="coverage-card-code">${c.product_code} · ${c.styles.length} colour${c.styles.length === 1 ? '' : 's'}</div>
         <div class="coverage-card-stats-stack">${colourwayLines}</div>
+        <div class="coverage-card-foot">
         ${c.soh !== null ? `
           <div class="coverage-card-ratio">${c.current_coverage} / ${c.creative_target}</div>
           <div class="coverage-progress-track"><div class="coverage-progress-fill ${c.status}" style="width:${pct}%;"></div></div>
           <div class="coverage-card-gap ${c.status}">${coverageGapLabel(c)}</div>` : ''}
         ${c.live_meta_ads !== null ? `<div class="coverage-card-live-meta"><svg class=ic aria-hidden=true focusable=false><use href=#i-signal></use></svg> ${c.live_meta_ads} live on Meta</div>` : ''}
         <button type="button" class="btn btn-primary btn-sm coverage-card-shoot-btn" onclick="event.stopPropagation(); shootThisWeekForCoverage('${c.product_code}')">+ Shoot This Week</button>
+        </div>
       </div>
     </div>`;
   }).join('');
