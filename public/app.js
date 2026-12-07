@@ -4743,9 +4743,10 @@ function renderUsersAccessList() {
     const accessChip = restrictedCount === 0
       ? `<span class="users-access-chip users-access-chip-full">Full Access</span>`
       : `<span class="users-access-chip users-access-chip-restricted">Restricted &middot; ${restrictedCount} module${restrictedCount === 1 ? '' : 's'}</span>`;
+    // v2.3.4: a status, not a button: the person already has a password (nobody can see it), or they don't have one yet
     const passwordChip = u.has_password
-      ? `<span class="users-access-chip users-access-chip-password-set">Set</span>`
-      : `<span class="users-access-chip users-access-chip-password-needed">Needs Setup</span>`;
+      ? `<span class="users-access-password-ok">Already set</span>`
+      : `<span class="users-access-chip users-access-chip-password-needed">Not set yet</span>`;
     return `
       <tr>
         <td>${escapeHtml(u.name)}</td>
@@ -4824,7 +4825,7 @@ function openUserAccessModal(userId) {
   document.getElementById('user-access-modal-name').textContent = u.name;
   document.getElementById('user-access-modal-email').textContent = u.email;
   document.getElementById('user-access-role').value = USER_ROLES.includes(u.role) ? u.role : 'member';
-  document.getElementById('user-access-password-status').textContent = u.has_password ? 'Set' : 'Needs Setup';
+  document.getElementById('user-access-password-status').textContent = u.has_password ? 'already set' : 'not set yet';
   document.getElementById('user-access-password-reveal').style.display = 'none';
   document.getElementById('user-access-new-password').value = '';
   document.getElementById('user-access-modules').innerHTML = data.module_keys.map((key) => `

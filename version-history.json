@@ -2,6 +2,14 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.3.4",
+      "date": "2026-12-07",
+      "title": "Users settings tidied",
+      "changes": [
+        "Settings › Users: the Password column says Already set or Not set yet (a status, not a button), and Edit User's module ticks sit in two neat columns with each tick beside its name. Shorter, plainer notes."
+      ]
+    },
+    {
       "version": "2.3.3",
       "date": "2026-12-07",
       "title": "Product card numbers line up",

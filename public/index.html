@@ -1927,7 +1927,7 @@
       <div class="settings-panel" id="settings-panel-users">
         <div class="planning-section-header">
           <h2>User Access</h2>
-          <span class="admin-note">Role is a default/category label only. Module access is what actually controls the sidebar and API for each person.</span>
+          <span class="admin-note">Role is just a label. What each person can open is set by their ticks in Module Access.</span>
         </div>
         <table class="users-access-table">
           <thead>
@@ -1939,7 +1939,7 @@
         <div class="users-matrix-section">
           <div class="planning-section-header">
             <h2>Module Access</h2>
-            <span class="admin-note">Checked = this person can access that module. Unchecked = hidden from their sidebar (and blocked at the API where currently protected). Changes save immediately.</span>
+            <span class="admin-note">Ticked = they can open it. Unticked = it's hidden from their menu. Changes save straight away.</span>
           </div>
           <div class="users-matrix-scroll">
             <table class="users-matrix-table" id="users-matrix-table"></table>
@@ -2110,7 +2110,7 @@
 
       <div class="user-access-password-block">
         <div class="user-access-password-row">
-          <span>Password: <strong id="user-access-password-status">Set</strong></span>
+          <span>Password: <strong id="user-access-password-status">already set</strong> <span class="hint">(nobody can see it)</span></span>
           <button type="button" class="link-btn" onclick="toggleUserAccessPasswordReset()">Reset Password</button>
         </div>
         <div id="user-access-password-reveal" class="user-access-password-reveal" style="display:none">
@@ -2120,7 +2120,7 @@
       </div>
 
       <div class="user-access-modules-header">Module Access</div>
-      <div class="hint">Checked = this person can access it. Unchecked = hidden from their sidebar (and blocked at the API where currently protected).</div>
+      <div class="hint">Ticked = they can open it. Unticked = it's hidden from their menu.</div>
       <div id="user-access-modules" class="user-access-modules"></div>
     </div>
     <div class="modal-footer">

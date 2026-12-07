@@ -743,6 +743,8 @@ main{flex:1;min-width:0;padding:20px 24px;}
 .users-access-chip-full{background:var(--green-light);color:var(--green);}
 .users-access-chip-restricted{background:var(--amber-light);color:var(--amber);}
 .users-access-chip-password-set{background:var(--blue-light);color:var(--blue);}
+/* v2.3.4: a password that's already set is a plain status line, not a blue pill that looks like a button */
+.users-access-password-ok{font-size:12.5px;color:var(--text-secondary);}
 .users-access-chip-password-needed{background:var(--amber-light);color:var(--amber);}
 
 /* Edit User modal -- the positive "checked = can access" checkbox grid
@@ -754,6 +756,11 @@ main{flex:1;min-width:0;padding:20px 24px;}
 .user-access-modules-header{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;color:var(--text-muted);margin-top:14px;}
 .user-access-modules{display:flex;flex-wrap:wrap;gap:8px 16px;padding-top:8px;}
 .user-access-module{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text-secondary);cursor:pointer;}
+/* v2.3.4: Edit User's modules in two neat columns, each tick to the LEFT of its name (the shared .modal-body label style was
+   stacking the tick on top of the name, centred, in rows of different lengths) */
+#user-access-modules.user-access-modules{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 20px;padding-top:10px;}
+.modal-body .user-access-module{flex-direction:row;align-items:flex-start;gap:9px;font-size:13px;font-weight:500;color:var(--text);line-height:1.35;}
+.modal-body .user-access-module input[type=checkbox]{flex:none;width:16px;height:16px;margin:1px 0 0;padding:0;}
 
 /* Round 13: Edit User modal's Password block -- never shows or round-trips
    the actual password (see PATCH /users/:id/password), just a status word
