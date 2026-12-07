@@ -175,6 +175,12 @@ function dcAdsCellsHtml(c) {
   );
 }
 
+// v2.3.2: the drop's Creatives total counts these too (each one done once Uploaded to Meta is ticked), so tell app.js after a change.
+function dcTotalsChanged() {
+  const list = (dcState.data && dcState.data.creatives) || [];
+  if (typeof dropWholeCountsChanged === 'function') dropWholeCountsChanged(dcState.dropId, list.filter((c) => c.stage === 'uploaded').length, list.length);
+}
+
 // Saves one change, then redraws (a failed save puts the row back the way it was).
 async function dcSave(id, fields) {
   try {
@@ -182,6 +188,7 @@ async function dcSave(id, fields) {
     const i = dcState.data.creatives.findIndex((c) => c.id === id);
     if (i >= 0) dcState.data.creatives[i] = creative;
     dcRender();
+    if ('stage' in fields) dcTotalsChanged();
     return true;
   } catch (err) {
     toast(err.message, true);
@@ -253,6 +260,7 @@ async function dcAdd() {
     dcState.adding = false;
     toast(`"${creative.concept_name}" added`);
     dcRender();
+    dcTotalsChanged();
   } catch (err) {
     btn.disabled = false;
     toast(err.message, true);

@@ -17,15 +17,32 @@ function excludeAdExcludedStyles(styleRows, amDetails) {
   return styleRows.filter((s) => !isAdExcludedCategory(amDetails.get(s.style_code)));
 }
 
-function summarize(coverage) {
+// v2.3.2 (WNDRR, 7 Dec 2026): a drop's Creatives total (the drop card's "0/29", the drop page's Creatives) counts its Overall Drop
+// Creative too: each of those concepts is one more required, done once its "Uploaded to Meta" is ticked (stage 'uploaded'), the
+// same as a product's creatives count once uploaded. And a product with more creatives than it needs only counts up to what it
+// needs, so one busy product can't make the drop look done while another has none. The coloured dots stay one per product.
+function summarize(coverage, whole) {
   const green = coverage.filter((c) => c.status === 'green').length;
   const amber = coverage.filter((c) => c.status === 'amber').length;
   const red = coverage.filter((c) => c.status === 'red').length;
-  const totalCovered = coverage.reduce((sum, c) => sum + c.current_coverage, 0);
-  const totalTarget = coverage.reduce((sum, c) => sum + (c.creative_target || 0), 0);
+  const productCovered = coverage.reduce((sum, c) => sum + (c.creative_target != null ? Math.min(c.current_coverage, c.creative_target) : c.current_coverage), 0);
+  const productTarget = coverage.reduce((sum, c) => sum + (c.creative_target || 0), 0);
+  const wholeDone = (whole && whole.uploaded) || 0;
+  const wholeTotal = (whole && whole.total) || 0;
+  const totalCovered = productCovered + wholeDone;
+  const totalTarget = productTarget + wholeTotal;
   const overallPct = totalTarget > 0 ? Math.round((totalCovered / totalTarget) * 100) : null;
   const styleCount = coverage.reduce((sum, c) => sum + c.styles.length, 0);
-  return { productCount: coverage.length, styleCount, green, amber, red, totalCovered, totalTarget, overallPct };
+  return { productCount: coverage.length, styleCount, green, amber, red, totalCovered, totalTarget, overallPct, productCovered, productTarget, wholeDone, wholeTotal };
+}
+
+// Each drop's Overall Drop Creative: how many concepts, and how many are uploaded to Meta. Map<drop_id, { total, uploaded }>.
+async function wholeDropCounts(dropIds) {
+  if (!dropIds.length) return new Map();
+  const r = await pool.query(
+    `SELECT drop_id, count(*)::int AS total, count(*) FILTER (WHERE stage = 'uploaded')::int AS uploaded
+       FROM drop_creatives WHERE drop_id = ANY($1::int[]) GROUP BY drop_id`, [dropIds]);
+  return new Map(r.rows.map((x) => [x.drop_id, x]));
 }
 
 // A generic-only "Untitled" card is a bad landing-page result on its own
@@ -77,7 +94,10 @@ router.get('/', async (req, res, next) => {
       stylesByDrop.get(style.drop_id).push(style);
     }
 
-    const assetCounts = await getCompletedAssetCounts(stylesResult.rows.map((s) => s.id));
+    const [assetCounts, wholeCounts] = await Promise.all([
+      getCompletedAssetCounts(stylesResult.rows.map((s) => s.id)),
+      wholeDropCounts(dropsResult.rows.map((d) => d.id)),
+    ]);
     const displayNames = computeDropDisplayNames(dropsResult.rows);
 
     const drops = dropsResult.rows.map((drop) => {
@@ -90,7 +110,7 @@ router.get('/', async (req, res, next) => {
         ...drop,
         display_name: drop.name || displayNames.get(drop.id) || null,
         days_until_launch: daysUntilLaunch,
-        summary: summarize(coverage),
+        summary: summarize(coverage, wholeCounts.get(drop.id)),
         most_urgent: coverage.slice(0, 3),
         // Lean per-product projection (code/name/first image) for the
         // Upcoming Drops landing page's product list -- coverage itself is
@@ -261,7 +281,10 @@ router.get('/:id', async (req, res, next) => {
       fetchAmData(),
       fetchMetaAdsData(),
     ]);
-    const assetCounts = await getCompletedAssetCounts(stylesResult.rows.map((s) => s.id));
+    const [assetCounts, wholeCounts] = await Promise.all([
+      getCompletedAssetCounts(stylesResult.rows.map((s) => s.id)),
+      wholeDropCounts([drop.id]),
+    ]);
     const styleRows = excludeAdExcludedStyles(stylesResult.rows, am.amDetails);
     const coverage = sortByUrgency(
       buildCoverage(styleRows, { assetCounts, amStock: am.amStock, amOnOrder: am.amOnOrder, amDetails: am.amDetails, amSizeRanges: am.amSizeRanges, rules, liveMetaCounts: metaAdsData.metaLiveCounts })
@@ -278,7 +301,7 @@ router.get('/:id', async (req, res, next) => {
       ...drop,
       display_name: drop.name || displayNames.get(drop.id) || null,
       days_until_launch: daysUntilLaunch,
-      summary: summarize(coverage),
+      summary: summarize(coverage, wholeCounts.get(drop.id)),
       coverage,
       apparelmagic: { configured: am.amConfigured, error: am.amError },
       meta_ads: { configured: metaAdsData.metaAdsConfigured, error: metaAdsData.metaAdsError, unmapped: metaAdsData.metaAdsUnmapped },
@@ -324,3 +347,4 @@ router.delete('/:id', async (req, res, next) => {
 
 module.exports = router;
 module.exports.computeDropDisplayNames = computeDropDisplayNames;
+module.exports.summarize = summarize;

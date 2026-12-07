@@ -5760,6 +5760,13 @@ function dropCardProductsHtml(products) {
   return `<div class="drop-card-products">${tiles}${more}</div>`;
 }
 
+// v2.3.2: what a drop's Creatives total is made of (the drop card's and drop page's hover note): its products' required creatives
+// and its Overall Drop Creative, each counted once uploaded to Meta.
+function dropTotalsNote(sm) {
+  if (!sm || sm.productTarget == null) return '';
+  return `Uploaded to Meta: product creatives ${sm.productCovered} of ${sm.productTarget}, Overall Drop Creative ${sm.wholeDone} of ${sm.wholeTotal}`;
+}
+
 function dropCardHtml(d) {
   const pct = d.summary.overallPct;
   // Hierarchy fix: the muted/italic treatment is for a genuinely nameless
@@ -5783,7 +5790,7 @@ function dropCardHtml(d) {
           <span class="amber"><span class="dot dot-o" aria-hidden="true"></span> ${d.summary.amber}</span>
           <span class="red"><span class="dot dot-r" aria-hidden="true"></span> ${d.summary.red}</span>
         </span>
-        <span class="drop-card-pct">${d.summary.totalCovered}/${d.summary.totalTarget}${pct !== null ? ' — ' + pct + '%' : ''}</span>
+        <span class="drop-card-pct" title="${escapeHtml(dropTotalsNote(d.summary))}">${d.summary.totalCovered}/${d.summary.totalTarget}${pct !== null ? ' — ' + pct + '%' : ''}</span>
       </div>
       <div class="drop-card-view-link">View Drop &rarr;</div>
     </div>`;
@@ -5950,6 +5957,35 @@ function colourStatsLine(s) {
   return parts.filter(Boolean).join(' · ');
 }
 
+function renderDropViewSummary(drop) {
+  const el = document.getElementById('drop-view-summary');
+  if (!el || !drop) return;
+  const creativeDue = dropCreativeDueInfo(drop);
+  el.innerHTML = `
+      <div><strong>${formatDate(drop.launch_date)}</strong><br>Launch date</div>
+      <div><strong>${drop.days_until_launch >= 0 ? drop.days_until_launch : 0}</strong><br>Days to launch</div>
+      <div class="${creativeDue.overdue ? 'drop-view-summary-overdue' : ''}"><strong>${creativeDue.text}</strong><br>Creative Due</div>
+      <div><strong>${drop.summary.productCount}</strong><br>Products (${drop.summary.styleCount} colourways)</div>
+      <div title="${escapeHtml(dropTotalsNote(drop.summary))}"><strong>${drop.summary.totalCovered} / ${drop.summary.totalTarget}</strong><br>Creatives${drop.summary.overallPct !== null ? ' — ' + drop.summary.overallPct + '%' : ''}</div>
+    `;
+}
+
+// v2.3.2: an Overall Drop Creative concept ticked, unticked or added (dropCreatives.js): the drop page's Creatives total and the
+// drop cards follow straight away. done / total = that drop's Overall Drop Creative now.
+function dropWholeCountsChanged(dropId, done, total) {
+  const drop = state.currentDrop;
+  if (drop && Number(drop.id) === Number(dropId) && drop.summary && drop.summary.productTarget != null) {
+    const sm = drop.summary;
+    sm.wholeDone = done;
+    sm.wholeTotal = total;
+    sm.totalCovered = sm.productCovered + done;
+    sm.totalTarget = sm.productTarget + total;
+    sm.overallPct = sm.totalTarget > 0 ? Math.round((sm.totalCovered / sm.totalTarget) * 100) : null;
+    renderDropViewSummary(drop);
+  }
+  refreshDropsRow();
+}
+
 async function loadDropView(dropId) {
   state.currentDropId = dropId;
   try {
@@ -5975,14 +6011,7 @@ async function loadDropView(dropId) {
     metaAdsNote.textContent = drop.meta_ads.configured && drop.meta_ads.error
       ? `Meta Ads error: ${drop.meta_ads.error}`
       : '';
-    const creativeDue = dropCreativeDueInfo(drop);
-    document.getElementById('drop-view-summary').innerHTML = `
-      <div><strong>${formatDate(drop.launch_date)}</strong><br>Launch date</div>
-      <div><strong>${drop.days_until_launch >= 0 ? drop.days_until_launch : 0}</strong><br>Days to launch</div>
-      <div class="${creativeDue.overdue ? 'drop-view-summary-overdue' : ''}"><strong>${creativeDue.text}</strong><br>Creative Due</div>
-      <div><strong>${drop.summary.productCount}</strong><br>Products (${drop.summary.styleCount} colourways)</div>
-      <div><strong>${drop.summary.totalCovered} / ${drop.summary.totalTarget}</strong><br>Creatives${drop.summary.overallPct !== null ? ' — ' + drop.summary.overallPct + '%' : ''}</div>
-    `;
+    renderDropViewSummary(drop);
     renderCoverageGrid(drop.coverage);
     // v2.1.4: Overall Drop Creative, under the product cards (dropCreatives.js)
     if (typeof loadDropCreatives === 'function') loadDropCreatives(dropId);
