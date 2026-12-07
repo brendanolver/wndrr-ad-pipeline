@@ -50,11 +50,23 @@ test('no colour known: the product line still reads right; no hook: no hook copy
 
 test('the send window: hook videos get the hook copy, the others keep the product copy, and the box stays editable', () => {
   const route = read('src/routes/aiMeta.js');
-  assert.match(route, /am\.hookCopy\(\{ hook: v\.hook, productName: info\.styles\.length \? info\.fullName : '', colours: info\.colours \}\)/);
+  assert.match(route, /am\.hookCopy\(\{ hook: v\.hook, productName: info\.styles\.length \? info\.fullName : '', colours \}\)/);
+  assert.match(route, /stockColours\(info\.catalogue, am\.inStockCodes\(info\.codes, await stockOnHand\(info\.codes\)\)\)/);
+  assert.match(route, /apparelmagic\.getStockByStyle\(\)/);
   assert.match(route, /primary_text: hookTexts\.get\(v\.id\) \|\| primaryText/);
   assert.match(route, /const copy = needCopy \? await approvedCopy\(productCode\) : null/);
   assert.match(route, /apparelmagic\.resolveColourName\(catalogue/);
   const ui = read('public/aiBuilder.js');
   assert.match(ui, /d\.hook_copy/);
   assert.match(ui, /oninput="aimEdit\(\$\{i\}, 'primary_text', this\.value\)/);
+});
+
+test('v2.4.0: only colourways with stock on hand; stock unknown or none in stock yet -> all of them', () => {
+  const codes = ['W26MA002BKG', 'W26MA002CAW', 'W26MA002WMB'];
+  // Stream Panel: black/grey 142, camo/white 54, white marle/blue 0 (1,019 on order) -> two colours
+  assert.deepEqual(am.inStockCodes(codes, new Map([['W26MA002BKG', 142], ['W26MA002CAW', 54], ['W26MA002WMB', 0]])), ['W26MA002BKG', 'W26MA002CAW']);
+  assert.deepEqual(am.inStockCodes(codes, new Map([['W26MA002BKG', 3]])), ['W26MA002BKG']); // not in the stock list = none on hand
+  assert.deepEqual(am.inStockCodes(codes, new Map([['W26MA002BKG', -2], ['W26MA002CAW', 0]])), codes);
+  assert.deepEqual(am.inStockCodes(codes, null), codes);
+  assert.deepEqual(am.inStockCodes([], new Map()), []);
 });

@@ -228,6 +228,15 @@ function colourList(colours) {
   return `${seen.slice(0, -1).join(', ')} and ${seen[seen.length - 1]}`;
 }
 
+// v2.4.0 (WNDRR: "it's listed 3 different colours for the Stream panel tee? when there should only be 2"): "available now" names
+// only the colourways with stock on hand. Stock unknown, or none of them in stock yet: all of them, as before.
+function inStockCodes(codes, stockByStyle) {
+  const all = (codes || []).filter(Boolean);
+  if (!stockByStyle || typeof stockByStyle.get !== 'function') return all;
+  const inStock = all.filter((c) => Number(stockByStyle.get(String(c).trim())) > 0);
+  return inStock.length ? inStock : all;
+}
+
 // The whole ad text, or '' for a video with no hook (it keeps the product's own copy). No colour known -> "is available now."
 function hookCopy({ hook, productName, colours } = {}) {
   const first = hookLine(hook);
@@ -241,5 +250,5 @@ function hookCopy({ hook, productName, colours } = {}) {
 module.exports = {
   MONTHS, MONTH_LETTERS, CTA_TYPES, CTA_OPTIONS, DISPLAY_LINK, DROP_DESCRIPTION, PRODUCT_TYPES, NO_CREATOR, HOOK_COPY_SITE,
   parseDrop, batchFromAdSetName, suggestAdSet, newAdSetName, todayInAustralia, aiAdName, withBatch, namePart, withNamePart, productTypeFor, footageKey, creatorsByFootage,
-  videoDropboxPath, cleanAd, isHttpUrl, hookLine, productTitle, colourList, hookCopy,
+  videoDropboxPath, cleanAd, isHttpUrl, hookLine, productTitle, colourList, hookCopy, inStockCodes,
 };

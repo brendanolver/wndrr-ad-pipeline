@@ -2,6 +2,14 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.4.0",
+      "date": "2026-12-07",
+      "title": "Hook copy: only in-stock colours",
+      "changes": [
+        "The hook copy's 'available now in …' names only colourways with stock on hand (Stream Panel: black/grey and camo/white, not white marle/blue)."
+      ]
+    },
+    {
       "version": "2.3.9",
       "date": "2026-12-07",
       "title": "AI ads on drops for everyone",

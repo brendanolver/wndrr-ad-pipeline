@@ -75,7 +75,18 @@ async function productInfo(dropId, productCode) {
   const codes = styles.map((s) => s.style_code);
   const catalogue = await stockCatalogue(codes);
   const productType = am.productTypeFor({ amCategory: stockCategory(catalogue, codes), category });
-  return { drop, styles, fullName, productName: name, productCategory: category, productType, colours: stockColours(catalogue, codes) };
+  return { drop, styles, fullName, productName: name, productCategory: category, productType, codes, catalogue };
+}
+
+// v2.4.0: each colourway's stock on hand (the stock system's cached Map<style code, units>), or null if it isn't set up or
+// isn't ready within a few seconds.
+async function stockOnHand(styleCodes) {
+  if (!styleCodes.length || !apparelmagic.configured()) return null;
+  try {
+    return await Promise.race([apparelmagic.getStockByStyle(), new Promise((resolve) => setTimeout(() => resolve(null), 8000).unref())]);
+  } catch (e) {
+    return null;
+  }
 }
 
 // The stock system's list (cached by the app), or null if it isn't set up or isn't ready within a few seconds.
@@ -99,7 +110,7 @@ function stockCategory(catalogue, styleCodes) {
   return null;
 }
 
-// v2.3.8: the colour name of each of the product's colourways in this drop ("White/Navy"), as the stock system has it
+// v2.3.8: the colour name of each of the given colourways ("White/Navy"), as the stock system has it
 // (the web title's colour, else the description's). One it doesn't know is left out.
 function stockColours(catalogue, styleCodes) {
   if (!catalogue) return [];
@@ -162,7 +173,10 @@ router.post('/preview', route(async (req, res) => {
   const suggested = am.suggestAdSet(sets, info.drop.label);
 
   // v2.3.8: a video with a hook starts with the hook copy (am.hookCopy); the others with the product's own copy, as before.
-  const hookTexts = new Map(videos.map((v) => [v.id, am.hookCopy({ hook: v.hook, productName: info.styles.length ? info.fullName : '', colours: info.colours })]));
+  // v2.4.0: "available now in …" names only the colourways with stock on hand (am.inStockCodes).
+  const colours = videos.some((v) => am.hookLine(v.hook))
+    ? stockColours(info.catalogue, am.inStockCodes(info.codes, await stockOnHand(info.codes))) : [];
+  const hookTexts = new Map(videos.map((v) => [v.id, am.hookCopy({ hook: v.hook, productName: info.styles.length ? info.fullName : '', colours })]));
   const needCopy = videos.some((v) => !hookTexts.get(v.id));
   const copy = needCopy ? await approvedCopy(productCode) : null;
   let link = null;
@@ -232,7 +246,7 @@ router.post('/preview', route(async (req, res) => {
     instagram: { id: defaults.instagram_user_id, username: defaults.instagram_username },
     copy_source: copySource,
     copy_from_ad: needCopy && !copy && fromAd ? fromAd.ad_name : null,
-    hook_copy: { ads: videos.length - videos.filter((v) => !hookTexts.get(v.id)).length, colours: info.colours.length > 0 },
+    hook_copy: { ads: videos.length - videos.filter((v) => !hookTexts.get(v.id)).length, colours: colours.length > 0 },
     link_note: linkNote,
     display_link: am.DISPLAY_LINK,
     product_types: [...new Set([...(info.productType ? [info.productType] : []), ...am.PRODUCT_TYPES])],

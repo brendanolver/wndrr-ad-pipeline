@@ -28,6 +28,8 @@ In the Send to Meta window, an ad whose video has a hook (`ai_builder_videos.hoo
 * Line 2 is the product's name (a name in capitals reads as a title; WNDRR stays in capitals) and the colour of each of its colourways in
   this drop, as the stock system names them (web title's colour, else the description's; `apparelmagic.resolveColourName`), in small
   letters: "black and white", "black, white and navy". No colour known: "The … is available now." and the window says to add them.
+  v2.4.0: only colourways with **stock on hand** are named (a colourway with 0 on hand, e.g. still on order, is left out). If the
+  stock system can't be reached, or none of them is in stock yet, all of them are named (`am.inStockCodes`).
 * Line 3 is always www.wndrr.com.
 * A video with no hook keeps the product's own copy (Ad Setup, else its newest Creative Library ad), as before.
 * The Ad text box stays editable, and Write new text / Undo / Use this text for all the ads work as before. Nothing is saved until the ad is sent.
