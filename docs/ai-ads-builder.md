@@ -1,4 +1,27 @@
-# AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3)
+# AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8)
+
+## Ad text from the video's hook (v2.3.8)
+
+WNDRR: "whatever the text hook is in a video (eg. rug drop), is what will appear as the first line of the copy … the next couple lines
+structure is pretty much the same across the board", for any upcoming drop video that has a hook, and still editable.
+
+In the Send to Meta window, an ad whose video has a hook (`ai_builder_videos.hook`: the typed hook line, or the hook the AI wrote) starts with:
+
+    Probably the cleanest tee we've dropped all year
+
+    The Shodo Stripe Base Fit Tee is available now in white/navy.
+
+    www.wndrr.com
+
+* Line 1 is the hook as written in the video, with a capital to start ("pov" becomes "POV"). Emojis are the team's to add.
+* Line 2 is the product's name (a name in capitals reads as a title; WNDRR stays in capitals) and the colour of each of its colourways in
+  this drop, as the stock system names them (web title's colour, else the description's; `apparelmagic.resolveColourName`), in small
+  letters: "black and white", "black, white and navy". No colour known: "The … is available now." and the window says to add them.
+* Line 3 is always www.wndrr.com.
+* A video with no hook keeps the product's own copy (Ad Setup, else its newest Creative Library ad), as before.
+* The Ad text box stays editable, and Write new text / Undo / Use this text for all the ads work as before. Nothing is saved until the ad is sent.
+* Code: `lib/aiMeta.js` hookCopy / hookLine / productTitle / colourList; `routes/aiMeta.js` POST /preview (`text_from_hook` per ad,
+  `hook_copy` for the window's note). Tests: test/hookCopy.test.js.
 
 ## Examples that are Meta ads (v2.2.3)
 

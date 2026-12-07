@@ -189,8 +189,57 @@ function cleanAd(raw) {
   return { ad, problems };
 }
 
+// v2.3.8 (WNDRR, 7 Dec 2026: "whatever the text hook is in a video is what will appear as the first line of the copy … the next
+// couple lines structure is pretty much the same across the board"). A video with a hook starts with this ad text in the send
+// window, where the team can still change it:
+//   Probably the cleanest tee we've dropped all year
+//
+//   The Shodo Stripe Base Fit Tee is available now in white/navy.
+//
+//   www.wndrr.com
+const HOOK_COPY_SITE = 'www.wndrr.com';
+const oneLine = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+
+// The hook as the copy's first line: as it's written in the video, with a capital to start ("pov" -> "POV").
+function hookLine(hook) {
+  const h = oneLine(hook);
+  if (!h) return '';
+  if (/^pov\b/i.test(h)) return `POV${h.slice(3)}`;
+  return h.charAt(0).toUpperCase() + h.slice(1);
+}
+
+// "STREAM PANEL BOX FIT TEE" -> "Stream Panel Box Fit Tee". A name that already has small letters is left as it is;
+// WNDRR (and any word with no vowel) stays in capitals.
+const KEEP_CAPS = new Set(['WNDRR', 'OG', 'LA', 'NY', 'USA', 'AU', 'UK', 'BTS']);
+function productTitle(name) {
+  const n = oneLine(name);
+  if (!n || /[a-z]/.test(n)) return n;
+  return n.split(' ').map((w) => (KEEP_CAPS.has(w) || !/[AEIOUY]/.test(w) ? w : w.charAt(0) + w.slice(1).toLowerCase())).join(' ');
+}
+
+// ["White/Navy", "BLACK"] -> "white/navy and black"; three or more -> "black, white and navy". Repeats once.
+function colourList(colours) {
+  const seen = [];
+  for (const c of colours || []) {
+    const t = oneLine(c).toLowerCase();
+    if (t && !seen.includes(t)) seen.push(t);
+  }
+  if (seen.length < 2) return seen[0] || '';
+  return `${seen.slice(0, -1).join(', ')} and ${seen[seen.length - 1]}`;
+}
+
+// The whole ad text, or '' for a video with no hook (it keeps the product's own copy). No colour known -> "is available now."
+function hookCopy({ hook, productName, colours } = {}) {
+  const first = hookLine(hook);
+  if (!first) return '';
+  const name = productTitle(productName);
+  const inColours = colourList(colours);
+  const product = name ? `The ${name} is available now${inColours ? ` in ${inColours}` : ''}.` : '';
+  return [first, product, HOOK_COPY_SITE].filter(Boolean).join('\n\n');
+}
+
 module.exports = {
-  MONTHS, MONTH_LETTERS, CTA_TYPES, CTA_OPTIONS, DISPLAY_LINK, DROP_DESCRIPTION, PRODUCT_TYPES, NO_CREATOR,
+  MONTHS, MONTH_LETTERS, CTA_TYPES, CTA_OPTIONS, DISPLAY_LINK, DROP_DESCRIPTION, PRODUCT_TYPES, NO_CREATOR, HOOK_COPY_SITE,
   parseDrop, batchFromAdSetName, suggestAdSet, newAdSetName, todayInAustralia, aiAdName, withBatch, namePart, withNamePart, productTypeFor, footageKey, creatorsByFootage,
-  videoDropboxPath, cleanAd, isHttpUrl,
+  videoDropboxPath, cleanAd, isHttpUrl, hookLine, productTitle, colourList, hookCopy,
 };

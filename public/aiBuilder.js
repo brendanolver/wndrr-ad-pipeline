@@ -1367,10 +1367,17 @@ function aimRender() {
   const others = d.adsets.filter((s) => s.id !== d.suggested_adset_id);
   const opt = (s, label = '') => `<option value="${aibAttr(s.id)}" ${aimState.adset === s.id ? 'selected' : ''}>${escapeHtml(s.name)}${s.ad_count != null ? ` (${s.ad_count} ads)` : ''}${label}</option>`;
   const already = d.items.filter((it) => it.already).length;
-  const copyNote = d.copy_source === 'approved' ? 'The ad text is this product\'s approved copy from Ad Setup.'
-    : d.copy_source === 'written' ? 'The ad text is this product\'s latest copy from Ad Setup (not approved yet).'
-      : d.copy_source === 'creative_library' ? `This product has no ad text in Ad Setup yet, so the text${d.link_note ? '' : ' and link'} come from its newest Creative Library ad${d.copy_from_ad ? ` (${escapeHtml(d.copy_from_ad)})` : ''}. Check they fit this video.`
-      : 'This product has no ad text in Ad Setup yet, so write it below.';
+  // v2.3.8: an ad whose video has a hook starts with the hook, then the product and its colours, then www.wndrr.com.
+  const hookAds = (d.hook_copy && d.hook_copy.ads) || 0;
+  const allHook = hookAds > 0 && hookAds >= d.items.length;
+  const hookNote = !hookAds ? ''
+    : `${allHook ? (d.items.length === 1 ? 'The ad text starts with the video\'s hook' : 'Each ad\'s text starts with its video\'s hook') : `${hookAds === 1 ? 'The ad with a hook starts' : 'Ads with a hook start'} with it`}, then the product${d.hook_copy.colours ? ' and its colours' : ''}, then www.wndrr.com. Change anything in the box.${d.hook_copy.colours ? '' : ' The stock system didn\'t give the colours, so add them.'}`;
+  const ownNote = allHook ? ''
+    : d.copy_source === 'approved' ? `${hookAds ? 'The others use' : 'The ad text is'} this product's approved copy from Ad Setup.`
+      : d.copy_source === 'written' ? `${hookAds ? 'The others use' : 'The ad text is'} this product's latest copy from Ad Setup (not approved yet).`
+        : d.copy_source === 'creative_library' ? `This product has no ad text in Ad Setup yet, so the ${hookAds ? 'others\' ' : ''}text${d.link_note ? '' : ' and link'} come from its newest Creative Library ad${d.copy_from_ad ? ` (${escapeHtml(d.copy_from_ad)})` : ''}. Check they fit this video.`
+          : `This product has no ad text in Ad Setup yet, so write ${hookAds ? 'the others' : 'it'} below.`;
+  const copyNote = [hookNote, ownNote].filter(Boolean).join(' ');
   body.innerHTML = `
     <div class="aic-product">${product}</div>
     <div class="aim-facts">

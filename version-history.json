@@ -2,6 +2,14 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.3.8",
+      "date": "2026-12-07",
+      "title": "Hook copy",
+      "changes": [
+        "Upcoming Drops AI ads with a hook start with the team's copy in Send to Meta: the hook, 'The <product> is available now in <colours>.', then www.wndrr.com. Still editable."
+      ]
+    },
+    {
       "version": "2.3.7",
       "date": "2026-12-07",
       "title": "Concepts follow Settings order",

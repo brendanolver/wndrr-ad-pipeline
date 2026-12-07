@@ -72,23 +72,38 @@ async function productInfo(dropId, productCode) {
   )).rows.filter((s) => deriveProductCode(s.style_code) === productCode);
   const fullName = styles.length ? styles[0].name : productCode;
   const { name, category } = deriveProductNameAndCategory(styles.length ? styles : [{ style_code: productCode, name: fullName, category_name: null }], drop.label, null, null);
-  const productType = am.productTypeFor({ amCategory: await stockCategory(styles.map((s) => s.style_code)), category });
-  return { drop, styles, fullName, productName: name, productCategory: category, productType };
+  const codes = styles.map((s) => s.style_code);
+  const catalogue = await stockCatalogue(codes);
+  const productType = am.productTypeFor({ amCategory: stockCategory(catalogue, codes), category });
+  return { drop, styles, fullName, productName: name, productCategory: category, productType, colours: stockColours(catalogue, codes) };
 }
 
-// The product's category in the stock system ("BOX FIT TEES"), which is the team's Product Type. The stock list is cached
-// by the app; if it isn't ready within a few seconds the app's own category is used instead.
-async function stockCategory(styleCodes) {
+// The stock system's list (cached by the app), or null if it isn't set up or isn't ready within a few seconds.
+async function stockCatalogue(styleCodes) {
   if (!styleCodes.length || !apparelmagic.configured()) return null;
   try {
-    const catalogue = await Promise.race([apparelmagic.getStyleCatalogue(), new Promise((resolve) => setTimeout(() => resolve(null), 8000).unref())]);
-    if (!catalogue) return null;
-    for (const code of styleCodes) {
-      const d = catalogue.get(String(code).trim());
-      if (d && d.category) return d.category;
-    }
-  } catch (e) { /* the app's own category is used */ }
+    return await Promise.race([apparelmagic.getStyleCatalogue(), new Promise((resolve) => setTimeout(() => resolve(null), 8000).unref())]);
+  } catch (e) {
+    return null;
+  }
+}
+
+// The product's category in the stock system ("BOX FIT TEES"), which is the team's Product Type. Without it the app's own
+// category is used instead.
+function stockCategory(catalogue, styleCodes) {
+  if (!catalogue) return null;
+  for (const code of styleCodes) {
+    const d = catalogue.get(String(code).trim());
+    if (d && d.category) return d.category;
+  }
   return null;
+}
+
+// v2.3.8: the colour name of each of the product's colourways in this drop ("White/Navy"), as the stock system has it
+// (the web title's colour, else the description's). One it doesn't know is left out.
+function stockColours(catalogue, styleCodes) {
+  if (!catalogue) return [];
+  return styleCodes.map((code) => apparelmagic.resolveColourName(catalogue, String(code).trim())).filter(Boolean);
 }
 
 // Names to pick from for "Who's in the video": the team's creators (the filming roster and Ad Matching's list), in capitals
@@ -146,7 +161,10 @@ router.post('/preview', route(async (req, res) => {
   const nextBatch = Math.max(Number(appBatches) || 0, ...used, 0) + 1;
   const suggested = am.suggestAdSet(sets, info.drop.label);
 
-  const copy = await approvedCopy(productCode);
+  // v2.3.8: a video with a hook starts with the hook copy (am.hookCopy); the others with the product's own copy, as before.
+  const hookTexts = new Map(videos.map((v) => [v.id, am.hookCopy({ hook: v.hook, productName: info.styles.length ? info.fullName : '', colours: info.colours })]));
+  const needCopy = videos.some((v) => !hookTexts.get(v.id));
+  const copy = needCopy ? await approvedCopy(productCode) : null;
   let link = null;
   let linkNote = null;
   try {
@@ -159,12 +177,12 @@ router.post('/preview', route(async (req, res) => {
   // No copy in Ad Setup, or no product page found: start from the newest Creative Library ad for this product.
   const headline = String(info.fullName || '').toUpperCase();
   let fromAd = null;
-  if (!copy || !link) {
+  if ((needCopy && !copy) || !link) {
     try { fromAd = await meta.productAd(campaign.id, headline); } catch (e) { fromAd = null; }
   }
   const primaryText = copy ? copy.primary_text : (fromAd && fromAd.primary_text) || '';
   if (!link && fromAd && fromAd.link) { link = fromAd.link; linkNote = null; }
-  const copySource = copy ? (copy.approved ? 'approved' : 'written') : (fromAd && fromAd.primary_text ? 'creative_library' : null);
+  const copySource = !needCopy ? null : copy ? (copy.approved ? 'approved' : 'written') : (fromAd && fromAd.primary_text ? 'creative_library' : null);
   const date = am.todayInAustralia();
   const creators = await creatorNames();
   // Same footage = same person: who was typed for the newest ad already sent from each footage folder.
@@ -196,7 +214,8 @@ router.post('/preview', route(async (req, res) => {
       creator_from: own ? 'this_video' : (fromFootage ? 'same_footage' : null),
       footage_group: key ? groups.get(key) : null,
       product_type: info.productType || '',
-      primary_text: primaryText,
+      primary_text: hookTexts.get(v.id) || primaryText,
+      text_from_hook: !!hookTexts.get(v.id),
       headline,
       description: am.DROP_DESCRIPTION,
       link: link || '',
@@ -212,7 +231,8 @@ router.post('/preview', route(async (req, res) => {
     page: { id: defaults.page_id, name: defaults.page_name },
     instagram: { id: defaults.instagram_user_id, username: defaults.instagram_username },
     copy_source: copySource,
-    copy_from_ad: fromAd ? fromAd.ad_name : null,
+    copy_from_ad: needCopy && !copy && fromAd ? fromAd.ad_name : null,
+    hook_copy: { ads: videos.length - videos.filter((v) => !hookTexts.get(v.id)).length, colours: info.colours.length > 0 },
     link_note: linkNote,
     display_link: am.DISPLAY_LINK,
     product_types: [...new Set([...(info.productType ? [info.productType] : []), ...am.PRODUCT_TYPES])],
