@@ -5783,6 +5783,7 @@ function dropCardHtml(d) {
         <div class="drop-card-name ${isPlaceholder ? 'untitled' : ''}" data-drop-id="${d.id}" title="Click to rename">${escapeHtml(displayName)}</div>
         <button type="button" class="drop-card-edit-btn" data-drop-id="${d.id}" title="Edit launch date / notes">Edit</button>
       </div>
+      ${d.subheading ? `<div class="drop-card-subheading">${escapeHtml(d.subheading)}</div>` : ''}
       <div class="drop-card-date">${formatDate(d.launch_date)} · ${d.days_until_launch >= 0 ? d.days_until_launch + ' days to launch' : 'Launched'}</div>
       ${dropCardProductsHtml(d.products)}
       <div class="drop-card-secondary">
@@ -5995,6 +5996,10 @@ async function loadDropView(dropId) {
     const titleEl = document.getElementById('drop-view-title');
     titleEl.textContent = drop.display_name || drop.name || 'Untitled';
     titleEl.classList.toggle('untitled', !drop.name);
+    // v2.3.6: the drop's optional sub-heading ("Summer Del. 2.1") under its name
+    const subEl = document.getElementById('drop-view-subheading');
+    subEl.textContent = drop.subheading || '';
+    subEl.style.display = drop.subheading ? '' : 'none';
     document.getElementById('drop-view-edit-btn').onclick = () => openDropModal(drop);
     const amNote = document.getElementById('drop-view-am-note');
     if (!drop.apparelmagic.configured) {
@@ -6630,6 +6635,7 @@ function openDropModal(drop) {
   document.getElementById('drop-id').value = drop ? drop.id : '';
   document.getElementById('drop-name').value = (drop && drop.name) || '';
   document.getElementById('drop-name').placeholder = (drop && drop.display_name) || 'e.g. Kingswood Cargo Short';
+  document.getElementById('drop-subheading').value = (drop && drop.subheading) || '';
   document.getElementById('drop-launch-date').value = drop ? drop.launch_date.slice(0, 10) : '';
   document.getElementById('drop-notes').value = (drop && drop.notes) || '';
   document.getElementById('drop-date-note').textContent = '';
@@ -6661,20 +6667,21 @@ async function saveDrop() {
   const name = document.getElementById('drop-name').value || null;
   const launch_date = document.getElementById('drop-launch-date').value;
   const notes = document.getElementById('drop-notes').value || null;
+  const subheading = document.getElementById('drop-subheading').value.trim() || null; // v2.3.6
   if (!launch_date) return toast('Launch date is required', true);
 
   try {
     if (id) {
-      await api(`/drops/${id}`, { method: 'PUT', body: JSON.stringify({ name, launch_date, notes }) });
+      await api(`/drops/${id}`, { method: 'PUT', body: JSON.stringify({ name, launch_date, notes, subheading }) });
     } else {
       // Any ApparelMagic styles launching this exact date are auto-included
       // -- no manual review step, per how this flow is meant to work.
       const suggestion = suggestionForDate(launch_date);
       const styles = suggestion ? suggestion.styles : [];
       if (styles.length) {
-        await api('/drops/from-suggestion', { method: 'POST', body: JSON.stringify({ name, launch_date, notes, styles }) });
+        await api('/drops/from-suggestion', { method: 'POST', body: JSON.stringify({ name, launch_date, notes, styles, subheading }) });
       } else {
-        await api('/drops', { method: 'POST', body: JSON.stringify({ name, launch_date, notes }) });
+        await api('/drops', { method: 'POST', body: JSON.stringify({ name, launch_date, notes, subheading }) });
       }
     }
     closeModal('drop-modal');

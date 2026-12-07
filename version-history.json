@@ -2,6 +2,14 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.3.6",
+      "date": "2026-12-07",
+      "title": "Drop sub-headings",
+      "changes": [
+        "A drop can have an optional sub-heading under its name (e.g. January Drop 1 / Summer Del. 2.1), set in the drop's Edit window and shown on the drop card and drop page. Renaming a drop on its card no longer clears its notes."
+      ]
+    },
+    {
       "version": "2.3.5",
       "date": "2026-12-07",
       "title": "No Shoot This Week on drop products",

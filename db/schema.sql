@@ -3691,6 +3691,9 @@ CREATE INDEX IF NOT EXISTS idx_ai_builder_jobs_drop_creative ON ai_builder_jobs(
 -- that it's been done, so a placeholder the team removes doesn't come back. Additive; existing drops start false (past
 -- drops are never filled).
 ALTER TABLE drops ADD COLUMN IF NOT EXISTS overall_creative_seeded BOOLEAN NOT NULL DEFAULT false;
+-- v2.3.6 (WNDRR, 7 Dec 2026, Sheridan's request): an optional second line under a drop's name, e.g. "Summer Del. 2.1" under
+-- "January Drop 1". Shown on the drop card and drop page only; it never changes the drop's name or its Dropbox folders.
+ALTER TABLE drops ADD COLUMN IF NOT EXISTS subheading VARCHAR(120);
 -- v2.1.5: Video or Static (a still image), like a product concept's format. A Static one only has the Uploaded to Meta box
 -- and no AI ads (the video maker makes videos). Existing rows are videos.
 ALTER TABLE drop_creatives ADD COLUMN IF NOT EXISTS format VARCHAR(10) NOT NULL DEFAULT 'video' CHECK (format IN ('video', 'static'));

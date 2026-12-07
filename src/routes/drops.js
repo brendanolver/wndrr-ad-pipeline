@@ -202,10 +202,17 @@ router.get('/suggestions', async (req, res, next) => {
 // rather than creating a duplicate, and never overwrites an already-set
 // name. This is what makes it safe to call repeatedly (e.g. once per
 // Planning page load) without piling up duplicate drops for the same date.
+// v2.3.6: a drop's optional sub-heading ("Summer Del. 2.1"): trimmed, blank = none, at most 120 characters.
+function cleanSubheading(v) {
+  const t = String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+  return t ? t.slice(0, 120) : null;
+}
+const has = (body, key) => Object.prototype.hasOwnProperty.call(body || {}, key);
+
 router.post('/from-suggestion', async (req, res, next) => {
   const client = await pool.connect();
   try {
-    const { name, launch_date, notes, styles } = req.body || {};
+    const { name, launch_date, notes, styles, subheading } = req.body || {};
     if (!launch_date) return res.status(400).json({ error: 'launch_date is required' });
     if (!Array.isArray(styles) || !styles.length) return res.status(400).json({ error: 'styles is required' });
 
@@ -222,10 +229,13 @@ router.post('/from-suggestion', async (req, res, next) => {
         );
         drop = renamed.rows[0];
       }
+      if (cleanSubheading(subheading) && !drop.subheading) {
+        drop = (await client.query('UPDATE drops SET subheading = $1, updated_at = now() WHERE id = $2 RETURNING *', [cleanSubheading(subheading), drop.id])).rows[0];
+      }
     } else {
       const dropResult = await client.query(
-        `INSERT INTO drops (name, launch_date, notes) VALUES ($1, $2, $3) RETURNING *`,
-        [name && name.trim() ? name.trim() : null, launch_date, notes || null]
+        `INSERT INTO drops (name, launch_date, notes, subheading) VALUES ($1, $2, $3, $4) RETURNING *`,
+        [name && name.trim() ? name.trim() : null, launch_date, notes || null, cleanSubheading(subheading)]
       );
       drop = dropResult.rows[0];
     }
@@ -255,12 +265,12 @@ router.post('/from-suggestion', async (req, res, next) => {
 
 router.post('/', async (req, res, next) => {
   try {
-    const { name, launch_date, notes } = req.body || {};
+    const { name, launch_date, notes, subheading } = req.body || {};
     if (!launch_date) return res.status(400).json({ error: 'launch_date is required' });
 
     const result = await pool.query(
-      `INSERT INTO drops (name, launch_date, notes) VALUES ($1, $2, $3) RETURNING *`,
-      [name && name.trim() ? name.trim() : null, launch_date, notes || null]
+      `INSERT INTO drops (name, launch_date, notes, subheading) VALUES ($1, $2, $3, $4) RETURNING *`,
+      [name && name.trim() ? name.trim() : null, launch_date, notes || null, cleanSubheading(subheading)]
     );
     res.status(201).json(result.rows[0]);
   } catch (err) {
@@ -313,19 +323,24 @@ router.get('/:id', async (req, res, next) => {
 
 router.put('/:id', async (req, res, next) => {
   try {
-    const { name, launch_date, notes } = req.body || {};
+    const { name, launch_date, notes, subheading } = req.body || {};
     // Distinguish "name not sent" (keep existing) from "name explicitly
     // sent, even as blank" (revert to Untitled) -- inline rename on the
     // Planning page needs to be able to clear a name back to blank, which
     // a plain COALESCE(name, existing) can never do.
-    const nameProvided = Object.prototype.hasOwnProperty.call(req.body || {}, 'name');
+    const nameProvided = has(req.body, 'name');
     const nextName = nameProvided ? (name && name.trim() ? name.trim() : null) : null;
+    // v2.3.6: notes and the sub-heading change only when they're sent (renaming a drop on its card sends just the name, and
+    // used to wipe its notes); sent blank = cleared.
     const result = await pool.query(
       `UPDATE drops SET
          name = CASE WHEN $1 THEN $2 ELSE name END,
-         launch_date = COALESCE($3, launch_date), notes = $4, updated_at = now()
+         launch_date = COALESCE($3, launch_date),
+         notes = CASE WHEN $6 THEN $4 ELSE notes END,
+         subheading = CASE WHEN $7 THEN $8 ELSE subheading END,
+         updated_at = now()
        WHERE id = $5 RETURNING *`,
-      [nameProvided, nextName, launch_date || null, notes || null, req.params.id]
+      [nameProvided, nextName, launch_date || null, notes || null, req.params.id, has(req.body, 'notes'), has(req.body, 'subheading'), cleanSubheading(subheading)]
     );
     if (result.rows.length === 0) return res.status(404).json({ error: 'Drop not found' });
     res.json(result.rows[0]);
@@ -348,3 +363,4 @@ router.delete('/:id', async (req, res, next) => {
 module.exports = router;
 module.exports.computeDropDisplayNames = computeDropDisplayNames;
 module.exports.summarize = summarize;
+module.exports.cleanSubheading = cleanSubheading;

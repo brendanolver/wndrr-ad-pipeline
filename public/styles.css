@@ -430,6 +430,10 @@ main{flex:1;min-width:0;padding:20px 24px;}
 .drop-card-edit-btn{background:none;border:1px solid var(--border);border-radius:var(--r);color:var(--text-muted);font-size:11.5px;padding:3px 9px;cursor:pointer;flex-shrink:0;}
 .drop-card-edit-btn:hover{background:var(--surface2);color:var(--text-secondary);}
 .drop-card-date{font-size:12.5px;color:var(--text-muted);margin:3px 0 11px;}
+/* v2.3.6: a drop's optional sub-heading ("Summer Del. 2.1"), under its name on the card and the drop page */
+.drop-card-subheading{font-size:13px;font-weight:600;color:var(--accent);margin-top:2px;}
+.drop-view-title-block{display:flex;flex-direction:column;}
+.drop-view-subheading{font-size:14px;font-weight:600;color:var(--accent);margin-top:2px;}
 .drop-card-counts{display:flex;gap:11px;font-size:12.5px;font-weight:600;margin-bottom:9px;}
 .drop-card-counts span.green{color:var(--green);}
 .drop-card-counts span.amber{color:var(--amber);}

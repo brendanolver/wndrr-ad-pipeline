@@ -601,9 +601,12 @@
       <div id="planning-drop-view" style="display:none;">
         <button class="back-link" onclick="goToDropsList()">&larr; Back to Upcoming Drops</button>
         <div class="planning-section-header">
-          <div class="drop-view-title-row">
-            <h2 id="drop-view-title">Drop</h2>
-            <button type="button" class="btn btn-ghost btn-sm" id="drop-view-edit-btn">Edit</button>
+          <div class="drop-view-title-block">
+            <div class="drop-view-title-row">
+              <h2 id="drop-view-title">Drop</h2>
+              <button type="button" class="btn btn-ghost btn-sm" id="drop-view-edit-btn">Edit</button>
+            </div>
+            <div id="drop-view-subheading" class="drop-view-subheading" style="display:none"></div>
           </div>
           <span class="admin-note" id="drop-view-am-note"></span>
           <span class="admin-note" id="drop-view-meta-ads-note"></span>
@@ -2277,6 +2280,9 @@
       <input type="hidden" id="drop-id">
       <label>Drop name <span class="hint">(optional — leave blank to name it later)</span>
         <input type="text" id="drop-name" placeholder="e.g. August Drop 02">
+      </label>
+      <label>Sub-heading <span class="hint">(optional — a second line under the name)</span>
+        <input type="text" id="drop-subheading" maxlength="120" placeholder="e.g. Summer Del. 2.1">
       </label>
       <label>Launch date
         <input type="date" id="drop-launch-date">
