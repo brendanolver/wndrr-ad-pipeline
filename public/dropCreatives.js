@@ -464,6 +464,7 @@ async function loadMyAdsButton(dropId) {
     const r = await api(`/ai-cloud/mine?drop_id=${encodeURIComponent(dropId)}`);
     if (state.currentDropId !== dropId) return;
     btn.hidden = !r.items.length;
+    btn.textContent = r.all ? 'Make all ads' : 'Make my ads'; // v2.4.2: Make all ads = every concept with footage (Settings › Users)
     btn.onclick = () => openMyAds(dropId);
   } catch (e) {
     // no AI ads on this login: no button
@@ -488,7 +489,7 @@ function mineRow(it) {
 
 async function openMyAds(dropId) {
   const body = document.getElementById('mine-body');
-  body.innerHTML = '<div class="dc-make-note">Looking in your FOOTAGE IN folders…</div>';
+  body.innerHTML = '<div class="dc-make-note">Looking in the FOOTAGE IN folders…</div>';
   openModal('mine-modal');
   let r;
   try {
@@ -497,17 +498,21 @@ async function openMyAds(dropId) {
     body.innerHTML = `<div class="dc-make-note">${escapeHtml(e.message)}</div><div class="modal-footer"><button type="button" class="btn btn-ghost" onclick="closeModal('mine-modal')">Close</button></div>`;
     return;
   }
-  document.getElementById('mine-title').textContent = `Make my ads · ${r.assignee || ''}`;
+  const button = r.all ? 'Make all ads' : 'Make my ads';
+  document.getElementById('mine-title').textContent = r.all ? 'Make all ads · every concept with footage' : `Make my ads · ${r.assignee || ''}`;
   const ready = r.items.filter((it) => it.status === 'ready');
-  const skip = r.items.filter((it) => it.status !== 'ready');
+  // v2.4.2: with every concept on the drop, the ones with no footage yet fold away (they can be most of the drop)
+  const empty = r.all ? r.items.filter((it) => it.status === 'no_footage') : [];
+  const skip = r.items.filter((it) => it.status !== 'ready' && !empty.includes(it));
   const offline = r.worker && !r.worker.online
     ? '<div class="dc-make-note"><strong>The cloud video maker is offline right now.</strong> The ads wait in line and start when it\'s back.</div>' : '';
   body.innerHTML = `
     ${ready.length ? `<div class="mine-head">Gets ${r.videos_each === 1 ? '1 ad' : `${r.videos_each} ads`} each (${ready.length})</div><ul class="mine-list">${ready.map(mineRow).join('')}</ul>` : ''}
     ${skip.length ? `<div class="mine-head">Skipped (${skip.length})</div><ul class="mine-list">${skip.map(mineRow).join('')}</ul>` : ''}
+    ${empty.length ? `<details class="mine-empty"><summary class="mine-head">No footage yet (${empty.length})</summary><ul class="mine-list">${empty.map(mineRow).join('')}</ul></details>` : ''}
     ${ready.length
     ? `<div class="dc-make-note">They're made one after another, ${mineTime(ready.length)} in all. You can close this and do something else: each ad shows under its concept when it's ready.</div>`
-    : '<div class="dc-make-note">Nothing to make yet. Put the footage in each concept\'s FOOTAGE IN folder in Dropbox, then press Make my ads again.</div>'}
+    : `<div class="dc-make-note">Nothing to make yet. Put the footage in each concept's FOOTAGE IN folder in Dropbox, then press ${button} again.</div>`}
     ${offline}
     <div class="modal-footer">
       <button type="button" class="btn btn-ghost" onclick="closeModal('mine-modal')">${ready.length ? 'Cancel' : 'Close'}</button>

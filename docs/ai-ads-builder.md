@@ -1,4 +1,19 @@
-# AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1)
+# AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2)
+
+## Make all ads (v2.4.2)
+
+WNDRR: "can you have it so myself and max can also see the make ads button … it will just make ads for any of the drop that has footage
+in the ads in folder".
+
+* **Settings › Users › Edit › Make all ads on a drop** (`users.makes_all_ads`). Switched on once for Lucy and Max (by first name,
+  one-time change 'make-all-ads-2026-12-09', lock 815012); admins tick or untick it for anyone after that.
+* For them the drop page button reads **Make all ads**: every video concept on the drop (product concepts and Overall Drop Creative),
+  whoever it's assigned to. Each one with footage in its own FOOTAGE IN folder and no ads yet gets 1 ad. It wins over an Assigned To name.
+* The window lists what gets made, what's skipped (being made, already has ads), and folds the ones with **No footage yet** away (click to open).
+* The footage check is now one Dropbox listing of the drop's whole FOOTAGE IN folder, for Make my ads too (`myAds.footageIn`).
+* Also fixed: Edit User sending a value the app refuses used to release its database connection twice, which stopped the app.
+* Code: `lib/myAds.js` whoOf / turnOnAllAds / footageIn, `routes/aiCloud.js` myConcepts(dropId, null) / withFootage, `routes/users.js`
+  (makes_all_ads), `public/dropCreatives.js` (button label, mine-empty). Tests: test/v242AllAds.test.js.
 
 ## The AI learns from Redo notes (v2.4.1)
 

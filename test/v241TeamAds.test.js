@@ -180,7 +180,7 @@ test('Make my ads: the routes, the button on the drop page, its window, and the 
   const route = read('src/routes/aiCloud.js');
   assert.match(route, /router\.get\('\/mine'/);
   assert.match(route, /router\.post\('\/mine'/);
-  assert.match(route, /lower\(btrim\(ca\.concept_assignee\)\) = lower\(btrim\(\$2\)\)/);
+  assert.match(route, /lower\(btrim\(ca\.concept_assignee\)\) = lower\(btrim\(\$2::text\)\)/);
   assert.match(route, /videos: myAds\.VIDEOS_EACH, batch: true/);
   const html = read('public/index.html');
   assert.match(html, /id="drop-view-make-mine-btn" hidden>Make my ads<\/button>/);

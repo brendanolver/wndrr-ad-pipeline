@@ -3735,6 +3735,8 @@ CREATE TABLE IF NOT EXISTS ai_lessons (
 -- v2.4.1: the name a person goes by in Assigned To (Shez, Mark...), so Make my ads on a drop knows which concepts are theirs.
 -- Set in Settings › Users › Edit; filled once for the obvious ones (lib/myAds.js fillAssigneeNames).
 ALTER TABLE users ADD COLUMN IF NOT EXISTS assignee_name VARCHAR(40);
+-- v2.4.2: Make all ads on a drop (every video concept that has footage, whoever it is assigned to): Settings › Users › Edit
+ALTER TABLE users ADD COLUMN IF NOT EXISTS makes_all_ads BOOLEAN NOT NULL DEFAULT false;
 
 -- Approved Ad Matching concepts + historical-spelling aliases
 -- =====================================================================

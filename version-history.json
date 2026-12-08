@@ -2,6 +2,14 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.4.2",
+      "date": "2026-12-09",
+      "title": "Make all ads for Lucy and Max",
+      "changes": [
+        "Settings > Users > Make all ads on a drop: the drop button makes 1 ad for every concept with footage, whoever it's assigned to (on for Lucy and Max); Edit User no longer stops the app on a refused value"
+      ]
+    },
+    {
       "version": "2.4.1",
       "date": "2026-12-09",
       "title": "AI learns from Redo notes, zoomed-in Concrete Drops, Make my ads",

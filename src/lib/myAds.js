@@ -43,8 +43,42 @@ async function fillAssigneeNames(pool) {
 }
 
 async function assigneeOf(db, userId) {
-  const r = (await db.query('SELECT assignee_name FROM users WHERE id = $1', [userId])).rows[0];
-  return r && r.assignee_name ? r.assignee_name : null;
+  return (await whoOf(db, userId)).assignee;
+}
+
+// v2.4.2 (WNDRR, 9 Dec 2026: "myself and max can also see the make ads button ... it will just make ads for any of the drop that has footage"):
+// a person with users.makes_all_ads (Settings › Users › Edit › Make all ads on a drop) gets every video concept on the drop, whoever it's
+// assigned to; everyone else gets the ones assigned to their Assigned To name. { assignee, all }
+async function whoOf(db, userId) {
+  const r = (await db.query('SELECT assignee_name, makes_all_ads FROM users WHERE id = $1', [userId])).rows[0] || {};
+  return { assignee: r.assignee_name || null, all: r.makes_all_ads === true };
+}
+
+// Switched on once, for the two people WNDRR named (Lucy and Max), by first name. Admins change it in Settings › Users after that.
+const ALL_ADS_CHANGE_KEY = 'make-all-ads-2026-12-09';
+const ALL_ADS_LOCK_KEY = 815012;
+const ALL_ADS_FIRST_NAMES = ['lucy', 'max'];
+
+async function turnOnAllAds(pool) {
+  const { runOnce, inTransaction } = require('./playbookRefresh');
+  return runOnce(pool, ALL_ADS_CHANGE_KEY, ALL_ADS_LOCK_KEY, (client) => inTransaction(client, async () => {
+    const users = (await client.query('SELECT id, name FROM users WHERE active = true ORDER BY id')).rows;
+    const on = users.filter((u) => ALL_ADS_FIRST_NAMES.includes(key(String(u.name || '').split(/\s+/)[0])));
+    for (const u of on) await client.query('UPDATE users SET makes_all_ads = true, updated_at = now() WHERE id = $1', [u.id]);
+    return { on: on.map((u) => u.name) };
+  }));
+}
+
+// One concept's footage from ONE listing of the drop's whole FOOTAGE IN folder (Dropbox entries, recursive), so a drop with many concepts
+// is still one Dropbox look: { videos, songs: [{ name, path }] } for the files inside folderPath (any depth).
+function footageIn(entries, folderPath, { videoFile, songFile }) {
+  const inside = `${String(folderPath || '').toLowerCase().replace(/\/+$/, '')}/`;
+  const files = (entries || []).filter((e) => e && e['.tag'] === 'file' && !String(e.name || '').startsWith('.')
+    && String(e.path_lower || String(e.path_display || '').toLowerCase()).startsWith(inside));
+  return {
+    videos: files.filter((e) => videoFile.test(e.name)).length,
+    songs: files.filter((e) => songFile.test(e.name)).map((e) => ({ name: e.name, path: e.path_display })),
+  };
 }
 
 // A valid Assigned To name for a person ('' / null clears it); undefined when it isn't one of the roster.
@@ -61,4 +95,7 @@ function statusOf({ footageVideos = 0, busy = false, adsShown = 0 }) {
   return 'ready';
 }
 
-module.exports = { VIDEOS_EACH, NICKNAMES, CHANGE_KEY, LOCK_KEY, guessAssigneeName, fillPlan, fillAssigneeNames, assigneeOf, cleanAssigneeName, statusOf };
+module.exports = {
+  VIDEOS_EACH, NICKNAMES, CHANGE_KEY, LOCK_KEY, guessAssigneeName, fillPlan, fillAssigneeNames, assigneeOf, cleanAssigneeName, statusOf,
+  whoOf, ALL_ADS_CHANGE_KEY, ALL_ADS_LOCK_KEY, ALL_ADS_FIRST_NAMES, turnOnAllAds, footageIn,
+};

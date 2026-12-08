@@ -32,7 +32,7 @@ router.get('/', async (req, res, next) => {
 router.get('/manage', requireAdmin, async (req, res, next) => {
   try {
     const usersResult = await pool.query(
-      'SELECT id, name, email, role, active, assignee_name FROM users WHERE active = true ORDER BY name ASC'
+      'SELECT id, name, email, role, active, assignee_name, makes_all_ads FROM users WHERE active = true ORDER BY name ASC'
     );
     const restrictionsResult = await pool.query('SELECT user_id, module_key FROM user_module_restrictions');
     const restrictedByUser = new Map();
@@ -62,6 +62,7 @@ router.get('/manage', requireAdmin, async (req, res, next) => {
 // reference_links elsewhere in this app) and optionally their role in the
 // same call. Admin-only, same guard as GET /manage above.
 router.patch('/:id/access', requireAdmin, async (req, res, next) => {
+  // v2.4.2: the early 400s used to release the client and then finally released it again (pg-pool throws, the app stopped)
   const client = await pool.connect();
   try {
     const { role, restricted_modules } = req.body || {};
@@ -69,16 +70,18 @@ router.patch('/:id/access', requireAdmin, async (req, res, next) => {
     const hasAssignee = Boolean(req.body) && Object.prototype.hasOwnProperty.call(req.body, 'assignee_name');
     const assigneeName = hasAssignee ? cleanAssigneeName(req.body.assignee_name) : undefined;
     if (hasAssignee && assigneeName === undefined) {
-      client.release();
       return res.status(400).json({ error: `Assigned To name must be one of: ${CONCEPT_ASSIGNEES.join(', ')}` });
     }
+    // v2.4.2: Make all ads on a drop (every concept with footage, not just theirs)
+    const makesAllAds = req.body ? req.body.makes_all_ads : undefined;
+    if (makesAllAds !== undefined && typeof makesAllAds !== 'boolean') {
+      return res.status(400).json({ error: 'makes_all_ads must be true or false' });
+    }
     if (role !== undefined && !['admin', 'marketing', 'creative', 'viewer', 'lead', 'member'].includes(role)) {
-      client.release();
       return res.status(400).json({ error: 'Invalid role' });
     }
     if (restricted_modules !== undefined) {
       if (!Array.isArray(restricted_modules) || restricted_modules.some((m) => !ALL_MODULE_KEYS.includes(m))) {
-        client.release();
         return res.status(400).json({ error: `restricted_modules must be an array of: ${ALL_MODULE_KEYS.join(', ')}` });
       }
     }
@@ -92,6 +95,7 @@ router.patch('/:id/access', requireAdmin, async (req, res, next) => {
       if (assigneeName) await client.query('UPDATE users SET assignee_name = NULL, updated_at = now() WHERE lower(assignee_name) = lower($1) AND id <> $2', [assigneeName, req.params.id]);
       await client.query('UPDATE users SET assignee_name = $1, updated_at = now() WHERE id = $2', [assigneeName, req.params.id]);
     }
+    if (makesAllAds !== undefined) await client.query('UPDATE users SET makes_all_ads = $1, updated_at = now() WHERE id = $2', [makesAllAds, req.params.id]);
     if (restricted_modules !== undefined) {
       await client.query('DELETE FROM user_module_restrictions WHERE user_id = $1', [req.params.id]);
       for (const moduleKey of restricted_modules) {
@@ -101,7 +105,7 @@ router.patch('/:id/access', requireAdmin, async (req, res, next) => {
         );
       }
     }
-    const result = await client.query('SELECT id, name, email, role, active, assignee_name FROM users WHERE id = $1', [req.params.id]);
+    const result = await client.query('SELECT id, name, email, role, active, assignee_name, makes_all_ads FROM users WHERE id = $1', [req.params.id]);
     if (!result.rows.length) {
       await client.query('ROLLBACK');
       return res.status(404).json({ error: 'User not found' });

@@ -242,6 +242,8 @@ async function runPlaybookRefresh() {
     if (!sixth.already) console.log('Overall Drop Creative in Settings (v2.3.7):', JSON.stringify(sixth));
     const seventh = await require('./lib/myAds').fillAssigneeNames(pool); // v2.4.1: people's Assigned To names, for Make my ads (Sheridan = Shez...)
     if (!seventh.already) console.log('Assigned To names (v2.4.1):', JSON.stringify(seventh));
+    const allAds = await require('./lib/myAds').turnOnAllAds(pool); // v2.4.2: Make all ads on a drop, for Lucy and Max
+    if (!allAds.already) console.log('Make all ads (v2.4.2):', JSON.stringify(allAds));
     // v2.2.3: the examples the team sent (Meta ads by name) on concepts that have none; one whose ad isn't in the Meta data yet waits for the next start-up
     const examples = await require('./lib/exampleAds').applyTeamExamples(pool);
     if (examples.set.length || examples.kept.length || examples.waiting.length) console.log('Team examples (v2.2.3):', JSON.stringify(examples));

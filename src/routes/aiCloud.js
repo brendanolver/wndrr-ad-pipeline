@@ -422,6 +422,7 @@ function learnFrom(args) {
 // Every video concept on a drop that's assigned to the signed-in person (their Assigned To name, Settings › Users), product concepts and
 // Overall Drop Creative alike. GET lists them (with ?footage=1 it also looks in each one's FOOTAGE IN folder); POST makes 1 ad for each one
 // that has footage and no ads yet. See lib/myAds.js.
+// v2.4.2: assignee null = every video concept on the drop (Make all ads)
 async function myConcepts(dropId, assignee) {
   const product = (await pool.query(
     `SELECT p.product_code, s.slot_rank, s.source, s.description, ca.id, ca.concept_name, ca.format, ca.status, ca.angle, ca.execution, ca.hook_variations
@@ -429,13 +430,13 @@ async function myConcepts(dropId, assignee) {
        JOIN drop_product_plan_slots s ON s.plan_id = p.id
        JOIN creative_assets ca ON ca.id = s.fulfilled_by_asset_id
       WHERE p.drop_id = $1 AND ca.format = 'video' AND ca.archived_at IS NULL AND ca.concept_dev_status <> 'killed'
-        AND lower(btrim(ca.concept_assignee)) = lower(btrim($2))
+        AND ($2::text IS NULL OR lower(btrim(ca.concept_assignee)) = lower(btrim($2::text)))
       ORDER BY p.product_code, s.slot_rank`, [dropId, assignee]
   )).rows;
   const dk = require('../lib/dropConcepts');
   const all = (await pool.query(`SELECT c.*, ${dk.startedSql('c')} AS started FROM drop_creatives c WHERE c.drop_id = $1 ORDER BY c.sort_order, c.id`, [dropId])).rows;
   const shown = dk.shown((await require('../lib/dropFolders').productCodes(dropId)).length, all.filter((c) => c.started).length);
-  const whole = shown ? all.filter((c) => c.format !== 'static' && String(c.assignee || '').trim().toLowerCase() === assignee.trim().toLowerCase()) : [];
+  const whole = shown ? all.filter((c) => c.format !== 'static' && (assignee == null || String(c.assignee || '').trim().toLowerCase() === assignee.trim().toLowerCase())) : [];
   // the ads made so far: a set being made, or a finished one with ads nobody hid
   const jobs = (await pool.query(
     `SELECT j.status, j.drop_creative_id, j.product_code, j.brief->'team_concepts'->0->>'creative_asset_id' AS asset_id,
@@ -456,30 +457,27 @@ async function myConcepts(dropId, assignee) {
   ];
 }
 
-// How many videos are in each concept's own FOOTAGE IN folder (a few at a time; a folder that isn't there yet has none).
+// How many videos are in each concept's own FOOTAGE IN folder. v2.4.2: one Dropbox listing of the drop's whole FOOTAGE IN folder, however
+// many concepts (Make all ads can be every concept on the drop); a folder that isn't there yet has none.
 async function withFootage(dropId, items) {
   const { client, base } = await store.connected();
   const drop = await dropName(dropId);
   const dc = require('../lib/dropCreatives');
-  const queue = [...items];
-  await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
-    while (queue.length) {
-      const it = queue.shift();
-      if (it.kind === 'product') {
-        const f = await conceptFolder(client, base, drop, it.product_name, it.concept_name);
-        Object.assign(it, { footage_path: f.path, footage_label: f.label, footage_videos: f.videos, songs: f.songs.map((x) => x.path) });
-      } else {
-        const f = dc.folders(base, drop, it.concept_name, cloud.FOLDERS);
-        let files = [];
-        try {
-          files = (await client.listFolder(f.footage, { recursive: true })).filter((e) => e['.tag'] === 'file' && !e.name.startsWith('.'));
-        } catch (err) {
-          if (err.status !== 409) throw err;
-        }
-        Object.assign(it, { footage_path: f.footage, footage_label: cloud.shortLabel(base, f.footage), footage_videos: files.filter((e) => VIDEO_FILE.test(e.name)).length, songs: [] });
-      }
-    }
-  }));
+  const root = dbx.joinPath(cloud.paths(base).footageIn, cloud.upperName(drop));
+  let entries = [];
+  try {
+    entries = await client.listFolder(root, { recursive: true });
+  } catch (err) {
+    if (err.status !== 409) throw err; // the drop's folder isn't made yet
+  }
+  const files = { videoFile: VIDEO_FILE, songFile: cloud.SONG_FILE };
+  items.forEach((it) => {
+    const folder = it.kind === 'product'
+      ? cloud.conceptFolders(base, drop, it.product_name, it.concept_name).footage
+      : dc.folders(base, drop, it.concept_name, cloud.FOLDERS).footage;
+    const f = myAds.footageIn(entries, folder, files);
+    Object.assign(it, { footage_path: folder, footage_label: cloud.shortLabel(base, folder), footage_videos: f.videos, songs: it.kind === 'product' ? f.songs.map((x) => x.path) : [] });
+  });
   return items;
 }
 
@@ -493,19 +491,19 @@ const forPage = (it) => ({
 router.get('/mine', route(async (req, res) => {
   const dropId = ab.positiveId(req.query.drop_id);
   if (!dropId) return res.status(400).json({ error: 'Pick a drop.' });
-  const assignee = await myAds.assigneeOf(pool, req.user.id);
-  if (!assignee) return res.json({ assignee: null, items: [], videos_each: myAds.VIDEOS_EACH });
-  let items = await myConcepts(dropId, assignee);
+  const who = await myAds.whoOf(pool, req.user.id);
+  if (!who.all && !who.assignee) return res.json({ assignee: null, all: false, items: [], videos_each: myAds.VIDEOS_EACH });
+  let items = await myConcepts(dropId, who.all ? null : who.assignee);
   if (req.query.footage === '1' && items.length) items = await withFootage(dropId, items);
-  res.json({ assignee, items: items.map(forPage), videos_each: myAds.VIDEOS_EACH, worker: req.query.footage === '1' ? await workerSummary() : null });
+  res.json({ assignee: who.assignee, all: who.all, items: items.map(forPage), videos_each: myAds.VIDEOS_EACH, worker: req.query.footage === '1' ? await workerSummary() : null });
 }));
 
 router.post('/mine', route(async (req, res) => {
   const dropId = ab.positiveId(req.body && req.body.drop_id);
   if (!dropId) return res.status(400).json({ error: 'Pick a drop.' });
-  const assignee = await myAds.assigneeOf(pool, req.user.id);
-  if (!assignee) return res.status(400).json({ error: "Your Assigned To name isn't set yet (Settings › Users › Edit)." });
-  const items = await withFootage(dropId, await myConcepts(dropId, assignee));
+  const who = await myAds.whoOf(pool, req.user.id);
+  if (!who.all && !who.assignee) return res.status(400).json({ error: "Your Assigned To name isn't set yet (Settings › Users › Edit)." });
+  const items = await withFootage(dropId, await myConcepts(dropId, who.all ? null : who.assignee));
   const { client } = await store.connected();
   const { createDropCreativeJob } = require('./dropCreatives');
   const made = [];
@@ -530,7 +528,7 @@ router.post('/mine', route(async (req, res) => {
       skipped.push({ ...forPage(it), status: 'error', error: err.message });
     }
   }
-  res.status(made.length ? 201 : 200).json({ assignee, made, skipped, worker: await workerSummary() });
+  res.status(made.length ? 201 : 200).json({ assignee: who.assignee, all: who.all, made, skipped, worker: await workerSummary() });
 }));
 
 // ---------- Connecting Dropbox (an admin, once) ----------

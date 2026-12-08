@@ -62,3 +62,5 @@
 .mine-item.skip .mine-why{text-align:left;}
 .mine-item.ready .mine-why{white-space:nowrap;flex-shrink:0;}
 .mine-head{font-size:12px;font-weight:600;color:var(--text-secondary);margin:4px 0 6px;}
+.mine-empty{margin:0 0 12px;} /* v2.4.2: Make all ads folds the concepts with no footage */
+.mine-empty summary.mine-head{cursor:pointer;}

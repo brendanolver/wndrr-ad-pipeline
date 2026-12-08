@@ -4749,7 +4749,7 @@ function renderUsersAccessList() {
       : `<span class="users-access-chip users-access-chip-password-needed">Not set yet</span>`;
     return `
       <tr>
-        <td>${escapeHtml(u.name)}${u.assignee_name ? ` <span class="users-access-assignee" title="Assigned To name">· ${escapeHtml(u.assignee_name)}</span>` : ''}</td>
+        <td>${escapeHtml(u.name)}${u.assignee_name ? ` <span class="users-access-assignee" title="Assigned To name">· ${escapeHtml(u.assignee_name)}</span>` : ''}${u.makes_all_ads ? ' <span class="users-access-assignee" title="Make all ads on a drop">· all ads</span>' : ''}</td>
         <td class="users-access-email">${escapeHtml(u.email)}</td>
         <td>${ROLE_LABELS[u.role] || escapeHtml(u.role)}</td>
         <td>${accessChip}</td>
@@ -4829,6 +4829,7 @@ function openUserAccessModal(userId) {
   const roster = data.assignee_roster || conceptAssignees();
   document.getElementById('user-access-assignee').innerHTML = ['<option value="">— none —</option>', ...roster.map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`)].join('');
   document.getElementById('user-access-assignee').value = u.assignee_name && roster.includes(u.assignee_name) ? u.assignee_name : '';
+  document.getElementById('user-access-all-ads').checked = u.makes_all_ads === true; // v2.4.2
   document.getElementById('user-access-password-status').textContent = u.has_password ? 'already set' : 'not set yet';
   document.getElementById('user-access-password-reveal').style.display = 'none';
   document.getElementById('user-access-new-password').value = '';
@@ -4876,6 +4877,7 @@ async function saveUserAccessModal() {
   const userId = Number(document.getElementById('user-access-id').value);
   const role = document.getElementById('user-access-role').value;
   const assigneeName = document.getElementById('user-access-assignee').value || null;
+  const makesAllAds = document.getElementById('user-access-all-ads').checked;
   const checkboxes = document.querySelectorAll('#user-access-modules input[type=checkbox]');
   // Invert back to the deny-list the server stores: unchecked ("cannot
   // access") is what actually gets sent as a restriction.
@@ -4883,7 +4885,7 @@ async function saveUserAccessModal() {
   try {
     await api(`/users/${userId}/access`, {
       method: 'PATCH',
-      body: JSON.stringify({ role, restricted_modules: restrictedModules, assignee_name: assigneeName }),
+      body: JSON.stringify({ role, restricted_modules: restrictedModules, assignee_name: assigneeName, makes_all_ads: makesAllAds }),
     });
     closeModal('user-access-modal');
     toast('Access updated');
