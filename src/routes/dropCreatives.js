@@ -216,11 +216,11 @@ router.get('/:id/footage', route(async (req, res) => {
   });
 }));
 
-router.post('/:id/make-ads', route(async (req, res) => {
-  await needsEditing(req);
-  const b = req.body || {};
-  const creative = await loadCreative(ab.positiveId(req.params.id));
-  if (creative.format === 'static') return res.status(400).json({ error: 'This one is a still image, so there are no videos to make.' });
+// v2.4.1: one Overall Drop Creative's ads, queued for the cloud video maker. Shared by Make ads (below) and Make my ads (routes/aiCloud.js /mine).
+// videos: how many to make (Make my ads asks for 1); otherwise 1 with a song or a hook line, else 5. Throws a 4xx error with a plain message.
+const fail = (status, message) => Object.assign(new Error(message), { status });
+async function createDropCreativeJob({ creative, userId, musicPaths: given = [], hook: typedHook = '', notes = '', videos = null, batch = false }) {
+  if (creative.format === 'static') throw fail(400, 'This one is a still image, so there are no videos to make.');
   const drop = await loadDrop(creative.drop_id);
   const products = await dropProducts(creative.drop_id);
   const dropFolder = await dropFolderName(drop);
@@ -231,19 +231,19 @@ router.post('/:id/make-ads', route(async (req, res) => {
   try {
     entries = (await client.listFolder(f.footage, { recursive: true })).filter((e) => e['.tag'] === 'file' && !e.name.startsWith('.'));
   } catch (err) {
-    if (err.status === 409) return res.status(400).json({ error: `Put the footage in Dropbox first: ${cloud.shortLabel(base, f.footage)}` });
+    if (err.status === 409) throw fail(400, `Put the footage in Dropbox first: ${cloud.shortLabel(base, f.footage)}`);
     throw err;
   }
-  if (!entries.some((e) => cloud.VIDEO_FILE.test(e.name))) return res.status(400).json({ error: `There are no videos in ${cloud.shortLabel(base, f.footage)} yet. Put the footage in, then press Make ads.` });
-  const musicPaths = (Array.isArray(b.music_paths) ? b.music_paths : []).filter((p) => typeof p === 'string');
-  if (musicPaths.length > cloud.MAX_SONGS) return res.status(400).json({ error: `Up to ${cloud.MAX_SONGS} songs.` });
-  if (musicPaths.some((p) => !dbx.isInside(p, where.music))) return res.status(400).json({ error: 'Upload the songs again.' });
+  if (!entries.some((e) => cloud.VIDEO_FILE.test(e.name))) throw fail(400, `There are no videos in ${cloud.shortLabel(base, f.footage)} yet. Put the footage in, then press Make ads.`);
+  const musicPaths = (Array.isArray(given) ? given : []).filter((p) => typeof p === 'string');
+  if (musicPaths.length > cloud.MAX_SONGS) throw fail(400, `Up to ${cloud.MAX_SONGS} songs.`);
+  if (musicPaths.some((p) => !dbx.isInside(p, where.music))) throw fail(400, 'Upload the songs again.');
   entries.filter((e) => cloud.SONG_FILE.test(e.name)).map((e) => e.path_display).sort()
     .forEach((p) => { if (musicPaths.length < cloud.MAX_SONGS && !musicPaths.includes(p)) musicPaths.push(p); });
   const busy = await pool.query(`SELECT id FROM ai_builder_jobs WHERE drop_creative_id = $1 AND status IN ('queued', 'working')`, [creative.id]);
-  if (busy.rows.length) return res.status(409).json({ error: 'Ads for this one are already being made.' });
-  const hook = cloud.cleanHook(b.hook);
-  const brief = ab.buildBrief({ concepts: [dc.teamConcept(creative, drop.display_name)], allowNewIdeas: false, notes: b.notes });
+  if (busy.rows.length) throw fail(409, 'Ads for this one are already being made.');
+  const hook = cloud.cleanHook(typedHook);
+  const brief = ab.buildBrief({ concepts: [dc.teamConcept(creative, drop.display_name)], allowNewIdeas: false, notes });
   cloud.withHook(brief.team_concepts[0], hook);
   brief.cloud = {
     product_name: `${drop.display_name} (whole drop)`,
@@ -253,16 +253,25 @@ router.post('/:id/make-ads', route(async (req, res) => {
     music_paths: musicPaths,
     examples_root: where.examples,
     output_root: f.out,
-    videos: cloud.videosFor({ musicPaths, hook }), // v2.2.1: 1 with a song or a hook line, else 5
+    videos: videos || cloud.videosFor({ musicPaths, hook }), // v2.2.1: 1 with a song or a hook line, else 5
     hook: hook || null,
     whole_drop: { drop_name: drop.display_name, products: products.map((p) => p.colours.length ? `${p.name} (${p.colours.join(', ')})` : p.name) },
+    lessons: await require('../lib/aiLessons').loadFor(pool, creative.concept_name), // v2.4.1: what the AI has learnt from the team's feedback
+    ...(batch ? { batch: true } : {}),
   };
-  const job = (await pool.query(
+  return (await pool.query(
     `INSERT INTO ai_builder_jobs (folder_name, brief, remake, requested_by_user_id, progress, drop_id, product_code, runner, drop_creative_id)
      VALUES ($1, $2, true, $3, 'Waiting for the cloud video maker', $4, NULL, 'cloud', $5) RETURNING id, status, progress, created_at`,
-    [dbx.safeName(creative.concept_name, 200) || 'Whole drop', JSON.stringify(brief), req.user.id, drop.id, creative.id]
+    [dbx.safeName(creative.concept_name, 200) || 'Whole drop', JSON.stringify(brief), userId, drop.id, creative.id]
   )).rows[0];
+}
+
+router.post('/:id/make-ads', route(async (req, res) => {
+  await needsEditing(req);
+  const b = req.body || {};
+  const creative = await loadCreative(ab.positiveId(req.params.id));
+  const job = await createDropCreativeJob({ creative, userId: req.user.id, musicPaths: b.music_paths, hook: b.hook, notes: b.notes });
   res.status(201).json({ job });
 }));
 
-module.exports = { router, addPlaceholders };
+module.exports = { router, addPlaceholders, createDropCreativeJob, loadDrop };

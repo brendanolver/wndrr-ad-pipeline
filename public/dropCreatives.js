@@ -442,3 +442,95 @@ function dcToggleEarlier(id) {
   else dcState.showEarlier.add(id);
   dcRender();
 }
+
+// ---------- v2.4.1: Make my ads ----------
+// WNDRR, 9 Dec 2026: put the footage in each concept's FOOTAGE IN folder, press one button on the drop, and the AI makes every ad assigned to you
+// while you do something else. The button shows when the signed-in person has video concepts on this drop (their Assigned To name is set in
+// Settings › Users); the window lists what gets made (1 ad each) and what's skipped. Server: /api/ai-cloud/mine (src/routes/aiCloud.js).
+const MINE_WHY = {
+  ready: 'Ready',
+  no_footage: 'No footage yet',
+  has_ads: 'Already has ads',
+  busy: 'Being made now',
+  error: "Couldn't start",
+};
+
+async function loadMyAdsButton(dropId) {
+  const btn = document.getElementById('drop-view-make-mine-btn');
+  if (!btn) return;
+  btn.hidden = true;
+  if (document.body.classList.contains('no-ai-ads')) return;
+  try {
+    const r = await api(`/ai-cloud/mine?drop_id=${encodeURIComponent(dropId)}`);
+    if (state.currentDropId !== dropId) return;
+    btn.hidden = !r.items.length;
+    btn.onclick = () => openMyAds(dropId);
+  } catch (e) {
+    // no AI ads on this login: no button
+  }
+}
+
+function mineTime(n) {
+  const minutes = n * 10;
+  if (minutes < 60) return `about ${minutes} minutes`;
+  const hours = Math.round(minutes / 30) / 2;
+  return `about ${hours} hour${hours === 1 ? '' : 's'}`;
+}
+
+function mineRow(it) {
+  const what = it.kind === 'whole_drop' ? `Overall Drop Creative · <strong>${escapeHtml(it.concept_name)}</strong>` : `${escapeHtml(it.product_name)} · <strong>${escapeHtml(it.concept_name)}</strong>`;
+  let why = MINE_WHY[it.status] || '';
+  if (it.status === 'ready') why = `${it.footage_videos} video${it.footage_videos === 1 ? '' : 's'} in its folder`;
+  if (it.status === 'no_footage' && it.footage_label) why = `No footage yet in ${escapeHtml(it.footage_label)}`;
+  if (it.status === 'error' && it.error) why = escapeHtml(it.error);
+  return `<li class="mine-item ${it.status === 'ready' ? 'ready' : 'skip'}"><span class="mine-what">${what}</span><span class="mine-why">${why}</span></li>`;
+}
+
+async function openMyAds(dropId) {
+  const body = document.getElementById('mine-body');
+  body.innerHTML = '<div class="dc-make-note">Looking in your FOOTAGE IN folders…</div>';
+  openModal('mine-modal');
+  let r;
+  try {
+    r = await api(`/ai-cloud/mine?drop_id=${encodeURIComponent(dropId)}&footage=1`);
+  } catch (e) {
+    body.innerHTML = `<div class="dc-make-note">${escapeHtml(e.message)}</div><div class="modal-footer"><button type="button" class="btn btn-ghost" onclick="closeModal('mine-modal')">Close</button></div>`;
+    return;
+  }
+  document.getElementById('mine-title').textContent = `Make my ads · ${r.assignee || ''}`;
+  const ready = r.items.filter((it) => it.status === 'ready');
+  const skip = r.items.filter((it) => it.status !== 'ready');
+  const offline = r.worker && !r.worker.online
+    ? '<div class="dc-make-note"><strong>The cloud video maker is offline right now.</strong> The ads wait in line and start when it\'s back.</div>' : '';
+  body.innerHTML = `
+    ${ready.length ? `<div class="mine-head">Gets ${r.videos_each === 1 ? '1 ad' : `${r.videos_each} ads`} each (${ready.length})</div><ul class="mine-list">${ready.map(mineRow).join('')}</ul>` : ''}
+    ${skip.length ? `<div class="mine-head">Skipped (${skip.length})</div><ul class="mine-list">${skip.map(mineRow).join('')}</ul>` : ''}
+    ${ready.length
+    ? `<div class="dc-make-note">They're made one after another, ${mineTime(ready.length)} in all. You can close this and do something else: each ad shows under its concept when it's ready.</div>`
+    : '<div class="dc-make-note">Nothing to make yet. Put the footage in each concept\'s FOOTAGE IN folder in Dropbox, then press Make my ads again.</div>'}
+    ${offline}
+    <div class="modal-footer">
+      <button type="button" class="btn btn-ghost" onclick="closeModal('mine-modal')">${ready.length ? 'Cancel' : 'Close'}</button>
+      ${ready.length ? `<button type="button" class="btn btn-primary" id="mine-go">Make ${ready.length} ad${ready.length === 1 ? '' : 's'}</button>` : ''}
+    </div>`;
+  const go = document.getElementById('mine-go');
+  if (go) go.onclick = () => makeMyAds(dropId, go);
+}
+
+async function makeMyAds(dropId, btn) {
+  btn.disabled = true;
+  btn.textContent = 'Starting…';
+  try {
+    const r = await api('/ai-cloud/mine', { method: 'POST', body: JSON.stringify({ drop_id: dropId }) });
+    closeModal('mine-modal');
+    const n = r.made.length;
+    const problems = r.skipped.filter((it) => it.status === 'error');
+    toast(n ? `Making ${n} ad${n === 1 ? '' : 's'}. Each one shows under its concept when it's ready.` : 'Nothing new to make.', !n);
+    if (problems.length) toast(`${problems.length} couldn't start: ${problems.map((it) => `${it.product_name} ${it.concept_name}: ${it.error}`).join('; ')}`, true);
+    if (typeof loadDropCreatives === 'function') loadDropCreatives(dropId);
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = 'Try again';
+    toast(e.message, true);
+  }
+}

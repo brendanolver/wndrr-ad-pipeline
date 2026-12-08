@@ -679,6 +679,7 @@ main{flex:1;min-width:0;padding:20px 24px;}
 .back-link:hover{text-decoration:underline;}
 
 .drop-view-title-row{display:flex;align-items:center;gap:10px;}
+.drop-view-title-row .btn{white-space:nowrap;flex-shrink:0;} /* v2.4.1: Edit + Make my ads stay on one line */
 #drop-view-title.untitled{color:var(--text-muted);font-style:italic;}
 .drop-view-summary{display:flex;gap:20px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:14px 18px;margin-bottom:16px;font-size:12px;color:var(--text-secondary);}
 .drop-view-summary strong{color:var(--text);font-size:14px;}
@@ -723,6 +724,10 @@ main{flex:1;min-width:0;padding:20px 24px;}
 .pw-rank{font-weight:700;font-size:12px;color:var(--text-muted);width:20px;text-align:right;}
 .pw-name{flex:1;font-size:13px;font-weight:600;}
 .pw-name.inactive{color:var(--text-muted);text-decoration:line-through;}
+/* v2.4.1: What the AI has learnt */
+.ail-row .ail-text{font-weight:500;line-height:1.4;}
+.ail-from{font-size:12px;color:var(--text-muted);white-space:nowrap;}
+.users-access-assignee{color:var(--text-muted);font-size:12px;}
 
 .cc-list{display:flex;flex-direction:column;gap:6px;margin-bottom:10px;}
 .cc-row{display:flex;flex-direction:column;gap:8px;background:white;border:1px solid var(--border);border-radius:var(--r);padding:8px 10px;}

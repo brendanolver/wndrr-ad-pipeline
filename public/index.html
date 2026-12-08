@@ -605,6 +605,8 @@
             <div class="drop-view-title-row">
               <h2 id="drop-view-title">Drop</h2>
               <button type="button" class="btn btn-ghost btn-sm" id="drop-view-edit-btn">Edit</button>
+              <!-- v2.4.1: makes every video concept on this drop that's assigned to whoever is signed in (dropCreatives.js loadMyAdsButton) -->
+              <button type="button" class="btn btn-primary btn-sm" id="drop-view-make-mine-btn" hidden>Make my ads</button>
             </div>
             <div id="drop-view-subheading" class="drop-view-subheading" style="display:none"></div>
           </div>
@@ -1739,6 +1741,14 @@
         <div id="odc-list" class="pw-list"></div>
         <button class="btn btn-primary btn-sm" id="odc-add-btn">+ Add Overall Drop Concept</button>
 
+        <!-- v2.4.1: what the AI has learnt from Redo feedback (app.js renderAiLessonsSettings) -->
+        <div class="planning-section-header">
+          <h2>What the AI has learnt</h2>
+          <span class="admin-note">Every new set of AI ads follows these. They're learnt from the notes people type when they redo ads, and you can add your own. Edit one that's worded wrong, or delete one that's out of date.</span>
+        </div>
+        <div id="ail-list" class="pw-list"></div>
+        <button class="btn btn-primary btn-sm" id="ail-add-btn">+ Add lesson</button>
+
         <div class="planning-section-header">
           <h2>Required Concepts by Stock</h2>
           <span class="admin-note">How many concepts each Upcoming Drop product needs, based on its stock. The figure used is the product's busiest colourway: Stock on Hand + On Order together.</span>
@@ -2118,6 +2128,11 @@
           <option value="member">Member</option>
         </select>
       </label>
+      <!-- v2.4.1: the name they go by in Assigned To, so Make my ads on a drop makes their concepts -->
+      <label>Assigned To name
+        <select id="user-access-assignee"></select>
+        <span class="hint">The name they go by in Assigned To (Shez, Mark...). Make my ads on a drop makes the concepts assigned to this name.</span>
+      </label>
 
       <div class="user-access-password-block">
         <div class="user-access-password-row">
@@ -2412,6 +2427,31 @@
       <button class="btn btn-danger" id="odc-delete-btn" style="display:none;" onclick="deleteOdc()">Delete</button>
       <button class="btn btn-ghost" onclick="closeModal('odc-modal')">Cancel</button>
       <button class="btn btn-primary" onclick="saveOdc()">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- v2.4.1: one lesson the AI follows (Settings › Creative Playbook › What the AI has learnt) -->
+<div id="ail-modal" class="modal-backdrop">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="ail-modal-title">New lesson</h3>
+      <button class="modal-close" onclick="closeModal('ail-modal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="ail-id">
+      <label>Lesson
+        <textarea id="ail-text" rows="3" maxlength="240" placeholder="e.g. Open on the drop itself, not on a close-up."></textarea>
+      </label>
+      <label>For
+        <select id="ail-concept"></select>
+      </label>
+      <div class="hint" id="ail-from"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-danger" id="ail-delete-btn" style="display:none;" onclick="deleteAiLesson()">Delete</button>
+      <button class="btn btn-ghost" onclick="closeModal('ail-modal')">Cancel</button>
+      <button class="btn btn-primary" onclick="saveAiLesson()">Save</button>
     </div>
   </div>
 </div>
@@ -4365,6 +4405,16 @@
       <button type="button" class="modal-close" onclick="dcCloseMake()" aria-label="Close">&times;</button>
     </div>
     <div class="modal-body" id="dc-make-body"></div>
+  </div>
+</div>
+<!-- v2.4.1: Make my ads: every video concept on the drop assigned to whoever is signed in (filled by dropCreatives.js) -->
+<div id="mine-modal" class="modal-backdrop">
+  <div class="modal dc-make-modal" role="dialog" aria-modal="true" aria-labelledby="mine-title">
+    <div class="modal-header">
+      <h3 id="mine-title">Make my ads</h3>
+      <button type="button" class="modal-close" onclick="closeModal('mine-modal')" aria-label="Close">&times;</button>
+    </div>
+    <div class="modal-body" id="mine-body"></div>
   </div>
 </div>
 <div class="aib-player" id="aib-player" hidden>

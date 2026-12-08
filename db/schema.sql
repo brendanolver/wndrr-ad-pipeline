@@ -3718,6 +3718,24 @@ CREATE TABLE IF NOT EXISTS drop_creative_concepts (
 ALTER TABLE drop_creatives ADD COLUMN IF NOT EXISTS concept_id INTEGER REFERENCES drop_creative_concepts(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_drop_creatives_concept ON drop_creatives(concept_id);
 
+-- v2.4.1: what the AI has learnt from the team's Redo feedback (lib/aiLessons.js; Settings › Creative Playbook › What the AI has learnt).
+-- Every new set of AI ads gets the lessons that fit its concept (concept_name NULL = every concept).
+CREATE TABLE IF NOT EXISTS ai_lessons (
+  id SERIAL PRIMARY KEY,
+  lesson TEXT NOT NULL,
+  concept_name VARCHAR(120),
+  source VARCHAR(20) NOT NULL DEFAULT 'feedback' CHECK (source IN ('feedback', 'team')),
+  feedback TEXT,
+  from_job_id INTEGER,
+  created_by_user_id INTEGER, -- users.id (people are switched off, never removed)
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- v2.4.1: the name a person goes by in Assigned To (Shez, Mark...), so Make my ads on a drop knows which concepts are theirs.
+-- Set in Settings › Users › Edit; filled once for the obvious ones (lib/myAds.js fillAssigneeNames).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS assignee_name VARCHAR(40);
+
 -- Approved Ad Matching concepts + historical-spelling aliases
 -- =====================================================================
 -- The concept list Ad Matching offers is the people-approved vocabulary: meta_matching_vocab rows of kind 'concept'. The 40 approved

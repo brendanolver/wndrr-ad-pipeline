@@ -460,7 +460,7 @@ function switchSettingsPanel(name) {
   if (name === 'users') loadUsersAccessPanel();
   // Meta Sync only ever READS stored status on open -- it never starts a
   // sync by itself; that only happens from the explicit button below.
-  if (name === 'creative-playbook') loadCreativeTargetEditor();
+  if (name === 'creative-playbook') { loadCreativeTargetEditor(); refreshAiLessonsSettings(); } // v2.4.1: What the AI has learnt
   if (name === 'meta-sync') loadMetaSyncPanel();
   if (name === 'meta-benchmarks') loadMetaBenchmarksPanel();
   if (name === 'planning') loadPriorityOverrides();
@@ -4749,7 +4749,7 @@ function renderUsersAccessList() {
       : `<span class="users-access-chip users-access-chip-password-needed">Not set yet</span>`;
     return `
       <tr>
-        <td>${escapeHtml(u.name)}</td>
+        <td>${escapeHtml(u.name)}${u.assignee_name ? ` <span class="users-access-assignee" title="Assigned To name">· ${escapeHtml(u.assignee_name)}</span>` : ''}</td>
         <td class="users-access-email">${escapeHtml(u.email)}</td>
         <td>${ROLE_LABELS[u.role] || escapeHtml(u.role)}</td>
         <td>${accessChip}</td>
@@ -4825,6 +4825,10 @@ function openUserAccessModal(userId) {
   document.getElementById('user-access-modal-name').textContent = u.name;
   document.getElementById('user-access-modal-email').textContent = u.email;
   document.getElementById('user-access-role').value = USER_ROLES.includes(u.role) ? u.role : 'member';
+  // v2.4.1: their Assigned To name (Make my ads)
+  const roster = data.assignee_roster || conceptAssignees();
+  document.getElementById('user-access-assignee').innerHTML = ['<option value="">— none —</option>', ...roster.map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`)].join('');
+  document.getElementById('user-access-assignee').value = u.assignee_name && roster.includes(u.assignee_name) ? u.assignee_name : '';
   document.getElementById('user-access-password-status').textContent = u.has_password ? 'already set' : 'not set yet';
   document.getElementById('user-access-password-reveal').style.display = 'none';
   document.getElementById('user-access-new-password').value = '';
@@ -4871,6 +4875,7 @@ async function submitUserAccessPasswordReset() {
 async function saveUserAccessModal() {
   const userId = Number(document.getElementById('user-access-id').value);
   const role = document.getElementById('user-access-role').value;
+  const assigneeName = document.getElementById('user-access-assignee').value || null;
   const checkboxes = document.querySelectorAll('#user-access-modules input[type=checkbox]');
   // Invert back to the deny-list the server stores: unchecked ("cannot
   // access") is what actually gets sent as a restriction.
@@ -4878,7 +4883,7 @@ async function saveUserAccessModal() {
   try {
     await api(`/users/${userId}/access`, {
       method: 'PATCH',
-      body: JSON.stringify({ role, restricted_modules: restrictedModules }),
+      body: JSON.stringify({ role, restricted_modules: restrictedModules, assignee_name: assigneeName }),
     });
     closeModal('user-access-modal');
     toast('Access updated');
@@ -6023,6 +6028,7 @@ async function loadDropView(dropId) {
     renderCoverageGrid(drop.coverage);
     // v2.1.4: Overall Drop Creative, under the product cards (dropCreatives.js)
     if (typeof loadDropCreatives === 'function') loadDropCreatives(dropId);
+    if (typeof loadMyAdsButton === 'function') loadMyAdsButton(dropId); // v2.4.1: Make my ads
   } catch (e) {
     toast(e.message, true);
   }
@@ -20038,6 +20044,92 @@ async function deleteOdc() {
 }
 
 document.getElementById('odc-add-btn').addEventListener('click', () => openOdcModal(null));
+
+// ── Settings: What the AI has learnt (v2.4.1) ─────────────────────────
+// The lessons every new set of AI ads follows (src/lib/aiLessons.js): learnt from Redo feedback, or added here. Edit fixes the wording or what
+// it's for; Delete removes it, so new ads stop following it.
+function aiLessonWhen(iso) {
+  const d = iso ? new Date(iso) : null;
+  return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' }) : '';
+}
+
+function renderAiLessonsSettings() {
+  const list = document.getElementById('ail-list');
+  if (!list) return;
+  const rows = state.aiLessons || [];
+  if (!rows.length) {
+    list.innerHTML = '<div class="attention-empty">Nothing yet. When someone redoes AI ads with a note, what it should do every time shows up here.</div>';
+    return;
+  }
+  list.innerHTML = rows.map((l) => {
+    const who = l.created_by ? escapeHtml(l.created_by.split(' ')[0]) : 'someone';
+    const from = l.source === 'feedback' ? `From ${who}'s redo note` : `Added by ${who}`;
+    return `
+    <div class="pw-row ail-row">
+      <span class="pw-name ail-text">${escapeHtml(l.lesson)}</span>
+      <span class="badge badge-format">${l.concept_name ? escapeHtml(l.concept_name) : 'Every concept'}</span>
+      <span class="ail-from"${l.source === 'feedback' && l.feedback ? ` title="The note: ${escapeHtml(l.feedback)}"` : ''}>${from} · ${aiLessonWhen(l.created_at)}</span>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="openAiLessonModal(${l.id})">Edit</button>
+    </div>`;
+  }).join('');
+}
+
+async function refreshAiLessonsSettings() {
+  try {
+    state.aiLessons = (await api('/ai-lessons')).lessons;
+    renderAiLessonsSettings();
+  } catch (e) {
+    const list = document.getElementById('ail-list');
+    if (list) list.innerHTML = `<div class="attention-empty">${escapeHtml(e.message)}</div>`;
+  }
+}
+
+function openAiLessonModal(id) {
+  const l = id ? (state.aiLessons || []).find((x) => x.id === id) : null;
+  document.getElementById('ail-modal-title').textContent = l ? 'Edit lesson' : 'New lesson';
+  document.getElementById('ail-id').value = l ? l.id : '';
+  document.getElementById('ail-text').value = l ? l.lesson : '';
+  // Every concept, or one: the Creative Playbook's video concepts and the Overall Drop Creative ones (plus the lesson's own, if it's not there)
+  const names = [...new Set([
+    ...(state.provenWinners || []).filter((p) => p.format !== 'static').map((p) => p.name),
+    ...(state.dropConcepts || []).filter((k) => k.format !== 'static').map((k) => k.name),
+    ...(l && l.concept_name ? [l.concept_name] : []),
+  ].filter(Boolean))];
+  document.getElementById('ail-concept').innerHTML = ['<option value="">Every concept</option>', ...names.map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`)].join('');
+  document.getElementById('ail-concept').value = (l && l.concept_name) || '';
+  document.getElementById('ail-from').textContent = l && l.source === 'feedback' && l.feedback ? `Learnt from this redo note: "${l.feedback}"` : '';
+  document.getElementById('ail-delete-btn').style.display = l ? 'inline-block' : 'none';
+  openModal('ail-modal');
+  document.getElementById('ail-text').focus();
+}
+
+async function saveAiLesson() {
+  const id = Number(document.getElementById('ail-id').value) || null;
+  const body = JSON.stringify({ lesson: document.getElementById('ail-text').value, concept_name: document.getElementById('ail-concept').value || null });
+  try {
+    state.aiLessons = (await api(id ? `/ai-lessons/${id}` : '/ai-lessons', { method: id ? 'PUT' : 'POST', body })).lessons;
+    closeModal('ail-modal');
+    renderAiLessonsSettings();
+    toast(id ? 'Lesson saved' : 'Lesson added');
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+async function deleteAiLesson() {
+  const id = Number(document.getElementById('ail-id').value) || null;
+  if (!id || !confirm('Delete this lesson? New AI ads will stop following it.')) return;
+  try {
+    state.aiLessons = (await api(`/ai-lessons/${id}`, { method: 'DELETE' })).lessons;
+    closeModal('ail-modal');
+    renderAiLessonsSettings();
+    toast('Lesson deleted');
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+document.getElementById('ail-add-btn').addEventListener('click', () => openAiLessonModal(null));
 document.getElementById('cr-add-btn').addEventListener('click', () => openCrModal(null));
 document.getElementById('ca-add-btn').addEventListener('click', () => openCaModal(null));
 document.getElementById('weekly-target-save-btn').addEventListener('click', saveWeeklyTarget);

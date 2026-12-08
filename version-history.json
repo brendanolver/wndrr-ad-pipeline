@@ -2,6 +2,14 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.4.1",
+      "date": "2026-12-09",
+      "title": "AI learns from Redo notes, zoomed-in Concrete Drops, Make my ads",
+      "changes": [
+        "Redo notes become lessons every new AI ad follows (Settings > Creative Playbook > What the AI has learnt); Concrete Drops are sometimes zoomed in (bottoms and sets every time); a Make my ads button on each drop makes every video concept assigned to you"
+      ]
+    },
+    {
       "version": "2.4.0",
       "date": "2026-12-07",
       "title": "Hook copy: only in-stock colours",

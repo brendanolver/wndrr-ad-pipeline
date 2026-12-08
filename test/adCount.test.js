@@ -40,17 +40,19 @@ test('the typed hook goes first in the concept hooks, word for word, without a r
 });
 
 test('both Make ads routes send the video maker 1 or 5 and the hook (songs beside the footage count)', () => {
+  // v2.4.1: each route's job is made by a shared function (Make my ads uses it too, asking for 1)
+  assert.match(aiCloudRoute, /hook: cloud\.cleanHook\(b\.hook\)/);
+  assert.match(dcRoute, /const hook = cloud\.cleanHook\(typedHook\);/);
   for (const src of [aiCloudRoute, dcRoute]) {
-    assert.match(src, /const hook = cloud\.cleanHook\(b\.hook\);/);
     assert.match(src, /cloud\.withHook\(brief\.team_concepts\[0\], hook\);/);
-    assert.match(src, /videos: cloud\.videosFor\(\{ musicPaths, hook \}\),/);
+    assert.match(src, /videos \|\| cloud\.videosFor\(\{ musicPaths, hook \}\)/);
     assert.match(src, /hook: hook \|\| null,/);
     assert.ok(!/videos: 5,/.test(src));
   }
   // the songs found beside the footage are added to musicPaths before the count
-  assert.ok(aiCloudRoute.indexOf('beside.forEach((p)') < aiCloudRoute.indexOf('videos: cloud.videosFor('));
-  assert.ok(dcRoute.indexOf("entries.filter((e) => cloud.SONG_FILE.test(e.name))") < dcRoute.indexOf('videos: cloud.videosFor('));
-  assert.match(aiCloudRoute, /cloud: \{ \.\.\.prev\.brief\.cloud, feedback:/, 'Edit & regenerate keeps the same count and hook');
+  assert.ok(aiCloudRoute.indexOf('beside.forEach((p)') < aiCloudRoute.lastIndexOf('const job = await createProductJob({'));
+  assert.ok(dcRoute.indexOf("entries.filter((e) => cloud.SONG_FILE.test(e.name))") < dcRoute.indexOf('videos: videos || cloud.videosFor('));
+  assert.match(aiCloudRoute, /cloud: \{\n\s+\.\.\.prev\.brief\.cloud,\n\s+feedback:/, 'Edit & regenerate keeps the same count and hook');
 });
 
 test('the window says how many and why, and the button follows as you type', () => {

@@ -1,4 +1,55 @@
-# AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9)
+# AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1)
+
+## The AI learns from Redo notes (v2.4.1)
+
+WNDRR: "everytime a user adds feedback to redo an ad, it needs to take that into its knowledge … so the user isnt telling the same
+thing over and over … each time it gets smarter and more acurate".
+
+* After a Redo is sent (the new set is already in line, so nothing waits), Claude reads the note and keeps only what should apply to
+  **every future ad** as short lessons, up to 5 a note. One-off asks about that product or those clips are skipped. A lesson is for every
+  concept, or tagged to the one concept it's about. A lesson that says the same as an old one replaces it (`replaces`).
+* Every new set of ads (Make ads, Make my ads, Redo) carries the lessons for its concept in `brief.cloud.lessons`: every-concept ones
+  and the concept's own (as "Concept: lesson"), the newest 40, listed oldest first. The video maker puts them at the top of its plan notes as rules.
+  Ads already made don't change.
+* **Settings › Creative Playbook › What the AI has learnt** lists them: the team can add one, fix the wording, change its concept or
+  delete it. A lesson typed there is marked "Added by …"; a learnt one says "From …'s redo note" (hover it to read the note).
+* If Claude can't be reached the Redo still goes ahead; only that note's lessons are missed (logged as "AI lessons: couldn't learn…").
+* Code: `lib/aiLessons.js` (learn / loadFor / forConcept, the prompt and its JSON), `routes/aiLessons.js` (`/api/ai-lessons`: GET, POST,
+  PUT /:id, DELETE /:id, Planning access), `routes/aiCloud.js` /redo → learnFrom. Table `ai_lessons`.
+
+## Zoomed-in Concrete Drops (v2.4.1)
+
+WNDRR (Shez's example: the white shorts dropped, the black shorts dropped, close-ups of the logo, waistband and pockets with a hand,
+then both together): "bottoms all the time … 1 in 5 tees … outwear maybe 3 in 5, and hoods maybe 1 in 5 too".
+
+* Only for **Concrete Drop**. How often, by the product's type (stock category, else the app's category, else its name; the last
+  garment word wins, so "HOODIE SET" is a set): **bottoms and matching sets every time**, outerwear 3 in 5, hoodies 1 in 5, tees and
+  other tops 1 in 5. With 1 ad, that's the chance it's zoomed in; with 5 ads, exactly that many of the 5.
+* The app decides when the ads are asked for (`brief.cloud.zoom`: group, zoomed, videos, share); a Redo keeps the same choice.
+* The video maker asks Claude to find the close-up clips in the footage (`closeup_clips`). A zoomed-in video is: the drop, a second
+  wide drop, up to 3 close-ups, then the ending. **No close-ups filmed → normal videos**, and AI NOTES says so.
+* Examples: put zoomed-in examples in **EXAMPLES › CONCRETE DROP › ZOOMED IN**. They're only shown to Claude for a zoomed-in video.
+* Also new for every concept: Claude can now set each video's **pace** (steady / fast / relaxed) and **text style** (classic / bold /
+  tall), so notes like "faster cuts" or "bigger text" are followed.
+* Code: `lib/zoomedDrops.js` (app); worker `scripts/ai.mjs` (closeup_clips, pace, text_style), `scripts/cloud-concept.mjs`
+  (zoomedIndexes / zoomedShots, `pace:` and `text style:` lines in concept.txt), `scripts/worker.mjs` (ZOOMED IN examples).
+
+## Make my ads (v2.4.1)
+
+WNDRR: staff said making ads one concept at a time took longer than editing by hand. "if the user puts the footage into the … folder,
+then per drop if there is a button the user can press which generates all their ads which are assigned to them … only worry about the
+ads that the sign in is assigned to".
+
+* **Settings › Users › Edit › Assigned To name** links a login to a name in Assigned To (Shez, Mark, Steve, Til). One person per name.
+  Filled in once by first name where it matches (Sheridan → Shez); admins set the rest.
+* On a drop page, **Make my ads** (beside Edit) shows when the signed-in person has video concepts assigned on that drop: every product
+  concept and Overall Drop Creative assigned to their name.
+* The window lists what gets made (1 ad each) and what's skipped and why: no footage in its FOOTAGE IN folder yet, already being made,
+  or already has ads. Make makes them all one after another in the cloud; each shows under its concept when it's ready.
+* Each set is the same as pressing Make ads on that concept with 1 ad (the folder's own music, lessons, zoom). Redo works as before.
+* Code: `lib/myAds.js` (statusOf, assigneeOf, fillAssigneeNames), `routes/aiCloud.js` GET/POST `/api/ai-cloud/mine`,
+  createProductJob, `routes/dropCreatives.js` createDropCreativeJob, `public/dropCreatives.js` (loadMyAdsButton, openMyAds,
+  makeMyAds). Column `users.assignee_name`. Tests: test/v241TeamAds.test.js.
 
 ## Who sees AI ads (v2.3.9)
 

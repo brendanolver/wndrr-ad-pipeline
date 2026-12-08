@@ -124,6 +124,8 @@ app.use('/api/debug', requireAuth, requireModuleAccess('planning'), debugRoutes)
 app.use('/api/proven-winners', requireAuth, requireModuleAccess('planning'), provenWinnerRoutes);
 // v2.3.7: Settings › Creative Playbook › Overall Drop Creative (the concepts a drop with 2+ products gets, and their order); same access as Proven Winners
 app.use('/api/drop-creative-concepts', requireAuth, requireModuleAccess('planning'), require('./routes/dropCreativeConcepts'));
+// v2.4.1: Settings › Creative Playbook › What the AI has learnt (lessons from Redo feedback that every new set of AI ads follows)
+app.use('/api/ai-lessons', requireAuth, requireModuleAccess('planning'), require('./routes/aiLessons'));
 app.use('/api/drop-product-plans', requireAuth, requireModuleAccess('drops'), dropProductPlanRoutes);
 app.use('/api/concept-development', requireAuth, conceptDevelopmentRoutes);
 app.use('/api/concept-types', requireAuth, conceptTypeRoutes);
@@ -238,6 +240,8 @@ async function runPlaybookRefresh() {
     if (!fifth.already) console.log('Unboxing / UGC to Shez (v2.3.1) applied:', JSON.stringify(fifth));
     const sixth = await require('./lib/dropConcepts').seedOnce(pool); // v2.3.7: the Overall Drop Creative list moves into Settings
     if (!sixth.already) console.log('Overall Drop Creative in Settings (v2.3.7):', JSON.stringify(sixth));
+    const seventh = await require('./lib/myAds').fillAssigneeNames(pool); // v2.4.1: people's Assigned To names, for Make my ads (Sheridan = Shez...)
+    if (!seventh.already) console.log('Assigned To names (v2.4.1):', JSON.stringify(seventh));
     // v2.2.3: the examples the team sent (Meta ads by name) on concepts that have none; one whose ad isn't in the Meta data yet waits for the next start-up
     const examples = await require('./lib/exampleAds').applyTeamExamples(pool);
     if (examples.set.length || examples.kept.length || examples.waiting.length) console.log('Team examples (v2.2.3):', JSON.stringify(examples));

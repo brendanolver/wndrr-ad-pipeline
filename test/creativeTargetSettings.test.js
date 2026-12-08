@@ -49,7 +49,7 @@ test('Settings > Creative Playbook has the editor below Proven Winners, loaded w
   assert.ok(panel.indexOf('id="pw-add-btn"') < panel.indexOf('Required Concepts by Stock') && panel.indexOf('Required Concepts by Stock') < panel.indexOf('<h2>Creative Resources</h2>'));
   for (const id of ['crt-editor', 'crt-add-btn', 'crt-defaults-btn', 'crt-discard-btn', 'crt-save-btn']) assert.ok(panel.includes(`id="${id}"`), id);
   assert.match(panel, /busiest colourway: Stock on Hand \+ On Order together/); assert.match(panel, /Concepts already planned are never removed/);
-  assert.match(app, /if \(name === 'creative-playbook'\) loadCreativeTargetEditor\(\);/);
+  assert.match(app, /if \(name === 'creative-playbook'\) \{ loadCreativeTargetEditor\(\);/); // v2.4.1: What the AI has learnt loads with it
   assert.match(css, /\.crt-editor\{/);
 });
 

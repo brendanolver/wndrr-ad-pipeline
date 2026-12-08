@@ -10,7 +10,11 @@ const ab = require('../lib/aiBuilder');
 const cloud = require('../lib/aiCloud');
 const dbx = require('../lib/dropbox');
 const store = require('../lib/dropboxStore');
-const { deriveProductCode } = require('../lib/apparelmagic');
+const apparelmagic = require('../lib/apparelmagic');
+const { deriveProductCode } = apparelmagic;
+const aiLessons = require('../lib/aiLessons');
+const zoomedDrops = require('../lib/zoomedDrops');
+const myAds = require('../lib/myAds');
 const { jobsWithVideos } = require('./aiBuilder');
 
 const router = express.Router();
@@ -269,13 +273,73 @@ router.post('/music', express.raw({ type: () => true, limit: cloud.MAX_MUSIC_BYT
 }));
 
 // ---------- Generate ----------
+// v2.4.1: a product's category, for the zoomed-in rule: the stock system's ("SHORTS"), else the app's own; the name is the last resort.
+async function productCategory(dropId, productCode) {
+  const styles = (await pool.query(
+    `SELECT s.style_code, c.name AS category_name FROM styles s LEFT JOIN categories c ON c.id = s.category_id WHERE s.drop_id = $1 ORDER BY s.style_code`, [dropId]
+  )).rows.filter((s) => deriveProductCode(s.style_code) === productCode);
+  let category = null;
+  if (styles.length && apparelmagic.configured()) {
+    try {
+      const catalogue = await Promise.race([apparelmagic.getStyleCatalogue(), new Promise((resolve) => setTimeout(() => resolve(null), 8000).unref())]);
+      const hit = catalogue && styles.map((s) => catalogue.get(s.style_code)).find((d) => d && d.category);
+      if (hit) category = hit.category;
+    } catch (e) {
+      // the app's own category, or the name, instead
+    }
+  }
+  return { category, appCategory: (styles.find((s) => s.category_name) || {}).category_name || null };
+}
+
+// v2.4.1: one product concept's ads, queued for the cloud video maker. Shared by Generate (below) and Make my ads (/mine).
+// footage: the Dropbox folder (path_display, name). videos: how many (Make my ads asks for 1); otherwise 1 with a song or hook line, else 5.
+// Every set carries the lessons that fit its concept, and a Concrete Drop how many of its videos are zoomed in.
+async function createProductJob({ dropId, productCode, concept, productName, footage, musicPaths = [], hook = '', notes = '', userId, videos = null, batch = false }) {
+  const busy = await pool.query(
+    `SELECT id FROM ai_builder_jobs WHERE runner = 'cloud' AND status IN ('queued', 'working') AND drop_id = $1 AND product_code = $2
+       AND brief->'team_concepts'->0->>'creative_asset_id' = $3`, [dropId, productCode, String(concept.id)]
+  );
+  if (busy.rows.length) throw Object.assign(new Error('Ads for this concept are already being made.'), { status: 409 });
+  const { base } = await store.connected();
+  const drop = await dropName(dropId);
+  const where = cloud.paths(base);
+  const brief = ab.buildBrief({
+    concepts: [{ ...concept, angle: concept.angle || concept.description, product_name: productName }],
+    allowNewIdeas: false,
+    notes,
+  });
+  cloud.withHook(brief.team_concepts[0], hook);
+  const count = videos || cloud.videosFor({ musicPaths, hook }); // v2.2.1: 1 with a song or a hook line, else 5
+  const zoom = zoomedDrops.ZOOM_CONCEPT.test(concept.concept_name)
+    ? zoomedDrops.zoomFor({ conceptName: concept.concept_name, ...(await productCategory(dropId, productCode)), productName, videos: count })
+    : null;
+  brief.cloud = {
+    product_name: productName,
+    concept_name: concept.concept_name,
+    format_hint: cloud.formatHint(concept.concept_name),
+    footage_path: footage.path_display,
+    music_paths: musicPaths,
+    examples_root: where.examples,
+    output_root: cloud.outputRoot(base, productName, concept.concept_name, drop),
+    videos: count,
+    hook: hook || null,
+    lessons: await aiLessons.loadFor(pool, concept.concept_name), // v2.4.1: what the AI has learnt from the team's feedback
+    ...(zoom ? { zoom } : {}), // v2.4.1: { group, zoomed, videos }: how many are the zoomed-in version (lib/zoomedDrops.js)
+    ...(batch ? { batch: true } : {}),
+  };
+  return (await pool.query(
+    `INSERT INTO ai_builder_jobs (folder_name, brief, remake, requested_by_user_id, progress, drop_id, product_code, runner)
+     VALUES ($1, $2, true, $3, 'Waiting for the cloud video maker', $4, $5, 'cloud') RETURNING id, status, progress, created_at`,
+    [footage.name, JSON.stringify(brief), userId, dropId, productCode]
+  )).rows[0];
+}
+
 router.post('/jobs', route(async (req, res) => {
   const b = req.body || {};
   const { dropId, productCode } = productKey(req, b);
   const assetId = ab.positiveId(b.asset_id);
   const concept = assetId ? (await productConcepts(dropId, productCode, assetId))[0] : null;
   if (!concept) return res.status(404).json({ error: "That concept isn't on this product's Creative Production list any more." });
-  const drop = await dropName(dropId);
   const productName = (await productNames(dropId)).get(productCode) || dbx.safeName(b.product_name, 200) || productCode;
   const { client, base } = await store.connected();
   const footagePath = typeof b.footage_path === 'string' ? b.footage_path.trim() : '';
@@ -291,34 +355,9 @@ router.post('/jobs', route(async (req, res) => {
     .filter((e) => e['.tag'] === 'file' && cloud.SONG_FILE.test(e.name) && !e.name.startsWith('.'))
     .map((e) => e.path_display).sort();
   beside.forEach((p) => { if (musicPaths.length < cloud.MAX_SONGS && !musicPaths.includes(p)) musicPaths.push(p); });
-  const hook = cloud.cleanHook(b.hook);
-  const busy = await pool.query(
-    `SELECT id FROM ai_builder_jobs WHERE runner = 'cloud' AND status IN ('queued', 'working') AND drop_id = $1 AND product_code = $2
-       AND brief->'team_concepts'->0->>'creative_asset_id' = $3`, [dropId, productCode, String(concept.id)]
-  );
-  if (busy.rows.length) return res.status(409).json({ error: 'Ads for this concept are already being made.' });
-  const brief = ab.buildBrief({
-    concepts: [{ ...concept, angle: concept.angle || concept.description, product_name: productName }],
-    allowNewIdeas: false,
-    notes: b.notes,
+  const job = await createProductJob({
+    dropId, productCode, concept, productName, footage, musicPaths, hook: cloud.cleanHook(b.hook), notes: b.notes, userId: req.user.id,
   });
-  cloud.withHook(brief.team_concepts[0], hook);
-  brief.cloud = {
-    product_name: productName,
-    concept_name: concept.concept_name,
-    format_hint: cloud.formatHint(concept.concept_name),
-    footage_path: footage.path_display,
-    music_paths: musicPaths,
-    examples_root: where.examples,
-    output_root: cloud.outputRoot(base, productName, concept.concept_name, drop),
-    videos: cloud.videosFor({ musicPaths, hook }), // v2.2.1: 1 with a song or a hook line, else 5
-    hook: hook || null,
-  };
-  const job = (await pool.query(
-    `INSERT INTO ai_builder_jobs (folder_name, brief, remake, requested_by_user_id, progress, drop_id, product_code, runner)
-     VALUES ($1, $2, true, $3, 'Waiting for the cloud video maker', $4, $5, 'cloud') RETURNING id, status, progress, created_at`,
-    [footage.name, JSON.stringify(brief), req.user.id, dropId, productCode]
-  )).rows[0];
   res.status(201).json({ job });
 }));
 
@@ -355,7 +394,11 @@ router.post('/redo', route(async (req, res) => {
   const brief = {
     ...prev.brief,
     notes: cloud.feedbackNotes(feedback, prev.videos.map((v) => v.hook), prev.brief.notes),
-    cloud: { ...prev.brief.cloud, feedback: { text: feedback, from_job_id: prev.id } },
+    cloud: {
+      ...prev.brief.cloud,
+      feedback: { text: feedback, from_job_id: prev.id },
+      lessons: await aiLessons.loadFor(pool, prev.brief.cloud.concept_name), // v2.4.1: the lessons as they are now
+    },
   };
   const job = (await pool.query(
     `INSERT INTO ai_builder_jobs (folder_name, brief, remake, requested_by_user_id, progress, drop_id, product_code, runner, drop_creative_id)
@@ -363,6 +406,131 @@ router.post('/redo', route(async (req, res) => {
     [prev.folder_name, JSON.stringify(brief), req.user.id, prev.drop_id, prev.product_code, prev.drop_creative_id || null]
   )).rows[0];
   res.status(201).json({ job });
+  // v2.4.1: the AI learns from the feedback for every ad after this one (in the background; a failure only costs this lesson)
+  learnFrom({ feedback, conceptName: prev.brief.cloud.concept_name, productName: prev.brief.cloud.product_name, jobId: job.id, userId: req.user.id });
+}));
+
+function learnFrom(args) {
+  setImmediate(() => {
+    aiLessons.learn(pool, { ...args, call: require('../lib/copyAi').callModel })
+      .then((r) => { if (r.added || r.changed) console.log(`AI lessons from job ${args.jobId}: ${r.added} added, ${r.changed} changed`); })
+      .catch((err) => console.error(`AI lessons: couldn't learn from job ${args.jobId}:`, err.code || '', err.message));
+  });
+}
+
+// ---------- v2.4.1: Make my ads ----------
+// Every video concept on a drop that's assigned to the signed-in person (their Assigned To name, Settings › Users), product concepts and
+// Overall Drop Creative alike. GET lists them (with ?footage=1 it also looks in each one's FOOTAGE IN folder); POST makes 1 ad for each one
+// that has footage and no ads yet. See lib/myAds.js.
+async function myConcepts(dropId, assignee) {
+  const product = (await pool.query(
+    `SELECT p.product_code, s.slot_rank, s.source, s.description, ca.id, ca.concept_name, ca.format, ca.status, ca.angle, ca.execution, ca.hook_variations
+       FROM drop_product_plans p
+       JOIN drop_product_plan_slots s ON s.plan_id = p.id
+       JOIN creative_assets ca ON ca.id = s.fulfilled_by_asset_id
+      WHERE p.drop_id = $1 AND ca.format = 'video' AND ca.archived_at IS NULL AND ca.concept_dev_status <> 'killed'
+        AND lower(btrim(ca.concept_assignee)) = lower(btrim($2))
+      ORDER BY p.product_code, s.slot_rank`, [dropId, assignee]
+  )).rows;
+  const dk = require('../lib/dropConcepts');
+  const all = (await pool.query(`SELECT c.*, ${dk.startedSql('c')} AS started FROM drop_creatives c WHERE c.drop_id = $1 ORDER BY c.sort_order, c.id`, [dropId])).rows;
+  const shown = dk.shown((await require('../lib/dropFolders').productCodes(dropId)).length, all.filter((c) => c.started).length);
+  const whole = shown ? all.filter((c) => c.format !== 'static' && String(c.assignee || '').trim().toLowerCase() === assignee.trim().toLowerCase()) : [];
+  // the ads made so far: a set being made, or a finished one with ads nobody hid
+  const jobs = (await pool.query(
+    `SELECT j.status, j.drop_creative_id, j.product_code, j.brief->'team_concepts'->0->>'creative_asset_id' AS asset_id,
+            (SELECT count(*)::int FROM ai_builder_videos v WHERE v.job_id = j.id AND v.hidden_at IS NULL) AS shown
+       FROM ai_builder_jobs j WHERE j.drop_id = $1 AND j.runner = 'cloud' AND j.status IN ('queued', 'working', 'done')`, [dropId]
+  )).rows;
+  const names = await productNames(dropId);
+  const sum = (list) => ({ busy: list.some((j) => j.status !== 'done'), adsShown: list.filter((j) => j.status === 'done').reduce((n, j) => n + j.shown, 0) });
+  return [
+    ...product.map((c) => ({
+      key: `p${c.id}`, kind: 'product', concept: c, product_code: c.product_code, product_name: names.get(c.product_code) || c.product_code, concept_name: c.concept_name,
+      ...sum(jobs.filter((j) => !j.drop_creative_id && j.product_code === c.product_code && j.asset_id === String(c.id))),
+    })),
+    ...whole.map((c) => ({
+      key: `d${c.id}`, kind: 'whole_drop', creative: c, product_name: 'Overall Drop Creative', concept_name: c.concept_name,
+      ...sum(jobs.filter((j) => j.drop_creative_id === c.id)),
+    })),
+  ];
+}
+
+// How many videos are in each concept's own FOOTAGE IN folder (a few at a time; a folder that isn't there yet has none).
+async function withFootage(dropId, items) {
+  const { client, base } = await store.connected();
+  const drop = await dropName(dropId);
+  const dc = require('../lib/dropCreatives');
+  const queue = [...items];
+  await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
+    while (queue.length) {
+      const it = queue.shift();
+      if (it.kind === 'product') {
+        const f = await conceptFolder(client, base, drop, it.product_name, it.concept_name);
+        Object.assign(it, { footage_path: f.path, footage_label: f.label, footage_videos: f.videos, songs: f.songs.map((x) => x.path) });
+      } else {
+        const f = dc.folders(base, drop, it.concept_name, cloud.FOLDERS);
+        let files = [];
+        try {
+          files = (await client.listFolder(f.footage, { recursive: true })).filter((e) => e['.tag'] === 'file' && !e.name.startsWith('.'));
+        } catch (err) {
+          if (err.status !== 409) throw err;
+        }
+        Object.assign(it, { footage_path: f.footage, footage_label: cloud.shortLabel(base, f.footage), footage_videos: files.filter((e) => VIDEO_FILE.test(e.name)).length, songs: [] });
+      }
+    }
+  }));
+  return items;
+}
+
+const forPage = (it) => ({
+  key: it.key, kind: it.kind, product_code: it.product_code || null, product_name: it.product_name, concept_name: it.concept_name,
+  status: it.footage_videos === undefined && !it.busy && !it.adsShown ? null : myAds.statusOf({ footageVideos: it.footage_videos, busy: it.busy, adsShown: it.adsShown }),
+  footage_videos: it.footage_videos === undefined ? null : it.footage_videos,
+  footage_label: it.footage_label || null,
+});
+
+router.get('/mine', route(async (req, res) => {
+  const dropId = ab.positiveId(req.query.drop_id);
+  if (!dropId) return res.status(400).json({ error: 'Pick a drop.' });
+  const assignee = await myAds.assigneeOf(pool, req.user.id);
+  if (!assignee) return res.json({ assignee: null, items: [], videos_each: myAds.VIDEOS_EACH });
+  let items = await myConcepts(dropId, assignee);
+  if (req.query.footage === '1' && items.length) items = await withFootage(dropId, items);
+  res.json({ assignee, items: items.map(forPage), videos_each: myAds.VIDEOS_EACH, worker: req.query.footage === '1' ? await workerSummary() : null });
+}));
+
+router.post('/mine', route(async (req, res) => {
+  const dropId = ab.positiveId(req.body && req.body.drop_id);
+  if (!dropId) return res.status(400).json({ error: 'Pick a drop.' });
+  const assignee = await myAds.assigneeOf(pool, req.user.id);
+  if (!assignee) return res.status(400).json({ error: "Your Assigned To name isn't set yet (Settings › Users › Edit)." });
+  const items = await withFootage(dropId, await myConcepts(dropId, assignee));
+  const { client } = await store.connected();
+  const { createDropCreativeJob } = require('./dropCreatives');
+  const made = [];
+  const skipped = [];
+  for (const it of items) {
+    const status = myAds.statusOf({ footageVideos: it.footage_videos, busy: it.busy, adsShown: it.adsShown });
+    if (status !== 'ready') { skipped.push({ ...forPage(it), status }); continue; }
+    try {
+      let job;
+      if (it.kind === 'product') {
+        const footage = await client.getMetadata(it.footage_path);
+        job = await createProductJob({
+          dropId, productCode: it.product_code, concept: it.concept, productName: it.product_name, footage,
+          musicPaths: it.songs.slice(0, cloud.MAX_SONGS), userId: req.user.id, videos: myAds.VIDEOS_EACH, batch: true,
+        });
+      } else {
+        job = await createDropCreativeJob({ creative: it.creative, userId: req.user.id, videos: myAds.VIDEOS_EACH, batch: true });
+      }
+      made.push({ ...forPage(it), status: 'queued', job_id: job.id });
+    } catch (err) {
+      if (!(err.status >= 400 && err.status < 500)) throw err;
+      skipped.push({ ...forPage(it), status: 'error', error: err.message });
+    }
+  }
+  res.status(made.length ? 201 : 200).json({ assignee, made, skipped, worker: await workerSummary() });
 }));
 
 // ---------- Connecting Dropbox (an admin, once) ----------

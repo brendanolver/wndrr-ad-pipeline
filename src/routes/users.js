@@ -2,6 +2,8 @@ const express = require('express');
 const { pool } = require('../db');
 const { ALL_MODULE_KEYS, requireAdmin } = require('../lib/permissions');
 const { hashPassword } = require('../lib/passwordHash');
+const { CONCEPT_ASSIGNEES } = require('../lib/statuses');
+const { cleanAssigneeName } = require('../lib/myAds');
 
 const router = express.Router();
 
@@ -30,7 +32,7 @@ router.get('/', async (req, res, next) => {
 router.get('/manage', requireAdmin, async (req, res, next) => {
   try {
     const usersResult = await pool.query(
-      'SELECT id, name, email, role, active FROM users WHERE active = true ORDER BY name ASC'
+      'SELECT id, name, email, role, active, assignee_name FROM users WHERE active = true ORDER BY name ASC'
     );
     const restrictionsResult = await pool.query('SELECT user_id, module_key FROM user_module_restrictions');
     const restrictedByUser = new Map();
@@ -40,6 +42,7 @@ router.get('/manage', requireAdmin, async (req, res, next) => {
     }
     res.json({
       module_keys: ALL_MODULE_KEYS,
+      assignee_roster: CONCEPT_ASSIGNEES, // v2.4.1: the Assigned To names a person can go by (Make my ads)
       // has_password is always true today (users.password_hash is NOT NULL,
       // every account is seeded with one) -- returned explicitly anyway so
       // the Settings table's Password column has a real field to read
@@ -62,6 +65,13 @@ router.patch('/:id/access', requireAdmin, async (req, res, next) => {
   const client = await pool.connect();
   try {
     const { role, restricted_modules } = req.body || {};
+    // v2.4.1: the Assigned To name this person goes by (Make my ads on a drop); null / '' clears it
+    const hasAssignee = Boolean(req.body) && Object.prototype.hasOwnProperty.call(req.body, 'assignee_name');
+    const assigneeName = hasAssignee ? cleanAssigneeName(req.body.assignee_name) : undefined;
+    if (hasAssignee && assigneeName === undefined) {
+      client.release();
+      return res.status(400).json({ error: `Assigned To name must be one of: ${CONCEPT_ASSIGNEES.join(', ')}` });
+    }
     if (role !== undefined && !['admin', 'marketing', 'creative', 'viewer', 'lead', 'member'].includes(role)) {
       client.release();
       return res.status(400).json({ error: 'Invalid role' });
@@ -77,6 +87,11 @@ router.patch('/:id/access', requireAdmin, async (req, res, next) => {
     if (role !== undefined) {
       await client.query('UPDATE users SET role = $1, updated_at = now() WHERE id = $2', [role, req.params.id]);
     }
+    if (hasAssignee) {
+      // one person per name: whoever had it before loses it
+      if (assigneeName) await client.query('UPDATE users SET assignee_name = NULL, updated_at = now() WHERE lower(assignee_name) = lower($1) AND id <> $2', [assigneeName, req.params.id]);
+      await client.query('UPDATE users SET assignee_name = $1, updated_at = now() WHERE id = $2', [assigneeName, req.params.id]);
+    }
     if (restricted_modules !== undefined) {
       await client.query('DELETE FROM user_module_restrictions WHERE user_id = $1', [req.params.id]);
       for (const moduleKey of restricted_modules) {
@@ -86,7 +101,7 @@ router.patch('/:id/access', requireAdmin, async (req, res, next) => {
         );
       }
     }
-    const result = await client.query('SELECT id, name, email, role, active FROM users WHERE id = $1', [req.params.id]);
+    const result = await client.query('SELECT id, name, email, role, active, assignee_name FROM users WHERE id = $1', [req.params.id]);
     if (!result.rows.length) {
       await client.query('ROLLBACK');
       return res.status(404).json({ error: 'User not found' });

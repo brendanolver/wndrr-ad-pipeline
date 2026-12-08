@@ -399,6 +399,7 @@ async function applyUnboxingUgcToStills(pool) {
 }
 
 module.exports = {
+  runOnce, inTransaction, // v2.4.1: lib/myAds.js uses them for its one-time fill
   CHANGE_KEY_4, AI_BUILDER_PEOPLE, applyAiBuilderAccess, restrictAiBuilder,
   CHANGE_KEY_5, applyUnboxingUgcToStills, moveUnboxingUgcToStills,
   CHANGE_KEY, CHANGE_KEY_2, CHANGE_KEY_3, PLAYBOOK, SUPERSEDED_LINKS, UNTOUCHED_SLOTS_SQL, NEW_CONCEPTS,

@@ -96,7 +96,8 @@ test('6. not happy with the ads? the feedback goes to the AI with the last hooks
   assert.match(redo, /Say what to change first\./);
   assert.match(redo, /still image, so there are no videos to make/);
   assert.match(redo, /already being made/);
-  assert.match(redo, /cloud: \{ \.\.\.prev\.brief\.cloud, feedback: \{ text: feedback, from_job_id: prev\.id \} \}/, 'same footage and songs');
+  // v2.4.1: the same footage and songs (and zoom), plus the lessons as they are now
+  assert.match(redo, /cloud: \{\n\s+\.\.\.prev\.brief\.cloud,\n\s+feedback: \{ text: feedback, from_job_id: prev\.id \},/, 'same footage and songs');
   assert.match(aib, /api\('\/ai-cloud\/redo'/);
   assert.match(aib, /Edit &amp; regenerate/); // v2.1.9: beside the ads
 });
