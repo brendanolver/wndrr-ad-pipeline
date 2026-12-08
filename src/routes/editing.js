@@ -230,27 +230,22 @@ router.post('/concepts/:creativeAssetId/final-edits', async (req, res, next) => 
   try {
     const { assets } = req.body || {};
     if (!Array.isArray(assets) || !assets.length) {
-      client.release();
       return res.status(400).json({ error: 'assets must be a non-empty array' });
     }
     for (const a of assets) {
       if (!a || !a.asset_name || !a.asset_name.trim()) {
-        client.release();
         return res.status(400).json({ error: 'Each asset needs an asset_name' });
       }
       if (a.format !== undefined && a.format !== null && !FINAL_EDIT_FORMATS.includes(a.format)) {
-        client.release();
         return res.status(400).json({ error: `format must be one of: ${FINAL_EDIT_FORMATS.join(', ')}` });
       }
     }
 
     const conceptResult = await client.query('SELECT id, editing_submitted_at FROM creative_assets WHERE id = $1', [req.params.creativeAssetId]);
     if (!conceptResult.rows.length) {
-      client.release();
       return res.status(404).json({ error: 'Concept not found' });
     }
     if (conceptResult.rows[0].editing_submitted_at) {
-      client.release();
       return res.status(400).json({ error: 'Concept already submitted for approval' });
     }
 
@@ -373,18 +368,15 @@ router.post('/concepts/:creativeAssetId/ready-for-approval', async (req, res, ne
   try {
     const conceptResult = await client.query('SELECT * FROM creative_assets WHERE id = $1', [req.params.creativeAssetId]);
     if (!conceptResult.rows.length) {
-      client.release();
       return res.status(404).json({ error: 'Concept not found' });
     }
     const concept = conceptResult.rows[0];
     if (concept.editing_submitted_at) {
-      client.release();
       return res.json(concept);
     }
 
     const editsResult = await client.query('SELECT * FROM final_edits WHERE creative_asset_id = $1 AND is_active = true', [req.params.creativeAssetId]);
     if (!conceptHasLinkedFinalEdit(editsResult.rows)) {
-      client.release();
       return res.status(400).json({ error: 'Add the Final Edit link before sending for approval' });
     }
 
@@ -423,9 +415,8 @@ router.delete('/final-edits/:id', async (req, res, next) => {
        WHERE fe.id = $1`,
       [req.params.id]
     );
-    if (!existingResult.rows.length) { client.release(); return res.status(404).json({ error: 'Final edit not found' }); }
+    if (!existingResult.rows.length) { return res.status(404).json({ error: 'Final edit not found' }); }
     if (existingResult.rows[0].editing_submitted_at) {
-      client.release();
       return res.status(400).json({ error: 'Concept already submitted for approval -- changes are locked' });
     }
     const creativeAssetId = existingResult.rows[0].creative_asset_id;
@@ -434,7 +425,6 @@ router.delete('/final-edits/:id', async (req, res, next) => {
     const result = await client.query('DELETE FROM final_edits WHERE id = $1 RETURNING id', [req.params.id]);
     if (!result.rows.length) {
       await client.query('ROLLBACK');
-      client.release();
       return res.status(404).json({ error: 'Final edit not found' });
     }
     // If that was the Concept's last remaining Final Edit, undo the

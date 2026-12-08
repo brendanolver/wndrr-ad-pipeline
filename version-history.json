@@ -2,6 +2,14 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.4.3",
+      "date": "2026-12-09",
+      "title": "Editing saves no longer stop the app",
+      "changes": [
+        "A refused save in Editing (Final Edit with no name or wrong format, Send for approval pressed twice, deleting a Final Edit that's gone or locked) or Assigned To with an unknown name gave the database connection back twice and stopped the app; now it just says what's wrong. A test checks the whole app for it."
+      ]
+    },
+    {
       "version": "2.4.2",
       "date": "2026-12-09",
       "title": "Make all ads for Lucy and Max",

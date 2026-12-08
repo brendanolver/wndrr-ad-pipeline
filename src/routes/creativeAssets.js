@@ -281,7 +281,6 @@ router.patch('/:id/assignee', async (req, res, next) => {
     const hasEditingOwner = Object.prototype.hasOwnProperty.call(body, 'editing_owner');
     const { concept_assignee, editing_owner } = body;
     if (hasAssignee && concept_assignee !== null && !CONCEPT_ASSIGNEES.includes(concept_assignee)) {
-      client.release();
       return res.status(400).json({ error: `concept_assignee must be one of: ${CONCEPT_ASSIGNEES.join(', ')}, or null` });
     }
 
