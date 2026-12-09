@@ -2,6 +2,16 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.4.7",
+      "date": "2026-12-10",
+      "title": "Meta Upload: concept list and Read from video",
+      "changes": [
+        "Meta Upload: Concept is now a pick list of the team's approved concepts (the same list as Ad Matching, in its groups). A concept typed before keeps working.",
+        "Meta Upload: Text on screen fills itself in. When a video is dragged in, Claude reads the caption from a few stills of its first seconds, word for word, while it uploads. It never writes over text someone has typed.",
+        "Meta Upload: a Read from video button next to Text on screen reads it again (for a video added before this, it reads the saved still)."
+      ]
+    },
+    {
       "version": "2.4.6",
       "date": "2026-12-10",
       "title": "Meta Upload",

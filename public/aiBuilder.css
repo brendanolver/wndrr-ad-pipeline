@@ -291,6 +291,9 @@ a.aim-chip:hover{text-decoration:underline;}
 .mu-status{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap;}
 .mu-progress{flex:0 0 180px;height:6px;border-radius:var(--r-pill);background:var(--surface2);overflow:hidden;}
 .mu-bar{height:100%;background:var(--accent);transition:width .2s;}
+.mu-hook{display:flex;gap:var(--sp-2);align-items:center;}
+.mu-hook .aic-input{flex:1;}
+.mu-read{flex:none;white-space:nowrap;}
 .mu-tile-text{display:flex;flex-direction:column;gap:4px;padding:6px 8px 8px;min-width:0;}
 .mu-tile-name{font-size:var(--fs-sm);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .aim-for{display:flex;gap:var(--sp-2);align-items:baseline;flex-wrap:wrap;}

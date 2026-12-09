@@ -7,6 +7,8 @@ const muState = {
   loading: false,
   videos: [],
   products: null,
+  concepts: null, // the team's approved concepts [{ name, group }] (v2.4.7)
+  reading: new Set(), // ids whose text on screen Claude is reading right now
   byLabel: new Map(),
   labelOf: new Map(),
   unpicked: new Set(),
@@ -51,7 +53,18 @@ async function muLoadPage() {
   const root = document.getElementById('mu-root');
   if (!root) return;
   if (!muState.loaded) root.innerHTML = '<div class="aib-card aib-muted">Loading…</div>';
-  await Promise.all([muLoad(), muLoadProducts()]);
+  await Promise.all([muLoad(), muLoadProducts(), muLoadConcepts()]);
+}
+
+async function muLoadConcepts() {
+  if (muState.concepts) return;
+  try {
+    const { concepts } = await api('/meta-upload/concepts');
+    muState.concepts = concepts;
+  } catch (err) {
+    muState.concepts = []; // the Concept box is a plain text box then
+  }
+  muRender(true);
 }
 
 async function muLoadProducts() {
@@ -177,6 +190,7 @@ function muItemHtml(v) {
   const facts = [muDuration(v.seconds), muShape(v), muSize(v.size), v.uploaded_by ? `added by ${v.uploaded_by}` : ''].filter(Boolean).join(' · ');
   const productLabel = v.no_product ? MU_NO_PRODUCT : (v.drop_id && v.product_code ? muState.labelOf.get(`${v.drop_id}|${v.product_code}`) || v.product_code : '');
   const picked = muReady(v) && !muState.unpicked.has(v.id);
+  const reading = muState.reading.has(v.id);
   let status = '';
   if (local.error) status = `<span class="aib-chip fail">Upload stopped: ${escapeHtml(local.error)}</span> <button type="button" class="aib-link" onclick="muRetry(${v.id})">Try again</button>`;
   else if (stopped) status = '<span class="aib-chip wait">Upload stopped part-way. Drag the same file in again to carry on.</span>';
@@ -199,12 +213,38 @@ function muItemHtml(v) {
       </div>
       <div class="aim-row">
         <label class="aim-label">Concept <span class="aib-muted">(goes in the ad name)</span>
-          <input type="text" class="aic-input" maxlength="120" placeholder="e.g. UGC try-on" value="${aibAttr(v.concept_name || '')}" onchange="muSave(${v.id}, { concept_name: this.value })"></label>
-        <label class="aim-label">Text on screen <span class="aib-muted">(optional: starts the ad text)</span>
-          <input type="text" class="aic-input" maxlength="300" placeholder="The hook, as it's written in the video" value="${aibAttr(v.hook || '')}" onchange="muSave(${v.id}, { hook: this.value })"></label>
+          ${muConceptHtml(v)}</label>
+        <div class="aim-label">Text on screen <span class="aib-muted">(optional: starts the ad text)</span>
+          <div class="mu-hook">
+            <input type="text" class="aic-input" maxlength="300" aria-label="Text on screen" data-mu-hook="${v.id}" placeholder="${reading ? 'Reading the text in the video…' : "The hook, as it's written in the video"}" value="${aibAttr(v.hook || '')}" onchange="muSave(${v.id}, { hook: this.value })">
+            <button type="button" class="btn btn-ghost btn-sm mu-read" id="mu-read-${v.id}" onclick="muReadTextClick(${v.id})" ${reading || (uploading && !local.frames) ? 'disabled' : ''} title="Claude reads the words on screen in the first few seconds">${reading ? 'Reading…' : 'Read from video'}</button>
+          </div></div>
       </div>
     </div>
   </div>`;
+}
+
+// The Concept pick list: the team's approved concepts, in their groups. A concept saved before that isn't on the list stays picked.
+function muConceptHtml(v) {
+  const list = muState.concepts;
+  const cur = v.concept_name || '';
+  if (!list || !list.length) {
+    return `<input type="text" class="aic-input" maxlength="120" placeholder="e.g. TRY ON" value="${aibAttr(cur)}" onchange="muSave(${v.id}, { concept_name: this.value })">`;
+  }
+  const match = list.find((c) => c.name.toLowerCase() === cur.toLowerCase());
+  const chosen = match ? match.name : cur;
+  const groups = new Map();
+  list.forEach((c) => {
+    const g = c.group || 'Other';
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(c.name);
+  });
+  const opt = (n) => `<option value="${aibAttr(n)}"${n === chosen ? ' selected' : ''}>${escapeHtml(n)}</option>`;
+  return `<select class="aic-input mu-concept" onchange="muSave(${v.id}, { concept_name: this.value })">
+    <option value=""${chosen ? '' : ' selected'}>Pick a concept</option>
+    ${chosen && !match ? opt(chosen) : ''}
+    ${[...groups].map(([g, names]) => `<optgroup label="${aibAttr(g)}">${names.map(opt).join('')}</optgroup>`).join('')}
+  </select>`;
 }
 
 function muSentRender() {
@@ -367,6 +407,96 @@ function muPlay(id) {
   video.play().catch(() => {});
 }
 
+// ---------- Reading the text on screen (v2.4.7) ----------
+// Stills from the first seconds, where the hook is, sent to Claude to read. Taken here, in the browser, from the file
+// itself while it's on this computer; otherwise from the uploaded copy; otherwise the app reads the saved still.
+const MU_TEXT_TIMES = [0.3, 1.2, 2.5, 4];
+function muSeek(v, t) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('seek')), 8000);
+    v.onseeked = () => { clearTimeout(timer); resolve(); };
+    v.currentTime = t;
+  });
+}
+function muCanvas(v, width) {
+  const w = Math.min(width, v.videoWidth || width);
+  const h = Math.round((v.videoHeight || 640) * (w / (v.videoWidth || width)));
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  c.getContext('2d').drawImage(v, 0, 0, w, h);
+  return c;
+}
+async function muStills(v) {
+  const end = Number.isFinite(v.duration) ? Math.max(0, v.duration - 0.1) : 4;
+  const times = [...new Set(MU_TEXT_TIMES.map((t) => Math.min(t, end).toFixed(2)))].map(Number);
+  const out = [];
+  for (const t of times) {
+    await muSeek(v, t);
+    out.push(muCanvas(v, 540).toDataURL('image/jpeg', 0.75)); // throws if the browser isn't allowed to read the video
+  }
+  return out;
+}
+function muRemoteStills(id) {
+  return new Promise((resolve) => {
+    const v = document.createElement('video');
+    let done = false;
+    const finish = (frames) => {
+      if (done) return;
+      done = true;
+      v.removeAttribute('src');
+      try { v.load(); } catch (e) { /* nothing to stop */ }
+      resolve(frames);
+    };
+    v.crossOrigin = 'anonymous';
+    v.preload = 'auto';
+    v.muted = true;
+    v.playsInline = true;
+    v.onloadedmetadata = () => muStills(v).then(finish, () => finish([]));
+    v.onerror = () => finish([]);
+    setTimeout(() => finish([]), 20000);
+    v.src = `/api/meta-upload/videos/${id}/play`;
+  });
+}
+
+// replace: someone pressed Read from video, so what Claude reads goes in even if the box has words in it.
+async function muReadText(id, frames, replace) {
+  if (muState.reading.has(id)) return;
+  muState.reading.add(id);
+  muReadShow(id);
+  try {
+    const data = await api(`/meta-upload/videos/${id}/read-text`, { method: 'POST', body: JSON.stringify({ frames: frames || [], replace }) });
+    const i = muState.videos.findIndex((x) => x.id === id);
+    if (i >= 0) muState.videos[i] = { ...muState.videos[i], hook: data.video.hook };
+    const box = document.querySelector(`[data-mu-hook="${id}"]`);
+    if (box && data.text && (replace || (!box.value.trim() && document.activeElement !== box))) box.value = data.video.hook || data.text;
+    if (replace && !data.text) toast("Claude couldn't see any text on screen in the first few seconds.");
+  } catch (err) {
+    if (replace) toast(err.message, true);
+  }
+  muState.reading.delete(id);
+  muReadShow(id);
+}
+function muReadShow(id) {
+  const reading = muState.reading.has(id);
+  const box = document.querySelector(`[data-mu-hook="${id}"]`);
+  const btn = document.getElementById(`mu-read-${id}`);
+  if (box) box.placeholder = reading ? 'Reading the text in the video…' : "The hook, as it's written in the video";
+  if (btn) { btn.disabled = reading; btn.textContent = reading ? 'Reading…' : 'Read from video'; }
+}
+async function muReadTextClick(id) {
+  await muState.pending; // a hook being saved goes in first
+  const local = muState.local.get(id);
+  let frames = local && local.frames && local.frames.length ? local.frames : null;
+  if (!frames) {
+    muState.reading.add(id);
+    muReadShow(id);
+    frames = await muRemoteStills(id);
+    muState.reading.delete(id);
+  }
+  muReadText(id, frames, true);
+}
+
 // ---------- Uploading ----------
 // A video dropped anywhere while Meta Upload is the page on screen is taken (not opened by the browser in place of the app).
 const muOnScreen = () => {
@@ -387,36 +517,33 @@ document.addEventListener('drop', (e) => {
   if (e.dataTransfer.files && e.dataTransfer.files.length) muAddFiles(e.dataTransfer.files);
 });
 
-// How long the video is, its size, and a still from about a second in (taken here, in the browser).
+// How long the video is, its size, a still from about a second in, and the stills Claude reads the text from (all taken
+// here, in the browser).
 function muReadVideo(file) {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(file);
     const v = document.createElement('video');
     let done = false;
-    const finish = (thumb) => {
+    let thumb = null;
+    let frames = [];
+    const finish = () => {
       if (done) return;
       done = true;
-      resolve({ url, seconds: Number.isFinite(v.duration) ? v.duration : null, width: v.videoWidth || null, height: v.videoHeight || null, thumb });
+      resolve({ url, seconds: Number.isFinite(v.duration) ? v.duration : null, width: v.videoWidth || null, height: v.videoHeight || null, thumb, frames });
     };
     v.preload = 'auto';
     v.muted = true;
     v.playsInline = true;
-    v.onloadedmetadata = () => { v.currentTime = Math.min(1, (Number.isFinite(v.duration) ? v.duration : 2) / 2); };
-    v.onseeked = () => {
+    v.onloadedmetadata = async () => {
       try {
-        const w = Math.min(360, v.videoWidth || 360);
-        const h = Math.round((v.videoHeight || 640) * (w / (v.videoWidth || 360)));
-        const c = document.createElement('canvas');
-        c.width = w;
-        c.height = h;
-        c.getContext('2d').drawImage(v, 0, 0, w, h);
-        c.toBlob((b) => finish(b), 'image/jpeg', 0.8);
-      } catch (e) {
-        finish(null);
-      }
+        await muSeek(v, Math.min(1, (Number.isFinite(v.duration) ? v.duration : 2) / 2));
+        thumb = await new Promise((r) => muCanvas(v, 360).toBlob(r, 'image/jpeg', 0.8));
+        frames = await muStills(v);
+      } catch (e) { /* keep what there is */ }
+      finish();
     };
-    v.onerror = () => finish(null);
-    setTimeout(() => finish(null), 15000);
+    v.onerror = finish;
+    setTimeout(finish, 20000);
     v.src = url;
   });
 }
@@ -434,9 +561,10 @@ async function muAddFiles(fileList) {
         body: JSON.stringify({ file_name: file.name, size: file.size, seconds: info.seconds, width: info.width, height: info.height }),
       });
       muState.videos = [video, ...muState.videos.filter((v) => v.id !== video.id)];
-      muState.local.set(video.id, { file, url: info.url, thumb: info.thumb, progress: Math.round((video.uploaded_bytes / file.size) * 100), waiting: true });
+      muState.local.set(video.id, { file, url: info.url, thumb: info.thumb, frames: info.frames, progress: Math.round((video.uploaded_bytes / file.size) * 100), waiting: true });
       muState.queue.push({ id: video.id });
       muRender(true);
+      if (info.frames.length && !(video.hook || '').trim()) muReadText(video.id, info.frames, false); // fills Text on screen while it uploads
     } catch (err) {
       toast(`“${file.name}”: ${err.message}`, true);
     }

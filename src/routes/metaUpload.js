@@ -5,7 +5,9 @@
 //   GET    /videos              the videos dragged in, newest first, with where each is up to in Meta
 //   POST   /videos              starts one (name, size); PUT /videos/:id/data?offset=N sends it in 8 MB pieces to Dropbox
 //                               (AI ADS BUILDER/META UPLOADS/<month>); PUT /videos/:id/thumb is a still the browser takes
+//   GET    /concepts            the team's approved concepts (the same list as Ad Matching), for the Concept pick list (v2.4.7)
 //   PATCH  /videos/:id          what it's for (a product, or no product), the concept, the text on screen
+//   POST   /videos/:id/read-text  Claude reads the words on screen from a few stills of the video's first seconds (v2.4.7)
 //   DELETE /videos/:id          takes it off the page (the file stays in Dropbox)
 //   POST   /preview, /write-copy, /send   the same check window as Upcoming Drops (src/routes/aiMeta.js): the team's Meta
 //                               template filled in, then queued as PAUSED drafts in the Creative Library campaign.
@@ -18,6 +20,8 @@ const meta = require('../lib/metaWrite');
 const store = require('../lib/dropboxStore');
 const dbx = require('../lib/dropbox');
 const providers = require('../lib/aiProviders');
+const copyAi = require('../lib/copyAi');
+const vocab = require('../lib/metaMatchingVocab');
 const { deriveProductCode } = require('../lib/apparelmagic');
 const { computeDropDisplayNames } = require('./drops');
 const aim = require('./aiMeta');
@@ -61,6 +65,11 @@ router.get('/products', route(async (req, res) => {
       ORDER BY d.launch_date DESC NULLS LAST, d.id DESC, s.style_code`
   )).rows.map((r) => ({ ...r, drop_label: label.get(r.drop_id) }));
   res.json({ products: mu.productList(rows, deriveProductCode) });
+}));
+
+router.get('/concepts', route(async (req, res) => {
+  const list = await vocab.listConcepts();
+  res.json({ concepts: list.map((c) => ({ name: c.name, group: c.group || null })) });
 }));
 
 // ---------- The videos ----------
@@ -177,7 +186,10 @@ router.patch('/videos/:id', route(async (req, res) => {
   const vals = [v.id];
   const set = (col, val) => { vals.push(val); sets.push(`${col} = $${vals.length}`); };
   const text = (t, max) => String(t == null ? '' : t).replace(/\s+/g, ' ').trim().slice(0, max) || null;
-  if ('concept_name' in body) set('concept_name', text(body.concept_name, 120));
+  if ('concept_name' in body) {
+    const picked = text(body.concept_name, 120);
+    set('concept_name', picked ? mu.approvedConcept(await vocab.listConcepts(), picked) : null);
+  }
   if ('hook' in body) set('hook', text(body.hook, 300));
   if ('product' in body) {
     const p = body.product;
@@ -194,6 +206,48 @@ router.patch('/videos/:id', route(async (req, res) => {
   if (sets.length) await pool.query(`UPDATE meta_uploads SET ${sets.join(', ')} WHERE id = $1`, vals);
   const [row] = await uploadsByIds([v.id]);
   res.json({ video: publicRow(row) });
+}));
+
+// The text on screen, read by Claude (the same Claude key as Write new text). The browser sends a few stills from the first
+// seconds of the video, where the hook is. With none (a video added on another computer, or one Dropbox won't let the browser
+// read), it reads the still saved when the video was added. It fills the Text on screen box only while that's empty, unless
+// someone pressed Read from video (replace).
+router.post('/videos/:id/read-text', route(async (req, res) => {
+  const v = await oneUpload(req);
+  if (['queued', 'working', 'done'].includes(v.meta_status)) throw fail(409, 'That video has already gone to Meta.');
+  const body = req.body || {};
+  let frames = (Array.isArray(body.frames) ? body.frames : []).slice(0, mu.MAX_FRAMES).map(mu.frameBuffer).filter(Boolean);
+  if (!frames.length) {
+    const saved = (await pool.query('SELECT thumb FROM meta_uploads WHERE id = $1', [v.id])).rows[0];
+    if (saved && saved.thumb) frames = [saved.thumb];
+  }
+  if (!frames.length) throw fail(409, "There's no still of this video to read yet. Try again once it has uploaded.");
+  const prompt = mu.readTextPrompt(frames.length);
+  let answer;
+  try {
+    answer = await copyAi.callModel({
+      system: prompt.system,
+      maxTokens: 2000,
+      messages: [{
+        role: 'user',
+        content: [
+          ...frames.map((b) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b.toString('base64') } })),
+          { type: 'text', text: prompt.text },
+        ],
+      }],
+    });
+  } catch (err) {
+    if (err instanceof copyAi.AiError) throw fail(err.code === 'not_configured' ? 503 : 502, `Couldn't read the text: ${err.message}`);
+    throw err;
+  }
+  const found = mu.readTextAnswer(answer.text);
+  if (found) {
+    await pool.query(
+      `UPDATE meta_uploads SET hook = $2 WHERE id = $1${body.replace ? '' : " AND (hook IS NULL OR btrim(hook) = '')"}`, [v.id, found]
+    );
+  }
+  const [row] = await uploadsByIds([v.id]);
+  res.json({ text: found, video: publicRow(row) });
 }));
 
 router.delete('/videos/:id', route(async (req, res) => {

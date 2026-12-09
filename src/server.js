@@ -72,6 +72,8 @@ app.use('/api/copy-library', cookieParser(), requireAuth, express.json({ limit: 
 // JSON limit and their own token (no cookie). See docs/ai-ads-builder.md.
 const aiBuilderRoutes = require('./routes/aiBuilder');
 app.use('/api/ai-builder/machine', express.json({ limit: '20mb' }), aiBuilderRoutes.machineRouter);
+// Meta Upload's Read from video sends a few stills of the video as base64 (v2.4.7).
+app.use('/api/meta-upload/videos', cookieParser(), requireAuth, express.json({ limit: '4mb' }));
 app.use(express.json());
 app.use(cookieParser());
 

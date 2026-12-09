@@ -86,3 +86,51 @@ test('the page, the sidebar item, the module switch and the shared queue', () =>
   assert.match(win, /upload \? '\/meta-upload\/send' : '\/ai-meta\/send'/);
   assert.match(win, /'\/meta-upload\/write-copy'/);
 });
+
+// v2.4.7: Concept is a pick list; Claude reads the text on screen.
+test('a concept is saved with the approved spelling when it is one of the team\'s', () => {
+  const list = [{ name: 'CONCRETE DROP', group: 'FLAT LAYS & PRODUCT IMAGERY' }, { name: 'TRY ON', group: 'STYLING & TRY-ONS' }];
+  assert.equal(mu.approvedConcept(list, 'Concrete  drop'), 'CONCRETE DROP');
+  assert.equal(mu.approvedConcept(list, 'TRY ON'), 'TRY ON');
+  assert.equal(mu.approvedConcept(list, 'Something new'), 'Something new');
+  assert.equal(mu.approvedConcept(list, '  '), null);
+});
+
+test('the text Claude reads is taken word for word, and nothing when there is none', () => {
+  assert.equal(mu.readTextAnswer('{"text": "POV: it\'s Aus Open szn 🎾"}'), "POV: it's Aus Open szn 🎾");
+  assert.equal(mu.readTextAnswer('Here you go:\n{"text": "pov you finally\\nfound the perfect tee"}'), 'pov you finally found the perfect tee');
+  assert.equal(mu.readTextAnswer('{"text": ""}'), '');
+  assert.equal(mu.readTextAnswer('NONE'), '');
+  assert.equal(mu.readTextAnswer('"my mum said no"'), 'my mum said no');
+  assert.equal(mu.readTextAnswer('{"text": "\\"quoted\\" on purpose"}'), '"quoted" on purpose');
+  assert.equal(mu.readTextAnswer(`{"text": "${'a'.repeat(400)}"}`).length, 300);
+  const p = mu.readTextPrompt(4);
+  assert.match(p.text, /These are 4 stills/);
+  assert.match(p.text, /exactly as it's written/);
+  assert.match(p.text, /logos and prints on the clothes/);
+  assert.match(mu.readTextPrompt(1).text, /This is a still/);
+});
+
+test('only JPEG stills of a sensible size are read', () => {
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(100)]);
+  assert.ok(mu.frameBuffer(`data:image/jpeg;base64,${jpeg.toString('base64')}`));
+  assert.ok(mu.frameBuffer(jpeg.toString('base64')));
+  assert.equal(mu.frameBuffer(Buffer.from('<svg></svg>').toString('base64')), null);
+  assert.equal(mu.frameBuffer(Buffer.concat([jpeg, Buffer.alloc(mu.MAX_FRAME_BYTES)]).toString('base64')), null);
+  assert.equal(mu.frameBuffer(null), null);
+});
+
+test('the page offers the approved concepts and Read from video', () => {
+  const routes = read('src/routes/metaUpload.js');
+  assert.match(routes, /router\.get\('\/concepts'/);
+  assert.match(routes, /vocab\.listConcepts\(\)/);
+  assert.match(routes, /router\.post\('\/videos\/:id\/read-text'/);
+  assert.match(routes, /AND \(hook IS NULL OR btrim\(hook\) = ''\)/, 'it never writes over text someone typed unless they asked');
+  const server = read('src/server.js');
+  const big = server.indexOf("app.use('/api/meta-upload/videos', cookieParser(), requireAuth, express.json({ limit: '4mb' }))");
+  assert.ok(big > 0 && big < server.indexOf('app.use(express.json());'), 'the stills get their own JSON limit, before the default one');
+  const page = read('public/metaUpload.js');
+  assert.match(page, /<select class="aic-input mu-concept"/);
+  assert.match(page, /Read from video/);
+  assert.match(page, /muReadText\(video\.id, info\.frames, false\)/);
+});
