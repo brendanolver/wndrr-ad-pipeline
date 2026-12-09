@@ -1,3 +1,4 @@
+// v2.4.5: also What the AI couldn't do (/api/ai-lessons/not-done), just below it.
 // v2.4.1: Settings › Creative Playbook › What the AI has learnt (/api/ai-lessons). The lessons every new set of AI ads follows: learnt from
 // Redo feedback (lib/aiLessons.js learn) or typed in by the team. Edit fixes a wording, Delete removes one that's wrong or out of date.
 const express = require('express');
@@ -54,6 +55,44 @@ router.delete('/:id', wrap(async (req, res) => {
   const r = await pool.query('DELETE FROM ai_lessons WHERE id = $1', [Number(req.params.id) || 0]);
   if (!r.rowCount) throw bad("That lesson isn't there any more.", 404);
   res.json({ lessons: await list() });
+}));
+
+// ---------- v2.4.5: What the AI couldn't do ----------
+// AI ads whose notes asked for something the video maker can't do yet, newest first. Clear takes one off the list once it's sorted.
+async function notDoneList() {
+  const rows = (await pool.query(
+    `SELECT j.id, j.brief, j.result, j.finished_at, u.name AS requested_by
+       FROM ai_builder_jobs j LEFT JOIN users u ON u.id = j.requested_by_user_id
+      WHERE j.runner = 'cloud' AND j.status = 'done' AND j.not_done_cleared_at IS NULL
+        AND (COALESCE(j.result->>'not_done', '') <> '' OR j.result->>'why' LIKE '%Couldn''t do:%')
+      ORDER BY j.finished_at DESC NULLS LAST, j.id DESC
+      LIMIT 100`
+  )).rows;
+  return rows.map((j) => {
+    const cloud = (j.brief && j.brief.cloud) || {};
+    const whole = cloud.whole_drop && cloud.whole_drop.drop_name;
+    return {
+      job_id: j.id,
+      not_done: lessons.notDoneOf(j.result),
+      ...lessons.askedOf(j.brief),
+      concept_name: cloud.concept_name || null,
+      product_name: whole ? `${whole} (whole drop)` : cloud.product_name || null,
+      requested_by: j.requested_by || null,
+      finished_at: j.finished_at,
+    };
+  }).filter((x) => x.not_done);
+}
+
+router.get('/not-done', wrap(async (req, res) => {
+  res.json({ items: await notDoneList() });
+}));
+
+router.post('/not-done/:id/clear', wrap(async (req, res) => {
+  const r = await pool.query(
+    `UPDATE ai_builder_jobs SET not_done_cleared_at = now() WHERE id = $1 AND runner = 'cloud' AND not_done_cleared_at IS NULL`,
+    [Number(req.params.id) || 0]);
+  if (!r.rowCount) throw bad("That one isn't on the list any more.", 404);
+  res.json({ items: await notDoneList() });
 }));
 
 module.exports = router;

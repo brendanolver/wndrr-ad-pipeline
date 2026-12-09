@@ -484,7 +484,7 @@ function switchSettingsPanel(name) {
   if (name === 'users') loadUsersAccessPanel();
   // Meta Sync only ever READS stored status on open -- it never starts a
   // sync by itself; that only happens from the explicit button below.
-  if (name === 'creative-playbook') { loadCreativeTargetEditor(); refreshAiLessonsSettings(); } // v2.4.1: What the AI has learnt
+  if (name === 'creative-playbook') { loadCreativeTargetEditor(); refreshAiLessonsSettings(); refreshAiNotDone(); } // v2.4.1: What the AI has learnt; v2.4.5: couldn't do
   if (name === 'meta-sync') loadMetaSyncPanel();
   if (name === 'meta-benchmarks') loadMetaBenchmarksPanel();
   if (name === 'planning') loadPriorityOverrides();
@@ -20156,6 +20156,50 @@ async function deleteAiLesson() {
 }
 
 document.getElementById('ail-add-btn').addEventListener('click', () => openAiLessonModal(null));
+
+// ── Settings: What the AI couldn't do (v2.4.5) ─────────────────────────
+// What people's notes asked for that the video maker has no setting for yet (src/routes/aiLessons.js /not-done). Clear = sorted.
+function renderAiNotDone() {
+  const list = document.getElementById('cdo-list');
+  if (!list) return;
+  const rows = state.aiNotDone || [];
+  if (!rows.length) {
+    list.innerHTML = "<div class=\"attention-empty\">Nothing here. When AI ads can't do something a note asked for, it shows up here.</div>";
+    return;
+  }
+  list.innerHTML = rows.map((n) => {
+    const who = n.requested_by ? escapeHtml(n.requested_by.split(' ')[0]) : 'Someone';
+    const asked = n.asked.length > 160 ? `${n.asked.slice(0, 157)}…` : n.asked;
+    const where = n.product_name ? `${escapeHtml(n.product_name)} · ` : '';
+    return `
+    <div class="pw-row ail-row cdo-row">
+      <span class="pw-name ail-text">${escapeHtml(n.not_done)}${asked ? `<span class="cdo-asked" title="${escapeHtml(n.asked)}">${where}${n.redo ? 'Redo note' : 'Note'}: “${escapeHtml(asked)}”</span>` : ''}</span>
+      <span class="badge badge-format">${n.concept_name ? escapeHtml(n.concept_name) : 'AI ads'}</span>
+      <span class="ail-from">${who} · ${aiLessonWhen(n.finished_at)}</span>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="clearAiNotDone(${Number(n.job_id)})">Clear</button>
+    </div>`;
+  }).join('');
+}
+
+async function refreshAiNotDone() {
+  try {
+    state.aiNotDone = (await api('/ai-lessons/not-done')).items;
+    renderAiNotDone();
+  } catch (e) {
+    const list = document.getElementById('cdo-list');
+    if (list) list.innerHTML = `<div class="attention-empty">${escapeHtml(e.message)}</div>`;
+  }
+}
+
+async function clearAiNotDone(jobId) {
+  try {
+    state.aiNotDone = (await api(`/ai-lessons/not-done/${jobId}/clear`, { method: 'POST' })).items;
+    renderAiNotDone();
+    toast('Cleared');
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
 document.getElementById('cr-add-btn').addEventListener('click', () => openCrModal(null));
 document.getElementById('ca-add-btn').addEventListener('click', () => openCaModal(null));
 document.getElementById('weekly-target-save-btn').addEventListener('click', saveWeeklyTarget);

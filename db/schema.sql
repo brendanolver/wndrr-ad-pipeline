@@ -3731,6 +3731,9 @@ CREATE TABLE IF NOT EXISTS ai_lessons (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- v2.4.5: Settings › Creative Playbook › What the AI couldn't do: a cloud job's result.not_done (what a note asked for that the video maker
+-- can't do yet) is listed until someone clears it. Additive; NULL = still on the list.
+ALTER TABLE ai_builder_jobs ADD COLUMN IF NOT EXISTS not_done_cleared_at TIMESTAMPTZ;
 
 -- v2.4.1: the name a person goes by in Assigned To (Shez, Mark...), so Make my ads on a drop knows which concepts are theirs.
 -- Set in Settings › Users › Edit; filled once for the obvious ones (lib/myAds.js fillAssigneeNames).

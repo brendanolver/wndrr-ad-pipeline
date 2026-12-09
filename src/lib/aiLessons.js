@@ -97,4 +97,21 @@ async function learn(db, { feedback, conceptName, productName, jobId = null, use
   return { added, changed };
 }
 
-module.exports = { MAX_LESSON, MAX_IN_BRIEF, cleanLesson, cleanConcept, fits, forConcept, loadFor, prompt, parse, learn, SYSTEM };
+// v2.4.5: What the AI couldn't do (Settings › Creative Playbook). The video maker says what a note asked for that it has no setting for:
+// result.not_done; ads made on 9 Dec 2026 before that only have it at the end of result.why ("… Couldn't do: …").
+const MAX_NOT_DONE = 300;
+const MAX_ASKED = 600;
+function notDoneOf(result) {
+  const r = result && typeof result === 'object' ? result : {};
+  const own = typeof r.not_done === 'string' ? r.not_done : '';
+  const fromWhy = !oneLine(own) && typeof r.why === 'string' ? (r.why.match(/Couldn't do:\s*([\s\S]+)$/) || [])[1] : '';
+  return (oneLine(own) || oneLine(fromWhy)).slice(0, MAX_NOT_DONE);
+}
+// What the person asked: a Redo's note, else the notes typed when the ads were made.
+function askedOf(brief) {
+  const b = brief && typeof brief === 'object' ? brief : {};
+  const feedback = b.cloud && b.cloud.feedback && b.cloud.feedback.text;
+  return { asked: oneLine(feedback || b.notes).slice(0, MAX_ASKED), redo: Boolean(oneLine(feedback)) };
+}
+
+module.exports = { MAX_LESSON, MAX_IN_BRIEF, cleanLesson, cleanConcept, fits, forConcept, loadFor, prompt, parse, learn, SYSTEM, notDoneOf, askedOf };

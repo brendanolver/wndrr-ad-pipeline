@@ -1,4 +1,32 @@
-# AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2)
+# AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5)
+
+## What the AI couldn't do (v2.4.5)
+
+WNDRR, 9 Dec 2026, after Mark's and Sheridan's Redo notes seemed to be ignored: when the ads say "Couldn't do", that's something to look into
+and maybe add as a new setting; a list of them in the app saves passing screenshots around.
+
+* The video maker can only do what its plan has a setting for (which clips and their order, the hook text, its look and how long it stays on,
+  the pace, the zoomed-in version, the songs; sideways clips are turned). When a note, Redo feedback or lesson asks for anything else
+  (a second line of text, captions, transitions, slow motion…), Claude still plans the rest and says what wasn't done in one sentence:
+  the job's `result.not_done`, also added to the end of the "why" the ads show ("Couldn't do: …").
+* **Settings › Creative Playbook › What the AI couldn't do** (under What the AI has learnt) lists every finished cloud job with one, newest
+  first (100 at most): what couldn't be done, the product and the note that asked for it (a Redo note, or the notes typed when the ads were
+  made), the concept, who asked and when. **Clear** takes one off once it's sorted (`ai_builder_jobs.not_done_cleared_at`).
+* Ads made on 9 Dec before the video maker sent `not_done` on its own still show: it's read from the end of `result.why`.
+* If a note was ignored and there's no "Couldn't do", that's a bug: send a screenshot of the note and the ads' description.
+* Code: `lib/aiLessons.js` notDoneOf / askedOf, `routes/aiLessons.js` (`GET /api/ai-lessons/not-done`, `POST /api/ai-lessons/not-done/:id/clear`),
+  `public/app.js` renderAiNotDone / refreshAiNotDone / clearAiNotDone. Tests: test/v245NotDone.test.js.
+
+### Video maker changes, 9 Dec 2026 (wndrr-video-worker; no app change needed)
+
+* Clips filmed sideways or upside down are turned the right way up before the edit (Claude says where the top of each clip is).
+* The plan can set each video's shot order (`video_shots`) when the notes ask for one, e.g. both colourways dropped first, then a flat lay,
+  then a close-up.
+* The hook text can end the moment the 2nd shot starts (`hook_text: first_shot`, "text until: first shot"); the first shot is then made long
+  enough to read it when the clip allows. Before, it always stayed at least 2.2s.
+* Speed-ups: a Redo on the same footage reuses the clips and Claude's notes on them (not when its feedback is about which way up the clips
+  are); example ads' stills and songs are remembered until the file changes; the videos are saved to Dropbox 3 at a time. Kept until the
+  video maker is next deployed. Deploying it while it's making a job fails that job, so check its logs first.
 
 ## Make all ads (v2.4.2)
 

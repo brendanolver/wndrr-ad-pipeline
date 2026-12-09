@@ -2,6 +2,14 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.4.5",
+      "date": "2026-12-10",
+      "title": "What the AI couldn't do",
+      "changes": [
+        "Settings › Creative Playbook has a new list under What the AI has learnt: everything people asked for in their AI ad notes that the video maker can't do yet, with the note, the product, the concept, who asked and when. Clear takes one off once it's sorted."
+      ]
+    },
+    {
       "version": "2.4.4",
       "date": "2026-12-09",
       "title": "Email links open the right page",

@@ -727,6 +727,8 @@ main{flex:1;min-width:0;padding:20px 24px;}
 /* v2.4.1: What the AI has learnt */
 .ail-row .ail-text{font-weight:500;line-height:1.4;}
 .ail-from{font-size:12px;color:var(--text-muted);white-space:nowrap;}
+/* v2.4.5: What the AI couldn't do: the note under what couldn't be done */
+.cdo-asked{display:block;margin-top:3px;font-size:12px;font-weight:400;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;}
 .users-access-assignee{color:var(--text-muted);font-size:12px;}
 .modal-body .user-access-all-ads{margin:2px 0 4px;} /* v2.4.2 */
 .user-access-all-ads .hint{display:block;margin-top:2px;font-weight:400;color:var(--text-muted);font-size:11.5px;}

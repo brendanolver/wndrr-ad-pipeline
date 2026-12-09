@@ -93,7 +93,8 @@ test('Settings › Creative Playbook lists the lessons with Add, Edit and Delete
   assert.match(html, /id="ail-list"/);
   assert.match(html, /id="ail-modal"/);
   const app = read('public/app.js');
-  assert.match(app, /if \(name === 'creative-playbook'\) \{ loadCreativeTargetEditor\(\); refreshAiLessonsSettings\(\); \}/);
+  // v2.4.5: What the AI couldn't do loads with it too (test/v245NotDone.test.js)
+  assert.match(app, /if \(name === 'creative-playbook'\) \{ loadCreativeTargetEditor\(\); refreshAiLessonsSettings\(\);[^}]*\}/);
   assert.match(app, /function saveAiLesson\(\)/);
   assert.match(app, /function deleteAiLesson\(\)/);
 });
