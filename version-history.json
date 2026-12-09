@@ -2,6 +2,14 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.4.4",
+      "date": "2026-12-09",
+      "title": "Email links open the right page",
+      "changes": [
+        "A link straight to a page, like the Shoot Plan link in Tuesday's New Stock Request email, now opens that page instead of the Dashboard, including after signing in. A refresh still opens the Dashboard."
+      ]
+    },
+    {
       "version": "2.4.3",
       "date": "2026-12-09",
       "title": "Editing saves no longer stop the app",

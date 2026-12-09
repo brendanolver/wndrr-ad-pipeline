@@ -267,6 +267,28 @@ function applySidebarGroupDefaults() {
   });
 }
 
+// v2.4.4: a link straight to a page (Tuesday's "New Stock Request" email links to
+// #planning/shoot-plan) opens that page when the app is opened from it, sign-in
+// included. Only the pages this app routes and shares (#planning..., #drops...,
+// #promotions...) and only a module the person can open. A browser refresh, any
+// other hash and no hash still land on the Dashboard (showApp). Looked at once per
+// page load, so signing out and back in lands on the Dashboard as before.
+let initialDeepLinkChecked = false;
+function openInitialDeepLink() {
+  if (initialDeepLinkChecked) return false;
+  initialDeepLinkChecked = true;
+  const hash = window.location.hash;
+  const tab = (hash === '#planning' || hash.startsWith('#planning/')) && !/^#planning\/(drop|promotion)/.test(hash) ? 'planning'
+    : hash.startsWith('#drops') ? 'drops'
+    : hash.startsWith('#promotions') ? 'promotions'
+    : null;
+  if (!tab || (state.restrictedModules || []).includes(tab)) return false;
+  const nav = window.performance && performance.getEntriesByType ? performance.getEntriesByType('navigation')[0] : null;
+  if (nav && nav.type === 'reload') return false;
+  handleHashRoute();
+  return true;
+}
+
 function showApp() {
   document.getElementById('password-screen').style.display = 'none';
   document.getElementById('app').style.display = 'flex';
@@ -276,7 +298,9 @@ function showApp() {
   loadAll();
   vhLoad();
   urRefreshCount();
-  // Dashboard is ALWAYS the landing screen -- a fresh visit and a full browser
+  // A deep link opened from outside the app (e.g. an email) goes to its page; see openInitialDeepLink.
+  if (openInitialDeepLink()) return;
+  // Otherwise the Dashboard is ALWAYS the landing screen -- a plain visit and a full browser
   // refresh alike. Previously the URL hash (#promotions/..., #drops/...) that
   // switchTab/the promotion views write survived a refresh, and this startup
   // route handler then re-opened that section, so refreshing "remembered"
