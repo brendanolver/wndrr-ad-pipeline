@@ -108,7 +108,7 @@ test('wiring: Production menu entry, page, script after app.js, styles, Editing 
   assert.ok(html.indexOf('<script src="aiBuilder.js"></script>') > html.indexOf('<script src="app.js"></script>'));
   assert.match(html, /<link rel="stylesheet" href="aiBuilder.css">/);
   const app = read('public/app.js');
-  assert.match(app, /production: \['shooting', 'editing', 'ai-builder', 'final-approval'\]/);
+  assert.match(app, /production: \['shooting', 'editing', 'ai-builder', 'meta-upload', 'final-approval'\]/);
   assert.match(app, /if \(name === 'ai-builder' && typeof loadAiBuilderPage === 'function'\) loadAiBuilderPage\(\);/);
   const server = read('src/server.js');
   assert.match(server, /app\.use\('\/api\/ai-builder', requireAuth, requireAnyModuleAccess\(\.\.\.AI_ADS_MODULES\), aiBuilderRoutes\.userRouter\);/); // v2.3.9: AI page or Upcoming Drops

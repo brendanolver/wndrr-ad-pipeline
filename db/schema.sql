@@ -1509,6 +1509,47 @@ ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS hidden_at TIMESTAMPTZ;
 ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS hidden_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_ai_builder_videos_meta_queue ON ai_builder_videos(meta_sent_at) WHERE meta_status IN ('queued', 'working');
 
+-- v2.4.6: Meta Upload. A video someone drags in (one the AI didn't make) is saved in pieces to Dropbox
+-- (AI ADS BUILDER/META UPLOADS/<month>), gets the same Meta template as the AI ads, and goes through the same queue as a
+-- paused draft (src/routes/aiMeta.js). What it's for: a drop's product (drop_id + product_code) or no product (a brand ad).
+CREATE TABLE IF NOT EXISTS meta_uploads (
+  id SERIAL PRIMARY KEY,
+  file_name TEXT NOT NULL,
+  size BIGINT NOT NULL,
+  file_path TEXT,
+  upload_status VARCHAR(10) NOT NULL DEFAULT 'uploading',
+  upload_session TEXT,
+  uploaded_bytes BIGINT NOT NULL DEFAULT 0,
+  thumb BYTEA,
+  seconds NUMERIC(7,2),
+  width INTEGER,
+  height INTEGER,
+  drop_id INTEGER REFERENCES drops(id) ON DELETE SET NULL,
+  product_code VARCHAR(64),
+  no_product BOOLEAN NOT NULL DEFAULT false,
+  concept_name TEXT,
+  hook TEXT,
+  uploaded_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  hidden_at TIMESTAMPTZ,
+  meta_status VARCHAR(10),
+  meta_step VARCHAR(12),
+  meta_payload JSONB,
+  meta_adset_id VARCHAR(32),
+  meta_adset_name TEXT,
+  meta_video_id VARCHAR(32),
+  meta_creative_id VARCHAR(32),
+  meta_ad_id VARCHAR(32),
+  meta_ad_name TEXT,
+  meta_error TEXT,
+  meta_warnings JSONB NOT NULL DEFAULT '[]'::jsonb,
+  meta_sent_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  meta_sent_at TIMESTAMPTZ,
+  meta_done_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_meta_uploads_queue ON meta_uploads(meta_sent_at) WHERE meta_status IN ('queued', 'working');
+CREATE INDEX IF NOT EXISTS idx_meta_uploads_list ON meta_uploads(created_at DESC) WHERE hidden_at IS NULL;
+
 -- Editing workflow revision: Ready for Approval is now a Concept-level
 -- action (submit once every required Final Edit is complete) rather than a
 -- per-Final-Edit one -- final_edits.status above still derives to_edit/

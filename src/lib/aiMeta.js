@@ -68,7 +68,8 @@ function todayInAustralia(now = new Date()) {
 
 // One AI-made video's ad name, in the team's Meta naming template. Without a batch number it starts "#—" until an ad set is chosen.
 // productType is the team's Product Type ("BOX FIT TEES"); creator is the person in the video ("?" until someone types it).
-function aiAdName({ batchNumber = null, date, productName, productCategory, productType, hook, conceptName, creator }) {
+// v2.4.6: urlLinkPage 'home' for an ad with no product (Meta Upload), so the name ends "Home Page" instead of "Product".
+function aiAdName({ batchNumber = null, date, productName, productCategory, productType, hook, conceptName, creator, urlLinkPage = 'product' }) {
   const d = date || todayInAustralia();
   const [y, m, day] = d.split('-').map(Number);
   const name = naming.buildMetaAdName({
@@ -82,7 +83,7 @@ function aiAdName({ batchNumber = null, date, productName, productCategory, prod
     adType: 'single',
     creatorName: NO_CREATOR,
     conceptLabel: conceptName,
-    urlLinkPage: 'product',
+    urlLinkPage,
     adCategory: 'new_drop',
   });
   return withNamePart(withNamePart(name, 'type', productType), 'creator', creator || NO_CREATOR);

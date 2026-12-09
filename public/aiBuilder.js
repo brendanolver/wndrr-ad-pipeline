@@ -1110,7 +1110,8 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !documen
 // from earlier ads of the same footage, v2.1.3, else typed by a person: red until filled), Product Type, text (shown in full, with "Write new text"), headline, description, link and
 // button, all editable, and the Creative Library ad set to put them in (the drop's own one suggested). Confirm queues
 // them; the app uploads each video and makes the ad, always paused. Nothing here can switch an ad on.
-const aimState = { items: [], data: null, loading: false, error: null, errorCode: null, adset: '', newName: '', sending: false, problems: {} };
+// v2.4.6: mode 'upload' = the same window opened from the Meta Upload page (public/metaUpload.js), for videos dragged in there.
+const aimState = { mode: 'drop', items: [], data: null, loading: false, error: null, errorCode: null, adset: '', newName: '', sending: false, problems: {} };
 const aimBusyVideo = (v) => v.meta_status === 'queued' || v.meta_status === 'working';
 const aimInMetaOrSending = (v) => v.meta_status === 'done' || aimBusyVideo(v);
 const AIM_STEPS = { upload: 'Sending the video to Meta…', processing: 'Meta is processing the video…', creative: 'Making the ad…', ad: 'Making the ad…' };
@@ -1165,7 +1166,7 @@ async function aimUnpickAll() {
 async function aimOpen() {
   const ids = aimSendable(aibpState.data).map((v) => v.id);
   if (!ids.length) return;
-  Object.assign(aimState, { items: [], data: null, loading: true, error: null, errorCode: null, adset: '', newName: '', sending: false, problems: {} });
+  Object.assign(aimState, { mode: 'drop', items: [], data: null, loading: true, error: null, errorCode: null, adset: '', newName: '', sending: false, problems: {} });
   aimRender();
   openModal('aim-modal');
   try {
@@ -1308,10 +1309,12 @@ async function aimWriteCopy(i) {
     it._copyError = null;
     aimRender();
     try {
-      const r = await api('/ai-meta/write-copy', {
-        method: 'POST',
-        body: JSON.stringify({ drop_id: aibpState.dropId, product_code: aibpState.product.product_code, video_id: it.video_id, previous: it._seen.slice(-9) }),
-      });
+      const r = aimState.mode === 'upload'
+        ? await api('/meta-upload/write-copy', { method: 'POST', body: JSON.stringify({ video_id: it.video_id, previous: it._seen.slice(-9) }) })
+        : await api('/ai-meta/write-copy', {
+          method: 'POST',
+          body: JSON.stringify({ drop_id: aibpState.dropId, product_code: aibpState.product.product_code, video_id: it.video_id, previous: it._seen.slice(-9) }),
+        });
       it._options = (r.options || []).filter((t) => t && !it._seen.includes(t));
       if (!it._options.length) it._copyError = 'The AI had nothing new this time. Try again.';
     } catch (err) {
@@ -1351,7 +1354,8 @@ function aimSetupHtml() {
 function aimRender() {
   const body = document.getElementById('aim-modal-body');
   if (!body) return;
-  const product = escapeHtml((aibpState.product && (aibpState.product.product_name || aibpState.product.product_code)) || '');
+  const product = aimState.mode === 'upload' ? 'Meta Upload'
+    : escapeHtml((aibpState.product && (aibpState.product.product_name || aibpState.product.product_code)) || '');
   if (aimState.loading) { body.innerHTML = `<div class="aic-product">${product}</div><div class="aib-muted">Getting the Creative Library from Meta…</div>`; return; }
   if (aimState.error) {
     body.innerHTML = aimState.errorCode === 'meta_write_not_configured'
@@ -1377,7 +1381,7 @@ function aimRender() {
       : d.copy_source === 'written' ? `${hookAds ? 'The others use' : 'The ad text is'} this product's latest copy from Ad Setup (not approved yet).`
         : d.copy_source === 'creative_library' ? `This product has no ad text in Ad Setup yet, so the ${hookAds ? 'others\' ' : ''}text${d.link_note ? '' : ' and link'} come from its newest Creative Library ad${d.copy_from_ad ? ` (${escapeHtml(d.copy_from_ad)})` : ''}. Check they fit this video.`
           : `This product has no ad text in Ad Setup yet, so write ${hookAds ? 'the others' : 'it'} below.`;
-  const copyNote = [hookNote, ownNote].filter(Boolean).join(' ');
+  const copyNote = aimState.mode === 'upload' ? escapeHtml(d.note || '') : [hookNote, ownNote].filter(Boolean).join(' ');
   body.innerHTML = `
     <div class="aic-product">${product}</div>
     <div class="aim-facts">
@@ -1394,7 +1398,7 @@ function aimRender() {
     ${aimState.adset === 'new' ? `<label class="aim-label">New ad set name <span class="aib-muted">(keep the #batch number: every ad name starts with it)</span>
       <input type="text" class="aic-input" value="${aibAttr(aimState.newName)}" oninput="aimTypeNewName(this.value)"></label>` : ''}
     ${batch ? '' : '<div class="aib-banner warn">This ad set has no #batch number in its name, so pick another or add one.</div>'}
-    <div class="aib-muted">${copyNote}${d.link_note ? ` Link: ${escapeHtml(d.link_note)}` : ''}${already ? ` ${already} picked ad${already === 1 ? ' is' : 's are'} already in Meta and left out.` : ''}</div>
+    <div class="aib-muted">${copyNote}${d.link_note ? ` Link: ${escapeHtml(d.link_note)}` : ''}${already ? ` ${already} picked ${aimState.mode === 'upload' ? 'video' : 'ad'}${already === 1 ? ' is' : 's are'} already in Meta and left out.` : ''}</div>
     <datalist id="aim-creators">${(d.creators || []).map((c) => `<option value="${aibAttr(c)}">${c === '*' ? 'no one on camera' : ''}</option>`).join('')}</datalist>
     <div class="aim-list">${aimState.items.map(aimItemHtml).join('')}</div>
     <div class="aib-form-actions">
@@ -1409,17 +1413,20 @@ function aimRender() {
 function aimItemHtml(it, i) {
   const d = aimState.data || {};
   const problems = aimState.problems[it.video_id] || [];
-  const thumb = it.has_thumb ? `<img src="/api/ai-builder/videos/${it.video_id}/thumb" alt="" loading="lazy">` : '<div class="aib-nothumb"></div>';
+  const thumb = it.has_thumb ? `<img src="${aibAttr(it.thumb_url || `/api/ai-builder/videos/${it.video_id}/thumb`)}" alt="" loading="lazy">` : '<div class="aib-nothumb"></div>';
+  const upload = aimState.mode === 'upload';
   const many = aimState.items.length > 1;
   const types = d.product_types || [];
-  const typeOptions = (it.product_type && !types.includes(it.product_type) ? [it.product_type, ...types] : types)
-    .map((t) => `<option value="${aibAttr(t)}" ${t === it.product_type ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('');
+  const typeOptions = (it.product_type ? '' : '<option value="" selected>Pick one</option>')
+    + (it.product_type && !types.includes(it.product_type) ? [it.product_type, ...types] : types)
+      .map((t) => `<option value="${aibAttr(t)}" ${t === it.product_type ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('');
   const ctas = d.cta_options || [{ value: 'SHOP_NOW', label: 'Shop now' }];
   const ctaOptions = ctas.map((c) => `<option value="${aibAttr(c.value)}" ${c.value === (it.cta || 'SHOP_NOW') ? 'selected' : ''}>${escapeHtml(c.label)}</option>`).join('');
   const needCreator = !String(it.creator || '').trim();
   return `<div class="aim-item${problems.length ? ' bad' : ''}">
-    <button type="button" class="aim-thumb" onclick="aibPlay(${it.video_id})" aria-label="Play">${thumb}<span class="aib-play">▶</span></button>
+    <button type="button" class="aim-thumb" onclick="${upload ? 'muPlay' : 'aibPlay'}(${it.video_id})" aria-label="Play">${thumb}<span class="aib-play">▶</span></button>
     <div class="aim-fields">
+      ${upload ? `<div class="aim-for"><b>${escapeHtml(it.product_label || '')}</b> <span class="aib-muted">${escapeHtml(it.file_name || '')}</span></div>` : ''}
       <div class="aib-muted">${escapeHtml(it.concept_name || '')}${it.hook ? ` · “${escapeHtml(it.hook)}”` : ''}</div>
       <label class="aim-label">Ad name<input type="text" class="aic-input aim-mono" data-aim-name="${i}" value="${aibAttr(it.name)}" oninput="aimEdit(${i}, 'name', this.value)"></label>
       <div class="aim-row">
@@ -1430,8 +1437,9 @@ function aimItemHtml(it, i) {
       ${it.creator_from === 'same_footage' ? `<div class="aim-from" data-aim-from="${i}">Filled in from an earlier ad made from the same footage. Change it if someone else is in this one.</div>` : ''}
       ${i === 0 && many ? '<button type="button" class="aib-link aim-left" onclick="aimSameCreatorForAll()">Same person in all the ads</button>' : ''}
       <label class="aim-label">Ad text<textarea class="aic-input aim-text" data-aim-fit rows="3" oninput="aimEdit(${i}, 'primary_text', this.value); aimFit(this)">${escapeHtml(it.primary_text || '')}</textarea></label>
+      ${it.text_note ? `<div class="aim-from">${escapeHtml(it.text_note)}</div>` : ''}
       <div class="aim-actions">
-        ${d.can_write_copy ? `<button type="button" class="btn btn-ghost btn-sm" onclick="aimWriteCopy(${i})" ${it._writing ? 'disabled' : ''}>${it._writing ? 'Writing…' : '✨ Write new text'}</button>` : ''}
+        ${d.can_write_copy && it.can_write_copy !== false ? `<button type="button" class="btn btn-ghost btn-sm" onclick="aimWriteCopy(${i})" ${it._writing ? 'disabled' : ''}>${it._writing ? 'Writing…' : '✨ Write new text'}</button>` : ''}
         ${it._history && it._history.length ? `<button type="button" class="aib-link" onclick="aimUndoCopy(${i})">↩ Undo</button>` : ''}
         ${i === 0 && many ? '<button type="button" class="aib-link" onclick="aimSameTextForAll()">Use this text for all the ads</button>' : ''}
       </div>
@@ -1457,21 +1465,19 @@ async function aimSend() {
   aimState.problems = {};
   aimRender();
   try {
-    const r = await api('/ai-meta/send', {
+    const ads = aimState.items.map((it) => ({
+      video_id: it.video_id, name: it.name, creator: it.creator, product_type: it.product_type,
+      primary_text: it.primary_text, headline: it.headline, description: it.description, link: it.link, cta: it.cta,
+    }));
+    const upload = aimState.mode === 'upload';
+    const r = await api(upload ? '/meta-upload/send' : '/ai-meta/send', {
       method: 'POST',
-      body: JSON.stringify({
-        drop_id: aibpState.dropId,
-        product_code: aibpState.product.product_code,
-        adset,
-        ads: aimState.items.map((it) => ({
-          video_id: it.video_id, name: it.name, creator: it.creator, product_type: it.product_type,
-          primary_text: it.primary_text, headline: it.headline, description: it.description, link: it.link, cta: it.cta,
-        })),
-      }),
+      body: JSON.stringify(upload ? { adset, ads } : { drop_id: aibpState.dropId, product_code: aibpState.product.product_code, adset, ads }),
     });
     toast(`Sending ${r.queued} ad${r.queued === 1 ? '' : 's'} to Meta, into “${r.adset.name}” (paused). Each takes a minute or two.`);
     aimClose();
-    loadProductAiAds(aibpState.dropId, aibpState.product);
+    if (upload) muLoad();
+    else loadProductAiAds(aibpState.dropId, aibpState.product);
   } catch (err) {
     aimState.sending = false;
     const problems = err.data && err.data.problems;

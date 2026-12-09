@@ -22,6 +22,8 @@ const ALL_MODULE_KEYS = [
   'final-approval', 'board', 'admin', 'reference-library', 'drops', 'promotions', 'settings',
   // v2.1.7: its own page (it used to come with Editing). Off for everyone but Lucy, Max and Brendan to start with.
   'ai-builder',
+  // v2.4.6: Meta Upload (drag in any video, send it to Meta as a paused draft). On for everyone to start with.
+  'meta-upload',
 ];
 
 async function getRestrictedModules(userId) {

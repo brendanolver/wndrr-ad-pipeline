@@ -156,28 +156,28 @@ async function productVideos(dropId, productCode, ids) {
 
 const busyOrDone = (v) => ['queued', 'working', 'done'].includes(v.meta_status);
 
-// ---------- What would be made ----------
-router.post('/preview', route(async (req, res) => {
-  const { dropId, productCode } = productKey(req.body || {});
-  if (!meta.configured()) throw meta.notConfigured();
-  const ids = idList(req.body.video_ids);
-  if (!ids.length) throw fail(400, 'Pick at least one ad first.');
-  const info = await productInfo(dropId, productCode);
-  const videos = await productVideos(dropId, productCode, ids);
-  if (!videos.length) throw fail(404, "Those ads aren't on this product.");
-
+// The Creative Library campaign, its ad sets, the Page / Instagram account the ads use, and the next free #batch number.
+// (v2.4.6: shared with Meta Upload.)
+async function metaBasics() {
   const campaign = await meta.findCreativeLibrary();
   const [sets, used, defaults] = await Promise.all([meta.adSets(campaign.id), meta.usedBatchNumbers(), meta.adDefaults(campaign.id)]);
   const appBatches = (await pool.query('SELECT COALESCE(MAX(batch_number), 0) AS n FROM ad_batches')).rows[0].n;
   const nextBatch = Math.max(Number(appBatches) || 0, ...used, 0) + 1;
-  const suggested = am.suggestAdSet(sets, info.drop.label);
+  return { campaign, sets, defaults, nextBatch };
+}
 
-  // v2.3.8: a video with a hook starts with the hook copy (am.hookCopy); the others with the product's own copy, as before.
-  // v2.4.0: "available now in …" names only the colourways with stock on hand (am.inStockCodes).
+// v2.3.8: a video with a hook starts with the hook copy (am.hookCopy); the others with the product's own copy.
+// v2.4.0: "available now in …" names only the colourways with stock on hand (am.inStockCodes).
+async function hookTextsFor(videos, info) {
   const colours = videos.some((v) => am.hookLine(v.hook))
     ? stockColours(info.catalogue, am.inStockCodes(info.codes, await stockOnHand(info.codes))) : [];
-  const hookTexts = new Map(videos.map((v) => [v.id, am.hookCopy({ hook: v.hook, productName: info.styles.length ? info.fullName : '', colours })]));
-  const needCopy = videos.some((v) => !hookTexts.get(v.id));
+  const texts = new Map(videos.map((v) => [v.id, am.hookCopy({ hook: v.hook, productName: info.styles.length ? info.fullName : '', colours })]));
+  return { colours, texts };
+}
+
+// The product's ad text, headline and link: its copy in Ad Setup and its product page; with no copy in Ad Setup, or no
+// product page found, the newest Creative Library ad for this product fills the gap.
+async function productCopy({ productCode, fullName, campaignId, needCopy }) {
   const copy = needCopy ? await approvedCopy(productCode) : null;
   let link = null;
   let linkNote = null;
@@ -188,15 +188,33 @@ router.post('/preview', route(async (req, res) => {
   } catch (e) {
     linkNote = "Couldn't look up the product page.";
   }
-  // No copy in Ad Setup, or no product page found: start from the newest Creative Library ad for this product.
-  const headline = String(info.fullName || '').toUpperCase();
+  const headline = String(fullName || '').toUpperCase();
   let fromAd = null;
   if ((needCopy && !copy) || !link) {
-    try { fromAd = await meta.productAd(campaign.id, headline); } catch (e) { fromAd = null; }
+    try { fromAd = await meta.productAd(campaignId, headline); } catch (e) { fromAd = null; }
   }
   const primaryText = copy ? copy.primary_text : (fromAd && fromAd.primary_text) || '';
   if (!link && fromAd && fromAd.link) { link = fromAd.link; linkNote = null; }
   const copySource = !needCopy ? null : copy ? (copy.approved ? 'approved' : 'written') : (fromAd && fromAd.primary_text ? 'creative_library' : null);
+  return { headline, primaryText, link, linkNote, copySource, fromAd };
+}
+
+// ---------- What would be made ----------
+router.post('/preview', route(async (req, res) => {
+  const { dropId, productCode } = productKey(req.body || {});
+  if (!meta.configured()) throw meta.notConfigured();
+  const ids = idList(req.body.video_ids);
+  if (!ids.length) throw fail(400, 'Pick at least one ad first.');
+  const info = await productInfo(dropId, productCode);
+  const videos = await productVideos(dropId, productCode, ids);
+  if (!videos.length) throw fail(404, "Those ads aren't on this product.");
+
+  const { campaign, sets, defaults, nextBatch } = await metaBasics();
+  const suggested = am.suggestAdSet(sets, info.drop.label);
+
+  const { colours, texts: hookTexts } = await hookTextsFor(videos, info);
+  const needCopy = videos.some((v) => !hookTexts.get(v.id));
+  const { headline, primaryText, link, linkNote, copySource, fromAd } = await productCopy({ productCode, fullName: info.fullName, campaignId: campaign.id, needCopy });
   const date = am.todayInAustralia();
   const creators = await creatorNames();
   // Same footage = same person: who was typed for the newest ad already sent from each footage folder.
@@ -245,7 +263,7 @@ router.post('/preview', route(async (req, res) => {
     page: { id: defaults.page_id, name: defaults.page_name },
     instagram: { id: defaults.instagram_user_id, username: defaults.instagram_username },
     copy_source: copySource,
-    copy_from_ad: needCopy && !copy && fromAd ? fromAd.ad_name : null,
+    copy_from_ad: copySource === 'creative_library' && fromAd ? fromAd.ad_name : null,
     hook_copy: { ads: videos.length - videos.filter((v) => !hookTexts.get(v.id)).length, colours: colours.length > 0 },
     link_note: linkNote,
     display_link: am.DISPLAY_LINK,
@@ -265,6 +283,11 @@ router.post('/write-copy', route(async (req, res) => {
   const videoId = ab.positiveId(req.body.video_id);
   const [video] = videoId ? await productVideos(dropId, productCode, [videoId]) : [];
   if (!video) throw fail(404, "That ad isn't on this product.");
+  res.json({ options: await writeCopyOptions({ dropId, productCode, video, previous: req.body.previous }) });
+}));
+
+// Three new ad texts for one video of a product (v2.4.6: shared with Meta Upload). video = { concept_name, hook }.
+async function writeCopyOptions({ dropId, productCode, video, previous: asked }) {
   const provider = providers.DEFAULT_PROVIDER;
   const cfg = providers.providerConfig(provider);
   if (!cfg.configured) throw fail(503, "The app can't write ad text yet: the AI key isn't set up on the server.", { code: 'ai_not_configured' });
@@ -288,14 +311,14 @@ router.post('/write-copy', route(async (req, res) => {
   const plan = copyTypes.TAB_PLAN[type.type] || copyTypes.TAB_PLAN.general;
   const g = await library.loadGuidelines(pool);
   const guidelines = library.guidelinesText(g && g.analysis, g && g.ai_summary, [...new Set([...plan.families.primary, ...plan.families.secondary])]);
-  const previous = (Array.isArray(req.body.previous) ? req.body.previous : []).map((t) => String(t || '').trim().slice(0, 2200)).filter(Boolean).slice(-9);
+  const previous = (Array.isArray(asked) ? asked : []).map((t) => String(t || '').trim().slice(0, 2200)).filter(Boolean).slice(-9);
   const out = await copyAi.generate({
     mode: previous.length ? 'more' : 'generate', facts, guidelines, examples: examples.map(library.promptExample), referenceTexts: examples.map((e) => e.body),
     instruction: '', baseText: '', history: [], ruleKey: 'standard', previousTexts: previous, copyType: type.type,
     call: (request) => providers.callProvider(provider, request),
   });
-  res.json({ options: out.options.map((o) => o.text) });
-}));
+  return out.options.map((o) => o.text);
+}
 
 // ---------- Make them (paused) ----------
 router.post('/send', route(async (req, res) => {
@@ -317,25 +340,9 @@ router.post('/send', route(async (req, res) => {
   const names = cleaned.map((c) => c.ad.name.toLowerCase());
   names.forEach((n, i) => { if (n && names.indexOf(n) !== i) problems.push({ index: i, video_id: cleaned[i].ad.video_id, problems: ['Two ads have the same name. Change one.'] }); });
 
-  // The ad set: one of the Creative Library's, or a new one in the team's style (it must carry a #batch number).
-  const want = req.body.adset || {};
-  const campaign = await meta.findCreativeLibrary();
-  const sets = await meta.adSets(campaign.id);
-  let adSet = null;
-  if (want.id) {
-    adSet = sets.find((s) => s.id === String(want.id));
-    if (!adSet) throw fail(400, "That ad set isn't in the Creative Library campaign any more. Pick another.");
-  } else {
-    const name = String(want.name || '').replace(/\s+/g, ' ').trim().slice(0, 250);
-    if (!name) throw fail(400, 'Pick an ad set, or type a name for a new one.');
-    if (!am.batchFromAdSetName(name)) throw fail(400, 'The new ad set name needs a batch number, like "#349".');
-    adSet = sets.find((s) => s.name.trim().toLowerCase() === name.toLowerCase()) || { id: null, name };
-  }
-  const batch = am.batchFromAdSetName(adSet.name);
-  if (!batch) throw fail(400, `"${adSet.name}" has no #batch number in its name, so the ad names can't start with one. Pick another ad set.`);
+  const { campaign, sets, adSet: chosen, batch } = await chooseAdSet(req.body.adset);
   if (problems.length) return res.status(400).json({ error: 'Some ads need fixing first.', problems });
-
-  if (!adSet.id) adSet = { id: await meta.createAdSet(campaign.id, adSet.name, sets[0]), name: adSet.name };
+  const adSet = chosen.id ? chosen : { id: await meta.createAdSet(campaign.id, chosen.name, sets[0]), name: chosen.name };
 
   let queued = 0;
   for (const c of cleaned) {
@@ -353,6 +360,27 @@ router.post('/send', route(async (req, res) => {
   res.json({ queued, campaign: { id: campaign.id, name: campaign.name }, adset: { id: adSet.id, name: adSet.name } });
 }));
 
+// The ad set: one of the Creative Library's, or a new one in the team's style (it must carry a #batch number).
+// A new one isn't made here (adSet.id is null): the caller makes it once every ad has been checked.
+async function chooseAdSet(want = {}) {
+  want = want || {};
+  const campaign = await meta.findCreativeLibrary();
+  const sets = await meta.adSets(campaign.id);
+  let adSet = null;
+  if (want.id) {
+    adSet = sets.find((s) => s.id === String(want.id));
+    if (!adSet) throw fail(400, "That ad set isn't in the Creative Library campaign any more. Pick another.");
+  } else {
+    const name = String(want.name || '').replace(/\s+/g, ' ').trim().slice(0, 250);
+    if (!name) throw fail(400, 'Pick an ad set, or type a name for a new one.');
+    if (!am.batchFromAdSetName(name)) throw fail(400, 'The new ad set name needs a batch number, like "#349".');
+    adSet = sets.find((s) => s.name.trim().toLowerCase() === name.toLowerCase()) || { id: null, name };
+  }
+  const batch = am.batchFromAdSetName(adSet.name);
+  if (!batch) throw fail(400, `"${adSet.name}" has no #batch number in its name, so the ad names can't start with one. Pick another ad set.`);
+  return { campaign, sets, adSet, batch };
+}
+
 // ---------- The queue: one video at a time ----------
 let running = false;
 let defaultsCache = null; // { at, value }
@@ -366,13 +394,39 @@ async function accountDefaults() {
   return value;
 }
 
-const setStep = (id, step) => pool.query('UPDATE ai_builder_videos SET meta_step = $2 WHERE id = $1', [id, step]);
+// v2.4.6: two kinds of video share the queue: the AI's (ai_builder_videos) and the ones dragged into Meta Upload (meta_uploads).
+// Both tables have the same meta_* columns; only where the file is in Dropbox differs.
+const QUEUES = [
+  {
+    table: 'ai_builder_videos',
+    columns: 'id, job_id, file_path, meta_payload, meta_adset_id, meta_video_id, meta_creative_id',
+    async dropboxPath(v, base) {
+      const job = (await pool.query('SELECT id, runner, brief, folder_name FROM ai_builder_jobs WHERE id = $1', [v.job_id])).rows[0];
+      return am.videoDropboxPath(job, v, base);
+    },
+  },
+  {
+    table: 'meta_uploads',
+    columns: 'id, file_path, meta_payload, meta_adset_id, meta_video_id, meta_creative_id',
+    async dropboxPath(v) {
+      return v.file_path || null;
+    },
+  },
+];
 
 async function processOne() {
+  for (const q of QUEUES) {
+    if (await processFrom(q)) return true;
+  }
+  return false;
+}
+
+async function processFrom({ table, columns, dropboxPath }) {
+  const setStep = (id, step) => pool.query(`UPDATE ${table} SET meta_step = $2 WHERE id = $1`, [id, step]);
   const v = (await pool.query(
-    `UPDATE ai_builder_videos SET meta_status = 'working', meta_step = 'upload'
-      WHERE id = (SELECT id FROM ai_builder_videos WHERE meta_status = 'queued' ORDER BY meta_sent_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
-      RETURNING id, job_id, file_path, meta_payload, meta_adset_id, meta_video_id, meta_creative_id`
+    `UPDATE ${table} SET meta_status = 'working', meta_step = 'upload'
+      WHERE id = (SELECT id FROM ${table} WHERE meta_status = 'queued' ORDER BY meta_sent_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
+      RETURNING ${columns}`
   )).rows[0];
   if (!v) return false;
   try {
@@ -380,9 +434,8 @@ async function processOne() {
     if (!v.meta_adset_id || !ad.name) throw new meta.MetaWriteError('This ad lost its details. Send it again.', { status: 400 });
     let videoId = v.meta_video_id;
     if (!videoId) {
-      const job = (await pool.query('SELECT id, runner, brief, folder_name FROM ai_builder_jobs WHERE id = $1', [v.job_id])).rows[0];
       const { client, base } = await store.connected();
-      const filePath = am.videoDropboxPath(job, v, base);
+      const filePath = await dropboxPath(v, base);
       if (!filePath) throw new meta.MetaWriteError("Couldn't tell where this video is in Dropbox.", { status: 409 });
       let link;
       try {
@@ -392,14 +445,14 @@ async function processOne() {
         throw err;
       }
       videoId = await meta.uploadVideo(link, ad.name);
-      await pool.query('UPDATE ai_builder_videos SET meta_video_id = $2 WHERE id = $1', [v.id, videoId]);
+      await pool.query(`UPDATE ${table} SET meta_video_id = $2 WHERE id = $1`, [v.id, videoId]);
     }
     await setStep(v.id, 'processing');
     const thumb = await meta.waitForVideo(videoId);
     await setStep(v.id, 'creative');
     const defaults = await accountDefaults();
     const creative = await meta.createCreative(ad, defaults, videoId, thumb);
-    await pool.query('UPDATE ai_builder_videos SET meta_creative_id = $2, meta_step = $3 WHERE id = $1', [v.id, creative.id, 'ad']);
+    await pool.query(`UPDATE ${table} SET meta_creative_id = $2, meta_step = $3 WHERE id = $1`, [v.id, creative.id, 'ad']);
     const adId = await meta.createAd(v.meta_adset_id, creative.id, ad.name);
     const check = await meta.enhancementCheck(creative.id);
     const warnings = [];
@@ -407,14 +460,14 @@ async function processOne() {
     if (check.not_on.includes('inline_comment')) warnings.push("Relevant comments didn't switch on, so switch it on in Ads Manager.");
     if (!defaults.instagram_user_id) warnings.push("No Instagram account was found, so attach it in Ads Manager.");
     await pool.query(
-      `UPDATE ai_builder_videos SET meta_status = 'done', meta_step = NULL, meta_ad_id = $2, meta_warnings = $3, meta_done_at = now() WHERE id = $1`,
+      `UPDATE ${table} SET meta_status = 'done', meta_step = NULL, meta_ad_id = $2, meta_warnings = $3, meta_done_at = now() WHERE id = $1`,
       [v.id, adId, JSON.stringify(warnings)]
     );
   } catch (err) {
     const known = err instanceof meta.MetaWriteError || err instanceof dbx.DropboxError || (err.status >= 400 && err.status < 500);
     if (!known) console.error('ai-meta: sending a video failed', err);
     const message = known ? String(err.message).replace(/^Dropbox said: /, 'Dropbox: ') : 'Something went wrong while sending this ad.';
-    await pool.query(`UPDATE ai_builder_videos SET meta_status = 'failed', meta_error = $2 WHERE id = $1`, [v.id, message.slice(0, 500)]);
+    await pool.query(`UPDATE ${table} SET meta_status = 'failed', meta_error = $2 WHERE id = $1`, [v.id, message.slice(0, 500)]);
   }
   return true;
 }
@@ -438,11 +491,13 @@ function kick() {
 // reached "make the ad" (it may already be in Meta), which is marked failed so a person checks first.
 async function startQueue() {
   try {
-    await pool.query(
-      `UPDATE ai_builder_videos SET meta_status = 'failed', meta_error = 'The app restarted while making this ad. Check Ads Manager before sending it again.'
-        WHERE meta_status = 'working' AND meta_step = 'ad'`
-    );
-    await pool.query(`UPDATE ai_builder_videos SET meta_status = 'queued' WHERE meta_status = 'working'`);
+    for (const { table } of QUEUES) {
+      await pool.query(
+        `UPDATE ${table} SET meta_status = 'failed', meta_error = 'The app restarted while making this ad. Check Ads Manager before sending it again.'
+          WHERE meta_status = 'working' AND meta_step = 'ad'`
+      );
+      await pool.query(`UPDATE ${table} SET meta_status = 'queued' WHERE meta_status = 'working'`);
+    }
   } catch (err) {
     console.error('ai-meta: could not tidy the queue at start-up', err);
   }
@@ -450,4 +505,8 @@ async function startQueue() {
   setInterval(kick, 60 * 1000).unref();
 }
 
-module.exports = { router, startQueue, kick, _processOne: processOne };
+module.exports = {
+  router, startQueue, kick, _processOne: processOne,
+  // v2.4.6: shared with Meta Upload (src/routes/metaUpload.js)
+  route, fail, idList, MAX_ADS, busyOrDone, productInfo, creatorNames, metaBasics, hookTextsFor, productCopy, writeCopyOptions, chooseAdSet,
+};

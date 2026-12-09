@@ -162,6 +162,8 @@ app.use('/api/ai-builder', requireAuth, requireAnyModuleAccess(...AI_ADS_MODULES
 // v2.0.7: Generate on each Creative Production concept (the cloud video maker + Dropbox).
 app.use('/api/ai-cloud', requireAuth, requireAnyModuleAccess(...AI_ADS_MODULES), require('./routes/aiCloud').router);
 app.use('/api/ai-meta', requireAuth, requireAnyModuleAccess(...AI_ADS_MODULES), require('./routes/aiMeta').router);
+// v2.4.6: Meta Upload, its own page: a video dragged in goes to Meta through the same template and queue as the AI ads.
+app.use('/api/meta-upload', requireAuth, requireModuleAccess('meta-upload'), require('./routes/metaUpload').router);
 // v2.1.4: Overall Drop Creative on Upcoming Drops (making their AI ads checks the Editing module itself).
 app.use('/api/drop-creatives', requireAuth, requireModuleAccess('drops'), require('./routes/dropCreatives').router);
 app.use('/api/concept-examples', requireAuth, requireModuleAccess('drops'), require('./routes/conceptExamples')); // v2.1.8: ▶ Examples (N)

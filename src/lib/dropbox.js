@@ -232,6 +232,35 @@ class DropboxClient {
     if (!res.ok) throw await readError(res);
     return res.json();
   }
+
+  // v2.4.6 (Meta Upload): a big video arrives from the browser in pieces, so it goes to Dropbox in pieces too (an upload
+  // session: start with the first piece, add the middle ones, finish with the last). Any size; never overwrites.
+  async content(endpoint, arg, buffer) {
+    const res = await fetch(`${CONTENT}/2/${endpoint}`, {
+      method: 'POST',
+      headers: this.headers({ 'Content-Type': 'application/octet-stream', 'Dropbox-API-Arg': headerJson(arg) }),
+      body: buffer,
+      signal: AbortSignal.timeout(5 * TIMEOUT_MS),
+    });
+    if (!res.ok) throw await readError(res);
+    const text = await res.text();
+    return text ? JSON.parse(text) : {};
+  }
+
+  async uploadStart(buffer) {
+    return (await this.content('files/upload_session/start', { close: false }, buffer)).session_id;
+  }
+
+  async uploadAppend(sessionId, offset, buffer) {
+    await this.content('files/upload_session/append_v2', { cursor: { session_id: sessionId, offset }, close: false }, buffer);
+  }
+
+  async uploadFinish(sessionId, offset, p, buffer) {
+    return this.content('files/upload_session/finish', {
+      cursor: { session_id: sessionId, offset },
+      commit: { path: p, mode: 'add', autorename: true, mute: true },
+    }, buffer);
+  }
 }
 
 // The same calls against a folder on this computer (DROPBOX_LOCAL_ROOT), for testing without Dropbox.
@@ -333,6 +362,33 @@ class LocalDropbox {
     for (let n = 1; fs.existsSync(full); n += 1) full = path.join(dir, `${name} (${n})${ext}`);
     fs.writeFileSync(full, buffer);
     return this.entry(full, joinPath(path.posix.dirname(p), path.basename(full)));
+  }
+
+  sessionFile(sessionId) {
+    if (!/^[a-f0-9]{16}$/.test(String(sessionId))) throw new DropboxError('Dropbox said: upload_session/not_found', 409, 'not_found');
+    return path.join(this.root, '.upload-sessions', sessionId);
+  }
+
+  async uploadStart(buffer) {
+    const id = crypto.randomBytes(8).toString('hex');
+    fs.mkdirSync(path.join(this.root, '.upload-sessions'), { recursive: true });
+    fs.writeFileSync(this.sessionFile(id), buffer);
+    return id;
+  }
+
+  async uploadAppend(sessionId, offset, buffer) {
+    const file = this.sessionFile(sessionId);
+    if (!fs.existsSync(file)) throw new DropboxError('Dropbox said: lookup_failed/not_found/', 409, 'lookup_failed/not_found/');
+    if (fs.statSync(file).size !== offset) throw new DropboxError('Dropbox said: lookup_failed/incorrect_offset/', 409, 'lookup_failed/incorrect_offset/');
+    fs.appendFileSync(file, buffer);
+  }
+
+  async uploadFinish(sessionId, offset, p, buffer) {
+    await this.uploadAppend(sessionId, offset, buffer);
+    const file = this.sessionFile(sessionId);
+    const saved = await this.upload(p, fs.readFileSync(file));
+    fs.unlinkSync(file);
+    return saved;
   }
 }
 

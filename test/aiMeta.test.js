@@ -327,7 +327,7 @@ test('a product with no Ad Setup copy starts from its newest Creative Library ad
     assert.ok(calls.every((c) => c.method === 'GET'), 'reads only');
   });
   const src = read('src/routes/aiMeta.js');
-  assert.match(src, /meta\.productAd\(campaign\.id, headline\)/);
+  assert.match(src, /meta\.productAd\(campaignId, headline\)/);
   assert.match(read('public/aiBuilder.js'), /creative_library/, 'the preview says where the text came from');
 });
 

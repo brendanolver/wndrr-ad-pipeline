@@ -2,6 +2,16 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.4.6",
+      "date": "2026-12-10",
+      "title": "Meta Upload",
+      "changes": [
+        "New Meta Upload page in the sidebar: drag in any video (MP4 or MOV, up to 1 GB). It's saved to Dropbox in AI ADS BUILDER › META UPLOADS.",
+        "Pick what each video is for (a product from any drop, or No product for a brand ad), the concept and the text on screen. The Send to Meta window then fills in the ad name, text, headline and link the same way as on Upcoming Drops.",
+        "Ads go into the Creative Library as paused drafts, through the same queue as the AI ads. An admin can switch the page off for anyone in Settings › Users."
+      ]
+    },
+    {
       "version": "2.4.5",
       "date": "2026-12-10",
       "title": "What the AI couldn't do",
