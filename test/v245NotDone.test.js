@@ -40,15 +40,14 @@ test('what was asked: a Redo note, else the notes typed when making the ads', ()
   assert.deepEqual(lessons.askedOf(null), { asked: '', redo: false });
 });
 
-test('the page: a list under What the AI has learnt, loaded with the Creative Playbook, Clear takes one off', () => {
+test('the page: a list under What the AI has learnt, loaded with the Creative Playbook', () => {
   const html = read('public/index.html');
   assert.ok(html.indexOf('id="cdo-list"') > html.indexOf('id="ail-list"'), 'the list sits below What the AI has learnt');
   assert.match(html, /What the AI couldn't do/);
   const js = read('public/app.js');
   assert.match(js, /name === 'creative-playbook'\) \{[^}]*refreshAiNotDone\(\)/);
-  assert.match(js, /\/ai-lessons\/not-done\/\$\{jobId\}\/clear`, \{ method: 'POST' \}/);
-  assert.match(js, /escapeHtml\(n\.not_done\)/, 'what the AI wrote is escaped');
-  assert.match(js, /escapeHtml\(n\.asked\)/, "the person's note is escaped");
+  // v2.5.1: one card per separate limitation (Mark resolved, not Clear): test/v251Limitations.test.js. The /not-done routes below stay.
+  assert.match(js, /\/ai-lessons\/limitations\/\$\{id\}\/resolve`/);
 });
 
 test('the server: one more column, and only cloud jobs that are done and not cleared', () => {

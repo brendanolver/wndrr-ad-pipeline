@@ -289,6 +289,20 @@ function openInitialDeepLink() {
   return true;
 }
 
+// v2.5.1: the link in a What the AI couldn't do email (#settings/creative-playbook/limitation-12) opens Settings › Creative Playbook at that card.
+function openSettingsDeepLink() {
+  const m = window.location.hash.match(/^#settings\/creative-playbook(?:\/limitation-(\d+))?$/);
+  if (!m) return false;
+  const tabBtn = document.querySelector('.tab-btn[data-tab="settings"]');
+  if (!tabBtn || tabBtn.style.display === 'none' || (state.restrictedModules || []).includes('settings')) return false;
+  state.cdoFocus = Number(m[1]) || null;
+  tabBtn.click();
+  switchSettingsPanel('creative-playbook');
+  const head = document.getElementById('cdo-section');
+  if (head && !state.cdoFocus) setTimeout(() => head.scrollIntoView({ block: 'start', behavior: 'smooth' }), 300);
+  return true;
+}
+
 function showApp() {
   document.getElementById('password-screen').style.display = 'none';
   document.getElementById('app').style.display = 'flex';
@@ -300,6 +314,7 @@ function showApp() {
   urRefreshCount();
   // A deep link opened from outside the app (e.g. an email) goes to its page; see openInitialDeepLink.
   if (openInitialDeepLink()) return;
+  if (openSettingsDeepLink()) return;
   // Otherwise the Dashboard is ALWAYS the landing screen -- a plain visit and a full browser
   // refresh alike. Previously the URL hash (#promotions/..., #drops/...) that
   // switchTab/the promotion views write survived a refresh, and this startup
@@ -5486,6 +5501,7 @@ function renderPromotionsRoute() {
 // steps) to their new homes, so old bookmarks/shares keep working.
 function handleHashRoute() {
   const hash = window.location.hash;
+  if (hash.startsWith('#settings/creative-playbook')) { openSettingsDeepLink(); return; } // v2.5.1: a What the AI couldn't do email's link
   if (hash.startsWith('#planning/drop')) {
     window.location.hash = hash.replace('#planning/drop', '#drops');
     return;
@@ -20359,49 +20375,300 @@ document.getElementById('ail-search').addEventListener('input', () => renderAiLe
 document.getElementById('ail-filter').addEventListener('change', () => renderAiLessonsSettings());
 document.getElementById('ail-more').addEventListener('click', toggleAiLessonsMore);
 
-// ── Settings: What the AI couldn't do (v2.4.5) ─────────────────────────
-// What people's notes asked for that the video maker has no setting for yet (src/routes/aiLessons.js /not-done). Clear = sorted.
+// ── Settings: What the AI couldn't do (v2.4.5; v2.5.1 one card per limitation) ─────────────────────────
+// src/lib/aiLimitations.js keeps one limitation per separate thing the video maker couldn't do: asked for again (any product, any person),
+// it's counted on its card ("Requested N times") with every original note under View original feedback. Laid out like What the AI has
+// learnt: open ones as cards, six until Show more, with a search, a concept filter and a sort over all of them (resolved ones too). Resolved
+// ones are kept in a folded list with who resolved them, when and their note; Reopen puts one back. Admins set up the emails below.
+const CDO_SORTS = {
+  newest: (a, b) => String(b.first_seen_at || '').localeCompare(String(a.first_seen_at || '')) || b.id - a.id,
+  requested: (a, b) => b.times - a.times || String(b.last_seen_at || '').localeCompare(String(a.last_seen_at || '')) || b.id - a.id,
+  recent: (a, b) => String(b.last_seen_at || '').localeCompare(String(a.last_seen_at || '')) || b.id - a.id,
+};
+const cdoFirstName = (name) => (name ? escapeHtml(String(name).split(' ')[0]) : 'Someone');
+function cdoWhenTime(iso) {
+  const d = iso ? new Date(iso) : null;
+  if (!d || Number.isNaN(d.getTime())) return '';
+  return `${d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}, ${d.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' })}`;
+}
+const cdoSame = (a, b) => String(a || '').trim().toLowerCase().replace(/[.!]+$/, '') === String(b || '').trim().toLowerCase().replace(/[.!]+$/, '');
+
+// the concept filter: All concepts, then each concept a limitation was asked for under (with how many limitations)
+function cdoFilterOptions(rows) {
+  const sel = document.getElementById('cdo-filter');
+  if (!sel) return '';
+  const concepts = new Map();
+  for (const l of rows) {
+    for (const name of l.concepts || []) {
+      const k = ailKey(name);
+      const c = concepts.get(k) || { name: name.trim(), n: 0 };
+      c.n += 1;
+      concepts.set(k, c);
+    }
+  }
+  const keep = sel.value;
+  const opts = [['', 'All concepts'], ...[...concepts.entries()].sort((a, b) => a[1].name.localeCompare(b[1].name)).map(([k, c]) => [k, `${c.name} (${c.n})`])];
+  sel.innerHTML = opts.map(([v, t]) => `<option value="${escapeHtml(v)}">${escapeHtml(t)}</option>`).join('');
+  sel.value = opts.some(([v]) => v === keep) ? keep : '';
+  return sel.value;
+}
+
+// search covers the limitation, its note, and every request (what was asked, why, the whole note, product, concept, who)
+function cdoMatches(l, filter, search) {
+  if (filter && !(l.concepts || []).some((c) => ailKey(c) === filter)) return false;
+  if (!search) return true;
+  const text = [l.summary, l.resolution_note, l.resolved_by, l.kind === 'footage' ? 'missing footage' : '', ...(l.concepts || []), ...(l.products || []), ...(l.people || []),
+    ...(l.requests || []).map((r) => `${r.asked || ''} ${r.why || ''} ${r.feedback || ''} ${r.drop_name || ''}`)].join(' ').toLowerCase();
+  return text.includes(search);
+}
+
+function cdoRequest(r) {
+  const where = [r.product_name, r.concept_name].filter(Boolean).map(escapeHtml).join(' · ');
+  const note = r.feedback && !cdoSame(r.feedback, r.asked)
+    ? `<details class="cdo-note"><summary>Whole note</summary><p>${escapeHtml(r.feedback)}</p></details>` : '';
+  return `
+        <li class="cdo-req">
+          ${r.asked ? `<p class="cdo-req-asked">“${escapeHtml(r.asked)}”</p>` : ''}
+          ${r.why ? `<p class="cdo-req-why">${escapeHtml(r.why)}</p>` : ''}
+          <p class="cdo-req-meta">${where ? `${where} · ` : ''}${cdoFirstName(r.requested_by)} · ${escapeHtml(cdoWhenTime(r.seen_at))}</p>
+          ${note}
+        </li>`;
+}
+
+function cdoCard(l) {
+  const resolved = l.status === 'resolved';
+  const reqs = l.requests || [];
+  const latest = reqs[0] || {};
+  const concepts = l.concepts || [];
+  const concept = concepts.length
+    ? `<span class="badge ail-concept" title="${escapeHtml(concepts.join(', '))}">${escapeHtml(concepts[0])}${concepts.length > 1 ? ` +${concepts.length - 1}` : ''}</span>`
+    : '<span class="badge ail-concept ail-concept-every">AI ads</span>';
+  const history = l.history || [];
+  const cameBack = !resolved && history.length && history[history.length - 1].action === 'reopened';
+  const tags = [
+    l.kind === 'footage' ? '<span class="cdo-tag cdo-tag-footage" title="The video maker could do this, but the footage didn\'t have the shot">Missing footage</span>' : '',
+    cameBack ? '<span class="cdo-tag cdo-tag-back" title="It was resolved, then the AI couldn\'t do it again">Came back</span>' : '',
+    l.times > 1 ? `<span class="cdo-tag cdo-tag-count">Requested ${Number(l.times)} times</span>` : '',
+  ].join('');
+  const open = state.cdoFeedbackOpen && state.cdoFeedbackOpen.has(l.id);
+  const meta = resolved
+    ? `Resolved${l.resolved_by ? ` by ${cdoFirstName(l.resolved_by)}` : ''} · ${aiLessonWhen(l.resolved_at)}`
+    : `${cdoFirstName(latest.requested_by)} · ${aiLessonWhen(l.last_seen_at)}`;
+  const metaTitle = resolved ? '' : ` title="${escapeHtml(`Last seen ${cdoWhenTime(l.last_seen_at)}; first seen ${cdoWhenTime(l.first_seen_at)}${(l.people || []).length ? `; asked by ${l.people.join(', ')}` : ''}`)}"`;
+  return `
+    <article class="ail-card cdo-card${resolved ? ' cdo-card-resolved' : ''}${open ? ' cdo-card-open' : ''}${state.cdoFocus === l.id ? ' cdo-focus' : ''}" id="cdo-card-${Number(l.id)}">
+      ${tags ? `<div class="cdo-tags">${tags}</div>` : ''}
+      <p class="ail-card-text">${escapeHtml(l.summary)}</p>
+      ${resolved && l.resolution_note ? `<p class="cdo-resolution">${escapeHtml(l.resolution_note)}</p>` : ''}
+      ${reqs.length ? `<button type="button" class="cdo-feedback-toggle" data-cdo-feedback="${Number(l.id)}" aria-expanded="${open ? 'true' : 'false'}">${open ? AIL_CHEVRON_UP : AIL_CHEVRON_DOWN}<span>${open ? 'Hide' : 'View'} original feedback${reqs.length > 1 ? ` (${reqs.length})` : ''}</span></button>
+      <ul class="cdo-feedback"${open ? '' : ' hidden'}>${reqs.map(cdoRequest).join('')}</ul>` : ''}
+      <div class="ail-card-foot">
+        ${concept}
+        <span class="ail-card-meta"${metaTitle}>${meta}</span>
+        ${resolved
+    ? `<button type="button" class="btn btn-ghost btn-sm ail-card-edit" data-cdo-reopen="${Number(l.id)}">Reopen</button>`
+    : `<button type="button" class="btn btn-ghost btn-sm ail-card-edit" data-cdo-resolve="${Number(l.id)}">Mark resolved</button>`}
+      </div>
+    </article>`;
+}
+
 function renderAiNotDone() {
   const list = document.getElementById('cdo-list');
   if (!list) return;
-  const rows = state.aiNotDone || [];
-  if (!rows.length) {
-    list.innerHTML = "<div class=\"attention-empty\">Nothing here. When AI ads can't do something a note asked for, it shows up here.</div>";
-    return;
+  const more = document.getElementById('cdo-more');
+  const count = document.getElementById('cdo-count');
+  const wrap = document.getElementById('cdo-resolved');
+  const all = state.aiLimitations || [];
+  const sortBy = CDO_SORTS[(document.getElementById('cdo-sort') || {}).value] || CDO_SORTS.newest;
+  const openRows = all.filter((l) => l.status === 'open').sort(sortBy);
+  const resolvedRows = all.filter((l) => l.status === 'resolved').sort((a, b) => String(b.resolved_at || '').localeCompare(String(a.resolved_at || '')) || b.id - a.id);
+  if (count) { count.textContent = openRows.length; count.hidden = !openRows.length; count.title = `${openRows.length} unresolved limitation${openRows.length === 1 ? '' : 's'}`; }
+  const filter = cdoFilterOptions(all);
+  const search = ((document.getElementById('cdo-search') || {}).value || '').trim().toLowerCase();
+  const shown = openRows.filter((l) => cdoMatches(l, filter, search));
+  const shownResolved = resolvedRows.filter((l) => cdoMatches(l, filter, search));
+  if (more) more.hidden = true;
+  if (!openRows.length) {
+    list.innerHTML = `<div class="attention-empty ail-empty">${resolvedRows.length ? 'Nothing unresolved.' : 'Nothing here.'} When AI ads can't do something a note asked for, it shows up here.</div>`;
+  } else if (!shown.length) {
+    list.innerHTML = `<div class="attention-empty ail-empty">No unresolved limitations match. <button type="button" class="link-btn" onclick="clearCdoFilters()">Show all limitations</button></div>`;
+  } else {
+    // a link from an email to one that's further down: show them all
+    if (state.cdoFocus && shown.findIndex((l) => l.id === state.cdoFocus) >= AIL_SHOWN) state.cdoShowAll = true;
+    const showAll = !!state.cdoShowAll;
+    list.innerHTML = (showAll ? shown : shown.slice(0, AIL_SHOWN)).map(cdoCard).join('');
+    const hidden = shown.length - AIL_SHOWN;
+    if (more && hidden > 0) {
+      more.hidden = false;
+      more.setAttribute('aria-expanded', showAll ? 'true' : 'false');
+      more.innerHTML = showAll ? `${AIL_CHEVRON_UP}<span>Show less</span>` : `${AIL_CHEVRON_DOWN}<span>Show ${hidden} more limitation${hidden === 1 ? '' : 's'}</span>`;
+    }
   }
-  list.innerHTML = rows.map((n) => {
-    const who = n.requested_by ? escapeHtml(n.requested_by.split(' ')[0]) : 'Someone';
-    const asked = n.asked.length > 160 ? `${n.asked.slice(0, 157)}…` : n.asked;
-    const where = n.product_name ? `${escapeHtml(n.product_name)} · ` : '';
-    return `
-    <div class="pw-row ail-row cdo-row">
-      <span class="pw-name ail-text">${escapeHtml(n.not_done)}${asked ? `<span class="cdo-asked" title="${escapeHtml(n.asked)}">${where}${n.redo ? 'Redo note' : 'Note'}: “${escapeHtml(asked)}”</span>` : ''}</span>
-      <span class="badge badge-format">${n.concept_name ? escapeHtml(n.concept_name) : 'AI ads'}</span>
-      <span class="ail-from">${who} · ${aiLessonWhen(n.finished_at)}</span>
-      <button type="button" class="btn btn-ghost btn-sm" onclick="clearAiNotDone(${Number(n.job_id)})">Clear</button>
-    </div>`;
-  }).join('');
+  if (wrap) {
+    wrap.hidden = !resolvedRows.length;
+    if (state.cdoFocus && shownResolved.some((l) => l.id === state.cdoFocus)) state.cdoResolvedOpen = true;
+    const open = !!state.cdoResolvedOpen;
+    const toggle = document.getElementById('cdo-resolved-toggle');
+    const rlist = document.getElementById('cdo-resolved-list');
+    const label = `Resolved (${filter || search ? `${shownResolved.length} of ${resolvedRows.length}` : resolvedRows.length})`;
+    toggle.innerHTML = `${open ? AIL_CHEVRON_UP : AIL_CHEVRON_DOWN}<span>${label}</span>`;
+    toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    rlist.hidden = !open;
+    rlist.innerHTML = open ? (shownResolved.length ? shownResolved.map(cdoCard).join('') : '<div class="attention-empty ail-empty">No resolved limitations match.</div>') : '';
+  }
+  if (state.cdoFocus) {
+    const card = document.getElementById(`cdo-card-${state.cdoFocus}`);
+    if (card) { card.scrollIntoView({ block: 'center', behavior: 'smooth' }); setTimeout(() => card.classList.remove('cdo-focus'), 4000); }
+    state.cdoFocus = null;
+  }
+}
+
+function toggleCdoMore() {
+  state.cdoShowAll = !state.cdoShowAll;
+  renderAiNotDone();
+  if (!state.cdoShowAll) { // back to six: keep the section in view rather than leaving the page scrolled past it
+    const head = document.getElementById('cdo-section');
+    if (head && head.getBoundingClientRect().top < 0) head.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+}
+
+function clearCdoFilters() {
+  document.getElementById('cdo-search').value = '';
+  document.getElementById('cdo-filter').value = '';
+  renderAiNotDone();
 }
 
 async function refreshAiNotDone() {
   try {
-    state.aiNotDone = (await api('/ai-lessons/not-done')).items;
+    state.aiLimitations = (await api('/ai-lessons/limitations')).limitations;
     renderAiNotDone();
   } catch (e) {
     const list = document.getElementById('cdo-list');
-    if (list) list.innerHTML = `<div class="attention-empty">${escapeHtml(e.message)}</div>`;
+    if (list) list.innerHTML = `<div class="attention-empty ail-empty">${escapeHtml(e.message)}</div>`;
+  }
+  if (state.currentUser && state.currentUser.role === 'admin') refreshCdoEmails();
+}
+
+function openCdoResolve(id) {
+  const l = (state.aiLimitations || []).find((x) => x.id === id);
+  if (!l) return;
+  document.getElementById('cdo-resolve-id').value = l.id;
+  document.getElementById('cdo-resolve-summary').textContent = l.summary;
+  document.getElementById('cdo-resolve-note').value = '';
+  openModal('cdo-resolve-modal');
+  document.getElementById('cdo-resolve-note').focus();
+}
+
+async function saveCdoResolve() {
+  const id = Number(document.getElementById('cdo-resolve-id').value) || 0;
+  const btn = document.getElementById('cdo-resolve-save');
+  btn.disabled = true;
+  try {
+    state.aiLimitations = (await api(`/ai-lessons/limitations/${id}/resolve`, { method: 'POST', body: JSON.stringify({ note: document.getElementById('cdo-resolve-note').value }) })).limitations;
+    closeModal('cdo-resolve-modal');
+    renderAiNotDone();
+    toast('Marked resolved');
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    btn.disabled = false;
   }
 }
 
-async function clearAiNotDone(jobId) {
+async function reopenCdo(id) {
+  if (!confirm('Reopen this limitation? It goes back on the unresolved list.')) return;
   try {
-    state.aiNotDone = (await api(`/ai-lessons/not-done/${jobId}/clear`, { method: 'POST' })).items;
+    state.aiLimitations = (await api(`/ai-lessons/limitations/${id}/reopen`, { method: 'POST', body: '{}' })).limitations;
     renderAiNotDone();
-    toast('Cleared');
+    toast('Reopened');
   } catch (e) {
     toast(e.message, true);
   }
 }
+
+function onCdoClick(ev) {
+  const fb = ev.target.closest('[data-cdo-feedback]');
+  if (fb) {
+    const id = Number(fb.dataset.cdoFeedback);
+    state.cdoFeedbackOpen = state.cdoFeedbackOpen || new Set();
+    if (state.cdoFeedbackOpen.has(id)) state.cdoFeedbackOpen.delete(id); else state.cdoFeedbackOpen.add(id);
+    renderAiNotDone();
+    return;
+  }
+  const res = ev.target.closest('[data-cdo-resolve]');
+  if (res) { openCdoResolve(Number(res.dataset.cdoResolve)); return; }
+  const re = ev.target.closest('[data-cdo-reopen]');
+  if (re) reopenCdo(Number(re.dataset.cdoReopen));
+}
+
+// Email alerts (admins): on or off, who gets them, a test email, and how the last one went
+function renderCdoEmails(s) {
+  const box = document.getElementById('cdo-emails');
+  if (!box) return;
+  box.hidden = false;
+  document.getElementById('cdo-emails-enabled').checked = !!s.enabled;
+  const to = document.getElementById('cdo-emails-to');
+  if (document.activeElement !== to) to.value = s.to || '';
+  const bits = [];
+  if (!s.can_send) bits.push('<span class="cdo-emails-warn">Emails can\'t be sent yet: RESEND_API_KEY isn\'t set on the app.</span>');
+  else if (!s.to) bits.push('<span class="cdo-emails-warn">No one gets these yet: add an email address and Save.</span>');
+  else if (!s.enabled) bits.push('Turned off: nothing is sent.');
+  else bits.push(`Sent from ${escapeHtml(s.from || '')}.`);
+  const last = s.last;
+  if (last) {
+    const what = last.kind === 'regression' ? 'regression' : 'new limitation';
+    if (last.status === 'sent') bits.push(`Last email (${what}) sent ${escapeHtml(cdoWhenTime(last.sent_at))}.`);
+    else if (last.status === 'failed') bits.push(`<span class="cdo-emails-warn">Last email (${what}) failed after ${Number(last.attempts)} tr${Number(last.attempts) === 1 ? 'y' : 'ies'}: ${escapeHtml(last.last_error || 'unknown error')}</span>`);
+    else if (last.status === 'skipped') bits.push(`Last email (${what}) not sent: ${escapeHtml(last.last_error || '')}.`);
+    else bits.push(`An email (${what}) is waiting to send.`);
+  }
+  document.getElementById('cdo-emails-status').innerHTML = bits.join(' ');
+}
+
+async function refreshCdoEmails() {
+  try {
+    renderCdoEmails(await api('/ai-lessons/limitation-emails'));
+  } catch (e) {
+    const box = document.getElementById('cdo-emails');
+    if (box) box.hidden = true;
+  }
+}
+
+async function saveCdoEmails(body, done) {
+  try {
+    renderCdoEmails(await api('/ai-lessons/limitation-emails', { method: 'PUT', body: JSON.stringify(body) }));
+    toast(done);
+  } catch (e) {
+    toast(e.message, true);
+    refreshCdoEmails();
+  }
+}
+
+async function testCdoEmail() {
+  const btn = document.getElementById('cdo-emails-test');
+  const to = document.getElementById('cdo-emails-to').value.trim();
+  if (!to) { toast('Type an email address first.', true); return; }
+  btn.disabled = true;
+  try {
+    await api('/ai-lessons/limitation-emails/test', { method: 'POST', body: JSON.stringify({ to }) });
+    toast(`Test email sent to ${to}`);
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+document.getElementById('cdo-search').addEventListener('input', () => renderAiNotDone());
+document.getElementById('cdo-filter').addEventListener('change', () => renderAiNotDone());
+document.getElementById('cdo-sort').addEventListener('change', () => renderAiNotDone());
+document.getElementById('cdo-more').addEventListener('click', toggleCdoMore);
+document.getElementById('cdo-resolved-toggle').addEventListener('click', () => { state.cdoResolvedOpen = !state.cdoResolvedOpen; renderAiNotDone(); });
+document.getElementById('cdo-list').addEventListener('click', onCdoClick);
+document.getElementById('cdo-resolved-list').addEventListener('click', onCdoClick);
+document.getElementById('cdo-emails-save').addEventListener('click', () => saveCdoEmails({ to: document.getElementById('cdo-emails-to').value }, 'Email recipient saved'));
+document.getElementById('cdo-emails-enabled').addEventListener('change', (ev) => saveCdoEmails({ enabled: ev.target.checked }, ev.target.checked ? 'Email alerts on' : 'Email alerts off'));
+document.getElementById('cdo-emails-test').addEventListener('click', testCdoEmail);
 document.getElementById('cr-add-btn').addEventListener('click', () => openCrModal(null));
 document.getElementById('ca-add-btn').addEventListener('click', () => openCaModal(null));
 document.getElementById('weekly-target-save-btn').addEventListener('click', saveWeeklyTarget);

@@ -16,9 +16,14 @@ const schema = read('db', 'schema.sql');
 
 test('a recipe from the video maker is kept only in its known shape', () => {
   const r = cloud.cleanRecipe({ shots: [3, 1, 7], song: { library: 12 }, text_style: 'bold', pace: 'fast', text_until: 'first shot', extra: 'x' });
-  assert.deepStrictEqual(r, { shots: [3, 1, 7], song: { library: 12 }, text_style: 'bold', pace: 'fast', text_until: 'first shot' });
+  // v2.5.1: text_size too (null when normal)
+  assert.deepStrictEqual(r, { shots: [3, 1, 7], song: { library: 12 }, text_style: 'bold', pace: 'fast', text_until: 'first shot', text_size: null });
   assert.deepStrictEqual(cloud.cleanRecipe({ shots: [1, 2], song: { dropbox: '/WNDRR/AI ADS BUILDER/3. MUSIC/a.mp3', name: 'a' }, text_style: 'huge', pace: null, text_until: 'readable' }),
-    { shots: [1, 2], song: { dropbox: '/WNDRR/AI ADS BUILDER/3. MUSIC/a.mp3', name: 'a' }, text_style: null, pace: null, text_until: null });
+    { shots: [1, 2], song: { dropbox: '/WNDRR/AI ADS BUILDER/3. MUSIC/a.mp3', name: 'a' }, text_style: null, pace: null, text_until: null, text_size: null });
+  // v2.5.1: the text can stay on until the end of shot N, and be bigger
+  const big = cloud.cleanRecipe({ shots: [1, 2, 3], text_until: 'shot 2', text_size: 'large' });
+  assert.deepStrictEqual([big.text_until, big.text_size], ['shot 2', 'large']);
+  assert.deepStrictEqual([cloud.cleanRecipe({ shots: [1], text_until: 'shot 99', text_size: 'huge' }).text_until, cloud.cleanRecipe({ shots: [1], text_size: 'huge' }).text_size], [null, null]);
   assert.strictEqual(cloud.cleanRecipe(null), null);
   assert.strictEqual(cloud.cleanRecipe({ shots: [] }), null, 'no clips');
   assert.strictEqual(cloud.cleanRecipe({ shots: [1, 'x'] }), null, 'a clip that is not a number');
@@ -39,6 +44,9 @@ test('engine settings keep only the settings lines, and need a format and the fo
   assert.match(keep.settings, /^format: rug drop/);
   assert.strictEqual(cloud.keepFrom(null, { settings, footage_key: 'b'.repeat(32) }), null, 'an ad made before v2.5.0');
   assert.strictEqual(cloud.keepFrom({ shots: [1] }, null), null, 'a run made before v2.5.0');
+  // v2.5.1: the video maker's new settings stay with a remake
+  const more = 'format: rug drop\ndrop end: landing\nzoom: 10%\nzoom clips: 9, 10\nzoom pattern: every other\nclip windows: 9 = 2.5-4.5\nshort clips: 3, 4\nshort length: 0.4';
+  assert.strictEqual(cloud.cleanEngine({ settings: more, footage_key: 'c'.repeat(32) }).settings, more);
 });
 
 test('each ad keeps its recipe, and the page knows which have one', () => {

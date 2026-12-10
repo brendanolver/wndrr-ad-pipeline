@@ -1767,12 +1767,40 @@
         <div id="ail-list" class="ail-grid"></div>
         <button type="button" class="ail-more" id="ail-more" hidden></button>
 
-        <!-- v2.4.5: what a note asked for that the video maker can't do yet (app.js renderAiNotDone) -->
-        <div class="planning-section-header">
-          <h2>What the AI couldn't do</h2>
-          <span class="admin-note">Things people asked for in their notes that the video maker has no setting for yet, newest first. Each one could become a new setting. Clear one once it's sorted.</span>
+        <!-- v2.4.5: what a note asked for that the video maker can't do yet. v2.5.1: one card per separate limitation (the same one asked for
+             again is counted on its card), laid out like What the AI has learnt; resolved ones kept below; emails for admins (app.js renderAiNotDone) -->
+        <div class="planning-section-header" id="cdo-section">
+          <h2>What the AI couldn't do <span class="ail-count" id="cdo-count" hidden></span></h2>
+          <span class="admin-note">Things people asked for that the AI video maker couldn't do, one card per limitation. When it's asked for again, the card counts it. Mark one resolved once the video maker can do it; it reopens if it comes back.</span>
         </div>
-        <div id="cdo-list" class="pw-list"></div>
+        <div class="ail-toolbar">
+          <label class="cat2-search ail-search"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" id="cdo-search" placeholder="Search limitations…" autocomplete="off" aria-label="Search limitations"></label>
+          <select id="cdo-filter" class="ail-filter" aria-label="Show limitations for"><option value="">All concepts</option></select>
+          <select id="cdo-sort" class="ail-filter cdo-sort" aria-label="Sort limitations">
+            <option value="newest">Newest</option>
+            <option value="requested">Most requested</option>
+            <option value="recent">Recently encountered</option>
+          </select>
+        </div>
+        <div id="cdo-list" class="ail-grid"></div>
+        <button type="button" class="ail-more" id="cdo-more" hidden></button>
+        <div class="cdo-resolved" id="cdo-resolved" hidden>
+          <button type="button" class="cdo-resolved-toggle" id="cdo-resolved-toggle" aria-expanded="false" aria-controls="cdo-resolved-list"></button>
+          <div id="cdo-resolved-list" class="ail-grid" hidden></div>
+        </div>
+        <div class="cdo-emails" id="cdo-emails" hidden>
+          <div class="cdo-emails-head">
+            <span class="cdo-emails-title">Email alerts</span>
+            <label class="checkbox-label cdo-emails-on"><input type="checkbox" id="cdo-emails-enabled"> Email when the AI meets a new limitation, or a resolved one comes back</label>
+          </div>
+          <div class="cdo-emails-row">
+            <label for="cdo-emails-to">Send to</label>
+            <input type="text" id="cdo-emails-to" placeholder="name@kohindustries.com" autocomplete="off" spellcheck="false">
+            <button type="button" class="btn btn-primary btn-sm" id="cdo-emails-save">Save</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="cdo-emails-test">Send test email</button>
+          </div>
+          <div class="cdo-emails-status" id="cdo-emails-status"></div>
+        </div>
 
         <div class="planning-section-header">
           <h2>Required Concepts by Stock</h2>
@@ -2482,6 +2510,28 @@
       <button class="btn btn-danger" id="ail-delete-btn" style="display:none;" onclick="deleteAiLesson()">Delete</button>
       <button class="btn btn-ghost" onclick="closeModal('ail-modal')">Cancel</button>
       <button class="btn btn-primary" onclick="saveAiLesson()">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- v2.5.1: mark one of What the AI couldn't do resolved (Settings › Creative Playbook) -->
+<div id="cdo-resolve-modal" class="modal-backdrop">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>Mark resolved</h3>
+      <button class="modal-close" onclick="closeModal('cdo-resolve-modal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="cdo-resolve-id">
+      <p class="cdo-resolve-summary" id="cdo-resolve-summary"></p>
+      <label>Note <span class="hint">(optional)</span>
+        <textarea id="cdo-resolve-note" rows="3" maxlength="600" placeholder="e.g. The video maker can now zoom in on chosen shots."></textarea>
+      </label>
+      <div class="hint">It stays in the Resolved list, with your name and today's date. If the AI can't do it again, it reopens.</div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('cdo-resolve-modal')">Cancel</button>
+      <button class="btn btn-primary" id="cdo-resolve-save" onclick="saveCdoResolve()">Mark resolved</button>
     </div>
   </div>
 </div>

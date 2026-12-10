@@ -753,6 +753,51 @@ main{flex:1;min-width:0;padding:20px 24px;}
 @media (max-width:720px){.ail-toolbar .ail-search{flex:1 1 100%;max-width:none;}.ail-toolbar .ail-filter{flex:1 1 auto;}}
 /* v2.4.5: What the AI couldn't do: the note under what couldn't be done */
 .cdo-asked{display:block;margin-top:3px;font-size:12px;font-weight:400;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;}
+/* v2.5.1: What the AI couldn't do as cards (the What the AI has learnt cards, plus tags, the original feedback, the resolved list and emails) */
+.ail-toolbar .cdo-sort{flex:0 1 190px;}
+.ail-grid[hidden]{display:none;}
+.cdo-tags{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:-3px;}
+.cdo-tag{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:var(--r-pill);border:1px solid var(--border);background:var(--surface2);color:var(--text-secondary);font-size:11.5px;font-weight:600;white-space:nowrap;}
+.cdo-tag-count{background:var(--accent-softer);border-color:var(--accent-border);color:var(--accent-text);}
+.cdo-tag-footage{background:var(--amber-light);border-color:transparent;color:#92400e;}
+.cdo-tag-back{background:var(--red-light);border-color:transparent;color:#991b1b;}
+.cdo-resolution{margin:-4px 0 0;font-size:12.5px;line-height:1.45;color:var(--text-secondary);overflow-wrap:anywhere;}
+.cdo-feedback-toggle{display:inline-flex;align-items:center;gap:5px;align-self:flex-start;margin-top:-2px;background:none;border:0;padding:0;font:inherit;font-size:12.5px;font-weight:600;color:var(--accent-text);cursor:pointer;}
+.cdo-feedback-toggle:hover{text-decoration:underline;}
+.cdo-feedback-toggle .ic{width:14px;height:14px;}
+.cdo-feedback{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:300px;overflow:auto;}
+.cdo-feedback[hidden]{display:none;}
+/* an open card takes the whole row, so the cards beside it keep their size; its notes sit side by side */
+.cdo-card-open{grid-column:1 / -1;}
+#cdo-list,#cdo-resolved-list{grid-auto-flow:row dense;} /* the cards after it fill the gap it leaves */
+.cdo-card-open .cdo-feedback{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));align-items:start;max-height:360px;}
+.cdo-req{background:var(--surface2);border:1px solid var(--border);border-radius:var(--r);padding:8px 10px;overflow-wrap:anywhere;}
+.cdo-req p{margin:0;}
+.cdo-req-asked{font-size:12.5px;line-height:1.45;color:var(--text);}
+.cdo-req-why{margin-top:3px !important;font-size:12px;line-height:1.4;color:var(--text-secondary);}
+.cdo-req-meta{margin-top:4px !important;font-size:11.5px;color:var(--text-muted);}
+.cdo-note{margin-top:4px;font-size:12px;color:var(--text-secondary);}
+.cdo-note summary{cursor:pointer;color:var(--text-muted);font-weight:600;}
+.cdo-note p{margin:4px 0 0 !important;white-space:pre-wrap;line-height:1.45;}
+.cdo-card-resolved{background:var(--surface2);}
+.cdo-card-resolved .ail-card-text{color:var(--text-secondary);}
+.cdo-focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);}
+.cdo-resolved[hidden]{display:none;}
+.cdo-resolved-toggle{display:flex;align-items:center;gap:7px;width:100%;background:none;border:0;border-top:1px solid var(--border);padding:14px 0 4px;font:inherit;font-size:13px;font-weight:700;color:var(--text-secondary);cursor:pointer;text-align:left;}
+.cdo-resolved-toggle:hover{color:var(--accent-text);}
+.cdo-resolved-toggle .ic{width:16px;height:16px;}
+.cdo-resolved .ail-grid{margin-top:8px;}
+.cdo-emails{display:flex;flex-direction:column;gap:8px;margin-top:2px;padding-top:12px;border-top:1px solid var(--border);}
+.cdo-emails[hidden]{display:none;}
+.cdo-emails-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
+.cdo-emails-title{font-size:13px;font-weight:700;}
+.cdo-emails-on{font-size:13px;}
+.cdo-emails-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.cdo-emails-row label{font-size:13px;font-weight:600;}
+.cdo-emails-row input{flex:1 1 240px;max-width:420px;height:34px;padding:0 10px;border:1px solid var(--border);border-radius:var(--r);font:inherit;font-size:13px;}
+.cdo-emails-status{font-size:12px;line-height:1.45;color:var(--text-muted);}
+.cdo-emails-warn{color:#92400e;}
+.cdo-resolve-summary{margin:0 0 10px;font-weight:600;line-height:1.45;}
 .users-access-assignee{color:var(--text-muted);font-size:12px;}
 .modal-body .user-access-all-ads{margin:2px 0 4px;} /* v2.4.2 */
 .user-access-all-ads .hint{display:block;margin-top:2px;font-weight:400;color:var(--text-muted);font-size:11.5px;}

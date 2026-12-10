@@ -254,7 +254,16 @@ function withHook(teamConcept, hook) {
 // song or hook line, with the engine settings of the run it came from (job result.engine). Only these shapes are kept.
 const TEXT_STYLES = ['classic', 'bold', 'tall'];
 const PACES = ['steady', 'fast', 'relaxed'];
-const ENGINE_KEYS = /^(format|sizes|hook clips|product clips|ending clips|look groups|drop|landing clips):[^\n]*$/i;
+// v2.5.1: also the video maker's new settings (drop end, zoom, clip windows, short clips), so a Song & hook remake keeps them
+const ENGINE_KEYS = /^(format|sizes|hook clips|product clips|ending clips|look groups|drop|landing clips|drop end|zoom|zoom clips|zoom pattern|clip windows|short clips|short length):[^\n]*$/i;
+const TEXT_SIZES = ['large', 'xl']; // v2.5.1 (normal = not kept)
+// v2.5.1: 'first shot', or 'shot N' (the text goes when shot N+1 starts)
+const textUntilOf = (v) => {
+  const s = String(v || '').trim().toLowerCase();
+  if (s === 'first shot' || s === 'shot 1') return 'first shot';
+  const m = s.match(/^shot (\d{1,2})$/);
+  return m && Number(m[1]) >= 2 && Number(m[1]) <= 14 ? `shot ${Number(m[1])}` : null;
+};
 function cleanSongSource(s) {
   if (!s || typeof s !== 'object') return null;
   if (Number.isInteger(s.library) && s.library > 0 && s.library < 100000) return { library: s.library };
@@ -272,7 +281,8 @@ function cleanRecipe(r) {
     song: cleanSongSource(r.song),
     text_style: TEXT_STYLES.includes(r.text_style) ? r.text_style : null,
     pace: PACES.includes(r.pace) ? r.pace : null,
-    text_until: r.text_until === 'first shot' ? 'first shot' : null,
+    text_until: textUntilOf(r.text_until),
+    text_size: TEXT_SIZES.includes(r.text_size) ? r.text_size : null,
   };
 }
 function cleanEngine(e) {

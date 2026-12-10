@@ -95,4 +95,63 @@ router.post('/not-done/:id/clear', wrap(async (req, res) => {
   res.json({ items: await notDoneList() });
 }));
 
+// ---------- v2.5.1: What the AI couldn't do, as separate limitations (lib/aiLimitations.js) ----------
+// Everyone who sees Settings › Creative Playbook can resolve or reopen one (who and when are kept); the emails are an admin's to set up.
+const limitations = require('../lib/aiLimitations');
+const limitEmails = require('../lib/aiLimitEmail');
+const isAdmin = (req) => req.user && req.user.role === 'admin';
+const idParam = (req) => Number(req.params.id) || 0;
+
+router.get('/limitations', wrap(async (req, res) => {
+  res.json({ limitations: await limitations.list(pool) });
+}));
+
+router.post('/limitations/:id/resolve', wrap(async (req, res) => {
+  const ok = await limitations.resolve(pool, { id: idParam(req), userId: req.user.id, note: (req.body || {}).note });
+  if (!ok) throw bad("That one isn't open any more. Refresh to see the latest.", 409);
+  res.json({ limitations: await limitations.list(pool) });
+}));
+
+router.post('/limitations/:id/reopen', wrap(async (req, res) => {
+  const ok = await limitations.reopen(pool, { id: idParam(req), userId: req.user.id, note: (req.body || {}).note });
+  if (!ok) throw bad("That one isn't resolved any more. Refresh to see the latest.", 409);
+  res.json({ limitations: await limitations.list(pool) });
+}));
+
+const adminOnly = (req) => { if (!isAdmin(req)) throw bad('Only an admin can change these emails.', 403); };
+
+router.get('/limitation-emails', wrap(async (req, res) => {
+  adminOnly(req);
+  res.json(await limitEmails.status(pool));
+}));
+
+router.put('/limitation-emails', wrap(async (req, res) => {
+  adminOnly(req);
+  const b = req.body || {};
+  const sets = [];
+  const vals = [];
+  if (b.enabled !== undefined) { vals.push(Boolean(b.enabled)); sets.push(`ai_limit_emails_enabled = $${vals.length}`); }
+  if (b.to !== undefined) {
+    const list = limitEmails.recipientsOf(b.to);
+    if (!list) throw bad('Type email addresses separated by commas (up to 5).');
+    vals.push(list.join(', ') || null);
+    sets.push(`ai_limit_email_to = $${vals.length}`);
+  }
+  if (!sets.length) throw bad('Nothing to save.');
+  vals.push(req.user.id);
+  await pool.query(`UPDATE planning_settings SET ${sets.join(', ')}, updated_by_user_id = $${vals.length} WHERE id = 1`, vals);
+  res.json(await limitEmails.status(pool));
+}));
+
+router.post('/limitation-emails/test', wrap(async (req, res) => {
+  adminOnly(req);
+  try {
+    const sent = await limitEmails.sendTest(pool, { to: (req.body || {}).to });
+    res.json({ ok: true, id: sent.id });
+  } catch (err) {
+    if (err.status === 400) throw err;
+    throw bad(err.message, 422); // shown in Settings as it is (Resend's own reason)
+  }
+}));
+
 module.exports = router;

@@ -402,6 +402,8 @@ machineRouter.post('/jobs/:id/finish', safe(async (req, res) => {
     [job.id, status, status === 'failed' ? String(b.error || 'Something went wrong on the Mac.').slice(0, 1000) : null, b.result ? JSON.stringify(b.result) : null]
   );
   res.json({ ok: true });
+  // v2.5.1: what it couldn't do goes on Settings › Creative Playbook › What the AI couldn't do (in the background; see lib/aiLimitations.js)
+  if (status === 'done' && job.runner === 'cloud') require('../lib/aiLimitations').kick();
 }));
 
 module.exports = { userRouter, machineRouter, jobsWithVideos };

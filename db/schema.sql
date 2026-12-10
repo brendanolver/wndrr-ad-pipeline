@@ -3804,6 +3804,80 @@ CREATE TABLE IF NOT EXISTS proven_winner_swaps (
 ALTER TABLE drop_product_plan_slots ADD COLUMN IF NOT EXISTS in_place_of_pw_id INTEGER REFERENCES proven_winners(id) ON DELETE SET NULL;
 ALTER TABLE drop_product_plan_slots ADD COLUMN IF NOT EXISTS swapped_from VARCHAR(255);
 
+-- v2.5.1: Settings › Creative Playbook › What the AI couldn't do, as one list of separate limitations (lib/aiLimitations.js).
+-- The same limitation asked for again (any product, any person) is one row with a request per ad; a resolved one that comes back is
+-- reopened. Nothing is deleted: resolving keeps who, when and a note, and the history keeps every open / resolve / reopen.
+CREATE TABLE IF NOT EXISTS ai_limitations (
+  id SERIAL PRIMARY KEY,
+  summary TEXT NOT NULL,
+  kind VARCHAR(10) NOT NULL DEFAULT 'engine' CHECK (kind IN ('engine', 'footage')),
+  status VARCHAR(10) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved')),
+  first_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  resolved_at TIMESTAMPTZ,
+  resolved_by_user_id INTEGER, -- users.id (people are switched off, never removed)
+  resolution_note TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_ai_limitations_status ON ai_limitations(status, last_seen_at DESC);
+-- Each time an ad couldn't do it: what was asked, what the video maker said, and where it came from (kept as text, so it survives renames).
+CREATE TABLE IF NOT EXISTS ai_limitation_requests (
+  id SERIAL PRIMARY KEY,
+  limitation_id INTEGER NOT NULL REFERENCES ai_limitations(id) ON DELETE CASCADE,
+  job_id INTEGER REFERENCES ai_builder_jobs(id) ON DELETE SET NULL,
+  asked TEXT,
+  why TEXT,
+  feedback TEXT,
+  concept_name VARCHAR(160),
+  product_name VARCHAR(200),
+  product_code VARCHAR(64),
+  drop_id INTEGER,
+  drop_name VARCHAR(200),
+  requested_by_user_id INTEGER,
+  requested_by VARCHAR(120),
+  seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (limitation_id, job_id)
+);
+CREATE INDEX IF NOT EXISTS idx_ai_limitation_requests_limitation ON ai_limitation_requests(limitation_id, seen_at DESC);
+CREATE TABLE IF NOT EXISTS ai_limitation_history (
+  id SERIAL PRIMARY KEY,
+  limitation_id INTEGER NOT NULL REFERENCES ai_limitations(id) ON DELETE CASCADE,
+  action VARCHAR(12) NOT NULL CHECK (action IN ('opened', 'resolved', 'reopened')),
+  user_id INTEGER,
+  request_id INTEGER,
+  note TEXT,
+  at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_ai_limitation_history_limitation ON ai_limitation_history(limitation_id, at);
+-- The emails about new limitations and regressions (lib/aiLimitEmail.js): one row per email, so a retry never sends it twice.
+CREATE TABLE IF NOT EXISTS ai_limitation_emails (
+  id SERIAL PRIMARY KEY,
+  limitation_id INTEGER NOT NULL REFERENCES ai_limitations(id) ON DELETE CASCADE,
+  request_id INTEGER NOT NULL,
+  kind VARCHAR(12) NOT NULL CHECK (kind IN ('new', 'regression')),
+  status VARCHAR(10) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sending', 'sent', 'failed', 'skipped')),
+  recipient TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT,
+  next_try_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  provider_id VARCHAR(120),
+  sent_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (limitation_id, kind, request_id)
+);
+CREATE INDEX IF NOT EXISTS idx_ai_limitation_emails_due ON ai_limitation_emails(status, next_try_at);
+-- A finished cloud ad whose limitations have been recorded (limitations_tries counts failed tries, so a broken one stops after a few).
+ALTER TABLE ai_builder_jobs ADD COLUMN IF NOT EXISTS limitations_at TIMESTAMPTZ;
+ALTER TABLE ai_builder_jobs ADD COLUMN IF NOT EXISTS limitations_tries INTEGER NOT NULL DEFAULT 0;
+-- Emails: on or off, and who gets them (Settings › Creative Playbook, admins). ai_limits_since: ads finished before this went live are
+-- recorded without emails (they're already known). The default stamps the settings row once, when the column is first added.
+ALTER TABLE planning_settings ADD COLUMN IF NOT EXISTS ai_limit_emails_enabled BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE planning_settings ADD COLUMN IF NOT EXISTS ai_limit_email_to TEXT;
+ALTER TABLE planning_settings ADD COLUMN IF NOT EXISTS ai_limits_since TIMESTAMPTZ DEFAULT now();
+
 -- Approved Ad Matching concepts + historical-spelling aliases
 -- =====================================================================
 -- The concept list Ad Matching offers is the people-approved vocabulary: meta_matching_vocab rows of kind 'concept'. The 40 approved

@@ -2,6 +2,18 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.5.1",
+      "date": "2026-12-10",
+      "title": "The AI can do more, and tells you what it still can't",
+      "changes": [
+        "The video maker can now do what the redo notes kept asking for: end each drop the moment the item lands, keep the hook text on across shots (eg until the flat lay starts), zoom in on every other model shot, leave out the parts of a clip where the model walks in or is out of frame, use quick snippets of a clip, and make the hook text bigger.",
+        "Settings > Creative Playbook > What the AI couldn't do: one card for each thing the AI couldn't do, however many times it was asked for (Requested 3 times), with every original note kept under View original feedback. Missing footage is marked separately from what the video maker can't do.",
+        "Cards are three across like What the AI has learnt: six show first, then Show more. The number still open is next to the title. Search, a concept filter and a sort (Newest, Most requested, Recently encountered) look through all of them.",
+        "Mark resolved records who, when and an optional note. Resolved ones fold into Resolved, and come back if the AI hits the same thing again.",
+        "Admins can turn on an email for each new limitation, and when a resolved one comes back, and choose who gets it."
+      ]
+    },
+    {
       "version": "2.5.0",
       "date": "2026-12-10",
       "title": "1 ad at a time, add a song and hook after",
