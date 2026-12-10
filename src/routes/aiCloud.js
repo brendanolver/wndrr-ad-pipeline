@@ -548,6 +548,23 @@ const forPage = (it) => ({
   footage_label: it.footage_label || null,
 });
 
+// v2.5.3: the ads this person started that are still being made, or finished in the last 2 hours, so the app can pop up a
+// notification on their screen when they're ready (public/adsNotify.js). Both video makers (cloud and Mac).
+router.get('/my-jobs', route(async (req, res) => {
+  const jobs = (await pool.query(
+    `SELECT j.id, j.status, j.runner, j.drop_id, j.product_code, j.drop_creative_id, j.folder_name, j.finished_at,
+            left(j.error, 200) AS error,
+            j.brief->'cloud'->>'concept_name' AS concept_name, j.brief->'cloud'->>'product_name' AS product_name,
+            (SELECT count(*)::int FROM ai_builder_videos v WHERE v.job_id = j.id) AS videos
+       FROM ai_builder_jobs j
+      WHERE j.requested_by_user_id = $1
+        AND (j.status IN ('queued', 'working') OR j.finished_at > now() - interval '2 hours')
+      ORDER BY j.id DESC
+      LIMIT 50`, [req.user.id]
+  )).rows;
+  res.json({ jobs });
+}));
+
 router.get('/mine', route(async (req, res) => {
   const dropId = ab.positiveId(req.query.drop_id);
   if (!dropId) return res.status(400).json({ error: 'Pick a drop.' });

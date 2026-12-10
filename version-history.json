@@ -2,6 +2,16 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.5.3",
+      "date": "2026-12-10",
+      "title": "Ads are made faster, and tell you when they're ready",
+      "changes": [
+        "When your ads are made (or couldn't be), your computer shows a notification, so you can do something else meanwhile. The first time you press a Make button, the browser asks to allow notifications: press Allow. Clicking the notification opens that product. The tab's title shows ✅ too.",
+        "The cloud video maker gets its video engine ready once when it starts, not before every ad: about 1.5 minutes quicker for each ad.",
+        "Its saved clips and example ads are now kept on a permanent disk, so an update no longer clears them. Making ads again from footage it has already seen skips getting the clips ready (about 4 minutes)."
+      ]
+    },
+    {
       "version": "2.5.2",
       "date": "2026-12-10",
       "title": "Email alerts save",

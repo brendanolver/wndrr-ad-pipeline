@@ -141,6 +141,14 @@ WNDRR, 7 Dec 2026, sending examples as Meta ad names ("here is the iphone POV ex
 * `drop_creatives.reference_meta_ad_id` is new.
 * v2.2.4: when no ad has exactly the typed name, it takes an ad whose name starts with it (a copy, "… - Copy"), then the ad with the same opening code (#285_26-WK20_14-05_…) when every ad with that code is the same creative. When a team example's ad still isn't found, the start-up log says how many ads the app has and the nearest names (same #number).
 
+## Faster ads (v2.5.3)
+
+Job 25 (10 Dec 2026) took 11 minutes for 1 ad: 3 minutes making edit-friendly clips, 2.5 minutes of Claude, turning clips and example ads, 1.5 minutes bundling the video engine, 3 minutes rendering. Video maker 478e013:
+
+* Bundles the Remotion engine once when it starts (in the background), with the bundle's public folder a link to the engine's own, and passes it to each job (`REMOTION_BUNDLE`). If that fails, each ad bundles its own as before.
+* The saved clips and example ads (`scripts/cache.mjs`) live in `CACHE_DIR=/data/cache` on a Railway volume mounted at `/data` on wndrr-video-worker, so deploys no longer clear them. `CACHE_FOOTAGE_SETS` / `CACHE_FOOTAGE_GB` set how much footage is kept (least recently used goes first); a footage set is about 180 MB.
+* **Notifications** (`public/adsNotify.js`): after any request that starts ads (`/ai-cloud/jobs|redo|remake|mine`, `/drop-creatives/:id/make-ads`, `/ai-builder/jobs`), the app checks `GET /api/ai-cloud/my-jobs` (this person's ads being made, or finished in the last 2 hours) every 20 seconds until none are left. A set that's made or failed gets the computer's notification (asked for on the first click of a "Make…" button; tag per job, so several tabs show it once), a message in the app, and ✅ in the tab title. The ids being watched are kept in localStorage, so a reload (or closing the app) still tells them; signing out forgets them. Only while the app is open in a tab.
+
 ## What the AI couldn't do, as separate limitations (v2.5.1)
 
 Settings › Creative Playbook › What the AI couldn't do lists each thing the video maker couldn't do once, however many ads asked for it.

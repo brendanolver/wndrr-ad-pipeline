@@ -144,6 +144,7 @@ async function api(path, opts = {}) {
     err.data = body; // the whole answer, for callers that show more than the message (e.g. AI Ads → Meta's per-ad problems)
     throw err;
   }
+  if (window.adsNotify) window.adsNotify.afterRequest(path, opts); // v2.5.3: ads just started? watch them (public/adsNotify.js)
   if (res.status === 204) return null;
   return res.json();
 }
@@ -186,6 +187,7 @@ async function login() {
 async function logout() {
   await api('/auth/logout', { method: 'POST' });
   state.currentUser = null;
+  if (window.adsNotify) window.adsNotify.forget(); // v2.5.3: the next person on this computer isn't told about these ads
   showPasswordScreen();
 }
 
@@ -312,6 +314,7 @@ function showApp() {
   loadAll();
   vhLoad();
   urRefreshCount();
+  if (window.adsNotify) window.adsNotify.start(); // v2.5.3: a notification on the screen when this person's ads are ready
   // A deep link opened from outside the app (e.g. an email) goes to its page; see openInitialDeepLink.
   if (openInitialDeepLink()) return;
   if (openSettingsDeepLink()) return;
