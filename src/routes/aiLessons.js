@@ -44,14 +44,15 @@ router.post('/', wrap(async (req, res) => {
   res.status(201).json({ lessons: await list() });
 }));
 
-router.put('/:id', wrap(async (req, res) => {
+// v2.5.1: only a number is a learning's id (so PUT /limitation-emails below isn't taken for a learning)
+router.put('/:id(\\d+)', wrap(async (req, res) => {
   const f = fields(req.body);
   const r = await pool.query('UPDATE ai_lessons SET lesson = $1, concept_name = $2, updated_at = now() WHERE id = $3', [f.lesson, f.concept, Number(req.params.id) || 0]);
   if (!r.rowCount) throw bad("That lesson isn't there any more.", 404);
   res.json({ lessons: await list() });
 }));
 
-router.delete('/:id', wrap(async (req, res) => {
+router.delete('/:id(\\d+)', wrap(async (req, res) => {
   const r = await pool.query('DELETE FROM ai_lessons WHERE id = $1', [Number(req.params.id) || 0]);
   if (!r.rowCount) throw bad("That lesson isn't there any more.", 404);
   res.json({ lessons: await list() });

@@ -2,6 +2,14 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.5.2",
+      "date": "2026-12-10",
+      "title": "Email alerts save",
+      "changes": [
+        "Settings > Creative Playbook > What the AI couldn't do: Save under Email alerts now keeps who gets the emails. Before, it was ignored."
+      ]
+    },
+    {
       "version": "2.5.1",
       "date": "2026-12-10",
       "title": "The AI can do more, and tells you what it still can't",

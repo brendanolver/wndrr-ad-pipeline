@@ -201,3 +201,20 @@ test('the section: count, search, concept filter, sort, cards, Show more, Resolv
   assert.match(js, /<article class="ail-card cdo-card/);
   assert.match(js, /<div class="ail-card-foot">/);
 });
+
+test('routing: each request reaches its own route (a learning id is a number, so /limitation-emails is never taken for one)', () => {
+  const router = require('../src/routes/aiLessons');
+  const first = (method, url) => {
+    const layer = router.stack.find((l) => l.route && l.route.methods[method] && l.match(url));
+    return layer && layer.route.path;
+  };
+  assert.equal(first('put', '/limitation-emails'), '/limitation-emails');
+  assert.equal(first('get', '/limitation-emails'), '/limitation-emails');
+  assert.equal(first('post', '/limitation-emails/test'), '/limitation-emails/test');
+  assert.equal(first('get', '/limitations'), '/limitations');
+  assert.equal(first('post', '/limitations/4/resolve'), '/limitations/:id/resolve');
+  assert.equal(first('post', '/limitations/4/reopen'), '/limitations/:id/reopen');
+  assert.equal(first('put', '/12'), '/:id(\\d+)', 'editing a learning still works');
+  assert.equal(first('delete', '/12'), '/:id(\\d+)');
+  assert.equal(first('delete', '/limitation-emails'), undefined);
+});
