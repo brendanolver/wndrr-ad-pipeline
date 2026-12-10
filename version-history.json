@@ -2,6 +2,16 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.5.0",
+      "date": "2026-12-10",
+      "title": "1 ad at a time, add a song and hook after",
+      "changes": [
+        "Make ads now always makes 1 ad, with or without a song or hook line. With neither, the AI picks them. Make again with changes makes 1 too.",
+        "Beside the ads there's a new Song & hook card: change the hook line or upload a song, press Make it with these, and that ad is made again with them. The first ad stays.",
+        "Ads made from now on keep the same clips in the same order when they're made again this way, cut to the beat of the new song, in a few minutes. Older ads are made again from the same footage, so their clips may change."
+      ]
+    },
+    {
       "version": "2.4.9",
       "date": "2026-12-10",
       "title": "What the AI has learnt, tidied",

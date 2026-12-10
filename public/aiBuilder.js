@@ -376,7 +376,7 @@ function aibCopyCode() {
 
 // ---------- Upcoming Drops product page: Make ads on each concept (v2.0.7, the cloud ads maker) ----------
 // Each Creative Production row gets "Make ads". The app finds that concept's raw footage in Dropbox, takes
-// optional songs and a hook line, and the cloud video maker makes the ads (5 to pick from, or 1 with a song or a hook line: v2.2.1),
+// optional songs and a hook line, and the cloud video maker makes the ad (v2.5.0: always 1),
 // saved to Dropbox and shown here to watch and pick.
 // The AI Ads section under Creative Production lists the ads per concept. Any laptop works: nothing runs here.
 
@@ -538,7 +538,8 @@ function aicRunHtml(job, { label = 'Latest ads' } = {}) {
   return `<div class="aic-run">
     <div class="aic-run-head"><b>${escapeHtml(label)}</b><span class="aic-run-when">${escapeHtml(aibAgo(job.finished_at || job.created_at))}${job.requested_by ? ` · by ${escapeHtml(job.requested_by)}` : ''}${cost}</span>${state}${unhide || pickAll ? `<span class="aic-run-acts">${unhide}${pickAll}</span>` : ''}</div>
     ${fb && fb.text ? `<div class="aic-run-fb">Made again with your changes: “${escapeHtml(fb.text)}”</div>` : ''}
-    ${job.result && job.result.why ? `<div class="aib-why">${escapeHtml(job.result.why)}</div>` : ''}
+    ${aicRemadeLine(job)}
+    ${job.result && job.result.why && !job.result.remade ? `<div class="aib-why">${escapeHtml(job.result.why)}</div>` : ''}
     ${videos.length ? `<div class="aib-grid">${videos.map(aibTileHtml).join('')}</div>` : ''}
     ${where ? `<div class="aic-from">Saved in Dropbox: <b>${escapeHtml(where)}</b></div>` : ''}
   </div>`;
@@ -590,7 +591,7 @@ function aicRunsHtml(jobs, { earlierOpen = false, toggleEarlier = '', send = fal
   if (!jobs.length) return '';
   const [latest, ...earlier] = jobs;
   const lastDone = jobs.find((j) => j.status === 'done' && (j.videos || []).length);
-  const side = (aicBusy(latest) ? '' : aicFeedbackHtml(lastDone)) + (send ? aicSendHtml(jobs) : '');
+  const side = (aicBusy(latest) ? '' : aicFeedbackHtml(lastDone) + aicSongHookHtml(lastDone)) + (send ? aicSendHtml(jobs) : '');
   const earlierHtml = earlier.length
     ? `<div class="aic-earlier"><button type="button" class="aic-act aic-earlier-btn${earlierOpen ? ' open' : ''}" onclick="${toggleEarlier}" aria-expanded="${earlierOpen}">${DPV_CHEVRON}${earlierOpen ? 'Hide' : 'Show'} earlier ads (${earlier.length} batch${earlier.length === 1 ? '' : 'es'})</button>
       ${earlierOpen ? earlier.map((j) => aicRunHtml(j, { label: 'Earlier ads' })).join('') : ''}</div>`
@@ -620,7 +621,7 @@ function aicFillPanels() {
     const jobs = id ? aicJobsFor(id) : [];
     const open = aibpState.open.has(id) && jobs.length > 0;
     if (!open) { panel.hidden = true; panel.innerHTML = ''; return; }
-    if (!panel.hidden && panel.contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA') return;
+    if (!panel.hidden && panel.contains(document.activeElement) && ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement.tagName)) return;
     panel.innerHTML = aicRunsHtml(jobs, { earlierOpen: aibpState.showEarlier.has(id), toggleEarlier: `aicToggleEarlier(${id})`, send: true });
     panel.hidden = false;
   });
@@ -637,6 +638,136 @@ async function aicRedo(jobId, btn) {
     delete aicFeedbackDrafts[jobId];
     toast('Making them again with your changes. They show here when they\'re ready (usually about 10 minutes).');
     if (box) box.blur();
+    if (aibpState.data && aibpVisible()) await loadProductAiAds(aibpState.dropId, aibpState.product);
+    if (typeof dcState !== 'undefined' && dcState.dropId && typeof dcVisible === 'function' && dcVisible()) await loadDropCreatives(dcState.dropId);
+  } catch (err) {
+    if (btn) btn.disabled = false;
+    toast(err.message, true);
+  }
+}
+
+// ---------- v2.5.0: Song & hook (WNDRR: "if there is no song and hook initially added, lets also have a spot where you can add it in after the
+// video is made") ----------
+// Beside the ad: type a hook line and/or upload a song, and that ad is made again with them. An ad made from v2.5.0 keeps the same clips,
+// text style and pace (cut to the new song's beat); an older one is planned again from the same footage. POST /api/ai-cloud/remake.
+const aicSongHook = {}; // job id -> { videoId, hook (typed, or null = the ad's own), song: { name, path, uploading, error } | null }
+const AIC_SONG_FILES = 'audio/*,video/mp4,video/quicktime,.mp3,.m4a,.wav,.aac';
+
+function aicRemadeLine(job) {
+  const r = job.brief && job.brief.cloud && job.brief.cloud.remake;
+  if (!r) return '';
+  const what = [r.new_song ? `your song “${escapeHtml(r.new_song)}”` : '', r.new_hook ? `your hook line “${escapeHtml(r.new_hook)}”` : ''].filter(Boolean).join(' and ');
+  // once made, what the video maker did (result.remade: same clips; otherwise it planned again, eg the footage folder had changed)
+  const same = job.status === 'done' && job.result ? Boolean(job.result.remade) : r.same_clips;
+  return `<div class="aic-run-fb">Made again with ${what || 'your song and hook line'}${same ? ', same clips' : ''}.</div>`;
+}
+
+function aicShState(job) {
+  const videos = aibShown(job);
+  const st = aicSongHook[job.id] || (aicSongHook[job.id] = { videoId: null, hook: null, song: null });
+  if (!videos.some((v) => v.id === st.videoId)) st.videoId = videos.length ? videos[0].id : null;
+  return { st, videos, video: videos.find((v) => v.id === st.videoId) || null };
+}
+
+// Is there something new to make it with? (a song uploaded, or a hook line that's not the ad's own)
+function aicShReady(job) {
+  const { st, video } = aicShState(job);
+  if (!video || (st.song && (st.song.uploading || st.song.error))) return false;
+  const typed = String(st.hook == null ? video.hook || '' : st.hook).replace(/\s+/g, ' ').trim();
+  return Boolean(st.song && st.song.path) || (Boolean(typed) && typed.toLowerCase() !== String(video.hook || '').replace(/\s+/g, ' ').trim().toLowerCase());
+}
+
+function aicSongHookHtml(job) {
+  if (!job || job.status !== 'done') return '';
+  const { st, videos, video } = aicShState(job);
+  if (!video) return '';
+  const hook = st.hook == null ? video.hook || '' : st.hook;
+  const song = st.song;
+  const pickAd = videos.length > 1
+    ? `<label class="aic-sh-field"><span>Ad</span><select onchange="aicShPick(${job.id}, Number(this.value))">${videos.map((v, i) => `<option value="${v.id}"${v.id === video.id ? ' selected' : ''}>${i + 1}. ${escapeHtml(String(v.hook || 'No hook line').slice(0, 48))}</option>`).join('')}</select></label>`
+    : '';
+  const songHtml = song
+    ? `<div class="aic-song"><span class="aic-sh-file" title="${aibAttr(song.name)}">${escapeHtml(song.name)}</span>${song.uploading ? ' <span class="aib-muted">Uploading…</span>' : ''}${song.error ? ` <span class="aic-err">${escapeHtml(song.error)}</span>` : ''}${song.uploading ? '' : `<button type="button" class="aib-link aic-x" onclick="aicShSong(${job.id}, null)" aria-label="Remove the song">✕</button>`}</div>`
+    : `<div class="aic-sh-song"><span class="aic-sh-now" title="${aibAttr(video.song || '')}">Now: ${escapeHtml(video.song || 'the AI\'s pick')}</span><label class="btn btn-ghost btn-sm aic-upload">Upload song<input type="file" accept="${AIC_SONG_FILES}" hidden onchange="aicShUpload(${job.id}, this.files[0]); this.value = ''"></label></div>`;
+  const how = video.has_recipe
+    ? 'It\'s made again with the same clips, cut to the beat of the song.'
+    : 'It\'s made again from the same footage (it was made before this was added, so the clips may change).';
+  return `<div class="aic-card aic-sh">
+    <div class="aic-card-title">Song &amp; hook</div>
+    <p class="aic-card-text">Add your own song or hook line to this ad. ${how}</p>
+    ${pickAd}
+    <label class="aic-sh-field"><span>Hook line</span><input type="text" class="aic-sh-hook" maxlength="150" value="${aibAttr(hook)}" placeholder="The words on screen" oninput="aicShHook(${job.id}, this.value)"></label>
+    <div class="aic-sh-field"><span>Song</span>${songHtml}</div>
+    <div class="aic-compose-bar"><button type="button" class="btn btn-primary btn-sm" id="aic-sh-go-${job.id}" onclick="aicShGo(${job.id}, this)"${aicShReady(job) ? '' : ' disabled'}>Make it with these</button></div>
+  </div>`;
+}
+
+const aicJobById = (jobId) => {
+  const all = [...((aibpState.data && aibpState.data.jobs) || []), ...((typeof dcState !== 'undefined' && dcState.data && dcState.data.jobs) || [])];
+  return all.find((j) => j.id === jobId) || null;
+};
+// redraws whichever page the card is on
+function aicShRedraw() {
+  if (aibpState.data && aibpVisible()) aicFillPanels();
+  if (typeof dcState !== 'undefined' && dcState.data && typeof dcVisible === 'function' && dcVisible()) dcRender();
+}
+function aicShPick(jobId, videoId) {
+  const job = aicJobById(jobId);
+  if (!job) return;
+  const { st } = aicShState(job);
+  Object.assign(st, { videoId, hook: null }); // the hook box shows that ad's hook
+  document.activeElement.blur();
+  aicShRedraw();
+}
+// typing: only the button changes (no redraw, so nothing typed is lost)
+function aicShHook(jobId, value) {
+  const job = aicJobById(jobId);
+  if (!job) return;
+  aicShState(job).st.hook = value;
+  const btn = document.getElementById(`aic-sh-go-${jobId}`);
+  if (btn) btn.disabled = !aicShReady(job);
+}
+function aicShSong(jobId, song) {
+  const job = aicJobById(jobId);
+  if (!job) return;
+  aicShState(job).st.song = song;
+  aicShRedraw();
+}
+function aicShUpload(jobId, file) {
+  const job = aicJobById(jobId);
+  if (!job || !file) return;
+  const maxMb = (aibpState.data && aibpState.data.max_song_mb) || (typeof dcState !== 'undefined' && dcState.data && dcState.data.max_song_mb) || 60;
+  const song = { name: file.name, path: null, uploading: true, error: null };
+  aicShState(job).st.song = song;
+  if (file.size > maxMb * 1024 * 1024) {
+    Object.assign(song, { uploading: false, error: `over ${maxMb} MB` });
+    aicShRedraw();
+    return;
+  }
+  aicShRedraw();
+  fetch(`/api/ai-cloud/music?file_name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file, headers: { 'Content-Type': file.type || 'application/octet-stream' }, credentials: 'same-origin' })
+    .then(async (res) => {
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || `Upload failed (${res.status})`);
+      Object.assign(song, { uploading: false, path: body.path });
+    })
+    .catch((err) => Object.assign(song, { uploading: false, error: err.message }))
+    .finally(() => aicShRedraw());
+}
+async function aicShGo(jobId, btn) {
+  const job = aicJobById(jobId);
+  if (!job || !aicShReady(job)) return;
+  const { st, video } = aicShState(job);
+  if (btn) btn.disabled = true;
+  try {
+    const hook = st.hook == null ? video.hook || '' : st.hook;
+    const newSong = Boolean(st.song && st.song.path);
+    const newHook = hook.replace(/\s+/g, ' ').trim().toLowerCase() !== String(video.hook || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const r = await api('/ai-cloud/remake', { method: 'POST', body: JSON.stringify({ video_id: video.id, hook, music_path: newSong ? st.song.path : null }) });
+    delete aicSongHook[jobId];
+    const what = newSong && newHook ? 'your song and hook line' : newSong ? 'your song' : 'your hook line';
+    toast(`Making it again with ${what}. It shows here ${r.same_clips ? 'in a few minutes' : 'when it\'s ready (usually about 10 minutes)'}.`);
+    if (document.activeElement) document.activeElement.blur();
     if (aibpState.data && aibpVisible()) await loadProductAiAds(aibpState.dropId, aibpState.product);
     if (typeof dcState !== 'undefined' && dcState.dropId && typeof dcVisible === 'function' && dcVisible()) await loadDropCreatives(dcState.dropId);
   } catch (err) {
@@ -805,14 +936,14 @@ function aicModalHtml(m, concept, job) {
     ? `<div class="aib-banner">Made ${job.videos.length} ads ${escapeHtml(aibAgo(job.finished_at))}. Making again keeps those and adds the new ones.</div>` : '';
   const failed = job && job.status === 'failed' ? `<div class="aib-banner warn">Last try didn't work: ${escapeHtml(job.error || 'unknown problem')}</div>` : '';
   const hooks = concept.hooks.length
-    ? `Left empty, it uses the ${concept.hooks.length} hook${concept.hooks.length === 1 ? '' : 's'} written for this concept, word for word${concept.hooks.length < 5 ? ', and the AI writes the rest' : ''}.`
-    : 'Left empty, the AI writes the hooks.';
+    ? 'Left empty, it uses the first hook written for this concept, word for word.'
+    : 'Left empty, the AI writes it.';
   const uploading = m.songs.some((s) => s.uploading);
   const ready = m.chosen && !uploading;
   const beside = aicBesideSongs(m);
   const songNote = m.songs.length || beside.length
     ? ''
-    : `<div class="aib-muted">No song? It uses songs from older ${escapeHtml(concept.concept_name)} ads (a different one per ad).</div>`;
+    : `<div class="aib-muted">No song? It uses one from older ${escapeHtml(concept.concept_name)} ads. You can add yours after.</div>`;
   const count = { songs: aicSongCount(m), hook: m.hook };
   return `<div class="aic-product">${product}</div>
     ${failed}${done}
@@ -841,20 +972,20 @@ function aicModalHtml(m, concept, job) {
     ${!d.worker.online ? '<div class="aib-muted aic-note">The cloud video maker is offline right now. You can still press Generate: it starts when it\'s back.</div>' : ''}`;
 }
 
-// v2.2.1 (WNDRR: "only need to create 5 options if we have put in no music or hook line. if the user has then only need to produce one
-// video"): a song (uploaded here, or in the concept's folder beside the footage) or a hook line makes ONE ad with it; neither makes 5 to
-// pick from. The server decides the same way (videosFor in src/lib/aiCloud.js). Overall Drop Creative's window uses these too.
-function aicAdCount({ songs = 0, hook = '' } = {}) {
-  return songs > 0 || String(hook || '').trim() ? 1 : 5;
+// v2.5.0 (WNDRR, 10 Dec 2026: "we only need 1 ad made always"): always 1 ad. With no song or hook line the AI picks them, and Song & hook
+// beside the ad adds yours afterwards. The server decides the same way (videosFor in src/lib/aiCloud.js). Overall Drop Creative's window
+// uses these too.
+function aicAdCount() {
+  return 1;
 }
 function aicCountText({ songs = 0, hook = '' } = {}) {
-  if (aicAdCount({ songs, hook }) === 5) return 'No song or hook line, so it makes 5 ads to pick from.';
   const typed = String(hook || '').trim();
+  if (!songs && !typed) return 'Makes 1 ad. The AI picks the song and hook line, and you can add yours after.';
   const what = songs && typed ? 'your song and hook line' : songs ? (songs === 1 ? 'your song' : 'your first song') : 'your hook line';
-  return `Makes 1 ad with ${what}. Leave both empty for 5 to pick from.`;
+  return `Makes 1 ad with ${what}.`;
 }
-function aicGenerateLabel(count) {
-  return aicAdCount(count) === 1 ? 'Generate 1 ad' : 'Generate 5 ads';
+function aicGenerateLabel() {
+  return 'Generate ad';
 }
 // songs in the concept's own folder (only known for that folder; the server adds any in another folder too)
 function aicBesideSongs(m) {

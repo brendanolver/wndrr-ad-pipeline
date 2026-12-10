@@ -1506,6 +1506,9 @@ ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS meta_sent_at TIMESTAMPTZ;
 ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS meta_done_at TIMESTAMPTZ;
 -- v2.1.7: the ✕ on an ad hides it from the lists (the video stays in Dropbox; "Bring back" undoes it)
 ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS hidden_at TIMESTAMPTZ;
+-- v2.5.0: how the video maker made this ad (its clips in order, the song, text style and pace), so Song & hook can make it again with
+-- another song or hook line and the same clips (lib/aiCloud.js cleanRecipe). NULL = made before this was saved.
+ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS recipe JSONB;
 ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS hidden_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_ai_builder_videos_meta_queue ON ai_builder_videos(meta_sent_at) WHERE meta_status IN ('queued', 'working');
 

@@ -7,6 +7,7 @@ const express = require('express');
 const { pool } = require('../db');
 const ab = require('../lib/aiBuilder');
 const dropboxStore = require('../lib/dropboxStore');
+const { cleanRecipe } = require('../lib/aiCloud'); // v2.5.0
 
 // Express 4 doesn't catch a failed promise in a route: without safe() one bad query would crash the whole app.
 const safe = ab.catchErrors;
@@ -18,7 +19,8 @@ const machineRouter = express.Router();
 const VIDEO_META_COLUMNS = `v.id, v.job_id, v.file_path, v.concept_name, v.concept_source, v.concept_format,
   v.creative_asset_id, v.video_number, v.hook, v.song, v.seconds, v.size, v.picked, v.picked_at,
   (v.preview IS NOT NULL) AS has_preview, (v.thumb IS NOT NULL) AS has_thumb,
-  v.meta_status, v.meta_step, v.meta_ad_id, v.meta_ad_name, v.meta_adset_name, v.meta_error, v.meta_warnings, v.meta_done_at, v.hidden_at`;
+  v.meta_status, v.meta_step, v.meta_ad_id, v.meta_ad_name, v.meta_adset_name, v.meta_error, v.meta_warnings, v.meta_done_at, v.hidden_at,
+  (v.recipe IS NOT NULL) AS has_recipe`;
 
 async function activeMachine() {
   const r = await pool.query(
@@ -358,16 +360,19 @@ machineRouter.post('/jobs/:id/videos', safe(async (req, res) => {
     const text = (v, n) => (v == null ? null : String(v).slice(0, n));
     const r = await pool.query(
       `INSERT INTO ai_builder_videos (job_id, file_path, concept_name, concept_source, concept_format, creative_asset_id,
-         video_number, hook, song, seconds, size, preview, thumb)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+         video_number, hook, song, seconds, size, preview, thumb, recipe)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
        ON CONFLICT (job_id, file_path) DO UPDATE SET concept_name = EXCLUDED.concept_name, concept_source = EXCLUDED.concept_source,
          concept_format = EXCLUDED.concept_format, creative_asset_id = EXCLUDED.creative_asset_id, video_number = EXCLUDED.video_number,
          hook = EXCLUDED.hook, song = EXCLUDED.song, seconds = EXCLUDED.seconds, size = EXCLUDED.size,
-         preview = COALESCE(EXCLUDED.preview, ai_builder_videos.preview), thumb = COALESCE(EXCLUDED.thumb, ai_builder_videos.thumb)
+         preview = COALESCE(EXCLUDED.preview, ai_builder_videos.preview), thumb = COALESCE(EXCLUDED.thumb, ai_builder_videos.thumb),
+         recipe = COALESCE(EXCLUDED.recipe, ai_builder_videos.recipe)
        RETURNING id`,
       [job.id, b.file_path, text(b.concept_name, 200), text(b.concept_source, 20), text(b.concept_format, 30), assetId,
         Number.isInteger(b.video_number) ? b.video_number : null, text(b.hook, 300), text(b.song, 100),
-        Number.isFinite(Number(b.seconds)) ? Number(b.seconds) : null, text(b.size, 10), preview, thumb]
+        Number.isFinite(Number(b.seconds)) ? Number(b.seconds) : null, text(b.size, 10), preview, thumb,
+        // v2.5.0: how it was made, for Song & hook (lib/aiCloud.js cleanRecipe; anything else is dropped)
+        cleanRecipe(b.recipe) ? JSON.stringify(cleanRecipe(b.recipe)) : null]
     );
     res.json({ id: r.rows[0].id });
   } catch (err) {

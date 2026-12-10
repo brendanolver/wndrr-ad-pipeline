@@ -94,10 +94,13 @@ test('6. not happy with the ads? the feedback goes to the AI with the last hooks
   const route = read('src', 'routes', 'aiCloud.js');
   const redo = route.slice(route.indexOf("router.post('/redo'"), route.indexOf('// ---------- Connecting Dropbox'));
   assert.match(redo, /Say what to change first\./);
-  assert.match(redo, /still image, so there are no videos to make/);
-  assert.match(redo, /already being made/);
-  // v2.4.1: the same footage and songs (and zoom), plus the lessons as they are now
-  assert.match(redo, /cloud: \{\n\s+\.\.\.prev\.brief\.cloud,\n\s+feedback: \{ text: feedback, from_job_id: prev\.id \},/, 'same footage and songs');
+  // v2.5.0: the checks are shared with Song & hook (makeAgainProblem)
+  const again = route.slice(route.indexOf('async function makeAgainProblem('), route.indexOf("router.post('/redo'"));
+  assert.match(redo, /const problem = await makeAgainProblem\(prev\);/);
+  assert.match(again, /still image, so there are no videos to make/);
+  assert.match(again, /already being made/);
+  // v2.4.1: the same footage and songs (and zoom), plus the lessons as they are now (v2.5.0: and 1 ad)
+  assert.match(redo, /cloud: \{\n\s+\.\.\.earlier,\n[^]*?videos: cloud\.videosFor\(\),[^\n]*\n\s+feedback: \{ text: feedback, from_job_id: prev\.id \},/, 'same footage and songs');
   assert.match(aib, /api\('\/ai-cloud\/redo'/);
   assert.match(aib, /Edit &amp; regenerate/); // v2.1.9: beside the ads
 });
@@ -106,7 +109,7 @@ test('6. the ads sit in a dropdown under each concept (product and Overall Drop 
   assert.match(app, /<div class="dpv-ads" data-asset-id="\$\{s\.asset_id\}" hidden><\/div>/);
   assert.match(aib, /function aicFillPanels\(\)/);
   assert.match(aib, /toggle: `aicToggleAds\(\$\{id\}\)`/);
-  assert.match(aib, /document\.activeElement\.tagName === 'TEXTAREA'\) return;/, 'never redrawn under someone typing');
+  assert.match(aib, /\['TEXTAREA', 'INPUT', 'SELECT'\]\.includes\(document\.activeElement\.tagName\)\) return;/, 'never redrawn under someone typing');
   assert.match(dcPage, /aicRunsHtml\(jobs, \{ earlierOpen: dcState\.showEarlier\.has\(c\.id\), toggleEarlier: `dcToggleEarlier\(\$\{c\.id\}\)` \}\)/);
   assert.ok(!aib.includes('function aicJobHtml'), 'the old list of runs under the table is gone');
 });

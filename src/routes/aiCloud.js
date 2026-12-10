@@ -292,7 +292,7 @@ async function productCategory(dropId, productCode) {
 }
 
 // v2.4.1: one product concept's ads, queued for the cloud video maker. Shared by Generate (below) and Make my ads (/mine).
-// footage: the Dropbox folder (path_display, name). videos: how many (Make my ads asks for 1); otherwise 1 with a song or hook line, else 5.
+// footage: the Dropbox folder (path_display, name). videos: how many (v2.5.0: always 1).
 // Every set carries the lessons that fit its concept, and a Concrete Drop how many of its videos are zoomed in.
 async function createProductJob({ dropId, productCode, concept, productName, footage, musicPaths = [], hook = '', notes = '', userId, videos = null, batch = false }) {
   const busy = await pool.query(
@@ -309,7 +309,7 @@ async function createProductJob({ dropId, productCode, concept, productName, foo
     notes,
   });
   cloud.withHook(brief.team_concepts[0], hook);
-  const count = videos || cloud.videosFor({ musicPaths, hook }); // v2.2.1: 1 with a song or a hook line, else 5
+  const count = videos || cloud.videosFor({ musicPaths, hook }); // v2.5.0: always 1
   const zoom = zoomedDrops.ZOOM_CONCEPT.test(concept.concept_name)
     ? zoomedDrops.zoomFor({ conceptName: concept.concept_name, ...(await productCategory(dropId, productCode)), productName, videos: count })
     : null;
@@ -361,6 +361,31 @@ router.post('/jobs', route(async (req, res) => {
   res.status(201).json({ job });
 }));
 
+// v2.5.0: before an ad is made again (Make again with changes, or Song & hook): its run is finished, the concept is still there, nothing
+// for it is being made, and the footage folder is still in Dropbox. Returns { status, error } or null.
+async function makeAgainProblem(prev) {
+  if (prev.status === 'queued' || prev.status === 'working') return { status: 409, error: 'These ads are still being made.' };
+  let busy;
+  if (prev.drop_creative_id) {
+    const c = (await pool.query('SELECT id, format FROM drop_creatives WHERE id = $1', [prev.drop_creative_id])).rows[0];
+    if (!c) return { status: 404, error: "That concept isn't on the drop any more." };
+    if (c.format === 'static') return { status: 400, error: 'This one is a still image, so there are no videos to make.' };
+    busy = await pool.query(`SELECT id FROM ai_builder_jobs WHERE drop_creative_id = $1 AND status IN ('queued', 'working')`, [c.id]);
+  } else {
+    const assetId = ab.positiveId(prev.brief.team_concepts && prev.brief.team_concepts[0] && prev.brief.team_concepts[0].creative_asset_id);
+    const concept = assetId && prev.drop_id && prev.product_code ? (await productConcepts(prev.drop_id, prev.product_code, assetId))[0] : null;
+    if (!concept) return { status: 404, error: "That concept isn't on this product's Creative Production list any more." };
+    busy = await pool.query(
+      `SELECT id FROM ai_builder_jobs WHERE runner = 'cloud' AND status IN ('queued', 'working') AND drop_id = $1 AND product_code = $2
+         AND brief->'team_concepts'->0->>'creative_asset_id' = $3`, [prev.drop_id, prev.product_code, String(concept.id)]);
+  }
+  if (busy.rows.length) return { status: 409, error: 'Ads for this concept are already being made.' };
+  const { client } = await store.connected();
+  const footage = await client.getMetadata(prev.brief.cloud.footage_path);
+  if (!footage || footage['.tag'] !== 'folder') return { status: 400, error: "That footage folder isn't in Dropbox any more. Use Make ads to pick the footage again." };
+  return null;
+}
+
 // ---------- v2.1.6: Make again with changes ----------
 // Not happy with a run? The team types what to change; the same footage folder and songs are made again, with the feedback for the AI
 // (cloud.feedbackNotes). Works for product concepts and Overall Drop Creative alike. The earlier ads stay where they are.
@@ -372,30 +397,18 @@ router.post('/redo', route(async (req, res) => {
   if (!feedback) return res.status(400).json({ error: 'Say what to change first.' });
   const prev = (await jobsWithVideos(`WHERE j.id = $1 AND j.runner = 'cloud'`, [jobId], 1))[0];
   if (!prev || !prev.brief || !prev.brief.cloud || !prev.brief.cloud.footage_path) return res.status(404).json({ error: "Those ads aren't there any more." });
-  if (prev.status === 'queued' || prev.status === 'working') return res.status(409).json({ error: 'These ads are still being made.' });
-  let busy;
-  if (prev.drop_creative_id) {
-    const c = (await pool.query('SELECT id, format FROM drop_creatives WHERE id = $1', [prev.drop_creative_id])).rows[0];
-    if (!c) return res.status(404).json({ error: "That concept isn't on the drop any more." });
-    if (c.format === 'static') return res.status(400).json({ error: 'This one is a still image, so there are no videos to make.' });
-    busy = await pool.query(`SELECT id FROM ai_builder_jobs WHERE drop_creative_id = $1 AND status IN ('queued', 'working')`, [c.id]);
-  } else {
-    const assetId = ab.positiveId(prev.brief.team_concepts && prev.brief.team_concepts[0] && prev.brief.team_concepts[0].creative_asset_id);
-    const concept = assetId && prev.drop_id && prev.product_code ? (await productConcepts(prev.drop_id, prev.product_code, assetId))[0] : null;
-    if (!concept) return res.status(404).json({ error: "That concept isn't on this product's Creative Production list any more." });
-    busy = await pool.query(
-      `SELECT id FROM ai_builder_jobs WHERE runner = 'cloud' AND status IN ('queued', 'working') AND drop_id = $1 AND product_code = $2
-         AND brief->'team_concepts'->0->>'creative_asset_id' = $3`, [prev.drop_id, prev.product_code, String(concept.id)]);
-  }
-  if (busy.rows.length) return res.status(409).json({ error: 'Ads for this concept are already being made.' });
-  const { client } = await store.connected();
-  const footage = await client.getMetadata(prev.brief.cloud.footage_path);
-  if (!footage || footage['.tag'] !== 'folder') return res.status(400).json({ error: "That footage folder isn't in Dropbox any more. Use Make ads to pick the footage again." });
+  const problem = await makeAgainProblem(prev);
+  if (problem) return res.status(problem.status).json({ error: problem.error });
+  // v2.5.0: redoing an ad made with Song & hook plans it afresh (not the same clips again), with that ad's song
+  const { keep, remake: _remake, ...earlier } = prev.brief.cloud;
+  const songSource = keep && keep.song && !(earlier.music_paths || []).length ? keep.song : null;
   const brief = {
     ...prev.brief,
     notes: cloud.feedbackNotes(feedback, prev.videos.map((v) => v.hook), prev.brief.notes),
     cloud: {
-      ...prev.brief.cloud,
+      ...earlier,
+      ...(songSource ? { song_source: songSource } : {}),
+      videos: cloud.videosFor(), // v2.5.0: 1, even when the ads being redone were a set of 5
       feedback: { text: feedback, from_job_id: prev.id },
       lessons: await aiLessons.loadFor(pool, prev.brief.cloud.concept_name), // v2.4.1: the lessons as they are now
     },
@@ -408,6 +421,53 @@ router.post('/redo', route(async (req, res) => {
   res.status(201).json({ job });
   // v2.4.1: the AI learns from the feedback for every ad after this one (in the background; a failure only costs this lesson)
   learnFrom({ feedback, conceptName: prev.brief.cloud.concept_name, productName: prev.brief.cloud.product_name, jobId: job.id, userId: req.user.id });
+}));
+
+// ---------- v2.5.0: Song & hook ----------
+// WNDRR (10 Dec 2026): "if there is no song and hook initially added, lets also have a spot where you can add it in after the video is made".
+// One ad is made again with the song uploaded and/or the hook line typed. With its recipe (ads made from v2.5.0) it keeps the same clips in
+// the same order, text style and pace, the cuts landing on the new song's beat, and nothing is planned again (no Claude cost). Without one
+// (an older ad) it's planned again from the same footage, with that song and hook line. The earlier ad stays where it is.
+router.post('/remake', route(async (req, res) => {
+  const b = req.body || {};
+  const videoId = ab.positiveId(b.video_id);
+  if (!videoId) return res.status(400).json({ error: 'Pick the ad first.' });
+  const v = (await pool.query('SELECT id, job_id, hook, song, video_number, recipe FROM ai_builder_videos WHERE id = $1', [videoId])).rows[0];
+  const prev = v ? (await jobsWithVideos(`WHERE j.id = $1 AND j.runner = 'cloud'`, [v.job_id], 1))[0] : null;
+  if (!prev || !prev.brief || !prev.brief.cloud || !prev.brief.cloud.footage_path) return res.status(404).json({ error: "That ad isn't there any more." });
+  const hook = cloud.cleanHook(b.hook);
+  const musicPath = typeof b.music_path === 'string' ? b.music_path.trim() : '';
+  const newHook = Boolean(hook) && hook.toLowerCase() !== cloud.cleanHook(v.hook).toLowerCase();
+  if (!musicPath && !newHook) return res.status(400).json({ error: 'Type a new hook line or upload a song first.' });
+  const { base } = await store.connected();
+  if (musicPath && !dbx.isInside(musicPath, cloud.paths(base).music)) return res.status(400).json({ error: 'Upload the song again.' });
+  const problem = await makeAgainProblem(prev);
+  if (problem) return res.status(problem.status).json({ error: problem.error });
+  const keep = cloud.keepFrom(v.recipe, prev.result && prev.result.engine);
+  const useHook = hook || cloud.cleanHook(v.hook);
+  const team = (prev.brief.team_concepts || []).map((c) => ({ ...c, hooks: [...(c.hooks || [])] }));
+  if (team[0]) cloud.withHook(team[0], useHook);
+  const { feedback, keep: _oldKeep, remake: _oldRemake, ...earlier } = prev.brief.cloud;
+  const brief = {
+    ...prev.brief,
+    team_concepts: team,
+    cloud: {
+      ...earlier,
+      videos: 1,
+      hook: useHook || null,
+      // the new song; else (same clips) the ad's own song, which the video maker finds from the recipe; else the songs it had
+      music_paths: musicPath ? [musicPath] : keep ? [] : (earlier.music_paths || []),
+      ...(keep ? { keep } : {}),
+      remake: { from_job_id: prev.id, from_video_id: v.id, video_number: v.video_number, new_song: musicPath ? musicPath.split('/').pop().replace(/^\d{4}-\d{2}-\d{2}\s+/, '') : null, new_hook: newHook ? hook : null, same_clips: Boolean(keep) },
+      lessons: await aiLessons.loadFor(pool, earlier.concept_name),
+    },
+  };
+  const job = (await pool.query(
+    `INSERT INTO ai_builder_jobs (folder_name, brief, remake, requested_by_user_id, progress, drop_id, product_code, runner, drop_creative_id)
+     VALUES ($1, $2, true, $3, 'Waiting for the cloud video maker', $4, $5, 'cloud', $6) RETURNING id, status, progress, created_at`,
+    [prev.folder_name, JSON.stringify(brief), req.user.id, prev.drop_id, prev.product_code, prev.drop_creative_id || null]
+  )).rows[0];
+  res.status(201).json({ job, same_clips: Boolean(keep) });
 }));
 
 function learnFrom(args) {

@@ -141,7 +141,7 @@ test('product ads say how many are zoomed in (brief.cloud.zoom), and a Redo keep
   const route = read('src/routes/aiCloud.js');
   assert.match(route, /zoomedDrops\.zoomFor\(\{ conceptName: concept\.concept_name, \.\.\.\(await productCategory\(dropId, productCode\)\), productName, videos: count \}\)/);
   assert.match(route, /\.\.\.\(zoom \? \{ zoom \} : \{\}\)/);
-  assert.match(route, /cloud: \{\n\s+\.\.\.prev\.brief\.cloud,/); // the Redo copies the earlier set's cloud settings, zoom included
+  assert.match(route, /const \{ keep, remake: _remake, \.\.\.earlier \} = prev\.brief\.cloud;[^]*?cloud: \{\n\s+\.\.\.earlier,/); // the Redo copies the earlier set's cloud settings, zoom included (v2.5.0: not a Song & hook recipe)
 });
 
 // ---------- 3. Make my ads ----------

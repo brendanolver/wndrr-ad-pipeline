@@ -253,7 +253,7 @@ async function createDropCreativeJob({ creative, userId, musicPaths: given = [],
     music_paths: musicPaths,
     examples_root: where.examples,
     output_root: f.out,
-    videos: videos || cloud.videosFor({ musicPaths, hook }), // v2.2.1: 1 with a song or a hook line, else 5
+    videos: videos || cloud.videosFor({ musicPaths, hook }), // v2.5.0: always 1
     hook: hook || null,
     whole_drop: { drop_name: drop.display_name, products: products.map((p) => p.colours.length ? `${p.name} (${p.colours.join(', ')})` : p.name) },
     lessons: await require('../lib/aiLessons').loadFor(pool, creative.concept_name), // v2.4.1: what the AI has learnt from the team's feedback

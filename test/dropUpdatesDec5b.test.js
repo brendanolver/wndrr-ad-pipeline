@@ -30,7 +30,7 @@ test('an arrow before the concept name opens its AI ads (product page and Overal
 test('✕ hides an ad (unpicks it, never one in Meta), Bring back undoes it, and hidden ads are left out of counts and sends', () => {
   assert.match(schema, /ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS hidden_at TIMESTAMPTZ;/);
   const route = read('src', 'routes', 'aiBuilder.js');
-  assert.match(route, /v\.meta_done_at, v\.hidden_at`;/);
+  assert.match(route, /v\.meta_done_at, v\.hidden_at,\n\s+\(v\.recipe IS NOT NULL\) AS has_recipe`;/); // v2.5.0: has_recipe
   assert.match(route, /if \(req\.body && 'hidden' in req\.body\)/);
   assert.match(route, /WHERE id = \$1 AND \(NOT \$2 OR meta_status IS NULL OR meta_status = 'failed'\)/, 'an ad in Meta (or on its way) stays');
   assert.match(route, /picked = CASE WHEN \$2 THEN false ELSE picked END/);

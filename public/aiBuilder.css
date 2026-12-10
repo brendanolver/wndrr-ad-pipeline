@@ -248,6 +248,16 @@ a.aim-chip:hover{text-decoration:underline;}
 .aic-compose-bar .btn{width:100%;}
 .aic-send-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
 .aic-send-row .btn{flex:1 1 auto;}
+/* v2.5.0: Song & hook beside the ad */
+.aic-sh .aic-sh-field{display:flex;flex-direction:column;gap:4px;margin:0 0 9px;font-size:11.5px;font-weight:600;color:var(--text-secondary);}
+.aic-sh .aic-sh-field input,.aic-sh .aic-sh-field select{width:100%;box-sizing:border-box;height:34px;padding:0 10px;font:inherit;font-size:12.5px;font-weight:400;color:var(--text);}
+.aic-sh .aic-sh-field input:focus,.aic-sh .aic-sh-field select:focus{outline:0;border-color:var(--accent);box-shadow:var(--focus-ring);}
+.aic-sh-song{display:flex;align-items:center;gap:8px;min-width:0;}
+.aic-sh-now{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:400;color:var(--text-muted);}
+.aic-sh .aic-upload{flex:none;}
+.aic-sh .aic-song{font-size:12.5px;font-weight:400;color:var(--text);min-width:0;}
+.aic-sh-file{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.aic-sh .aic-compose-bar{margin-top:2px;padding:0;border:0;background:none;}
 .aic-card-status{margin-top:8px;font-size:11.5px;font-weight:600;color:#15803d;}
 /* the purple buttons (the app's accent, like + Plan Creative) */
 .aic-card .btn-primary,.aim-dock .aim-dock-send{background:var(--accent-strong);color:#fff;border:0;}

@@ -228,17 +228,17 @@ function feedbackNotes(feedback, hooks = [], earlierNotes = '') {
   return lines.join('\n').slice(0, MAX_NOTES);
 }
 
-// v2.2.1 (WNDRR: "only need to create 5 options if we have put in no music or hook line. if the user has then only need to produce one
-// video"): a song (uploaded in the Make ads window, or put in beside the footage) or a hook line typed in the window makes ONE ad with
-// it; neither makes 5 to pick from. The browser shows the same rule (aicAdCount in public/aiBuilder.js). The video maker reads
-// brief.cloud.videos (and puts brief.cloud.hook first, word for word); an older video maker ignores both and makes 5.
+// v2.2.1 made 1 ad with a song or a hook line and 5 to pick from without. v2.5.0 (WNDRR, 10 Dec 2026: "we only need 1 ad made always"):
+// always 1. With no song or hook line the AI picks them, and the person can add theirs to the ad afterwards (Song & hook, POST /remake).
+// The browser shows the same (aicAdCount in public/aiBuilder.js). The video maker reads brief.cloud.videos (and puts brief.cloud.hook
+// first, word for word).
 const MAX_HOOK = 150;
-const FULL_SET = 5;
+const FULL_SET = 5; // what an older brief with no number makes (the video maker's own default)
 function cleanHook(text) {
   return String(text == null ? '' : text).replace(/\s+/g, ' ').trim().slice(0, MAX_HOOK);
 }
-function videosFor({ musicPaths = [], hook = '' } = {}) {
-  return (musicPaths && musicPaths.length) || cleanHook(hook) ? 1 : FULL_SET;
+function videosFor() {
+  return 1;
 }
 // The typed hook goes first in the concept's hooks (the AI uses the team's hooks word for word, in order).
 function withHook(teamConcept, hook) {
@@ -248,7 +248,49 @@ function withHook(teamConcept, hook) {
   return Object.assign(teamConcept, { hooks: [h, ...rest] });
 }
 
+// ---------- v2.5.0: Song & hook (WNDRR: "if there is no song and hook initially added, lets also have a spot where you can add it in after
+// the video is made") ----------
+// The video maker sends each ad's recipe; the app keeps it (ai_builder_videos.recipe) and sends it back when the ad is made again with another
+// song or hook line, with the engine settings of the run it came from (job result.engine). Only these shapes are kept.
+const TEXT_STYLES = ['classic', 'bold', 'tall'];
+const PACES = ['steady', 'fast', 'relaxed'];
+const ENGINE_KEYS = /^(format|sizes|hook clips|product clips|ending clips|look groups|drop|landing clips):[^\n]*$/i;
+function cleanSongSource(s) {
+  if (!s || typeof s !== 'object') return null;
+  if (Number.isInteger(s.library) && s.library > 0 && s.library < 100000) return { library: s.library };
+  if (typeof s.dropbox === 'string' && s.dropbox.startsWith('/') && s.dropbox.length <= 400 && !/[\r\n]/.test(s.dropbox)) {
+    return { dropbox: s.dropbox, ...(typeof s.name === 'string' ? { name: s.name.slice(0, 100) } : {}) };
+  }
+  return null;
+}
+function cleanRecipe(r) {
+  if (!r || typeof r !== 'object' || !Array.isArray(r.shots)) return null;
+  const shots = r.shots.map(Number).filter((n) => Number.isInteger(n) && n > 0 && n < 1000).slice(0, 80);
+  if (!shots.length || shots.length !== r.shots.length) return null;
+  return {
+    shots,
+    song: cleanSongSource(r.song),
+    text_style: TEXT_STYLES.includes(r.text_style) ? r.text_style : null,
+    pace: PACES.includes(r.pace) ? r.pace : null,
+    text_until: r.text_until === 'first shot' ? 'first shot' : null,
+  };
+}
+function cleanEngine(e) {
+  if (!e || typeof e !== 'object' || typeof e.settings !== 'string' || typeof e.footage_key !== 'string') return null;
+  const settings = e.settings.split(/\r?\n/).map((l) => l.trim()).filter((l) => ENGINE_KEYS.test(l)).join('\n').slice(0, 4000);
+  if (!/^format:/im.test(settings) || !/^[a-z0-9]{8,80}$/i.test(e.footage_key)) return null;
+  return { settings, footage_key: e.footage_key };
+}
+// What the video maker needs to make an ad again with the same clips: the ad's recipe plus its run's engine settings (null when either is
+// missing, eg an ad made before v2.5.0: then it's planned afresh, with the new song or hook line).
+function keepFrom(recipe, engine) {
+  const r = cleanRecipe(recipe);
+  const e = cleanEngine(engine);
+  return r && e ? { ...r, ...e } : null;
+}
+
 module.exports = {
+  cleanSongSource, cleanRecipe, cleanEngine, keepFrom,
   MAX_HOOK, FULL_SET, cleanHook, videosFor, withHook,
   FOLDERS, WEEKS_TO_SEARCH, MAX_SONGS, MAX_MUSIC_BYTES, MUSIC_EXTENSIONS, VIDEO_FILE, SONG_FILE,
   weekOf, conceptWords, conceptScore, formatHint, productMatch, splitFolderName, rankFootage,

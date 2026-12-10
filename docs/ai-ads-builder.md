@@ -141,6 +141,16 @@ WNDRR, 7 Dec 2026, sending examples as Meta ad names ("here is the iphone POV ex
 * `drop_creatives.reference_meta_ad_id` is new.
 * v2.2.4: when no ad has exactly the typed name, it takes an ad whose name starts with it (a copy, "… - Copy"), then the ad with the same opening code (#285_26-WK20_14-05_…) when every ad with that code is the same creative. When a team example's ad still isn't found, the start-up log says how many ads the app has and the nearest names (same #number).
 
+## Always 1 ad, and Song & hook after (v2.5.0)
+
+WNDRR, 10 Dec 2026: "we only need 1 ad made always, if there is no song and hook initially added, lets also have a spot where you can add it in after the video is made".
+
+* **Always 1 ad** (replaces the 1-or-5 rule below): Make ads, Make my ads / Make all ads, Overall Drop Creative and **Make again with changes** all make 1. With no song or hook line the AI picks them, as before. `videosFor` in src/lib/aiCloud.js always returns 1; the window says "Makes 1 ad. The AI picks the song and hook line, and you can add yours after." and the button says **Generate ad** (**Make ad** on Overall Drop Creative).
+* **Song & hook**, a card beside the newest ads (under Edit & regenerate; under the ads on a narrow screen), on a product and on Overall Drop Creative: the ad's hook line to change, **Upload song** (the same upload as the Make ads window, to 3. MUSIC), and **Make it with these** (on once something is new). With several ads in the batch (older batches of 5) an **Ad** list picks which. The earlier ad stays; the new one is a new batch saying "Made again with your hook line "…", same clips."
+* **Same clips**: the video maker now sends each ad's **recipe** with it (its clips in order, where its song came from: an uploaded song or example ad in Dropbox, or a library song; its text look, pace and "text until"), kept in `ai_builder_videos.recipe`, and each run's engine settings (`result.engine`: the concept.txt settings lines and the footage's cache key). `POST /api/ai-cloud/remake` sends them back as `brief.cloud.keep`; the video maker then makes that one ad with the same clips in the same order, cut to the new song's beat, without planning again (no Claude cost, a few minutes). Without a recipe (an ad made before v2.5.0) or when the footage folder has changed since, it's planned again from the same footage with the new song and hook line (the card says the clips may change). With no new song it keeps the ad's own song.
+* **Make again with changes** on a Song & hook ad plans it afresh (the feedback can change the clips), keeping its song (`brief.cloud.song_source`). The checks both share (still running, concept gone, a still image, footage moved) are `makeAgainProblem` in src/routes/aiCloud.js.
+* The video maker's side is in its own repo (scripts/worker.mjs: `songShelf`, `saveAndReport`, `remakeAd`; scripts/variations.mjs adds `songRef` and `textUntil` to recipes.json). Deploy it before the app, so a Song & hook job never reaches a video maker that doesn't know `keep`.
+
 ## 1 ad or 5 (v2.2.1)
 
 WNDRR, 6 Dec 2026: "only need to create 5 option if we have put in no music or hook line. if the user has then only need to produce one video".

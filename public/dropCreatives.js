@@ -2,7 +2,7 @@
 // all of the drop's products together (roll bar talk-through, rug drop with every style, founder video, ladder climb).
 // The same table as a product's Creative Production, with the same look (the dpv-* styles): #, Concept, Reference,
 // AI Ads, Assigned To, Filmed, Edited, Uploaded to Meta (v2.1.6: no Action column). AI Ads opens the Make ads window: the cloud video
-// maker makes 5 ads from the concept's Dropbox folder (1 with a song or a hook line, v2.2.1); N ads opens them in a dropdown under the concept to watch,
+// maker makes 1 ad from the concept's Dropbox folder (v2.5.0); N ads opens them in a dropdown under the concept to watch,
 // pick and redo with feedback.
 // v2.3.7: listed in the Settings order (Settings › Creative Playbook › Overall Drop Creative), and not shown for a drop with one product.
 // Uses api(), escapeHtml(), toast(), openModal(), closeModal(), confirmDialog() and dropRosterWith() from app.js, and
@@ -346,7 +346,7 @@ function dcRenderMake() {
     ${dcBusy(job) ? `<div class="dc-making"><span class="dc-spinner"></span>${escapeHtml(job.progress || 'Making ads')} <button type="button" class="btn btn-ghost btn-sm" onclick="dcCancel(${job.id})">Stop</button></div>` : ''}
     <div class="modal-footer">
       <button type="button" class="btn btn-ghost" onclick="dcCloseMake()">Close</button>
-      <button type="button" class="btn btn-primary" id="dc-make-go" onclick="dcMakeAds()" ${canStart ? '' : 'disabled'}>${aicAdCount(count) === 1 ? 'Make 1 ad' : 'Make 5 ads'}</button>
+      <button type="button" class="btn btn-primary" id="dc-make-go" onclick="dcMakeAds()" ${canStart ? '' : 'disabled'}>Make ad</button>
     </div>`;
 }
 
@@ -376,7 +376,7 @@ function dcAddSongs(files) {
   dcRenderMake();
 }
 
-// v2.2.1: a song (uploaded here or in the folder) or a hook line makes 1 ad; neither makes 5 (the same rule as a product, aicAdCount).
+// v2.5.0: always 1 ad, with the song and hook line given here, or picked by the AI (the same as a product, aicCountText).
 function dcCount(m) {
   const inFolder = m.footage && m.footage.songs ? m.footage.songs.length : 0;
   return { songs: m.songs.filter((s) => !s.error).length + inFolder, hook: m.hook };
@@ -388,8 +388,6 @@ function dcHookTyped(value) {
   const count = dcCount(m);
   const line = document.getElementById('dc-make-count');
   if (line) line.textContent = aicCountText(count);
-  const btn = document.getElementById('dc-make-go');
-  if (btn) btn.textContent = aicAdCount(count) === 1 ? 'Make 1 ad' : 'Make 5 ads';
 }
 
 function dcRemoveSong(i) {
