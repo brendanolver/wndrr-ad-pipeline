@@ -503,7 +503,7 @@ function switchSettingsPanel(name) {
   if (name === 'users') loadUsersAccessPanel();
   // Meta Sync only ever READS stored status on open -- it never starts a
   // sync by itself; that only happens from the explicit button below.
-  if (name === 'creative-playbook') { loadCreativeTargetEditor(); refreshAiLessonsSettings(); refreshAiNotDone(); } // v2.4.1: What the AI has learnt; v2.4.5: couldn't do
+  if (name === 'creative-playbook') { loadCreativeTargetEditor(); refreshAiLessonsSettings(); refreshAiNotDone(); refreshConceptTemplates(); } // v2.4.1: What the AI has learnt; v2.4.5: couldn't do
   if (name === 'meta-sync') loadMetaSyncPanel();
   if (name === 'meta-benchmarks') loadMetaBenchmarksPanel();
   if (name === 'planning') loadPriorityOverrides();
@@ -20327,6 +20327,95 @@ async function refreshAiLessonsSettings() {
     if (list) list.innerHTML = `<div class="attention-empty">${escapeHtml(e.message)}</div>`;
   }
 }
+
+// ── v2.5.5: Settings › Creative Playbook › Edit templates ──────────
+// A concept with its edit template on is edited like its Playbook example, shot for shot (src/lib/conceptTemplates.js). Each card shows
+// what the video maker wrote down: the shots as a timeline (hook text shaded, jump cuts marked), what each one shows, the team's
+// corrections box, an on/off switch and Study again.
+const ctpWhen = (iso) => { try { return new Date(iso).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' }); } catch (e) { return ''; } };
+function ctpCard(t) {
+  const tpl = t.template;
+  const ex = t.example;
+  let status;
+  let warn = false;
+  if (!ex) { status = 'It needs an example that is one of WNDRR\'s Meta ads (Edit on the concept above).'; warn = true; }
+  else if (!tpl) status = `Not studied yet. The next ${escapeHtml(t.concept_name)} ad studies ${escapeHtml(ex.ad_name || 'the example')} first (a minute or two more, once).`;
+  else if (t.stale) { status = 'The example has changed: the next ad studies the new one.'; warn = true; }
+  else status = `Studied ${escapeHtml(ctpWhen(t.built_at))} from ${escapeHtml(tpl.name || ex.ad_name || 'the example')}: ${tpl.shots.length} shot${tpl.shots.length === 1 ? '' : 's'}, ${Number(tpl.seconds).toFixed(1)}s.`;
+  const total = tpl ? tpl.shots.reduce((sum, x) => sum + Number(x.seconds), 0) || 1 : 1;
+  const bar = tpl ? `<div class="ctp-bar" aria-hidden="true">${tpl.shots.map((x) => `<span class="ctp-seg${x.text ? ' text' : ''}${x.same_take ? ' jump' : ''}" style="flex:${Number(x.seconds) / total}" title="Shot ${x.n}: ${Number(x.seconds).toFixed(1)}s">${Number(x.seconds) >= total / 14 ? `${Number(x.seconds).toFixed(1)}s` : ''}</span>`).join('')}</div>
+      <div class="ctp-key"><span><i></i>hook text on screen</span><span>${tpl.text && tpl.text.words ? `Text in the example: "${escapeHtml(tpl.text.words)}"` : ''}</span></div>` : '';
+  const shots = tpl ? `<ol class="ctp-shots">${tpl.shots.map((x) => `<li><span class="ctp-t">${x.n}. ${Number(x.seconds).toFixed(1)}s</span><span>${escapeHtml(x.shows || '')}${x.same_take || x.text ? ` <span class="ctp-tags">(${[x.same_take ? 'jump cut, same take' : '', x.text ? 'text on' : ''].filter(Boolean).join(', ')})</span>` : ''}</span></li>`).join('')}</ol>` : '';
+  return `
+    <article class="ctp-card${t.is_on ? '' : ' off'}">
+      <div class="ctp-head">
+        <span class="ctp-name">${escapeHtml(t.concept_name)}</span>
+        <span class="badge ${t.is_on ? 'badge-tested_proven' : 'badge-format'}">${t.is_on ? 'On' : 'Off'}</span>
+        <span class="ctp-status${warn ? ' warn' : ''}">${status}</span>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="ctpSet(${Number(t.id)}, { is_on: ${t.is_on ? 'false' : 'true'} })">${t.is_on ? 'Turn off' : 'Turn on'}</button>
+      </div>
+      ${tpl && tpl.summary ? `<p class="ctp-summary">${escapeHtml(tpl.summary)}</p>` : ''}
+      ${bar}
+      ${shots}
+      <div class="ctp-notes">
+        <label for="ctp-notes-${Number(t.id)}" class="hint">Corrections, in your own words (these win over the template), e.g. "the last shot should be shorter" or "keep the text on for 3 shots"</label>
+        <textarea id="ctp-notes-${Number(t.id)}" maxlength="2000">${escapeHtml(t.team_notes || '')}</textarea>
+        <div class="ctp-actions">
+          <button type="button" class="btn btn-primary btn-sm" onclick="ctpSaveNotes(${Number(t.id)})">Save corrections</button>
+          ${tpl ? `<button type="button" class="btn btn-ghost btn-sm" onclick="ctpRestudy(${Number(t.id)})">Study again</button>` : ''}
+        </div>
+      </div>
+    </article>`;
+}
+function renderConceptTemplates() {
+  const list = document.getElementById('ctp-list');
+  if (!list) return;
+  const data = state.conceptTemplates || { templates: [], can_add: [] };
+  list.innerHTML = data.templates.length ? data.templates.map(ctpCard).join('') : '<div class="attention-empty">No edit templates yet.</div>';
+  const add = document.getElementById('ctp-add');
+  const pick = document.getElementById('ctp-add-concept');
+  if (add && pick) {
+    add.hidden = !data.can_add.length;
+    pick.innerHTML = data.can_add.map((c) => `<option value="${escapeHtml(c.concept_name)}">${escapeHtml(c.concept_name)}</option>`).join('');
+  }
+}
+async function refreshConceptTemplates() {
+  try {
+    state.conceptTemplates = await api('/concept-templates');
+    renderConceptTemplates();
+  } catch (e) {
+    const list = document.getElementById('ctp-list');
+    if (list) list.innerHTML = `<div class="attention-empty">${escapeHtml(e.message)}</div>`;
+  }
+}
+async function ctpSet(id, body, done) {
+  try {
+    state.conceptTemplates = await api(`/concept-templates/${id}`, { method: 'PUT', body: JSON.stringify(body) });
+    renderConceptTemplates();
+    toast(done || (body.is_on === false ? 'Edit template off' : 'Edit template on'));
+  } catch (e) { toast(e.message, true); }
+}
+function ctpSaveNotes(id) {
+  const el = document.getElementById(`ctp-notes-${id}`);
+  ctpSet(id, { team_notes: el ? el.value : '' }, 'Corrections saved: the next ad follows them');
+}
+async function ctpRestudy(id) {
+  if (!confirm('Study the example again? The next ad of this concept will look at it afresh (a minute or two more, once).')) return;
+  try {
+    state.conceptTemplates = await api(`/concept-templates/${id}/restudy`, { method: 'POST' });
+    renderConceptTemplates();
+    toast('The next ad will study the example again');
+  } catch (e) { toast(e.message, true); }
+}
+document.getElementById('ctp-add-btn').addEventListener('click', async () => {
+  const name = (document.getElementById('ctp-add-concept') || {}).value;
+  if (!name) return;
+  try {
+    state.conceptTemplates = await api('/concept-templates', { method: 'POST', body: JSON.stringify({ concept_name: name }) });
+    renderConceptTemplates();
+    toast(`Edit template on for ${name}`);
+  } catch (e) { toast(e.message, true); }
+});
 
 function openAiLessonModal(id) {
   const l = id ? (state.aiLessons || []).find((x) => x.id === id) : null;

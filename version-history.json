@@ -2,6 +2,16 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.5.5",
+      "date": "2026-12-10",
+      "title": "Edit templates: POV iPhone copies its example",
+      "changes": [
+        "POV iPhone ads are now edited like the concept's example in the Creative Playbook (#285 FIT CHECK), shot for shot: the same jump cuts, the same shot lengths, the text gone at the same moment, and the same opening (the phone being set down) and ending (walking back up to it).",
+        "The video maker studies the example once and writes it down. See it under Settings › Creative Playbook › Edit templates: every shot on a timeline, what it shows, and where the text is.",
+        "Got something wrong? Type a correction there in your own words and every ad after follows it, or press Study again. Other concepts can be turned on there too, once their example is one of WNDRR's Meta ads."
+      ]
+    },
+    {
       "version": "2.5.4",
       "date": "2026-12-10",
       "title": "Redo understands your note",

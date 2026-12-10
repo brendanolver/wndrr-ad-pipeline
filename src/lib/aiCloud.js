@@ -255,7 +255,7 @@ function withHook(teamConcept, hook) {
 const TEXT_STYLES = ['classic', 'bold', 'tall'];
 const PACES = ['steady', 'fast', 'relaxed'];
 // v2.5.1: also the video maker's new settings (drop end, zoom, clip windows, short clips), so a Song & hook remake keeps them
-const ENGINE_KEYS = /^(format|sizes|hook clips|product clips|ending clips|look groups|drop|landing clips|drop end|zoom|zoom clips|zoom pattern|clip windows|short clips|short length):[^\n]*$/i;
+const ENGINE_KEYS = /^(format|sizes|hook clips|product clips|ending clips|look groups|drop|landing clips|drop end|zoom|zoom clips|zoom pattern|clip windows|short clips|short length|takes):[^\n]*$/i;
 const TEXT_SIZES = ['large', 'xl']; // v2.5.1 (normal = not kept)
 // v2.5.1: 'first shot', or 'shot N' (the text goes when shot N+1 starts)
 const textUntilOf = (v) => {
@@ -269,6 +269,10 @@ function cleanSongSource(s) {
   if (Number.isInteger(s.library) && s.library > 0 && s.library < 100000) return { library: s.library };
   if (typeof s.dropbox === 'string' && s.dropbox.startsWith('/') && s.dropbox.length <= 400 && !/[\r\n]/.test(s.dropbox)) {
     return { dropbox: s.dropbox, ...(typeof s.name === 'string' ? { name: s.name.slice(0, 100) } : {}) };
+  }
+  // v2.5.5: the song of an edit template's reference ad (the video maker keeps it with the template)
+  if (typeof s.reference === 'string' && /^(meta:\d{6,30}|dropbox:\/[^\r\n]{1,400})$/.test(s.reference)) {
+    return { reference: s.reference, ...(typeof s.name === 'string' ? { name: s.name.slice(0, 100) } : {}) };
   }
   return null;
 }
@@ -286,6 +290,9 @@ function cleanRecipe(r) {
     // v2.5.4: each shot's seconds on screen (ads made from v2.5.4), so a Redo can show the AI the ad as it was
     lengths: Array.isArray(r.lengths) && r.lengths.length === shots.length && r.lengths.every((n) => Number(n) > 0 && Number(n) < 60)
       ? r.lengths.map((n) => Math.round(Number(n) * 100) / 100) : null,
+    // v2.5.5: an ad from an edit template: where each shot starts in its clip (seconds), so Song & hook keeps the very same moments
+    ...(Array.isArray(r.starts) && r.starts.length === shots.length && Array.isArray(r.lengths) && r.lengths.length === shots.length
+      && r.starts.every((n) => Number(n) >= 0 && Number(n) < 600) ? { starts: r.starts.map((n) => Math.round(Number(n) * 100) / 100) } : {}),
   };
 }
 function cleanEngine(e) {
@@ -341,6 +348,7 @@ function beforeFor(prev, videos) {
       song: r.song,
       shots: r.shots,
       lengths: r.lengths,
+      ...(r.starts ? { starts: r.starts } : {}), // v2.5.5: an edit template's ad
       pace: r.pace,
       text_style: r.text_style,
       text_size: r.text_size,

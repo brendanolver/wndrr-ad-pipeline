@@ -128,6 +128,8 @@ app.use('/api/proven-winners', requireAuth, requireModuleAccess('planning'), pro
 app.use('/api/drop-creative-concepts', requireAuth, requireModuleAccess('planning'), require('./routes/dropCreativeConcepts'));
 // v2.4.1: Settings › Creative Playbook › What the AI has learnt (lessons from Redo feedback that every new set of AI ads follows)
 app.use('/api/ai-lessons', requireAuth, requireModuleAccess('planning'), require('./routes/aiLessons'));
+// v2.5.5: Settings › Creative Playbook › Edit templates
+app.use('/api/concept-templates', requireAuth, requireModuleAccess('planning'), require('./routes/conceptTemplates'));
 app.use('/api/drop-product-plans', requireAuth, requireModuleAccess('drops'), dropProductPlanRoutes);
 app.use('/api/concept-development', requireAuth, conceptDevelopmentRoutes);
 app.use('/api/concept-types', requireAuth, conceptTypeRoutes);

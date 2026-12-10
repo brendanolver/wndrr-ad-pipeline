@@ -1,5 +1,34 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5)
 
+## Edit templates (v2.5.5)
+
+WNDRR, 10 Dec 2026: "the reference video that we provide is not being followed when editing for us ... 'POV iPhone' is always going to be
+edited the same so I want this process to be straightforward and automated".
+
+Before, the video maker saw example ads only as a few stills, so it could see what the shots looked like but not where the cuts were or how
+long each shot lasted, and it guessed the timing. POV iPhone also had no examples in Dropbox at all.
+
+A concept with its **edit template** on (Settings › Creative Playbook › Edit templates; POV iPhone is on from the start) is edited like its
+Creative Playbook example instead:
+
+1. **Studied once.** The first ad after the template is turned on (or after Study again) downloads the example's video from Meta and finds
+   every cut, including jump cuts inside one continuous take (a frame that changes far more than the frames around it). Claude looks at the
+   stills either side of each cut, joins any that isn't a real cut, and writes down each shot: how long it is, what it shows, what footage
+   fills it, whether it carries on the same take, and whether the hook text is on. The template is saved in the app.
+2. **Copied every time.** Each ad of the concept fills the template's shots from its own footage, at the same lengths, in the same order,
+   with the text on for the same shots. A shot can start anywhere in a long take and run on past the 3.5-second pieces the video maker cuts
+   takes into. The template wins over the usual "skip the camera being set down / walking up to the camera" rule when the example shows
+   those moments. With no song uploaded, the example's own song is used (its cuts were made to it). Cuts move onto the beat only when one is
+   within 0.1s.
+3. **Corrections in your words.** Settings shows each template as a timeline and a shot list. Type a correction (e.g. "keep the text on for 3
+   shots") and every ad after follows it. Study again clears the template and the next ad studies the example afresh. A new example in the
+   Playbook is studied again automatically.
+
+The example has to be one of WNDRR's Meta ads (its name in the Playbook's Example box). Redo and Song & hook keep the template: Song & hook
+keeps the exact same moments of the footage (the recipe stores where each shot starts). If the template can't be used (Meta doesn't answer
+and nothing is saved yet, or Claude's plan doesn't fill it), the ad is made the usual way and AI NOTES says why. Whole-drop ads don't use
+templates.
+
 ## What the AI couldn't do (v2.4.5)
 
 WNDRR, 9 Dec 2026, after Mark's and Sheridan's Redo notes seemed to be ignored: when the ads say "Couldn't do", that's something to look into

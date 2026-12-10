@@ -392,6 +392,16 @@ machineRouter.post('/dropbox', safe(async (req, res) => {
   }
 }));
 
+// v2.5.5: the cloud video maker studied a concept's Creative Playbook example: keep its edit template (lib/conceptTemplates.js)
+machineRouter.post('/templates', safe(async (req, res) => {
+  if (req.machine.kind !== 'cloud') return res.status(403).json({ error: 'Only the cloud video maker makes edit templates.' });
+  const b = req.body || {};
+  if (typeof b.concept_name !== 'string' || !b.concept_name.trim()) return res.status(400).json({ error: 'Which concept?' });
+  const saved = await require('../lib/conceptTemplates').saveBuilt(pool, b.concept_name, b.template);
+  if (!saved) return res.status(400).json({ error: "That isn't an edit template, or the concept's edit template is off." });
+  res.json({ ok: true, shots: saved.shots.length });
+}));
+
 machineRouter.post('/jobs/:id/finish', safe(async (req, res) => {
   const job = await machineJob(req, res);
   if (!job) return;

@@ -3878,6 +3878,27 @@ ALTER TABLE planning_settings ADD COLUMN IF NOT EXISTS ai_limit_emails_enabled B
 ALTER TABLE planning_settings ADD COLUMN IF NOT EXISTS ai_limit_email_to TEXT;
 ALTER TABLE planning_settings ADD COLUMN IF NOT EXISTS ai_limits_since TIMESTAMPTZ DEFAULT now();
 
+-- v2.5.5: edit templates (lib/conceptTemplates.js). WNDRR (10 Dec 2026): "POV iPhone is always going to be edited the same". A concept with its
+-- edit template on is edited like its Creative Playbook example (a Meta ad): the video maker studies that ad once (every cut, each shot's
+-- length, what each shot shows, where the text is), the template is kept here, and every ad of the concept copies it shot for shot.
+-- template: what the video maker wrote down (NULL until it has studied the example, or after Study again). source_key: the example it was
+-- studied from (meta:<ad id>), so a new example is studied again. team_notes: the team's corrections, in their words (they win over it).
+CREATE TABLE IF NOT EXISTS concept_templates (
+  id SERIAL PRIMARY KEY,
+  concept_key TEXT UNIQUE NOT NULL,
+  concept_name TEXT NOT NULL,
+  is_on BOOLEAN NOT NULL DEFAULT true,
+  template JSONB,
+  source_key TEXT,
+  built_at TIMESTAMPTZ,
+  team_notes TEXT NOT NULL DEFAULT '',
+  updated_by_user_id INTEGER, -- users.id (people are switched off, never removed)
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- POV iPhone first (on). Only ever added once: turned off in Settings it stays off.
+INSERT INTO concept_templates (concept_key, concept_name, is_on) VALUES ('pov iphone', 'POV iPhone', true) ON CONFLICT (concept_key) DO NOTHING;
+
 -- Approved Ad Matching concepts + historical-spelling aliases
 -- =====================================================================
 -- The concept list Ad Matching offers is the people-approved vocabulary: meta_matching_vocab rows of kind 'concept'. The 40 approved
@@ -3975,3 +3996,4 @@ INSERT INTO meta_matching_concept_aliases (alias, alias_key, approved_name, remo
   ('TALKTHROUGH', 'talkthrough', 'TALK THROUGH', false),
   ('FLATLAY PHOTO', 'flatlay photo', 'FLAT LAY', false)
 ON CONFLICT (alias_key) DO NOTHING;
+

@@ -13,6 +13,7 @@ const store = require('../lib/dropboxStore');
 const apparelmagic = require('../lib/apparelmagic');
 const { deriveProductCode } = apparelmagic;
 const aiLessons = require('../lib/aiLessons');
+const conceptTemplates = require('../lib/conceptTemplates'); // v2.5.5: edit templates
 const zoomedDrops = require('../lib/zoomedDrops');
 const myAds = require('../lib/myAds');
 const { jobsWithVideos } = require('./aiBuilder');
@@ -324,6 +325,7 @@ async function createProductJob({ dropId, productCode, concept, productName, foo
     videos: count,
     hook: hook || null,
     lessons: await aiLessons.loadFor(pool, concept.concept_name), // v2.4.1: what the AI has learnt from the team's feedback
+    ...(await conceptTemplates.forJob(pool, concept.concept_name)), // v2.5.5: edited like the team's reference ad (lib/conceptTemplates.js)
     ...(zoom ? { zoom } : {}), // v2.4.1: { group, zoomed, videos }: how many are the zoomed-in version (lib/zoomedDrops.js)
     ...(batch ? { batch: true } : {}),
   };
@@ -386,6 +388,9 @@ async function makeAgainProblem(prev) {
   return null;
 }
 
+// v2.5.5: a product concept's edit template as it is now (a whole drop ad never has one).
+const templateFor = async (c) => (c && c.concept_name && !c.whole_drop ? conceptTemplates.forJob(pool, c.concept_name) : {});
+
 // ---------- v2.1.6: Make again with changes ----------
 // Not happy with a run? The team types what to change; the same footage folder and songs are made again, with the feedback for the AI
 // (cloud.feedbackNotes). Works for product concepts and Overall Drop Creative alike. The earlier ads stay where they are.
@@ -400,7 +405,7 @@ router.post('/redo', route(async (req, res) => {
   const problem = await makeAgainProblem(prev);
   if (problem) return res.status(problem.status).json({ error: problem.error });
   // v2.5.0: redoing an ad made with Song & hook plans it afresh (not the same clips again), with that ad's song
-  const { keep, remake: _remake, before: _before, ...earlier } = prev.brief.cloud;
+  const { keep, remake: _remake, before: _before, template: _t, reference: _r, template_notes: _n, template_problem: _p, ...earlier } = prev.brief.cloud;
   const songSource = keep && keep.song && !(earlier.music_paths || []).length ? keep.song : null;
   // v2.5.4: the ad(s) the note is about, so the video maker changes them instead of starting again (lib/aiCloud.js beforeFor)
   const shown = (await pool.query(
@@ -419,6 +424,7 @@ router.post('/redo', route(async (req, res) => {
       original_notes: originalNotes,
       ...(before ? { before } : {}),
       lessons: await aiLessons.loadFor(pool, prev.brief.cloud.concept_name), // v2.4.1: the lessons as they are now
+      ...(await templateFor(prev.brief.cloud)), // v2.5.5: the edit template as it is now
     },
   };
   const job = (await pool.query(
@@ -456,7 +462,7 @@ router.post('/remake', route(async (req, res) => {
   const useHook = hook || cloud.cleanHook(v.hook);
   const team = (prev.brief.team_concepts || []).map((c) => ({ ...c, hooks: [...(c.hooks || [])] }));
   if (team[0]) cloud.withHook(team[0], useHook);
-  const { feedback, keep: _oldKeep, remake: _oldRemake, before: _oldBefore, history: _oldHistory, ...earlier } = prev.brief.cloud; // v2.5.4: not a Redo
+  const { feedback, keep: _oldKeep, remake: _oldRemake, before: _oldBefore, history: _oldHistory, template: _t, reference: _r, template_notes: _n, template_problem: _p, ...earlier } = prev.brief.cloud; // v2.5.4: not a Redo
   const brief = {
     ...prev.brief,
     team_concepts: team,
@@ -469,6 +475,7 @@ router.post('/remake', route(async (req, res) => {
       ...(keep ? { keep } : {}),
       remake: { from_job_id: prev.id, from_video_id: v.id, video_number: v.video_number, new_song: musicPath ? musicPath.split('/').pop().replace(/^\d{4}-\d{2}-\d{2}\s+/, '') : null, new_hook: newHook ? hook : null, same_clips: Boolean(keep) },
       lessons: await aiLessons.loadFor(pool, earlier.concept_name),
+      ...(await templateFor(prev.brief.cloud)), // v2.5.5: the edit template as it is now (its song, and the shots when it's planned again)
     },
   };
   const job = (await pool.query(

@@ -66,12 +66,12 @@ test('POST /remake makes 1 ad again with the song or hook line, with the same ch
   assert.match(body, /const keep = cloud\.keepFrom\(v\.recipe, prev\.result && prev\.result\.engine\);/);
   assert.match(body, /videos: 1,/);
   assert.match(body, /\.\.\.\(keep \? \{ keep \} : \{\}\),/);
-  assert.match(body, /const \{ feedback, keep: _oldKeep, remake: _oldRemake, before: _oldBefore, history: _oldHistory, \.\.\.earlier \} = prev\.brief\.cloud;/, 'not the feedback (or the Redo context, v2.5.4) of the run it came from');
+  assert.match(body, /const \{ feedback, keep: _oldKeep, remake: _oldRemake, before: _oldBefore, history: _oldHistory, template: _t, reference: _r, template_notes: _n, template_problem: _p, \.\.\.earlier \} = prev\.brief\.cloud;/, 'not the feedback (or the Redo context, v2.5.4, or the old edit template, v2.5.5) of the run it came from');
   assert.ok(!/learnFrom\(/.test(body), 'nothing for the AI to learn from');
   // Make again with changes uses the same checks, and plans a Song & hook ad afresh (with its song)
   const redo = route.slice(route.indexOf("router.post('/redo'"), route.indexOf("router.post('/remake'"));
   assert.match(redo, /const problem = await makeAgainProblem\(prev\);/);
-  assert.match(redo, /const \{ keep, remake: _remake, before: _before, \.\.\.earlier \} = prev\.brief\.cloud;/);
+  assert.match(redo, /const \{ keep, remake: _remake, before: _before, template: _t, reference: _r, template_notes: _n, template_problem: _p, \.\.\.earlier \} = prev\.brief\.cloud;/);
   assert.match(redo, /song_source: songSource/);
 });
 
