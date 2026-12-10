@@ -113,7 +113,7 @@ test('the video maker saves what it studied; Settings shows it', () => {
 });
 
 test('version 2.5.5 and its docs', () => {
-  assert.equal(require('../package.json').version, '2.5.5');
-  assert.equal(require('../version-history.json').entries[0].version, '2.5.5');
+  assert.ok(require('../package.json').version >= '2.5.5');
+  assert.ok(require('../version-history.json').entries.some((e) => e.version === '2.5.5'));
   assert.match(read('docs', 'ai-ads-builder.md'), /## Edit templates \(v2\.5\.5\)/);
 });

@@ -81,7 +81,7 @@ test('the Song & hook card sits beside the newest ads, on product pages and Over
   assert.match(aib, /api\('\/ai-cloud\/remake', \{ method: 'POST'/);
   assert.match(aib, /fetch\(`\/api\/ai-cloud\/music\?file_name=\$\{encodeURIComponent\(file\.name\)\}`/);
   assert.match(aib, /video\.has_recipe\s*\? 'It\\'s made again with the same clips/);
-  assert.match(aib, /\['TEXTAREA', 'INPUT', 'SELECT'\]\.includes\(document\.activeElement\.tagName\)/, 'typing a hook line is not redrawn away');
+  assert.match(aib, /panel\.contains\(document\.activeElement\) && aicTyping\(document\.activeElement\)\) return;/, 'typing a hook line is not redrawn away'); // v2.5.6: a text box (the hook line is one), not a Pick tick
   assert.match(aib, /function aicRemadeLine\(job\)/);
   assert.match(css, /\.aic-sh \.aic-sh-field\{/);
 });

@@ -614,6 +614,10 @@ function aicToggleAds(assetId) {
   aibpFillChips();
 }
 
+// A text box, song picker or the like that someone is typing in (not a tick box or a button).
+const aicTyping = (el) => Boolean(el) && (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT'
+  || (el.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'reset', 'file'].includes(String(el.type).toLowerCase())));
+
 // Fills the dropdown under each open concept. One with the cursor in it (someone typing feedback) is left alone until they're done.
 function aicFillPanels() {
   document.querySelectorAll('#product-plan-slots .dpv-ads').forEach((panel) => {
@@ -621,7 +625,9 @@ function aicFillPanels() {
     const jobs = id ? aicJobsFor(id) : [];
     const open = aibpState.open.has(id) && jobs.length > 0;
     if (!open) { panel.hidden = true; panel.innerHTML = ''; return; }
-    if (!panel.hidden && panel.contains(document.activeElement) && ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement.tagName)) return;
+    // v2.5.6: only a box someone types in counts. A ticked Pick box keeps the focus too, and skipping the redraw for it left Send to
+    // Meta greyed out (and the tick saying "Pick") after picking an ad here.
+    if (!panel.hidden && panel.contains(document.activeElement) && aicTyping(document.activeElement)) return;
     panel.innerHTML = aicRunsHtml(jobs, { earlierOpen: aibpState.showEarlier.has(id), toggleEarlier: `aicToggleEarlier(${id})`, send: true });
     panel.hidden = false;
   });

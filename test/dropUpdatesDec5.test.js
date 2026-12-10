@@ -109,7 +109,7 @@ test('6. the ads sit in a dropdown under each concept (product and Overall Drop 
   assert.match(app, /<div class="dpv-ads" data-asset-id="\$\{s\.asset_id\}" hidden><\/div>/);
   assert.match(aib, /function aicFillPanels\(\)/);
   assert.match(aib, /toggle: `aicToggleAds\(\$\{id\}\)`/);
-  assert.match(aib, /\['TEXTAREA', 'INPUT', 'SELECT'\]\.includes\(document\.activeElement\.tagName\)\) return;/, 'never redrawn under someone typing');
+  assert.match(aib, /panel\.contains\(document\.activeElement\) && aicTyping\(document\.activeElement\)\) return;/, 'never redrawn under someone typing'); // v2.5.6: typing only, a Pick tick doesn't hold it back
   assert.match(dcPage, /aicRunsHtml\(jobs, \{ earlierOpen: dcState\.showEarlier\.has\(c\.id\), toggleEarlier: `dcToggleEarlier\(\$\{c\.id\}\)` \}\)/);
   assert.ok(!aib.includes('function aicJobHtml'), 'the old list of runs under the table is gone');
 });

@@ -1,5 +1,23 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5)
 
+## POV iPhone cuts and Send to Meta after Pick (v2.5.6)
+
+WNDRR, 10 Dec 2026, on the first live POV iPhone template ad: "a lot of the cuts are a bit pointless. If there isn't much movement I
+wouldn't think there is much use for that many cuts" and "I want it so you can see the model walking back into the camera to turn it off.
+Right now it just jumps straight to the end of the raw footage".
+
+- **Jump cuts land on a new pose** (video maker). Claude plans each shot in seconds of the take and is told how much footage has to be left
+  out, so it spreads the skips over the jump cuts. Every jump cut is then checked on the picture: the share of the frame that changed
+  either side of it (pointless cuts changed 3-8%, good ones 14-20%). One under 10%, or one that skips less than half a second, moves on to
+  a new pose (into footage the plan left out if need be), or else plays on without the cut.
+- **The ending is the whole walk back.** An ending that runs to the end of the take starts a moment before the last movement starts (found
+  from the frames: going back from the end while he keeps moving), so walking back up to the phone is one unbroken shot. If that makes the
+  ad longer than the song, the longest shot in the middle gets shorter, never the opening or the ending.
+- The two notes are saved in POV iPhone's corrections (Settings › Creative Playbook › Edit templates).
+- **Send to Meta after Pick.** The panel under a concept wasn't redrawn while the cursor was in it (so as not to wipe a note being typed),
+  and a ticked Pick box counts as having the cursor. So after picking an ad, Send to Meta beside it stayed grey and the tick still said
+  "Pick" until you clicked elsewhere. Now only a box someone types in holds the redraw back.
+
 ## Edit templates (v2.5.5)
 
 WNDRR, 10 Dec 2026: "the reference video that we provide is not being followed when editing for us ... 'POV iPhone' is always going to be

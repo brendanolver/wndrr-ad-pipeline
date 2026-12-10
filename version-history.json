@@ -2,6 +2,17 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.5.6",
+      "date": "2026-12-10",
+      "title": "POV iPhone: no pointless cuts, the whole walk back; Send to Meta after Pick",
+      "changes": [
+        "POV iPhone ads: every jump cut now lands on a new pose. The video maker compares the picture either side of each cut, and one that would show him in the same pose moves on to a new one, or plays on without the cut.",
+        "The ending shows him walking all the way back up to the camera to turn it off, in one unbroken shot, instead of jumping to the last few frames of the footage.",
+        "Your two notes about this are saved in POV iPhone's corrections (Settings › Creative Playbook › Edit templates), so every POV iPhone ad follows them.",
+        "Ticking Pick on an ad under a concept now turns on Send to Meta beside it straight away. Before, the button stayed grey until you clicked somewhere else on the page."
+      ]
+    },
+    {
       "version": "2.5.5",
       "date": "2026-12-10",
       "title": "Edit templates: POV iPhone copies its example",
