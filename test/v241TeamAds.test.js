@@ -89,7 +89,7 @@ test('new ads carry the lessons, a Redo refreshes them and learns in the backgro
 
 test('Settings › Creative Playbook lists the lessons with Add, Edit and Delete', () => {
   const html = read('public/index.html');
-  assert.match(html, /<h2>What the AI has learnt<\/h2>/);
+  assert.match(html, /<h2>What the AI has learnt <span class="ail-count"/); // v2.4.9: with the count beside it (test/v249LearningsLibrary.test.js)
   assert.match(html, /id="ail-list"/);
   assert.match(html, /id="ail-modal"/);
   const app = read('public/app.js');

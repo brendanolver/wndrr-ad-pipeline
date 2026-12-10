@@ -20207,25 +20207,96 @@ function aiLessonWhen(iso) {
   return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' }) : '';
 }
 
+// v2.4.9: cards, newest first, six at a time (Show more / Show less), with a search and a concept filter over every saved learning. This only
+// changes what's shown here: the AI always follows every learning (src/lib/aiLessons.js reads them all itself).
+const AIL_SHOWN = 6;
+const AIL_EVERY = '__every__'; // the filter value for learnings that apply to every concept
+const AIL_CHEVRON_DOWN = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg>';
+const AIL_CHEVRON_UP = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 15l6-6 6 6"/></svg>';
+const ailKey = (name) => String(name || '').trim().toLowerCase();
+
+// the concept filter: All concepts, Every concept, then each concept that has a learning (with how many)
+function ailFilterOptions(rows) {
+  const sel = document.getElementById('ail-filter');
+  if (!sel) return '';
+  const concepts = new Map();
+  let every = 0;
+  for (const l of rows) {
+    if (!l.concept_name) { every += 1; continue; }
+    const k = ailKey(l.concept_name);
+    const c = concepts.get(k) || { name: l.concept_name.trim(), n: 0 };
+    c.n += 1;
+    concepts.set(k, c);
+  }
+  const keep = sel.value;
+  const opts = [['', 'All concepts'], ...(every ? [[AIL_EVERY, `Every concept (${every})`]] : []),
+    ...[...concepts.entries()].sort((a, b) => a[1].name.localeCompare(b[1].name)).map(([k, c]) => [k, `${c.name} (${c.n})`])];
+  sel.innerHTML = opts.map(([v, t]) => `<option value="${escapeHtml(v)}">${escapeHtml(t)}</option>`).join('');
+  sel.value = opts.some(([v]) => v === keep) ? keep : '';
+  return sel.value;
+}
+
+function ailCard(l) {
+  const who = l.created_by ? escapeHtml(l.created_by.split(' ')[0]) : 'Someone';
+  const from = l.source === 'feedback' ? `${who}'s redo note` : `Added by ${who}`;
+  const note = l.source === 'feedback' && l.feedback ? ` title="The note: ${escapeHtml(l.feedback)}"` : '';
+  const concept = l.concept_name
+    ? `<span class="badge ail-concept" title="${escapeHtml(l.concept_name)}">${escapeHtml(l.concept_name)}</span>`
+    : '<span class="badge ail-concept ail-concept-every">Every concept</span>';
+  return `
+    <article class="ail-card">
+      <p class="ail-card-text">${escapeHtml(l.lesson)}</p>
+      <div class="ail-card-foot">
+        ${concept}
+        <span class="ail-card-meta"${note}>${from} · ${aiLessonWhen(l.created_at)}</span>
+        <button type="button" class="btn btn-ghost btn-sm ail-card-edit" onclick="openAiLessonModal(${Number(l.id)})">Edit</button>
+      </div>
+    </article>`;
+}
+
 function renderAiLessonsSettings() {
   const list = document.getElementById('ail-list');
   if (!list) return;
-  const rows = state.aiLessons || [];
+  const more = document.getElementById('ail-more');
+  const count = document.getElementById('ail-count');
+  const rows = [...(state.aiLessons || [])].sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')) || b.id - a.id);
+  if (count) { count.textContent = rows.length; count.hidden = !rows.length; count.title = `${rows.length} learning${rows.length === 1 ? '' : 's'}`; }
+  const filter = ailFilterOptions(rows);
+  const search = ((document.getElementById('ail-search') || {}).value || '').trim().toLowerCase();
+  if (more) more.hidden = true;
   if (!rows.length) {
-    list.innerHTML = '<div class="attention-empty">Nothing yet. When someone redoes AI ads with a note, what it should do every time shows up here.</div>';
+    list.innerHTML = '<div class="attention-empty ail-empty">Nothing yet. When someone redoes AI ads with a note, what it should do every time shows up here.</div>';
     return;
   }
-  list.innerHTML = rows.map((l) => {
-    const who = l.created_by ? escapeHtml(l.created_by.split(' ')[0]) : 'someone';
-    const from = l.source === 'feedback' ? `From ${who}'s redo note` : `Added by ${who}`;
-    return `
-    <div class="pw-row ail-row">
-      <span class="pw-name ail-text">${escapeHtml(l.lesson)}</span>
-      <span class="badge badge-format">${l.concept_name ? escapeHtml(l.concept_name) : 'Every concept'}</span>
-      <span class="ail-from"${l.source === 'feedback' && l.feedback ? ` title="The note: ${escapeHtml(l.feedback)}"` : ''}>${from} · ${aiLessonWhen(l.created_at)}</span>
-      <button type="button" class="btn btn-ghost btn-sm" onclick="openAiLessonModal(${l.id})">Edit</button>
-    </div>`;
-  }).join('');
+  const shown = rows.filter((l) => (!filter || (filter === AIL_EVERY ? !l.concept_name : ailKey(l.concept_name) === filter))
+    && (!search || `${l.lesson} ${l.concept_name || ''}`.toLowerCase().includes(search)));
+  if (!shown.length) {
+    list.innerHTML = `<div class="attention-empty ail-empty">No learnings match. <button type="button" class="link-btn" onclick="clearAiLessonsFilters()">Show all learnings</button></div>`;
+    return;
+  }
+  const open = !!state.ailShowAll;
+  list.innerHTML = (open ? shown : shown.slice(0, AIL_SHOWN)).map(ailCard).join('');
+  const hidden = shown.length - AIL_SHOWN;
+  if (more && hidden > 0) {
+    more.hidden = false;
+    more.setAttribute('aria-expanded', open ? 'true' : 'false');
+    more.innerHTML = open ? `${AIL_CHEVRON_UP}<span>Show less</span>` : `${AIL_CHEVRON_DOWN}<span>Show ${hidden} more learning${hidden === 1 ? '' : 's'}</span>`;
+  }
+}
+
+function toggleAiLessonsMore() {
+  state.ailShowAll = !state.ailShowAll;
+  renderAiLessonsSettings();
+  if (!state.ailShowAll) { // back to six: keep the section in view rather than leaving the page scrolled past it
+    const bar = document.querySelector('.ail-toolbar');
+    if (bar && bar.getBoundingClientRect().top < 0) bar.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+}
+
+function clearAiLessonsFilters() {
+  document.getElementById('ail-search').value = '';
+  document.getElementById('ail-filter').value = '';
+  renderAiLessonsSettings();
 }
 
 async function refreshAiLessonsSettings() {
@@ -20240,7 +20311,7 @@ async function refreshAiLessonsSettings() {
 
 function openAiLessonModal(id) {
   const l = id ? (state.aiLessons || []).find((x) => x.id === id) : null;
-  document.getElementById('ail-modal-title').textContent = l ? 'Edit lesson' : 'New lesson';
+  document.getElementById('ail-modal-title').textContent = l ? 'Edit learning' : 'New learning';
   document.getElementById('ail-id').value = l ? l.id : '';
   document.getElementById('ail-text').value = l ? l.lesson : '';
   // Every concept, or one: the Creative Playbook's video concepts and the Overall Drop Creative ones (plus the lesson's own, if it's not there)
@@ -20264,7 +20335,7 @@ async function saveAiLesson() {
     state.aiLessons = (await api(id ? `/ai-lessons/${id}` : '/ai-lessons', { method: id ? 'PUT' : 'POST', body })).lessons;
     closeModal('ail-modal');
     renderAiLessonsSettings();
-    toast(id ? 'Lesson saved' : 'Lesson added');
+    toast(id ? 'Learning saved' : 'Learning added');
   } catch (e) {
     toast(e.message, true);
   }
@@ -20272,18 +20343,21 @@ async function saveAiLesson() {
 
 async function deleteAiLesson() {
   const id = Number(document.getElementById('ail-id').value) || null;
-  if (!id || !confirm('Delete this lesson? New AI ads will stop following it.')) return;
+  if (!id || !confirm('Delete this learning? New AI ads will stop following it.')) return;
   try {
     state.aiLessons = (await api(`/ai-lessons/${id}`, { method: 'DELETE' })).lessons;
     closeModal('ail-modal');
     renderAiLessonsSettings();
-    toast('Lesson deleted');
+    toast('Learning deleted');
   } catch (e) {
     toast(e.message, true);
   }
 }
 
 document.getElementById('ail-add-btn').addEventListener('click', () => openAiLessonModal(null));
+document.getElementById('ail-search').addEventListener('input', () => renderAiLessonsSettings());
+document.getElementById('ail-filter').addEventListener('change', () => renderAiLessonsSettings());
+document.getElementById('ail-more').addEventListener('click', toggleAiLessonsMore);
 
 // ── Settings: What the AI couldn't do (v2.4.5) ─────────────────────────
 // What people's notes asked for that the video maker has no setting for yet (src/routes/aiLessons.js /not-done). Clear = sorted.

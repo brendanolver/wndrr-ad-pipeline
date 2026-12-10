@@ -2,6 +2,17 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.4.9",
+      "date": "2026-12-10",
+      "title": "What the AI has learnt, tidied",
+      "changes": [
+        "Settings > Creative Playbook > What the AI has learnt: learnings are cards three across, the text full width with its concept, where it came from, the date and Edit underneath. Fewer across on a narrower screen.",
+        "The six newest show first; Show more shows the rest and Show less folds them away. The total is next to the title.",
+        "A search box and a concept filter (a concept, or the ones for every concept) look through every learning, folded away or not. + Add learning sits beside them.",
+        "Only what's shown here changes: the AI still follows every learning."
+      ]
+    },
+    {
       "version": "2.4.8",
       "date": "2026-12-10",
       "title": "Swap a concept",

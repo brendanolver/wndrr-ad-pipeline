@@ -727,6 +727,30 @@ main{flex:1;min-width:0;padding:20px 24px;}
 /* v2.4.1: What the AI has learnt */
 .ail-row .ail-text{font-weight:500;line-height:1.4;}
 .ail-from{font-size:12px;color:var(--text-muted);white-space:nowrap;}
+/* v2.4.9: What the AI has learnt as a compact library: a toolbar, cards three across (newest first, six until Show more), the count by the title */
+.ail-count{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:20px;margin-left:6px;padding:0 7px;border-radius:var(--r-pill);background:var(--accent-soft);color:var(--accent-text);font-size:11.5px;font-weight:700;vertical-align:2px;}
+.ail-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+.ail-toolbar .ail-search{flex:1 1 220px;max-width:320px;min-width:0;}
+.ail-toolbar .ail-filter{height:34px;flex:0 1 220px;min-width:0;padding:0 10px;font-size:13px;}
+.ail-toolbar .ail-add{margin-left:auto;height:34px;font-weight:600;background:var(--accent-softer);border-color:var(--accent-border);color:var(--accent-text);}
+.ail-toolbar .ail-add:hover{background:var(--accent-soft);}
+/* three across, fewer when the section is narrower than three ~260px cards (follows the section's width, not the window's) */
+.ail-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,max(260px,calc((100% - 20px) / 3))),1fr));gap:10px;}
+.ail-card{display:flex;flex-direction:column;gap:10px;min-width:0;background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:12px 14px 10px;}
+.ail-card:hover{border-color:var(--accent-border);}
+.ail-card-text{margin:0;font-size:13px;font-weight:500;line-height:1.45;color:var(--text);overflow-wrap:anywhere;}
+.ail-card-foot{display:flex;align-items:center;gap:8px;min-width:0;margin-top:auto;padding-top:9px;border-top:1px solid var(--border);}
+.ail-concept{flex:0 1 auto;max-width:48%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:var(--accent-soft);color:var(--accent-text);}
+.ail-concept-every{background:var(--border);color:var(--text-secondary);}
+.ail-card-meta{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--text-muted);}
+.ail-card-edit{flex:none;margin-left:auto;}
+.ail-empty{grid-column:1 / -1;}
+.ail-empty .link-btn{background:none;border:0;padding:0;font:inherit;font-weight:600;cursor:pointer;}
+.ail-more{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;height:38px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface2);font:inherit;font-size:13px;font-weight:600;color:var(--text-secondary);cursor:pointer;}
+.ail-more:hover{background:var(--accent-softer);border-color:var(--accent-border);color:var(--accent-text);}
+.ail-more .ic{width:16px;height:16px;}
+.ail-more[hidden]{display:none;}
+@media (max-width:720px){.ail-toolbar .ail-search{flex:1 1 100%;max-width:none;}.ail-toolbar .ail-filter{flex:1 1 auto;}}
 /* v2.4.5: What the AI couldn't do: the note under what couldn't be done */
 .cdo-asked{display:block;margin-top:3px;font-size:12px;font-weight:400;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;}
 .users-access-assignee{color:var(--text-muted);font-size:12px;}

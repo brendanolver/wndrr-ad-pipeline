@@ -1753,13 +1753,19 @@
         <div id="odc-list" class="pw-list"></div>
         <button class="btn btn-primary btn-sm" id="odc-add-btn">+ Add Overall Drop Concept</button>
 
-        <!-- v2.4.1: what the AI has learnt from Redo feedback (app.js renderAiLessonsSettings) -->
+        <!-- v2.4.1: what the AI has learnt from Redo feedback (app.js renderAiLessonsSettings). v2.4.9: cards with search, a concept filter and
+             Show more; that only changes what's shown here, never which learnings the AI follows. -->
         <div class="planning-section-header">
-          <h2>What the AI has learnt</h2>
-          <span class="admin-note">Every new set of AI ads follows these. They're learnt from the notes people type when they redo ads, and you can add your own. Edit one that's worded wrong, or delete one that's out of date.</span>
+          <h2>What the AI has learnt <span class="ail-count" id="ail-count" hidden></span></h2>
+          <span class="admin-note">Every new set of AI ads follows these learnings. They're learnt from the notes people type when they redo ads, and you can add your own.</span>
         </div>
-        <div id="ail-list" class="pw-list"></div>
-        <button class="btn btn-primary btn-sm" id="ail-add-btn">+ Add lesson</button>
+        <div class="ail-toolbar">
+          <label class="cat2-search ail-search"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" id="ail-search" placeholder="Search learnings…" autocomplete="off" aria-label="Search learnings"></label>
+          <select id="ail-filter" class="ail-filter" aria-label="Show learnings for"><option value="">All concepts</option></select>
+          <button type="button" class="btn btn-ghost btn-sm ail-add" id="ail-add-btn">+ Add learning</button>
+        </div>
+        <div id="ail-list" class="ail-grid"></div>
+        <button type="button" class="ail-more" id="ail-more" hidden></button>
 
         <!-- v2.4.5: what a note asked for that the video maker can't do yet (app.js renderAiNotDone) -->
         <div class="planning-section-header">
@@ -2455,16 +2461,16 @@
   </div>
 </div>
 
-<!-- v2.4.1: one lesson the AI follows (Settings › Creative Playbook › What the AI has learnt) -->
+<!-- v2.4.1: one learning the AI follows (Settings › Creative Playbook › What the AI has learnt) -->
 <div id="ail-modal" class="modal-backdrop">
   <div class="modal">
     <div class="modal-header">
-      <h3 id="ail-modal-title">New lesson</h3>
+      <h3 id="ail-modal-title">New learning</h3>
       <button class="modal-close" onclick="closeModal('ail-modal')">&times;</button>
     </div>
     <div class="modal-body">
       <input type="hidden" id="ail-id">
-      <label>Lesson
+      <label>Learning
         <textarea id="ail-text" rows="3" maxlength="240" placeholder="e.g. Open on the drop itself, not on a close-up."></textarea>
       </label>
       <label>For
