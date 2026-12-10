@@ -2519,6 +2519,16 @@
         </label>
       </div>
       <div class="hint">Shown on every Upcoming Drop that uses this concept. The person fills any Upcoming Drop concept that has no one assigned (and follows later changes made here); a hand-picked Assigned To is never changed.</div>
+      <div id="pw-swaps-row" class="pw-swaps" style="display:none;">
+        <div class="pw-swaps-title">Swap it on some products <span class="hint">(eg on SHORTS, use Faceless Try On instead)</span></div>
+        <div id="pw-swaps-list"></div>
+        <div class="pw-swap-add">
+          <label>On <select id="pw-swap-type"></select></label>
+          <label>use instead <select id="pw-swap-to"></select></label>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="addPwSwap()">Add swap</button>
+        </div>
+        <div class="hint">Saved straight away. Products of that type get the other concept in this one's place. Upcoming drops change too, where nothing has been done on it yet.</div>
+      </div>
       <label id="pw-position-row">Insert at position <span class="hint">(optional — default: bottom of the list)</span>
         <input type="number" id="pw-position" min="1">
       </label>
@@ -2531,6 +2541,38 @@
       <button class="btn btn-danger" id="pw-delete-btn" style="display:none;" onclick="deletePw()">Delete</button>
       <button class="btn btn-ghost" onclick="closeModal('pw-modal')">Cancel</button>
       <button class="btn btn-primary" onclick="savePw()">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- v2.4.8: Swap a concept on one product (Upcoming Drops product page) -->
+<div id="swap-modal" class="modal-backdrop">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="swap-title">Swap concept</h3>
+      <button class="modal-close" onclick="closeModal('swap-modal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <label>Use a concept from the Creative Playbook
+        <select id="swap-pick"></select>
+      </label>
+      <div class="swap-or">or</div>
+      <div class="field-row">
+        <label>Make a new one
+          <input type="text" id="swap-new" maxlength="120" placeholder="Type a concept name" autocomplete="off">
+        </label>
+        <label>Format
+          <select id="swap-format">
+            <option value="video">Video</option>
+            <option value="static">Static</option>
+          </select>
+        </label>
+      </div>
+      <div class="hint">It takes this concept's place and number. It can be swapped until it's been filmed.</div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('swap-modal')">Cancel</button>
+      <button class="btn btn-primary" id="swap-go" onclick="doSwap()">Swap</button>
     </div>
   </div>
 </div>

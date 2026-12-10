@@ -6467,10 +6467,12 @@ function renderRequiredConcepts(data) {
       : `<button type="button" class="btn btn-ghost btn-sm dpv-edit" onclick="fulfillWithNewAsset(${s.id}, '${escapeHtml(s.concept_name).replace(/'/g, "\\'")}', '${s.source}', '${s.default_format || ''}', '${s.default_classification || ''}')">+ Create Asset</button>`;
     // v2.1.6: a video concept's AI ads open as a dropdown right under its row (aiBuilder.js fills it).
     const adsPanel = fulfilled && !dropSlotIsStatic(s) ? `<div class="dpv-ads" data-asset-id="${s.asset_id}" hidden></div>` : '';
+    // v2.4.8: Swap a concept for another Playbook concept or a new one (until it's filmed)
+    const swapBtn = dropSlotSwappable(s) ? `<button type="button" class="dpv-swap" onclick="openSwap(${s.id})" title="Use a different concept here">Swap</button>` : '';
     return `
     <div class="dpv-row${complete ? ' dpv-row-complete' : ''}">
       <span class="dpv-c-rank">${s.slot_rank}</span>
-      <span class="dpv-c-concept"><button type="button" class="dpv-caret off" data-asset-id="${s.asset_id || ''}" tabindex="-1" aria-hidden="true">${DPV_CHEVRON}</button><span class="dpv-name" title="${escapeHtml(s.concept_name)}">${escapeHtml(s.concept_name)}</span>${sourceBadge}</span>
+      <span class="dpv-c-concept"><button type="button" class="dpv-caret off" data-asset-id="${s.asset_id || ''}" tabindex="-1" aria-hidden="true">${DPV_CHEVRON}</button>${s.swapped_from ? `<span class="dpv-name-wrap"><span class="dpv-name" title="${escapeHtml(s.concept_name)} (instead of ${escapeHtml(s.swapped_from)})">${escapeHtml(s.concept_name)}</span><span class="dpv-was">instead of ${escapeHtml(s.swapped_from)}</span></span>` : `<span class="dpv-name" title="${escapeHtml(s.concept_name)}">${escapeHtml(s.concept_name)}</span>`}${sourceBadge}${swapBtn}</span>
       <span class="dpv-c-ref">${dropReferenceHtml(s)}</span>
       <span class="dpv-c-gen"><span class="aib-gen-slot" data-asset-id="${s.asset_id || ''}"></span></span>
       <span class="dpv-c-make"><span class="aib-make-slot" data-asset-id="${s.asset_id || ''}"></span></span>
@@ -6494,6 +6496,65 @@ function renderRequiredConcepts(data) {
   if (typeof aibpFillChips === 'function') aibpFillChips();
   // v2.2.3: an example that is a Meta ad and has no stored picture yet shows the ad's cover
   if (typeof exFillAdCovers === 'function') exFillAdCovers(list);
+}
+
+// ── v2.4.8: Swap a concept on this product ─────────────────────────────────
+// (WNDRR, 10 Dec 2026: some automatic concepts don't suit a product, eg a shirt or shorts.) Another Creative Playbook concept or a
+// new one takes its place and number. The server has the final say (routes/dropProductPlans.js, POST …/swap).
+const DROP_SWAP_STATUSES = ['not_started', 'awaiting_proven_concept', 'awaiting_concept_development', 'concept_script', 'filming'];
+function dropSlotSwappable(s) {
+  if (!s.asset_id) return true;
+  return DROP_SWAP_STATUSES.includes(s.asset_status) && s.shoot_status !== 'shot' && !s.asset_has_ai_ads && !s.asset_editing_started_at && !s.asset_editing_submitted_at;
+}
+
+let swapSlotId = null;
+async function openSwap(slotId) {
+  const data = currentProductPlan;
+  const slot = data && data.slots.find((x) => x.id === slotId);
+  if (!slot) return;
+  swapSlotId = slotId;
+  document.getElementById('swap-title').textContent = `Swap ${slot.concept_name}`;
+  document.getElementById('swap-new').value = '';
+  document.getElementById('swap-format').value = slot.default_format || 'video';
+  const pick = document.getElementById('swap-pick');
+  pick.innerHTML = '<option value="">Loading…</option>';
+  openModal('swap-modal');
+  try {
+    const { concepts } = await api('/drop-product-plans/playbook');
+    const onProduct = new Set(data.slots.map((x) => String(x.concept_name).toLowerCase()));
+    const free = concepts.filter((c) => !onProduct.has(String(c.name).toLowerCase()));
+    const opt = (c) => `<option value="${c.id}">${escapeHtml(c.name)}${c.default_format === 'static' ? ' (Static)' : ''}</option>`;
+    const active = free.filter((c) => c.active);
+    const inactive = free.filter((c) => !c.active);
+    pick.innerHTML = '<option value="">Pick one</option>'
+      + (active.length ? `<optgroup label="Creative Playbook">${active.map(opt).join('')}</optgroup>` : '')
+      + (inactive.length ? `<optgroup label="Inactive">${inactive.map(opt).join('')}</optgroup>` : '');
+  } catch (e) {
+    pick.innerHTML = '<option value="">Couldn\'t load the Playbook</option>';
+    toast(e.message, true);
+  }
+}
+document.getElementById('swap-pick').addEventListener('change', (e) => { if (e.target.value) document.getElementById('swap-new').value = ''; });
+document.getElementById('swap-new').addEventListener('input', (e) => { if (e.target.value.trim()) document.getElementById('swap-pick').value = ''; });
+document.getElementById('swap-new').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doSwap(); } });
+
+async function doSwap() {
+  const pwId = Number(document.getElementById('swap-pick').value) || null;
+  const name = document.getElementById('swap-new').value.trim();
+  if (!pwId && !name) return toast('Pick a concept from the list, or type a new one.', true);
+  const btn = document.getElementById('swap-go');
+  btn.disabled = true;
+  try {
+    const body = pwId ? { proven_winner_id: pwId } : { concept_name: name, format: document.getElementById('swap-format').value };
+    await api(`/drop-product-plans/${currentProductPlan.plan.id}/slots/${swapSlotId}/swap`, { method: 'POST', body: JSON.stringify(body) });
+    closeModal('swap-modal');
+    toast('Concept swapped');
+    await loadProductView(state.currentDropId, state.currentProduct.product_code); // the whole page: the concept's name shows in more than this list
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 document.getElementById('product-plan-playbook-link').addEventListener('click', (e) => { e.preventDefault(); const tab = document.querySelector('.tab-btn[data-tab="settings"]'); if (tab) tab.click(); switchSettingsPanel('creative-playbook'); });
@@ -19779,7 +19840,7 @@ function renderProvenWinners() {
     <div class="pw-row" draggable="true" data-id="${pw.id}">
       <span class="pw-drag-handle" title="Drag to reorder">⠿</span>
       <span class="pw-rank">${pw.rank}</span>
-      <span class="pw-name ${pw.active ? '' : 'inactive'}">${escapeHtml(pw.name)}</span>
+      <span class="pw-name ${pw.active ? '' : 'inactive'}">${escapeHtml(pw.name)}${pwSwapsHint(pw.id)}</span>
       <span class="badge ${pw.active ? 'badge-tested_proven' : 'badge-format'}">${pw.active ? 'Active' : 'Inactive'}</span>
       <button type="button" class="btn btn-ghost btn-sm" ${i === 0 ? 'disabled' : ''} onclick="movePw(${pw.id}, -1)" title="Move up">&uarr;</button>
       <button type="button" class="btn btn-ghost btn-sm" ${i === state.provenWinners.length - 1 ? 'disabled' : ''} onclick="movePw(${pw.id}, 1)" title="Move down">&darr;</button>
@@ -19787,6 +19848,70 @@ function renderProvenWinners() {
     </div>
   `).join('');
   wirePwDragEvents();
+  if (!state.pwSwaps) loadPwSwaps();
+}
+
+// ── v2.4.8: swaps per product type (eg on SHORTS, Faceless Try On instead of Rug Drop) ──
+async function loadPwSwaps() {
+  try {
+    const res = await api('/proven-winners/swaps');
+    state.pwSwaps = res.swaps;
+    state.pwProductTypes = res.product_types;
+  } catch (e) {
+    state.pwSwaps = [];
+    state.pwProductTypes = [];
+  }
+  renderProvenWinners();
+  renderPwSwaps();
+}
+const pwTitle = (t) => String(t || '').toLowerCase().replace(/(^|[\s/])\S/g, (m) => m.toUpperCase());
+function pwSwapsHint(pwId) {
+  const mine = (state.pwSwaps || []).filter((w) => w.proven_winner_id === pwId);
+  return mine.length ? ` <span class="pw-swaps-hint">${mine.map((w) => `${escapeHtml(pwTitle(w.product_type))}: ${escapeHtml(w.swap_to_name)}`).join(' · ')}</span>` : '';
+}
+function renderPwSwaps() {
+  const row = document.getElementById('pw-swaps-row');
+  const id = Number(document.getElementById('pw-id').value) || null;
+  if (!row) return;
+  row.style.display = id ? 'block' : 'none';
+  if (!id) return;
+  const mine = (state.pwSwaps || []).filter((w) => w.proven_winner_id === id);
+  document.getElementById('pw-swaps-list').innerHTML = mine.length
+    ? mine.map((w) => `<div class="pw-swap"><span>On <b>${escapeHtml(pwTitle(w.product_type))}</b>, use <b>${escapeHtml(w.swap_to_name)}</b> instead</span><button type="button" class="btn btn-ghost btn-sm" onclick="removePwSwap(${w.id})">Remove</button></div>`).join('')
+    : '<div class="hint">No swaps: every product gets this concept.</div>';
+  const used = new Set(mine.map((w) => w.product_type));
+  document.getElementById('pw-swap-type').innerHTML = '<option value="">Product type</option>'
+    + (state.pwProductTypes || []).filter((t) => !used.has(t)).map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(pwTitle(t))}</option>`).join('');
+  document.getElementById('pw-swap-to').innerHTML = '<option value="">Concept</option>'
+    + state.provenWinners.filter((p) => p.id !== id).map((p) => `<option value="${p.id}">${escapeHtml(p.name)}${p.active ? '' : ' (Inactive)'}</option>`).join('');
+}
+async function addPwSwap() {
+  const id = Number(document.getElementById('pw-id').value);
+  const productType = document.getElementById('pw-swap-type').value;
+  const swapTo = Number(document.getElementById('pw-swap-to').value);
+  if (!productType || !swapTo) return toast('Pick the product type and the concept to use instead', true);
+  try {
+    const res = await api(`/proven-winners/${id}/swaps`, { method: 'POST', body: JSON.stringify({ product_type: productType, swap_to_id: swapTo }) });
+    state.pwSwaps = (state.pwSwaps || []).filter((w) => w.id !== res.swap.id).concat(res.swap);
+    renderPwSwaps();
+    renderProvenWinners();
+    const where = res.swapped ? ` Swapped on ${res.swapped} upcoming product${res.swapped === 1 ? '' : 's'}.` : '';
+    const left = res.left ? ` ${res.left} already started, so ${res.left === 1 ? 'it was' : 'they were'} left (use Swap on the product if needed).` : '';
+    toast(`Swap saved.${where}${left}`);
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+async function removePwSwap(swapId) {
+  try {
+    await api(`/proven-winners/swaps/${swapId}`, { method: 'DELETE' });
+    state.pwSwaps = (state.pwSwaps || []).filter((w) => w.id !== swapId);
+    renderPwSwaps();
+    renderProvenWinners();
+    toast('Swap removed. Products already swapped stay as they are.');
+  } catch (e) {
+    toast(e.message, true);
+  }
 }
 
 function wirePwDragEvents() {
@@ -19859,6 +19984,7 @@ function openPwModal(id) {
   document.getElementById('pw-active-row').style.display = pw ? 'flex' : 'none';
   document.getElementById('pw-active').checked = pw ? pw.active : true;
   document.getElementById('pw-delete-btn').style.display = pw ? 'inline-block' : 'none';
+  renderPwSwaps();
   openModal('pw-modal');
 }
 

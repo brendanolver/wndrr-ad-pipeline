@@ -51,7 +51,7 @@ test('work has started = a box ticked, or AI ads asked for', () => {
 
 test('a product\'s concepts are listed in the Creative Playbook order; ones not in it go at the bottom', async () => {
   assert.match(plans.PLAYBOOK_ORDER_SQL, /ROW_NUMBER\(\) OVER \(PARTITION BY s\.plan_id ORDER BY \(r\.rank IS NULL\), r\.rank, s\.slot_rank, s\.id\)/);
-  assert.match(plans.PLAYBOOK_ORDER_SQL, /WHERE pw\.id = s\.proven_winner_id\s+OR \(s\.proven_winner_id IS NULL AND lower\(btrim\(pw\.name\)\) = lower\(btrim\(s\.concept_name\)\)\)/, 'its own entry, or for a hand-added one the entry with its name');
+  assert.match(plans.PLAYBOOK_ORDER_SQL, /WHERE pw\.id = COALESCE\(s\.in_place_of_pw_id, s\.proven_winner_id\)\s+OR \(s\.proven_winner_id IS NULL AND s\.in_place_of_pw_id IS NULL AND lower\(btrim\(pw\.name\)\) = lower\(btrim\(s\.concept_name\)\)\)/, 'its own entry (or the one it was swapped in for), or for a hand-added one the entry with its name');
   // plan 1 is already in order: nothing written. Plan 2 isn't: its slots step aside, then each goes to its place.
   const db = fakeDb([{ match: /ROW_NUMBER\(\) OVER/, rows: [
     { id: 11, plan_id: 1, slot_rank: 1, want: 1 }, { id: 12, plan_id: 1, slot_rank: 2, want: 2 },

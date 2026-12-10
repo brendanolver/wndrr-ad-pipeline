@@ -18,7 +18,7 @@ const schema = read('db', 'schema.sql');
 const server = read('src', 'server.js');
 
 test('an arrow before the concept name opens its AI ads (product page and Overall Drop Creative); the name works too', () => {
-  assert.match(app, /<button type="button" class="dpv-caret off" data-asset-id="\$\{s\.asset_id \|\| ''\}" tabindex="-1" aria-hidden="true">\$\{DPV_CHEVRON\}<\/button><span class="dpv-name"/);
+  assert.match(app, /<button type="button" class="dpv-caret off" data-asset-id="\$\{s\.asset_id \|\| ''\}" tabindex="-1" aria-hidden="true">\$\{DPV_CHEVRON\}<\/button>\$\{s\.swapped_from \? `<span class="dpv-name-wrap"><span class="dpv-name"[^`]*` : `<span class="dpv-name"/); // v2.4.8: a swapped-in concept shows what it replaced under its name
   assert.match(aib, /function aicSetCaret\(row, toggle, open\)/);
   assert.match(aib, /aicSetCaret\(row, lastWithVideos \? `aicToggleAds\(\$\{id\}\)` : null, open\);/, 'only a concept with ads gets one');
   assert.match(aib, /caret\.classList\.toggle\('open', !!open\);/, 'v2.1.9: the chevron turns down when open');

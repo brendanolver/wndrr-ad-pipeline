@@ -2,6 +2,16 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.4.8",
+      "date": "2026-12-10",
+      "title": "Swap a concept",
+      "changes": [
+        "Upcoming Drops: each concept on a product has a Swap button. Pick a different concept from the Creative Playbook, or type a new one. It takes the old concept's place and number, and shows what it replaced under its name. Swap shows until the concept is filmed, edited or has AI ads.",
+        "Settings > Creative Playbook > Edit: swap a concept on a product type, eg on Shorts use Faceless Try On instead of Rug Drop. New products of that type get the swap automatically, and products on upcoming drops that haven't been started on are swapped straight away.",
+        "A concept used only as a swap can be set to Inactive, so it's never added to other products."
+      ]
+    },
+    {
       "version": "2.4.7",
       "date": "2026-12-10",
       "title": "Meta Upload: concept list and Read from video",

@@ -3,7 +3,8 @@ const { pool } = require('../db');
 const { FORMATS, CONCEPT_CLASSIFICATIONS, CONCEPT_ASSIGNEES } = require('../lib/statuses');
 const preview = require('../lib/referencePreview');
 const exampleAds = require('../lib/exampleAds');
-const { applyPlaybookAssignee, orderPlansByPlaybook } = require('./dropProductPlans');
+const { applyPlaybookAssignee, orderPlansByPlaybook, applySwapRuleToUpcoming } = require('./dropProductPlans');
+const swaps = require('../lib/conceptSwaps');
 
 const router = express.Router();
 
@@ -186,6 +187,55 @@ router.patch('/:id/active', async (req, res, next) => {
     );
     if (result.rows.length === 0) return res.status(404).json({ error: 'Proven Winner not found' });
     res.json(result.rows[0]);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── v2.4.8: swaps per product type ─────────────────────────────────────────
+// (WNDRR, 10 Dec 2026: "for shorts … we will never do a rug drop, instead a faceless try on, for shirts again will never do it,
+// usually do a styling GRWM".) A product of that type gets the other concept in this one's place (lib/conceptSwaps.js).
+const SWAPS_QUERY = `SELECT w.id, w.proven_winner_id, w.product_type, w.swap_to_id, t.name AS swap_to_name
+  FROM proven_winner_swaps w JOIN proven_winners t ON t.id = w.swap_to_id`;
+
+router.get('/swaps', async (req, res, next) => {
+  try {
+    const rows = (await pool.query(`${SWAPS_QUERY} ORDER BY w.proven_winner_id, w.product_type`)).rows;
+    res.json({ swaps: rows, product_types: swaps.PRODUCT_TYPES });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Adds (or changes) one, then does the same on drops that haven't launched where nothing has been done on that concept yet.
+router.post('/:id/swaps', async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const type = swaps.cleanType(req.body && req.body.product_type);
+    const toId = Number(req.body && req.body.swap_to_id);
+    if (!swaps.validType(type)) return res.status(400).json({ error: 'Pick a product type from the list.' });
+    if (!Number.isInteger(toId) || toId <= 0) return res.status(400).json({ error: 'Pick the concept to use instead.' });
+    if (toId === id) return res.status(400).json({ error: 'Pick a different concept to use instead.' });
+    const found = (await pool.query('SELECT id FROM proven_winners WHERE id = ANY($1::int[])', [[id, toId]])).rows;
+    if (found.length < 2) return res.status(404).json({ error: 'That concept isn\'t in the Creative Playbook any more.' });
+    const rule = (await pool.query(
+      `INSERT INTO proven_winner_swaps (proven_winner_id, product_type, swap_to_id) VALUES ($1, $2, $3)
+       ON CONFLICT (proven_winner_id, product_type) DO UPDATE SET swap_to_id = EXCLUDED.swap_to_id
+       RETURNING id, proven_winner_id, product_type, swap_to_id`, [id, type, toId])).rows[0];
+    const applied = await applySwapRuleToUpcoming(rule);
+    const swap = (await pool.query(`${SWAPS_QUERY} WHERE w.id = $1`, [rule.id])).rows[0];
+    res.status(201).json({ swap, ...applied });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Removing one only stops it for products from now on; concepts it already swapped stay as they are.
+router.delete('/swaps/:swapId', async (req, res, next) => {
+  try {
+    const r = await pool.query('DELETE FROM proven_winner_swaps WHERE id = $1', [Number(req.params.swapId) || 0]);
+    if (!r.rowCount) return res.status(404).json({ error: 'That swap has already been removed.' });
+    res.status(204).end();
   } catch (err) {
     next(err);
   }

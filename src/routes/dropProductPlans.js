@@ -6,6 +6,7 @@ const { deriveProductCode } = require('../lib/apparelmagic');
 const { insertCreativeAsset } = require('../lib/assets');
 const { FORMATS } = require('../lib/statuses');
 const { autoAssignee, assignPeople } = require('../lib/dropAssign');
+const swaps = require('../lib/conceptSwaps');
 
 const router = express.Router();
 
@@ -49,8 +50,8 @@ const PLAYBOOK_ORDER_SQL = `
     FROM drop_product_plan_slots s
     LEFT JOIN LATERAL (
       SELECT pw.rank FROM proven_winners pw
-       WHERE pw.id = s.proven_winner_id
-          OR (s.proven_winner_id IS NULL AND lower(btrim(pw.name)) = lower(btrim(s.concept_name)))
+       WHERE pw.id = COALESCE(s.in_place_of_pw_id, s.proven_winner_id)
+          OR (s.proven_winner_id IS NULL AND s.in_place_of_pw_id IS NULL AND lower(btrim(pw.name)) = lower(btrim(s.concept_name)))
        ORDER BY pw.rank LIMIT 1) r ON true
    WHERE ($1::int[] IS NULL OR s.plan_id = ANY($1::int[]))`;
 async function orderPlansByPlaybook(client, planIds = null) {
@@ -92,6 +93,7 @@ async function fetchPlanWithSlots(planId) {
             ca.concept_assignee AS asset_concept_assignee, ca.editing_owner AS asset_editing_owner,
             ca.final_approval_status AS asset_final_approval, ca.editing_started_at AS asset_editing_started_at, ca.editing_submitted_at AS asset_editing_submitted_at,
             sty.style_code AS asset_style_code,
+            EXISTS (SELECT 1 FROM ai_builder_jobs j WHERE j.brief->'team_concepts'->0->>'creative_asset_id' = ca.id::text) AS asset_has_ai_ads,
             ss.status AS shoot_status, ss.scheduled_day AS shoot_day, to_char(ss.scheduled_week_start, 'YYYY-MM-DD') AS shoot_week_start,
             pw.reference_id AS reference_id, rl.link AS reference_link, pw.default_format AS reference_format, rl.meta_ad_id AS reference_meta_ad_id,
             EXISTS (SELECT 1 FROM reference_library_images i WHERE i.reference_id = rl.id) AS reference_has_thumb, COALESCE(rl.thumb_version, 0) AS reference_thumb_version
@@ -209,12 +211,32 @@ async function trimToTarget(dropId, planId, target) {
   return extra.length;
 }
 
+// v2.4.8: the product's type, as the Meta ad name has it ("SHORTS", "BOX FIT TEES"): the stock system's category, else the app's.
+async function productTypeOf(dropId, productCode) {
+  try {
+    const { productInfo } = require('./aiMeta');
+    return swaps.cleanType((await productInfo(dropId, productCode)).productType) || null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// v2.4.8: this product's swaps (Settings › Creative Playbook): Map of Playbook concept id -> the concept that takes its place.
+// The product's type is only looked up when there are swaps at all.
+async function swapRulesFor(dropId, productCode) {
+  const all = (await pool.query('SELECT proven_winner_id, product_type, swap_to_id FROM proven_winner_swaps')).rows;
+  if (!all.length) return new Map();
+  const type = await productTypeOf(dropId, productCode);
+  return new Map(all.filter((r) => type && r.product_type === type).map((r) => [r.proven_winner_id, r.swap_to_id]));
+}
+
 async function generateOrTopUpPlan(dropId, productCode) {
   const { found, target, styles } = await computeProductTarget(dropId, productCode);
   if (!found) return { notFound: true };
   if (target == null) {
     return { plan: null, slots: [], target: null, shortfall: null, reason: 'stock_unavailable' };
   }
+  const rules = await swapRulesFor(dropId, productCode); // v2.4.8: looked up before the transaction (it may ask the stock system)
   const existingPlan = (await pool.query('SELECT id FROM drop_product_plans WHERE drop_id = $1 AND product_code = $2', [dropId, productCode])).rows[0];
   if (existingPlan) {
     await orderPlansNow([existingPlan.id]); // v2.3.7: in the Playbook's order first, so a trim takes the lowest-ranked
@@ -235,26 +257,27 @@ async function generateOrTopUpPlan(dropId, productCode) {
     const planId = upserted.rows[0].id;
 
     const existingSlots = await client.query(
-      `SELECT slot_rank, proven_winner_id FROM drop_product_plan_slots WHERE plan_id = $1`,
+      `SELECT slot_rank, proven_winner_id, in_place_of_pw_id FROM drop_product_plan_slots WHERE plan_id = $1`,
       [planId]
     );
     const existingCount = existingSlots.rows.length;
-    const usedPwIds = existingSlots.rows.map((r) => r.proven_winner_id).filter((id) => id != null);
+    // v2.4.8: a concept that was swapped out counts as used, so it's never added back
+    const usedPwIds = existingSlots.rows.flatMap((r) => [r.proven_winner_id, r.in_place_of_pw_id]).filter((id) => id != null);
 
     if (existingCount < target) {
       const need = target - existingCount;
-      const pwResult = await client.query(
-        `SELECT id, name, default_format, default_classification FROM proven_winners
-         WHERE active AND NOT (id = ANY($1::int[])) ORDER BY rank ASC LIMIT $2`,
-        [usedPwIds, need]
-      );
+      const all = (await client.query(
+        'SELECT id, name, active, default_format, default_classification FROM proven_winners ORDER BY rank ASC'
+      )).rows;
+      // v2.4.8: the active Playbook concepts in order, with this product type's swaps (Settings › Creative Playbook)
+      const picks = swaps.pickConcepts({ candidates: all.filter((p) => p.active), byId: new Map(all.map((p) => [p.id, p])), rules, used: usedPwIds, need });
       let nextRank = existingCount + 1;
-      for (const pw of pwResult.rows) {
+      for (const { pw, inPlaceOf } of picks) {
         const slotResult = await client.query(
           `INSERT INTO drop_product_plan_slots
-            (plan_id, slot_rank, source, concept_name, proven_winner_id, default_format, default_classification)
-           VALUES ($1, $2, 'proven', $3, $4, $5, $6) RETURNING id`,
-          [planId, nextRank, pw.name, pw.id, pw.default_format, pw.default_classification]
+            (plan_id, slot_rank, source, concept_name, proven_winner_id, default_format, default_classification, in_place_of_pw_id, swapped_from)
+           VALUES ($1, $2, 'proven', $3, $4, $5, $6, $7, $8) RETURNING id`,
+          [planId, nextRank, pw.name, pw.id, pw.default_format, pw.default_classification, inPlaceOf ? inPlaceOf.id : null, inPlaceOf ? inPlaceOf.name : null]
         );
         const asset = await insertCreativeAsset(client, {
           style_id: styles[0].id,
@@ -578,4 +601,171 @@ router.delete('/:id/slots/:slotId/fulfill', async (req, res, next) => {
   }
 });
 
-module.exports = { router, generateOrTopUpPlan, ensureDropProductionLinkage, applyDropAssignmentDefaults, applyPlaybookAssignee, trimToTarget, orderPlansByPlaybook, orderPlansNow, PLAYBOOK_ORDER_SQL };
+// ── v2.4.8: Swap a concept ──────────────────────────────────────────────────
+// (WNDRR, 10 Dec 2026: "we want to add the option to sub a concept out, and you can pick a differ concept from out list or you can
+// create a new one".) The concept changes in place: the same row, number and production record (its shoot day, who's on it, the
+// Dropbox folder follows the new name at the next folder run). Allowed until it has been filmed; never once editing, an ad or AI
+// ads have been made from it.
+const SLOT_FOR_SWAP = `
+  SELECT s.*, ca.id AS asset_id, ca.status AS asset_status, ca.archived_at AS asset_archived_at, ca.concept_assignee AS asset_assignee,
+         ca.concept_name AS asset_concept_name, ca.format AS asset_format, ss.status AS shoot_status,
+         (ca.editing_started_at IS NOT NULL OR ca.editing_submitted_at IS NOT NULL OR ca.final_approved_at IS NOT NULL OR ca.ad_setup_approved_at IS NOT NULL
+          OR EXISTS (SELECT 1 FROM final_edits fe WHERE fe.creative_asset_id = ca.id)
+          OR EXISTS (SELECT 1 FROM ad_setups au WHERE au.creative_asset_id = ca.id)) AS asset_edited,
+         EXISTS (SELECT 1 FROM ai_builder_jobs j WHERE j.brief->'team_concepts'->0->>'creative_asset_id' = ca.id::text) AS asset_has_ai_ads
+    FROM drop_product_plan_slots s
+    LEFT JOIN creative_assets ca ON ca.id = s.fulfilled_by_asset_id
+    LEFT JOIN shoot_schedule ss ON ss.creative_asset_id = ca.id
+   WHERE s.id = $1 AND s.plan_id = $2
+   FOR UPDATE OF s`;
+
+const PW_COLUMNS = 'id, name, default_format, default_classification';
+
+// Changes the slot (locked, from SLOT_FOR_SWAP) and its concept to the target: { pw } a Playbook concept, or { name, format } a new one.
+// Who it's assigned to follows the new concept only when the person was filled in automatically and it isn't on the shoot schedule yet.
+async function applySwap(client, slot, target) {
+  const f = swaps.swapFields(slot, target);
+  await client.query(
+    `UPDATE drop_product_plan_slots SET concept_name = $2, source = $3, proven_winner_id = $4, default_format = $5, default_classification = $6,
+            in_place_of_pw_id = $7, swapped_from = $8, assignee_from_playbook = false WHERE id = $1`,
+    [slot.id, f.concept_name, f.source, f.proven_winner_id, f.default_format, f.default_classification, f.in_place_of_pw_id, f.swapped_from]);
+  if (slot.asset_id) {
+    const people = await assignPeople(client);
+    const automatic = !slot.asset_assignee || slot.assignee_from_playbook
+      || slot.asset_assignee === autoAssignee({ concept_name: slot.asset_concept_name, format: slot.asset_format }, people);
+    const reassign = automatic && PRE_PRODUCTION_STATUSES.includes(slot.asset_status) && (!slot.shoot_status || slot.shoot_status === 'unscheduled');
+    await client.query(
+      `UPDATE creative_assets SET concept_name = $2, format = $3, concept_classification = $4${reassign ? ', concept_assignee = NULL' : ''}, updated_at = now() WHERE id = $1`,
+      [slot.asset_id, f.concept_name, f.default_format, f.default_classification]);
+    if (reassign) {
+      if (f.proven_winner_id) await applyPlaybookAssignee(client, f.proven_winner_id, { slotId: slot.id });
+      await applyDropAssignmentDefaults(client, slot.asset_id);
+    }
+  }
+  await orderPlansByPlaybook(client, [slot.plan_id]);
+  return f;
+}
+
+// Another concept on the same product with that name (or that Playbook concept): a product never gets the same concept twice.
+async function alreadyOnProduct(client, slot, name, pwId) {
+  return (await client.query(
+    `SELECT concept_name FROM drop_product_plan_slots
+      WHERE plan_id = $1 AND id <> $2 AND (lower(btrim(concept_name)) = lower(btrim($3)) OR ($4::int IS NOT NULL AND proven_winner_id = $4))
+      LIMIT 1`, [slot.plan_id, slot.id, name, pwId || null])).rows[0] || null;
+}
+
+// The Playbook concepts to swap to (Upcoming Drops can't always open Settings' own list): every one, Inactive ones too.
+router.get('/playbook', async (req, res, next) => {
+  try {
+    const rows = (await pool.query(`SELECT id, name, default_format, active FROM proven_winners ORDER BY rank ASC`)).rows;
+    res.json({ concepts: rows });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/:id/slots/:slotId/swap', async (req, res, next) => {
+  const client = await pool.connect();
+  let open = false;
+  const stop = async (status, error) => {
+    if (open) { await client.query('ROLLBACK'); open = false; }
+    return res.status(status).json({ error });
+  };
+  try {
+    const body = req.body || {};
+    const pwId = Number.isInteger(Number(body.proven_winner_id)) && Number(body.proven_winner_id) > 0 ? Number(body.proven_winner_id) : null;
+    const typed = String(body.concept_name || '').replace(/\s+/g, ' ').trim().slice(0, 255);
+    const format = body.format || 'video';
+    if (!pwId && !typed) return stop(400, 'Pick a concept from the list, or type a new one.');
+    if (!pwId && !FORMATS.includes(format)) return stop(400, `format must be one of: ${FORMATS.join(', ')}`);
+
+    await client.query('BEGIN');
+    open = true;
+    const slot = (await client.query(SLOT_FOR_SWAP, [req.params.slotId, req.params.id])).rows[0];
+    if (!slot) return stop(404, 'That concept isn\'t on this product any more.');
+    const why = swaps.whyNotSwap(slot, PRE_PRODUCTION_STATUSES);
+    if (why) return stop(409, why);
+
+    let target;
+    if (pwId) {
+      const pw = (await client.query(`SELECT ${PW_COLUMNS} FROM proven_winners WHERE id = $1`, [pwId])).rows[0];
+      if (!pw) return stop(404, 'That concept isn\'t in the Creative Playbook any more.');
+      target = { pw };
+    } else {
+      // a typed name that is a Playbook concept (any capitals) is that concept, with its defaults
+      const pw = (await client.query(`SELECT ${PW_COLUMNS} FROM proven_winners WHERE lower(btrim(name)) = lower($1) ORDER BY rank LIMIT 1`, [typed])).rows[0];
+      target = pw ? { pw } : { name: typed, format };
+    }
+    const newName = target.pw ? target.pw.name : target.name;
+    if (newName.toLowerCase() === String(slot.concept_name).toLowerCase()) return stop(400, `It's already ${slot.concept_name}.`);
+    const dup = await alreadyOnProduct(client, slot, newName, target.pw && target.pw.id);
+    if (dup) return stop(409, `${dup.concept_name} is already on this product. Pick another.`);
+
+    await applySwap(client, slot, target);
+    await client.query('COMMIT');
+    open = false;
+    res.json(await fetchPlanWithSlots(req.params.id));
+  } catch (err) {
+    if (open) await client.query('ROLLBACK').catch(() => {});
+    next(err);
+  } finally {
+    client.release();
+  }
+});
+
+// A new swap rule (Settings › Creative Playbook) also changes that concept on products of the type, on drops that haven't launched,
+// where nothing at all has been done on it yet (the same test trimToTarget uses: not on the shoot schedule, no hook or script, no
+// editing). Anything further along is left for the team to swap by hand. -> { swapped, left } (left: still has it, already started
+// or the replacement is already there).
+async function applySwapRuleToUpcoming(rule) {
+  const rows = (await pool.query(
+    `SELECT s.id AS slot_id, s.plan_id, p.drop_id, p.product_code,
+            (ca.id IS NULL OR (
+               ca.archived_at IS NULL AND ca.status = ANY($2::text[])
+           AND COALESCE(ca.hook_variations, '[]'::jsonb) = '[]'::jsonb AND COALESCE(ca.hook, '') = '' AND COALESCE(ca.script_notes, '') = ''
+           AND ca.editing_started_at IS NULL AND ca.editing_submitted_at IS NULL AND ca.final_approved_at IS NULL AND ca.ad_setup_approved_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM shoot_schedule ss WHERE ss.creative_asset_id = ca.id AND ss.status <> 'unscheduled')
+           AND NOT EXISTS (SELECT 1 FROM final_edits fe WHERE fe.creative_asset_id = ca.id)
+           AND NOT EXISTS (SELECT 1 FROM ad_setups au WHERE au.creative_asset_id = ca.id)
+           AND NOT EXISTS (SELECT 1 FROM ai_builder_jobs j WHERE j.brief->'team_concepts'->0->>'creative_asset_id' = ca.id::text))) AS untouched
+       FROM drop_product_plan_slots s
+       JOIN drop_product_plans p ON p.id = s.plan_id
+       JOIN drops d ON d.id = p.drop_id
+       LEFT JOIN creative_assets ca ON ca.id = s.fulfilled_by_asset_id
+      WHERE s.proven_winner_id = $1
+        AND (d.launch_date IS NULL OR d.launch_date >= (now() AT TIME ZONE 'Australia/Sydney')::date)
+      ORDER BY s.plan_id`, [rule.proven_winner_id, PRE_PRODUCTION_STATUSES])).rows;
+  const types = new Map();
+  let swapped = 0;
+  let left = 0;
+  const to = (await pool.query(`SELECT ${PW_COLUMNS} FROM proven_winners WHERE id = $1`, [rule.swap_to_id])).rows[0];
+  if (!to) return { swapped, left };
+  for (const r of rows) {
+    const key = `${r.drop_id}|${r.product_code}`;
+    if (!types.has(key)) types.set(key, await productTypeOf(r.drop_id, r.product_code));
+    if (types.get(key) !== rule.product_type) continue;
+    if (!r.untouched) { left += 1; continue; }
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const slot = (await client.query(SLOT_FOR_SWAP, [r.slot_id, r.plan_id])).rows[0];
+      if (!slot || slot.proven_winner_id !== rule.proven_winner_id || swaps.whyNotSwap(slot, PRE_PRODUCTION_STATUSES)
+          || await alreadyOnProduct(client, slot, to.name, to.id)) {
+        await client.query('ROLLBACK');
+        left += 1;
+        continue;
+      }
+      await applySwap(client, slot, { pw: to });
+      await client.query('COMMIT');
+      swapped += 1;
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+  return { swapped, left };
+}
+
+module.exports = { router, generateOrTopUpPlan, ensureDropProductionLinkage, applyDropAssignmentDefaults, applyPlaybookAssignee, trimToTarget, orderPlansByPlaybook, orderPlansNow, PLAYBOOK_ORDER_SQL, applySwapRuleToUpcoming, SLOT_FOR_SWAP };

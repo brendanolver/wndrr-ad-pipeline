@@ -3782,6 +3782,25 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS assignee_name VARCHAR(40);
 -- v2.4.2: Make all ads on a drop (every video concept that has footage, whoever it is assigned to): Settings › Users › Edit
 ALTER TABLE users ADD COLUMN IF NOT EXISTS makes_all_ads BOOLEAN NOT NULL DEFAULT false;
 
+-- v2.4.8: swapping a Creative Playbook concept on a product (WNDRR, 10 Dec 2026: some of the automatic concepts don't suit a
+-- product, eg a shirt or shorts; "for shorts … we will never do a rug drop, instead a faceless try on, for shirts again will never
+-- do it, usually do a styling GRWM").
+--   proven_winner_swaps: on a product of this type, this Playbook concept is replaced by that one (both Playbook concepts; the
+--   replacement can be Inactive, so it's only ever used as a swap). Set in Settings › Creative Playbook (Edit).
+--   in_place_of_pw_id / swapped_from: a concept that was swapped in keeps the place (and number) of the one it replaced, and the
+--   one it replaced is never added to that product again.
+CREATE TABLE IF NOT EXISTS proven_winner_swaps (
+  id SERIAL PRIMARY KEY,
+  proven_winner_id INTEGER NOT NULL REFERENCES proven_winners(id) ON DELETE CASCADE,
+  product_type VARCHAR(60) NOT NULL,
+  swap_to_id INTEGER NOT NULL REFERENCES proven_winners(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (proven_winner_id, product_type),
+  CHECK (swap_to_id <> proven_winner_id)
+);
+ALTER TABLE drop_product_plan_slots ADD COLUMN IF NOT EXISTS in_place_of_pw_id INTEGER REFERENCES proven_winners(id) ON DELETE SET NULL;
+ALTER TABLE drop_product_plan_slots ADD COLUMN IF NOT EXISTS swapped_from VARCHAR(255);
+
 -- Approved Ad Matching concepts + historical-spelling aliases
 -- =====================================================================
 -- The concept list Ad Matching offers is the people-approved vocabulary: meta_matching_vocab rows of kind 'concept'. The 40 approved
