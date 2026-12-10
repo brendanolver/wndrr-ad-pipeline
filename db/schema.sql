@@ -3898,6 +3898,13 @@ CREATE TABLE IF NOT EXISTS concept_templates (
 );
 -- POV iPhone first (on). Only ever added once: turned off in Settings it stays off.
 INSERT INTO concept_templates (concept_key, concept_name, is_on) VALUES ('pov iphone', 'POV iPhone', true) ON CONFLICT (concept_key) DO NOTHING;
+-- v2.5.7 (WNDRR, 11 Dec 2026: "fix up the Concrete flatlay drop video like we did with the POV iPhone"): Concrete Drop is edited like its
+-- Creative Playbook example too, under its Playbook name ("Concrete Flat-Lay Drop" live). Like POV iPhone's, turned off in Settings stays off.
+INSERT INTO concept_templates (concept_key, concept_name, is_on)
+SELECT DISTINCT ON (lower(btrim(name))) lower(btrim(name)), btrim(name), true FROM proven_winners
+ WHERE lower(btrim(name)) IN ('concrete drop', 'concrete flat-lay drop', 'concrete flat lay drop', 'concrete flatlay drop')
+ ORDER BY lower(btrim(name)), id
+ON CONFLICT (concept_key) DO NOTHING;
 
 -- Approved Ad Matching concepts + historical-spelling aliases
 -- =====================================================================

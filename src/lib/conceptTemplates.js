@@ -95,6 +95,27 @@ async function forJob(db, conceptName, deps = {}) {
   return out;
 }
 
+// v2.5.7: a drop concept's template, found under the Creative Playbook concept it was planned from (its plan slot's Playbook entry), then
+// under its own name. WNDRR, 11 Dec 2026: the Playbook's "Concrete Flat-Lay Drop" is "Concrete Drop" on the drops, so a template turned on
+// for it in Settings never reached those ads. playbookName: from the job's brief; else looked up from the drop's concept (assetId).
+async function playbookNameOf(db, assetId) {
+  const id = Number(assetId);
+  if (!Number.isInteger(id) || id <= 0) return '';
+  const row = (await db.query(
+    `SELECT pw.name FROM drop_product_plan_slots s JOIN proven_winners pw ON pw.id = s.proven_winner_id
+      WHERE s.fulfilled_by_asset_id = $1 ORDER BY s.id LIMIT 1`, [id])).rows[0];
+  return row ? oneLine(row.name) : '';
+}
+
+async function forConcept(db, { conceptName, playbookName = null, assetId = null }, deps = {}) {
+  const playbook = oneLine(playbookName) || (assetId ? await playbookNameOf(db, assetId) : '');
+  if (playbook && conceptKey(playbook) !== conceptKey(conceptName)) {
+    const found = await forJob(db, playbook, deps);
+    if (Object.keys(found).length) return found;
+  }
+  return forJob(db, conceptName, deps);
+}
+
 // The template the video maker sends back (worker scripts/template.mjs), checked: null when it isn't one.
 function cleanTemplate(t) {
   if (!t || typeof t !== 'object' || t.version !== TEMPLATE_VERSION || typeof t.key !== 'string' || !/^meta:\d{6,30}$|^dropbox:\//.test(t.key)) return null;
@@ -193,4 +214,4 @@ async function restudy(db, id, userId) {
   return r.rows[0];
 }
 
-module.exports = { conceptKey, forJob, videoOfAd, cleanTemplate, saveBuilt, list, turnOn, update, restudy, TEMPLATE_VERSION };
+module.exports = { conceptKey, forJob, forConcept, playbookNameOf, videoOfAd, cleanTemplate, saveBuilt, list, turnOn, update, restudy, TEMPLATE_VERSION };

@@ -53,10 +53,12 @@ async function workerSummary() {
 
 async function productConcepts(dropId, productCode, assetId = null) {
   return (await pool.query(
-    `SELECT s.slot_rank, s.source, s.description, ca.id, ca.concept_name, ca.format, ca.status, ca.angle, ca.execution, ca.hook_variations
+    `SELECT s.slot_rank, s.source, s.description, ca.id, ca.concept_name, ca.format, ca.status, ca.angle, ca.execution, ca.hook_variations,
+            pw.name AS playbook_name
        FROM drop_product_plans p
        JOIN drop_product_plan_slots s ON s.plan_id = p.id
        JOIN creative_assets ca ON ca.id = s.fulfilled_by_asset_id
+       LEFT JOIN proven_winners pw ON pw.id = s.proven_winner_id
       WHERE p.drop_id = $1 AND p.product_code = $2 AND ca.archived_at IS NULL AND ca.concept_dev_status <> 'killed'
         AND ($3::int IS NULL OR ca.id = $3)
       ORDER BY s.slot_rank`, [dropId, productCode, assetId]
@@ -311,6 +313,7 @@ async function createProductJob({ dropId, productCode, concept, productName, foo
   });
   cloud.withHook(brief.team_concepts[0], hook);
   const count = videos || cloud.videosFor({ musicPaths, hook }); // v2.5.0: always 1
+  const playbookConcept = String(concept.playbook_name || '').replace(/\s+/g, ' ').trim() || null;
   const zoom = zoomedDrops.ZOOM_CONCEPT.test(concept.concept_name)
     ? zoomedDrops.zoomFor({ conceptName: concept.concept_name, ...(await productCategory(dropId, productCode)), productName, videos: count })
     : null;
@@ -325,7 +328,8 @@ async function createProductJob({ dropId, productCode, concept, productName, foo
     videos: count,
     hook: hook || null,
     lessons: await aiLessons.loadFor(pool, concept.concept_name), // v2.4.1: what the AI has learnt from the team's feedback
-    ...(await conceptTemplates.forJob(pool, concept.concept_name)), // v2.5.5: edited like the team's reference ad (lib/conceptTemplates.js)
+    ...(playbookConcept ? { playbook_concept: playbookConcept } : {}), // v2.5.7: the Creative Playbook concept it was planned from
+    ...(await templateFor({ concept_name: concept.concept_name, playbook_concept: playbookConcept })), // v2.5.5: edited like the team's reference ad (lib/conceptTemplates.js)
     ...(zoom ? { zoom } : {}), // v2.4.1: { group, zoomed, videos }: how many are the zoomed-in version (lib/zoomedDrops.js)
     ...(batch ? { batch: true } : {}),
   };
@@ -389,7 +393,11 @@ async function makeAgainProblem(prev) {
 }
 
 // v2.5.5: a product concept's edit template as it is now (a whole drop ad never has one).
-const templateFor = async (c) => (c && c.concept_name && !c.whole_drop ? conceptTemplates.forJob(pool, c.concept_name) : {});
+// v2.5.7: under the Creative Playbook concept it was planned from, then its own name (lib/conceptTemplates.js forConcept). assetId: the
+// drop's concept, for jobs made before v2.5.7 (no playbook_concept in their brief).
+const templateFor = async (c, assetId = null) => (c && c.concept_name && !c.whole_drop
+  ? conceptTemplates.forConcept(pool, { conceptName: c.concept_name, playbookName: c.playbook_concept, assetId }) : {});
+const assetOf = (job) => ((job && job.brief && job.brief.team_concepts) || [])[0]?.creative_asset_id || null;
 
 // ---------- v2.1.6: Make again with changes ----------
 // Not happy with a run? The team types what to change; the same footage folder and songs are made again, with the feedback for the AI
@@ -424,7 +432,7 @@ router.post('/redo', route(async (req, res) => {
       original_notes: originalNotes,
       ...(before ? { before } : {}),
       lessons: await aiLessons.loadFor(pool, prev.brief.cloud.concept_name), // v2.4.1: the lessons as they are now
-      ...(await templateFor(prev.brief.cloud)), // v2.5.5: the edit template as it is now
+      ...(await templateFor(prev.brief.cloud, assetOf(prev))), // v2.5.5: the edit template as it is now
     },
   };
   const job = (await pool.query(
@@ -475,7 +483,7 @@ router.post('/remake', route(async (req, res) => {
       ...(keep ? { keep } : {}),
       remake: { from_job_id: prev.id, from_video_id: v.id, video_number: v.video_number, new_song: musicPath ? musicPath.split('/').pop().replace(/^\d{4}-\d{2}-\d{2}\s+/, '') : null, new_hook: newHook ? hook : null, same_clips: Boolean(keep) },
       lessons: await aiLessons.loadFor(pool, earlier.concept_name),
-      ...(await templateFor(prev.brief.cloud)), // v2.5.5: the edit template as it is now (its song, and the shots when it's planned again)
+      ...(await templateFor(prev.brief.cloud, assetOf(prev))), // v2.5.5: the edit template as it is now (its song, and the shots when it's planned again)
     },
   };
   const job = (await pool.query(

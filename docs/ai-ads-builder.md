@@ -1,5 +1,21 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5)
 
+## Concrete Drop edit template (v2.5.7)
+
+WNDRR, 11 Dec 2026: "Can we fix up the Concrete flatlay drop video like we did with the POV iPhone?"
+
+- **On from this release.** Concrete Drop's edit template is seeded on under its Creative Playbook name ("Concrete Flat-Lay Drop" live);
+  turned off in Settings › Creative Playbook › Edit templates it stays off. The first Concrete Drop ad studies the Playbook example once.
+- **Found under the Playbook concept.** The drops call the concept "Concrete Drop", the Playbook "Concrete Flat-Lay Drop", and templates
+  were only looked up by the drop's name. A job now carries the Playbook concept its plan slot came from (`brief.cloud.playbook_concept`)
+  and the template is looked up under that first, then under its own name (lib/conceptTemplates.js `forConcept`). Redo and Song & hook of
+  older jobs look the Playbook concept up from the drop concept.
+- **The video maker (worker e62a998):** a drop shot ends as the clothes land, held as long as the example holds after its landing (found on
+  the picture, like drop hooks); the last shot, a take of its own, is checked close up every quarter second and ends before the filmer's
+  feet or shoes come into the frame (it moves earlier in the take to keep its length when it can); the run-on-to-the-end ending is kept for
+  POV iPhone's one-take ending only; the zoomed-in mix doesn't apply to a concept with a template (its own shots, close-ups included, are
+  the edit). POV iPhone plans come out exactly as before.
+
 ## POV iPhone cuts and Send to Meta after Pick (v2.5.6)
 
 WNDRR, 10 Dec 2026, on the first live POV iPhone template ad: "a lot of the cuts are a bit pointless. If there isn't much movement I

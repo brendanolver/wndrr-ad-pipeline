@@ -2,6 +2,17 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.5.7",
+      "date": "2026-12-11",
+      "title": "Concrete Drop is edited like its Playbook example",
+      "changes": [
+        "Concrete Drop ads now follow the Creative Playbook example shot for shot, like POV iPhone: the walk and drop with the hook text, quick cuts of each colour laid flat, close-ups, then both together. Its edit template is on from today (Settings › Creative Playbook › Edit templates).",
+        "The drop cuts the moment the clothes hit the ground, like the example, instead of leaving them lying there for half a second.",
+        "The last shot never shows your feet or shoes: the video maker looks at it closely and ends it just before they come into the frame.",
+        "Fixed: an edit template turned on for a Playbook concept now reaches the drops' ads even when the drop calls the concept something else (the Playbook's \"Concrete Flat-Lay Drop\" is \"Concrete Drop\" on the drops)."
+      ]
+    },
+    {
       "version": "2.5.6",
       "date": "2026-12-10",
       "title": "POV iPhone: no pointless cuts, the whole walk back; Send to Meta after Pick",

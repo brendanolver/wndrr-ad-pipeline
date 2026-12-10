@@ -97,9 +97,9 @@ test("a template ad's recipe keeps where each shot starts, so Song & hook and a 
 
 test('Redo and Song & hook get the template as it is now; whole drop ads never do', () => {
   const routes = read('src', 'routes', 'aiCloud.js');
-  assert.match(routes, /\.\.\.\(await conceptTemplates\.forJob\(pool, concept\.concept_name\)\)/);
-  assert.equal((routes.match(/\.\.\.\(await templateFor\(prev\.brief\.cloud\)\)/g) || []).length, 2);
-  assert.match(routes, /!c\.whole_drop \? conceptTemplates\.forJob/);
+  assert.match(routes, /\.\.\.\(await templateFor\(\{ concept_name: concept\.concept_name, playbook_concept: playbookConcept \}\)\)/); // v2.5.7: + its Playbook concept
+  assert.equal((routes.match(/\.\.\.\(await templateFor\(prev\.brief\.cloud, assetOf\(prev\)\)\)/g) || []).length, 2);
+  assert.match(routes, /!c\.whole_drop\n\s+\? conceptTemplates\.forConcept/);
   assert.equal((routes.match(/template: _t, reference: _r, template_notes: _n, template_problem: _p/g) || []).length, 2, "an old job's template isn't carried over");
 });
 
