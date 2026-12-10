@@ -46,7 +46,7 @@ test('learn(): adds new lessons, updates the one it replaces, skips repeats, and
   const db = {
     async query(sql, params) {
       calls.push({ sql, params });
-      if (/^SELECT id, lesson, concept_name FROM ai_lessons/.test(sql)) return { rows: [{ id: 3, lesson: 'Hooks in capitals.', concept_name: null }, { id: 4, lesson: 'Keep it under 10 seconds.', concept_name: null }] };
+      if (/^SELECT id, lesson, concept_name, source FROM ai_lessons/.test(sql)) return { rows: [{ id: 3, lesson: 'Hooks in capitals.', concept_name: null, source: 'feedback' }, { id: 4, lesson: 'Keep it under 10 seconds.', concept_name: null, source: 'feedback' }] };
       if (/^UPDATE ai_lessons/.test(sql)) return { rowCount: 1 };
       return { rows: [], rowCount: 1 };
     },
@@ -61,8 +61,8 @@ test('learn(): adds new lessons, updates the one it replaces, skips repeats, and
     ] }) };
   };
   const r = await lessons.learn(db, { feedback: 'open on the drop pls, and lowercase hooks', conceptName: 'Concrete Drop', productName: 'HALO TRACKSHORT', jobId: 9, userId: 2, call });
-  assert.deepEqual(r, { added: 1, changed: 1 });
-  assert.match(asked.messages[0].content, /3\. Hooks in capitals\./);
+  assert.deepEqual(r, { added: 1, changed: 1, removed: 0 });
+  assert.match(asked.messages[0].content, /3\. \[from a note\] Hooks in capitals\./);
   assert.match(asked.messages[0].content, /THE TEAM'S FEEDBACK:\nopen on the drop pls/);
   const insert = calls.find((c) => /^\s*INSERT INTO ai_lessons/.test(c.sql));
   assert.deepEqual(insert.params.slice(0, 2), ['Open on the drop itself, not a close-up.', 'Concrete Drop']);
@@ -73,7 +73,7 @@ test('learn(): adds new lessons, updates the one it replaces, skips repeats, and
 test('learn() asks for nothing when the feedback is empty', async () => {
   let asked = false;
   const r = await lessons.learn({ query: async () => ({ rows: [] }) }, { feedback: '   ', call: async () => { asked = true; return { text: '' }; } });
-  assert.deepEqual(r, { added: 0, changed: 0 });
+  assert.deepEqual(r, { added: 0, changed: 0, removed: 0 });
   assert.equal(asked, false);
 });
 
@@ -81,7 +81,7 @@ test('new ads carry the lessons, a Redo refreshes them and learns in the backgro
   const route = read('src/routes/aiCloud.js');
   assert.match(route, /lessons: await aiLessons\.loadFor\(pool, concept\.concept_name\)/);
   assert.match(route, /lessons: await aiLessons\.loadFor\(pool, prev\.brief\.cloud\.concept_name\)/);
-  assert.match(route, /learnFrom\(\{ feedback, conceptName: prev\.brief\.cloud\.concept_name/);
+  assert.match(route, /learnFrom\(\{ feedback, history: brief\.cloud\.history, conceptName: prev\.brief\.cloud\.concept_name/);
   assert.match(read('src/routes/dropCreatives.js'), /lessons: await require\('\.\.\/lib\/aiLessons'\)\.loadFor\(pool, creative\.concept_name\)/);
   assert.match(read('src/server.js'), /app\.use\('\/api\/ai-lessons', requireAuth, requireModuleAccess\('planning'\)/);
   assert.match(read('db/schema.sql'), /CREATE TABLE IF NOT EXISTS ai_lessons/);
@@ -141,7 +141,7 @@ test('product ads say how many are zoomed in (brief.cloud.zoom), and a Redo keep
   const route = read('src/routes/aiCloud.js');
   assert.match(route, /zoomedDrops\.zoomFor\(\{ conceptName: concept\.concept_name, \.\.\.\(await productCategory\(dropId, productCode\)\), productName, videos: count \}\)/);
   assert.match(route, /\.\.\.\(zoom \? \{ zoom \} : \{\}\)/);
-  assert.match(route, /const \{ keep, remake: _remake, \.\.\.earlier \} = prev\.brief\.cloud;[^]*?cloud: \{\n\s+\.\.\.earlier,/); // the Redo copies the earlier set's cloud settings, zoom included (v2.5.0: not a Song & hook recipe)
+  assert.match(route, /const \{ keep, remake: _remake, before: _before, \.\.\.earlier \} = prev\.brief\.cloud;[^]*?cloud: \{\n\s+\.\.\.earlier,/); // the Redo copies the earlier set's cloud settings, zoom included (v2.5.0: not a Song & hook recipe)
 });
 
 // ---------- 3. Make my ads ----------

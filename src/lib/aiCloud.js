@@ -283,6 +283,9 @@ function cleanRecipe(r) {
     pace: PACES.includes(r.pace) ? r.pace : null,
     text_until: textUntilOf(r.text_until),
     text_size: TEXT_SIZES.includes(r.text_size) ? r.text_size : null,
+    // v2.5.4: each shot's seconds on screen (ads made from v2.5.4), so a Redo can show the AI the ad as it was
+    lengths: Array.isArray(r.lengths) && r.lengths.length === shots.length && r.lengths.every((n) => Number(n) > 0 && Number(n) < 60)
+      ? r.lengths.map((n) => Math.round(Number(n) * 100) / 100) : null,
   };
 }
 function cleanEngine(e) {
@@ -299,7 +302,59 @@ function keepFrom(recipe, engine) {
   return r && e ? { ...r, ...e } : null;
 }
 
+// ---------- v2.5.4: a Redo changes the ad the note is about ----------
+// WNDRR (10 Dec 2026): "when i talk to you you always understand and action what i need, i need it to be the same". A Redo used to plan a
+// new ad from the note alone. Now it sends the video maker the ad(s) the note is about (brief.cloud.before): each one's shots in order with
+// their lengths, its hook, song, pace and text, where it is in Dropbox (so the AI can look at it), the run's engine settings, and the earlier
+// notes in this chain of Redos (oldest first). The newest note is the Redo's own feedback. null when the ads have no recipe (made before
+// v2.5.0): then it's planned afresh from the note, as before.
+const MAX_HISTORY = 8;
+// The notes that made the ad being redone, oldest first: its own Redo note after the ones before it.
+function redoHistory(prevCloud) {
+  const c = prevCloud && typeof prevCloud === 'object' ? prevCloud : {};
+  const earlier = Array.isArray(c.history) ? c.history : [];
+  const own = c.feedback && c.feedback.text;
+  return [...earlier, own].map((t) => cleanFeedback(t)).filter(Boolean).slice(-MAX_HISTORY);
+}
+// The notes the ads were first made with (not the Redo notes, which go in history): a Redo from v2.5.4 keeps them in cloud.original_notes;
+// an older Redo's notes end with "Earlier notes: <the ones before>", nested once per Redo, so the deepest are the first ones.
+function originalNotesOf(brief) {
+  const b = brief && typeof brief === 'object' ? brief : {};
+  const c = b.cloud && typeof b.cloud === 'object' ? b.cloud : {};
+  if (typeof c.original_notes === 'string') return c.original_notes;
+  const notes = String(b.notes || '');
+  if (!c.feedback) return notes;
+  const at = notes.lastIndexOf('\nEarlier notes: ');
+  return at < 0 ? '' : notes.slice(at + '\nEarlier notes: '.length).trim();
+}
+function beforeFor(prev, videos) {
+  const engine = cleanEngine(prev && prev.result && prev.result.engine);
+  if (!engine) return null;
+  const folder = prev.result && typeof prev.result.output_folder === 'string' && prev.result.output_folder.startsWith('/') ? prev.result.output_folder.replace(/\/+$/, '') : '';
+  const ads = (videos || []).filter((v) => v && !v.hidden_at).map((v) => {
+    const r = cleanRecipe(v.recipe);
+    if (!r) return null;
+    const file = String(v.file_path || '').split('/').pop();
+    return {
+      hook: String(v.hook || '').replace(/\s+/g, ' ').trim().slice(0, MAX_HOOK),
+      song_name: String(v.song || '').replace(/\s+/g, ' ').trim().slice(0, 100) || null,
+      song: r.song,
+      shots: r.shots,
+      lengths: r.lengths,
+      pace: r.pace,
+      text_style: r.text_style,
+      text_size: r.text_size,
+      text_until: r.text_until,
+      seconds: Number(v.seconds) > 0 ? Number(v.seconds) : null,
+      path: folder && file && !/[\r\n]/.test(file) ? `${folder}/${file}` : null,
+    };
+  }).filter(Boolean).slice(0, FULL_SET);
+  if (!ads.length) return null;
+  return { footage_key: engine.footage_key, settings: engine.settings, videos: ads, history: redoHistory(prev.brief && prev.brief.cloud) };
+}
+
 module.exports = {
+  redoHistory, beforeFor, originalNotesOf,
   cleanSongSource, cleanRecipe, cleanEngine, keepFrom,
   MAX_HOOK, FULL_SET, cleanHook, videosFor, withHook,
   FOLDERS, WEEKS_TO_SEARCH, MAX_SONGS, MAX_MUSIC_BYTES, MUSIC_EXTENSIONS, VIDEO_FILE, SONG_FILE,

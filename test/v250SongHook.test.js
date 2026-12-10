@@ -17,9 +17,9 @@ const schema = read('db', 'schema.sql');
 test('a recipe from the video maker is kept only in its known shape', () => {
   const r = cloud.cleanRecipe({ shots: [3, 1, 7], song: { library: 12 }, text_style: 'bold', pace: 'fast', text_until: 'first shot', extra: 'x' });
   // v2.5.1: text_size too (null when normal)
-  assert.deepStrictEqual(r, { shots: [3, 1, 7], song: { library: 12 }, text_style: 'bold', pace: 'fast', text_until: 'first shot', text_size: null });
+  assert.deepStrictEqual(r, { shots: [3, 1, 7], song: { library: 12 }, text_style: 'bold', pace: 'fast', text_until: 'first shot', text_size: null, lengths: null });
   assert.deepStrictEqual(cloud.cleanRecipe({ shots: [1, 2], song: { dropbox: '/WNDRR/AI ADS BUILDER/3. MUSIC/a.mp3', name: 'a' }, text_style: 'huge', pace: null, text_until: 'readable' }),
-    { shots: [1, 2], song: { dropbox: '/WNDRR/AI ADS BUILDER/3. MUSIC/a.mp3', name: 'a' }, text_style: null, pace: null, text_until: null, text_size: null });
+    { shots: [1, 2], song: { dropbox: '/WNDRR/AI ADS BUILDER/3. MUSIC/a.mp3', name: 'a' }, text_style: null, pace: null, text_until: null, text_size: null, lengths: null });
   // v2.5.1: the text can stay on until the end of shot N, and be bigger
   const big = cloud.cleanRecipe({ shots: [1, 2, 3], text_until: 'shot 2', text_size: 'large' });
   assert.deepStrictEqual([big.text_until, big.text_size], ['shot 2', 'large']);
@@ -66,12 +66,12 @@ test('POST /remake makes 1 ad again with the song or hook line, with the same ch
   assert.match(body, /const keep = cloud\.keepFrom\(v\.recipe, prev\.result && prev\.result\.engine\);/);
   assert.match(body, /videos: 1,/);
   assert.match(body, /\.\.\.\(keep \? \{ keep \} : \{\}\),/);
-  assert.match(body, /const \{ feedback, keep: _oldKeep, remake: _oldRemake, \.\.\.earlier \} = prev\.brief\.cloud;/, 'not the feedback of the run it came from');
+  assert.match(body, /const \{ feedback, keep: _oldKeep, remake: _oldRemake, before: _oldBefore, history: _oldHistory, \.\.\.earlier \} = prev\.brief\.cloud;/, 'not the feedback (or the Redo context, v2.5.4) of the run it came from');
   assert.ok(!/learnFrom\(/.test(body), 'nothing for the AI to learn from');
   // Make again with changes uses the same checks, and plans a Song & hook ad afresh (with its song)
   const redo = route.slice(route.indexOf("router.post('/redo'"), route.indexOf("router.post('/remake'"));
   assert.match(redo, /const problem = await makeAgainProblem\(prev\);/);
-  assert.match(redo, /const \{ keep, remake: _remake, \.\.\.earlier \} = prev\.brief\.cloud;/);
+  assert.match(redo, /const \{ keep, remake: _remake, before: _before, \.\.\.earlier \} = prev\.brief\.cloud;/);
   assert.match(redo, /song_source: songSource/);
 });
 

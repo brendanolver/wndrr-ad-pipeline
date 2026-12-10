@@ -551,7 +551,7 @@ function aicFeedbackHtml(job) {
   const draft = aicFeedbackDrafts[job.id] || '';
   return `<div class="aic-card aic-fb">
     <label class="aic-card-title" for="aic-fb-${job.id}">Edit &amp; regenerate</label>
-    <p class="aic-card-text">Not quite right? Say what to change and the AI makes these ads again from the same footage and songs.</p>
+    <p class="aic-card-text">Not quite right? Say what to change. The AI starts from this ad, changes what you ask and keeps the rest.</p>
     <div class="aic-compose">
       <textarea id="aic-fb-${job.id}" rows="3" maxlength="1000" placeholder="e.g. Quicker cuts at the start, show the back print more, end on the full outfit" oninput="aicFeedbackDrafts[${job.id}] = this.value">${escapeHtml(draft)}</textarea>
       <div class="aic-compose-bar"><button type="button" class="btn btn-primary btn-sm" onclick="aicRedo(${job.id}, this)">Make again with these changes</button></div>

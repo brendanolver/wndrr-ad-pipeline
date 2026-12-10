@@ -400,16 +400,24 @@ router.post('/redo', route(async (req, res) => {
   const problem = await makeAgainProblem(prev);
   if (problem) return res.status(problem.status).json({ error: problem.error });
   // v2.5.0: redoing an ad made with Song & hook plans it afresh (not the same clips again), with that ad's song
-  const { keep, remake: _remake, ...earlier } = prev.brief.cloud;
+  const { keep, remake: _remake, before: _before, ...earlier } = prev.brief.cloud;
   const songSource = keep && keep.song && !(earlier.music_paths || []).length ? keep.song : null;
+  // v2.5.4: the ad(s) the note is about, so the video maker changes them instead of starting again (lib/aiCloud.js beforeFor)
+  const shown = (await pool.query(
+    'SELECT id, hook, song, seconds, file_path, recipe, hidden_at FROM ai_builder_videos WHERE job_id = $1 ORDER BY video_number, id', [prev.id])).rows;
+  const before = cloud.beforeFor(prev, shown);
+  const originalNotes = cloud.originalNotesOf(prev.brief);
   const brief = {
     ...prev.brief,
-    notes: cloud.feedbackNotes(feedback, prev.videos.map((v) => v.hook), prev.brief.notes),
+    notes: cloud.feedbackNotes(feedback, prev.videos.map((v) => v.hook), originalNotes),
     cloud: {
       ...earlier,
       ...(songSource ? { song_source: songSource } : {}),
       videos: cloud.videosFor(), // v2.5.0: 1, even when the ads being redone were a set of 5
       feedback: { text: feedback, from_job_id: prev.id },
+      history: cloud.redoHistory(prev.brief.cloud), // v2.5.4: the notes before this one, oldest first
+      original_notes: originalNotes,
+      ...(before ? { before } : {}),
       lessons: await aiLessons.loadFor(pool, prev.brief.cloud.concept_name), // v2.4.1: the lessons as they are now
     },
   };
@@ -419,8 +427,9 @@ router.post('/redo', route(async (req, res) => {
     [prev.folder_name, JSON.stringify(brief), req.user.id, prev.drop_id, prev.product_code, prev.drop_creative_id || null]
   )).rows[0];
   res.status(201).json({ job });
-  // v2.4.1: the AI learns from the feedback for every ad after this one (in the background; a failure only costs this lesson)
-  learnFrom({ feedback, conceptName: prev.brief.cloud.concept_name, productName: prev.brief.cloud.product_name, jobId: job.id, userId: req.user.id });
+  // v2.4.1: the AI learns from the feedback for every ad after this one (in the background; a failure only costs this lesson).
+  // v2.5.4: only what the note means for every ad; it sees the earlier notes on this ad (lib/aiLessons.js)
+  learnFrom({ feedback, history: brief.cloud.history, conceptName: prev.brief.cloud.concept_name, productName: prev.brief.cloud.product_name, jobId: job.id, userId: req.user.id });
 }));
 
 // ---------- v2.5.0: Song & hook ----------
@@ -447,7 +456,7 @@ router.post('/remake', route(async (req, res) => {
   const useHook = hook || cloud.cleanHook(v.hook);
   const team = (prev.brief.team_concepts || []).map((c) => ({ ...c, hooks: [...(c.hooks || [])] }));
   if (team[0]) cloud.withHook(team[0], useHook);
-  const { feedback, keep: _oldKeep, remake: _oldRemake, ...earlier } = prev.brief.cloud;
+  const { feedback, keep: _oldKeep, remake: _oldRemake, before: _oldBefore, history: _oldHistory, ...earlier } = prev.brief.cloud; // v2.5.4: not a Redo
   const brief = {
     ...prev.brief,
     team_concepts: team,
@@ -473,7 +482,7 @@ router.post('/remake', route(async (req, res) => {
 function learnFrom(args) {
   setImmediate(() => {
     aiLessons.learn(pool, { ...args, call: require('../lib/copyAi').callModel })
-      .then((r) => { if (r.added || r.changed) console.log(`AI lessons from job ${args.jobId}: ${r.added} added, ${r.changed} changed`); })
+      .then((r) => { if (r.added || r.changed || r.removed) console.log(`AI lessons from job ${args.jobId}: ${r.added} added, ${r.changed} changed, ${r.removed || 0} removed`); })
       .catch((err) => console.error(`AI lessons: couldn't learn from job ${args.jobId}:`, err.code || '', err.message));
   });
 }

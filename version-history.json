@@ -2,6 +2,16 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.5.4",
+      "date": "2026-12-10",
+      "title": "Redo understands your note",
+      "changes": [
+        "Make again with these changes now starts from the ad you're looking at: the AI sees it, changes what your note asks and keeps the rest (same shots, order, hook, song and text unless you say otherwise). \"Slightly shorter\" means slightly, and your newest note wins over older ones.",
+        "A redo note no longer becomes a rule for every future ad. It's only remembered when it's meant for every ad (it says \"always\" or \"from now on\", or you ask the same thing on another ad), and a later note can take an old rule back.",
+        "No shot is ever shorter than 0.6 seconds, and the AI no longer cuts clips down to tiny slices, so it has good moments to choose from."
+      ]
+    },
+    {
       "version": "2.5.3",
       "date": "2026-12-10",
       "title": "Ads are made faster, and tell you when they're ready",
