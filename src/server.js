@@ -68,6 +68,7 @@ const PORT = process.env.PORT || 3000;
 app.use('/api/reference-library', cookieParser(), requireAuth, express.json({ limit: '12mb' }));
 app.use('/api/update-requests', cookieParser(), requireAuth, express.json({ limit: '40mb' }), updateRequestRoutes);
 app.use('/api/copy-library', cookieParser(), requireAuth, express.json({ limit: '8mb' })); // CSV import of the copy reference tabs
+app.use('/api/ugc/creators/import', cookieParser(), requireAuth, express.json({ limit: '2mb' })); // a spreadsheet of UGC creators (up to 500 rows)
 // AI Ads Builder: the Video Engine on a Mac sends small video previews as base64, so its own routes get a larger
 // JSON limit and their own token (no cookie). See docs/ai-ads-builder.md.
 const aiBuilderRoutes = require('./routes/aiBuilder');

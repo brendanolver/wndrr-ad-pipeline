@@ -11,6 +11,8 @@
   const SHIP_LABEL = { draft: 'Recorded', am_ordered: 'ApparelMagic ordered', shippit_created: 'Shippit parcel made', in_transit: 'In transit', delivered: 'Delivered', needs_attention: 'Needs attention', cancelled: 'Cancelled' };
   const AU_STATES = ['NSW', 'VIC', 'QLD', 'SA', 'WA', 'TAS', 'NT', 'ACT'];
   const TOP_SIZES = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL'];
+  // A size the list doesn't have (an imported "S-M") is added to it, so saving the creator never blanks it.
+  const sizesWith = (current) => (current && !TOP_SIZES.includes(current) ? [...TOP_SIZES, current] : TOP_SIZES);
 
   const S = {
     bound: false, view: 'briefs', status: null, creators: null, briefs: null, showClosed: false,
@@ -150,7 +152,7 @@
         <td>${c.open_briefs ? `${c.open_briefs} open` : ''}${c.briefs > c.open_briefs ? `<div class="ugc-muted">${c.briefs} in all</div>` : ''}</td>
       </tr>`).join('');
     return `
-      <div class="ugc-toolbar"><button type="button" class="btn btn-primary btn-sm" data-act="new-creator">+ Add creator</button></div>
+      <div class="ugc-toolbar"><button type="button" class="btn btn-primary btn-sm" data-act="new-creator">+ Add creator</button><button type="button" class="btn btn-ghost btn-sm" data-act="import-creators">Import from a spreadsheet</button></div>
       ${list.length ? `<div class="aib-card ugc-table-wrap"><table class="ugc-table">
         <thead><tr><th>Creator</th><th>Socials</th><th>Status</th><th>Sizes</th><th>Location</th><th>Rate / video</th><th>Briefs</th></tr></thead>
         <tbody>${rows}</tbody></table></div>` : '<div class="aib-card ugc-empty">No UGC creators yet.</div>'}`;
@@ -441,8 +443,9 @@
     return el;
   }
 
-  function showModal(html) {
+  function showModal(html, wide) {
     const el = modalEl();
+    el.querySelector('.ugc-modal').classList.toggle('ugc-modal-wide', Boolean(wide));
     el.querySelector('.ugc-modal').innerHTML = html;
     openModal('ugc-modal');
   }
@@ -461,8 +464,8 @@
       <label class="ux-field">Instagram<input type="text" name="instagram_handle" value="${v('instagram_handle')}" maxlength="100" placeholder="@handle"></label>
       <label class="ux-field">TikTok<input type="text" name="tiktok_handle" value="${v('tiktok_handle')}" maxlength="100" placeholder="@handle"></label>
       <label class="ux-field">Also films for us as<select name="content_creator_id"><option value="">No one</option>${people}</select></label>
-      <label class="ux-field">Top size<select name="top_size"><option value=""></option>${options(TOP_SIZES, c ? c.top_size : '')}</select></label>
-      <label class="ux-field">Bottom size<select name="bottom_alpha_size"><option value=""></option>${options(TOP_SIZES, c ? c.bottom_alpha_size : '')}</select></label>
+      <label class="ux-field">Top size<select name="top_size"><option value=""></option>${options(sizesWith(c && c.top_size), c ? c.top_size : '')}</select></label>
+      <label class="ux-field">Bottom size<select name="bottom_alpha_size"><option value=""></option>${options(sizesWith(c && c.bottom_alpha_size), c ? c.bottom_alpha_size : '')}</select></label>
       <label class="ux-field">Waist<input type="text" name="bottom_waist_size" value="${v('bottom_waist_size')}" maxlength="20" inputmode="numeric" placeholder="e.g. 30"></label>
       <label class="ux-field ugc-span2">Address<input type="text" name="address_line1" value="${v('address_line1')}" maxlength="255" autocomplete="off"></label>
       <label class="ux-field">Address line 2<input type="text" name="address_line2" value="${v('address_line2')}" maxlength="255" autocomplete="off"></label>
@@ -499,6 +502,85 @@
           ${briefs ? `<ul class="ugc-list">${briefs}</ul>` : '<div class="ugc-muted">No briefs yet.</div>'}` : ''}
         ${c && (m.events || []).length ? `<details><summary>History</summary><ul class="ugc-history">${m.events.map((e) => `<li><span class="ugc-muted">${esc(when(e.created_at))}${e.user_name ? ` · ${esc(e.user_name)}` : ''}</span> ${esc(e.message)}</li>`).join('')}</ul></details>` : ''}
       </div>`);
+  }
+
+  // ---------- importing creators from a spreadsheet ----------
+  function renderImportModal() {
+    const m = S.modal;
+    if (m.step === 'input') {
+      showModal(`
+        <div class="modal-header"><h3>Import creators from a spreadsheet</h3><button type="button" class="modal-close" data-act="modal-close" aria-label="Close">&times;</button></div>
+        <div class="modal-body">
+          <form data-form="import-preview" class="ugc-import">
+            <p class="ugc-muted">In Google Sheets, open the tab, then <strong>File › Download › Comma-separated values (.csv)</strong> and choose that file here. Or select the cells (heading row included), copy them and paste them below.</p>
+            <label class="ux-field">CSV file<input type="file" name="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"></label>
+            <label class="ux-field">Or paste the cells<textarea name="text" rows="7" placeholder="NAME&#9;HANDLE&#9;EMAIL&#9;ADDRESS&#9;TOP SIZE ...">${esc(m.text)}</textarea></label>
+            <label class="ux-field">Creators with no status in the sheet are added as<select name="status">${options(['active', 'prospect'], m.status, CREATOR_LABEL)}</select></label>
+            <div class="ugc-muted">It reads Name, Handle or Instagram, TikTok, Email, Mobile or Phone, Address (one cell is fine: it's split into street, suburb, state and postcode), Top size, Bottom size, Rate, Status and Notes. Any other column is kept in the creator's notes. Nobody already here is changed: a row with the same email, Instagram or TikTok as an existing creator is skipped.</div>
+            <div class="ugc-actions"><button type="button" class="btn btn-ghost btn-sm" data-act="modal-close">Cancel</button><button type="submit" class="btn btn-primary btn-sm">Preview</button></div>
+          </form>
+        </div>`);
+      return;
+    }
+    const p = m.plan;
+    const ACTION = { add: chip('Add', 'green'), skip: chip('Skip', 'neutral'), error: chip("Can't add", 'red') };
+    const rows = p.rows.map((r) => {
+      const c = r.creator || {};
+      const handles = [c.instagram_handle && `@${esc(c.instagram_handle)}`, c.tiktok_handle && `TikTok @${esc(c.tiktok_handle)}`].filter(Boolean).join('<br>');
+      const notes = [r.reason && `<div class="${r.action === 'error' ? 'ugc-error' : 'ugc-muted'}">${esc(r.reason)}</div>`, ...(r.notes || []).map((n) => `<div class="ugc-import-note">${esc(n)}</div>`)].filter(Boolean).join('');
+      return `<tr class="${r.action === 'add' ? '' : 'ugc-row-muted'}">
+          <td class="ugc-muted">${r.line}</td>
+          <td>${ACTION[r.action]}</td>
+          <td><strong>${esc(c.name || '(no name)')}</strong>${handles ? `<div class="ugc-muted">${handles}</div>` : ''}</td>
+          <td>${esc(c.email || '')}${c.phone ? `<div class="ugc-muted">${esc(c.phone)}</div>` : ''}</td>
+          <td>${esc([c.top_size, c.bottom_alpha_size, c.bottom_waist_size].filter(Boolean).join(' / '))}</td>
+          <td>${esc(c.address_line1 || '')}<div class="ugc-muted">${esc([c.suburb, c.state, c.postcode].filter(Boolean).join(' '))}</div></td>
+          <td>${c.rate_per_video != null && c.rate_per_video !== '' ? money(c.rate_per_video) : ''}</td>
+          <td>${esc(CREATOR_LABEL[c.status] || '')}</td>
+        </tr>${notes ? `<tr class="ugc-import-notes"><td></td><td colspan="7">${notes}</td></tr>` : ''}`;
+    }).join('');
+    showModal(`
+      <div class="modal-header"><h3>Check before importing</h3><button type="button" class="modal-close" data-act="modal-close" aria-label="Close">&times;</button></div>
+      <div class="modal-body">
+        <div class="ugc-pills">${chip(`${p.counts.add} to add`, 'green')}${p.counts.skip ? chip(`${p.counts.skip} skipped`, 'neutral') : ''}${p.counts.error ? chip(`${p.counts.error} can't be added`, 'red') : ''}</div>
+        <details class="ugc-import-cols"><summary>How the ${p.columns.length} columns were read (headings on row ${p.heading_line})</summary>
+          <ul class="ugc-list">${p.columns.map((c) => `<li><strong>${esc(c.heading)}</strong> → ${esc(c.label)}</li>`).join('')}</ul></details>
+        <div class="ugc-table-wrap ugc-import-wrap"><table class="ugc-table ugc-table-tight">
+          <thead><tr><th>Row</th><th></th><th>Creator</th><th>Contact</th><th>Sizes</th><th>Address</th><th>Rate</th><th>Status</th></tr></thead>
+          <tbody>${rows}</tbody></table></div>
+        ${p.counts.error ? '<div class="ugc-muted">Rows that can’t be added are left out. Fix them in the sheet and import it again: everyone added now will be skipped next time.</div>' : ''}
+        <div class="ugc-actions">
+          <button type="button" class="btn btn-ghost btn-sm" data-act="import-back">← Back</button>
+          <button type="button" class="btn btn-primary btn-sm" data-act="import-go"${p.counts.add ? '' : ' disabled'}>${p.counts.add ? `Add ${p.counts.add} ${p.counts.add === 1 ? 'creator' : 'creators'}` : 'Nothing to add'}</button>
+        </div>
+      </div>`, true);
+  }
+
+  async function previewImport(form) {
+    const m = S.modal;
+    const file = form.querySelector('input[type=file]').files[0];
+    let text = form.querySelector('textarea[name=text]').value;
+    if (file) {
+      if (/\.(xlsx?|numbers|ods)$/i.test(file.name)) throw new Error('That is a spreadsheet file, not a CSV. In Google Sheets use File › Download › Comma-separated values (.csv), or copy and paste the cells.');
+      text = await file.text();
+    }
+    m.text = text;
+    m.status = form.querySelector('select[name=status]').value;
+    m.plan = await call('/creators/import/preview', 'POST', { text, status: m.status });
+    m.step = 'preview';
+    renderImportModal();
+  }
+
+  async function runImport() {
+    const m = S.modal;
+    const res = await call('/creators/import', 'POST', { text: m.text, status: m.status, expect_add: m.plan.counts.add });
+    hideModal();
+    S.view = 'creators';
+    S.brief = null;
+    await Promise.all([loadCreators(), loadStatus()]);
+    render();
+    const n = res.added.length;
+    toast(`Added ${n} ${n === 1 ? 'creator' : 'creators'}.${res.counts.skip ? ` Skipped ${res.counts.skip} (already here, or a repeat in the sheet).` : ''}`);
   }
 
   async function openCreator(id) {
@@ -605,6 +687,7 @@
       case 'open-brief': run(() => openBrief(id)); break;
       case 'open-creator': run(() => openCreator(id)); break;
       case 'new-creator': run(() => openCreator(null)); break;
+      case 'import-creators': S.modal = { kind: 'import', step: 'input', text: '', status: 'active', plan: null }; renderImportModal(); break;
       case 'new-brief': run(() => openNewBrief(t.dataset.creator)); break;
       case 'product-add': {
         const p = (S.results || [])[Number(t.dataset.i)];
@@ -712,6 +795,8 @@
     if (t.tagName === 'A') e.preventDefault();
     const act = t.dataset.act;
     if (act === 'modal-close') hideModal();
+    if (act === 'import-back' && S.modal && S.modal.kind === 'import') { S.modal.step = 'input'; renderImportModal(); }
+    if (act === 'import-go' && S.modal && S.modal.kind === 'import') run(runImport);
     if (act === 'open-brief') { hideModal(); run(() => openBrief(Number(t.dataset.id))); }
     if (act === 'new-brief') run(() => openNewBrief(t.dataset.creator));
     if (act === 'creator-delete') {
@@ -732,6 +817,7 @@
     const form = e.target.closest('form[data-form]');
     if (!form) return;
     e.preventDefault();
+    if (form.dataset.form === 'import-preview') { run(() => previewImport(form)); return; }
     const data = formData(form);
     if (form.dataset.form === 'creator') {
       const c = S.modal && S.modal.creator;

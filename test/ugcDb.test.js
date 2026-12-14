@@ -13,6 +13,7 @@ let store;
 let gifting;
 let am;
 let shippit;
+let creatorImport;
 const fx = {};
 
 async function q(sql, params) { return (await pool.query(sql, params)).rows; }
@@ -45,6 +46,7 @@ test.before(async () => {
   gifting = require('../src/lib/ugc/gifting');
   am = require('../src/lib/ugc/amOrders');
   shippit = require('../src/lib/ugc/shippit');
+  creatorImport = require('../src/lib/ugc/creatorImport');
   // a clean slate on reruns (this database is a throwaway one)
   for (const t of ['ugc_events', 'ugc_content', 'ugc_shipments', 'ugc_brief_products', 'ugc_briefs', 'ugc_creators']) await q(`DELETE FROM ${t}`);
   // the performance test's made-up Meta rows are dated relative to today, so a
@@ -197,4 +199,44 @@ test('performance reads only stored Meta data: Ad Matching creator name, plus ad
   const sum = await store.summary(pool);
   assert.ok(sum.active_creators >= 1);
   assert.ok(sum.parcels_need_attention >= 1);
+});
+
+test('importing creators from a spreadsheet: the preview adds no one, then only new people are added, once', { skip }, async () => {
+  const sheet = [
+    'NAME,HANDLE,EMAIL,MOBILE,ADDRESS,TOP SIZE,BOTTOM SIZE,COMMENTS',
+    'Jess Lee,jessfilms,jess@example.com,,"12 Smith St, Fitzroy VIC 3065",M,32,',
+    'Kim Demo,kimdemo,kim@example.com,412000111,"3 Demo Street, Footscray VIC 3011",small,"M, 30",$400/Reel',
+    'Kim Again,kimdemo,kim.other@example.com,,,,,',
+    'Lee Sample,,not-an-email,,,,,',
+    'Pat Test,pattest,pat@example.com,,"7 Demo Place, Epping VIC",L,,',
+  ].join('\n');
+  const count = async () => (await q('SELECT COUNT(*)::int AS n FROM ugc_creators'))[0].n;
+  const before = await count();
+  const plan = await creatorImport.preview(pool, sheet, { defaultStatus: 'active' });
+  assert.equal(await count(), before, 'a preview adds no one');
+  assert.deepEqual(plan.rows.map((r) => r.action), ['skip', 'add', 'skip', 'error', 'add']);
+  assert.match(plan.rows[0].reason, /^Already here: Jess Lee has the same email\.$/);
+  assert.match(plan.rows[2].reason, /^Same person as row 3 \(the same Instagram\)\.$/);
+  assert.match(plan.rows[3].reason, /email address doesn't look right/);
+  assert.deepEqual(plan.counts, { add: 2, skip: 2, error: 1 });
+
+  await assert.rejects(() => creatorImport.importCreators(pool, sheet, { defaultStatus: 'active', expectAdd: 3, userId: fx.admin }), (e) => e.status === 409);
+  assert.equal(await count(), before, 'an out-of-date preview adds no one');
+
+  const res = await creatorImport.importCreators(pool, sheet, { defaultStatus: 'active', expectAdd: 2, userId: fx.admin });
+  assert.equal(res.added.length, 2);
+  assert.equal(await count(), before + 2);
+  const kim = await store.getCreator(pool, res.added[0]);
+  assert.deepEqual(
+    [kim.name, kim.instagram_handle, kim.phone, kim.address_line1, kim.suburb, kim.state, kim.postcode, kim.top_size, kim.bottom_alpha_size, kim.bottom_waist_size, Number(kim.rate_per_video), kim.status, kim.created_by_user_id],
+    ['Kim Demo', 'kimdemo', '0412000111', '3 Demo Street', 'Footscray', 'VIC', '3011', 'S', 'M', '30', 400, 'active', fx.admin]);
+  assert.equal(kim.notes, 'COMMENTS: $400/Reel');
+  const [event] = await store.creatorEvents(pool, kim.id);
+  assert.equal(event.message, 'Kim Demo added as a UGC creator (imported from a spreadsheet).');
+
+  const again = await creatorImport.importCreators(pool, sheet, { defaultStatus: 'active', userId: fx.admin });
+  assert.equal(again.added.length, 0, 'importing the same sheet again adds no one');
+  assert.deepEqual(again.counts, { add: 0, skip: 4, error: 1 });
+  const jess = await store.getCreator(pool, fx.creator.id);
+  assert.equal(jess.top_size, fx.creator.top_size, 'a creator already here is never changed by an import');
 });

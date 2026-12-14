@@ -7,6 +7,7 @@ const express = require('express');
 const { pool } = require('../db');
 const store = require('../lib/ugc/store');
 const gifting = require('../lib/ugc/gifting');
+const creatorImport = require('../lib/ugc/creatorImport');
 const ugcBrief = require('../lib/ugc/brief');
 const am = require('../lib/ugc/amOrders');
 const shippit = require('../lib/ugc/shippit');
@@ -53,6 +54,15 @@ router.get('/creators', route(async (req, res) => {
 }));
 router.post('/creators', route(async (req, res) => {
   res.status(201).json({ creator: await store.createCreator(pool, req.body || {}, uid(req)) });
+}));
+// A spreadsheet of creators (CSV or pasted cells). Preview reads only; import adds the new rows in one go and skips anyone already here.
+router.post('/creators/import/preview', route(async (req, res) => {
+  const b = req.body || {};
+  res.json(await creatorImport.preview(pool, b.text, { defaultStatus: b.status }));
+}));
+router.post('/creators/import', route(async (req, res) => {
+  const b = req.body || {};
+  res.status(201).json(await creatorImport.importCreators(pool, b.text, { defaultStatus: b.status, expectAdd: b.expect_add, userId: uid(req) }));
 }));
 router.get('/creators/:id', route(async (req, res) => {
   const cid = id(req.params.id);

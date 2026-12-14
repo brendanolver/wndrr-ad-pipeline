@@ -2,6 +2,18 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.6.5",
+      "date": "2026-12-15",
+      "title": "Import UGC creators from a spreadsheet",
+      "changes": [
+        "UGC › Creators › Import from a spreadsheet: choose a Google Sheets tab downloaded as CSV, or paste the cells.",
+        "A preview shows every row before anything is added: who will be added, who is skipped and why, and anything to check.",
+        "Addresses typed in one cell are split into street, suburb, state and postcode. Mobiles get back the leading 0 the sheet dropped, sizes like small or XL, 38 are tidied, and a rate like $500/Reel sets the rate per video. Other columns (Genre, Avatar, Comments...) are kept in the creator's notes.",
+        "Nobody already here is changed: anyone with the same email, Instagram or TikTok is skipped, so importing the same sheet twice adds no one.",
+        "A size the dropdown doesn't list (like S-M) now stays put when a creator is saved."
+      ]
+    },
+    {
       "version": "2.6.4",
       "date": "2026-12-15",
       "title": "New UGC page: creators, briefs, gifting and content",

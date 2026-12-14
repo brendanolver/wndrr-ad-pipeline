@@ -126,15 +126,21 @@ async function getCreator(db, id) {
   return row;
 }
 
-async function createCreator(db, input, userId) {
+// The cleaned fields of a new creator, or an InputError saying what's wrong. The spreadsheet import checks each row with this before adding any.
+function validateCreator(input) {
   const data = pick(input, CREATOR_FIELDS);
   if (!data.name) throw new InputError('Name is required.');
+  return data;
+}
+
+async function createCreator(db, input, userId, { via } = {}) {
+  const data = validateCreator(input);
   const cols = [...Object.keys(data), 'created_by_user_id'];
   const vals = [...Object.values(data), userId || null];
   try {
     const row = (await db.query(
       `INSERT INTO ugc_creators (${cols.join(', ')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING id`, vals)).rows[0];
-    await logEvent(db, { creatorId: row.id, kind: 'creator_added', message: `${data.name} added as a UGC creator.`, userId });
+    await logEvent(db, { creatorId: row.id, kind: 'creator_added', message: `${data.name} added as a UGC creator${via ? ` (${via})` : ''}.`, userId });
     return getCreator(db, row.id);
   } catch (err) {
     return uniqueEmail(err);
@@ -475,7 +481,7 @@ async function summary(db) {
 
 module.exports = {
   InputError, CREATOR_STATUSES, BRIEF_STATUSES, PAYMENT_STATUSES, CONTENT_STATUSES, SHIPMENT_STATUSES,
-  listCreators, getCreator, createCreator, updateCreator, deleteCreator,
+  listCreators, getCreator, validateCreator, createCreator, updateCreator, deleteCreator,
   listBriefs, getBrief, createBrief, updateBrief, saveBriefText, advanceStatus,
   addProduct, updateProduct, removeProduct,
   addContent, reviewContent,

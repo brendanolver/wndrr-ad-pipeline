@@ -134,3 +134,13 @@
   .ugc-two,.ugc-brief{grid-template-columns:1fr;}
   .ugc-perf{grid-template-columns:repeat(2,minmax(0,1fr));}
 }
+
+/* importing creators from a spreadsheet */
+.ugc-modal.ugc-modal-wide{width:min(1100px,94vw);}
+.ugc-import{display:flex;flex-direction:column;gap:12px;}
+.ugc-import textarea{width:100%;font-family:var(--font-mono,monospace);font-size:12px;}
+.ugc-import-cols summary{cursor:pointer;font-size:12px;color:var(--text-secondary);margin:10px 0 4px;}
+.ugc-import-wrap{max-height:55vh;overflow:auto;border:1px solid var(--border);border-radius:var(--r-lg);margin:10px 0;}
+.ugc-import-notes td{border-top:none;padding-top:0 !important;font-size:12px;}
+.ugc-table tr:has(+ .ugc-import-notes) td{border-bottom:none;}
+.ugc-import-note{color:var(--amber,#92400e);}
