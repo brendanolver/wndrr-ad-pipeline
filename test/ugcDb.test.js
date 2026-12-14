@@ -47,6 +47,9 @@ test.before(async () => {
   shippit = require('../src/lib/ugc/shippit');
   // a clean slate on reruns (this database is a throwaway one)
   for (const t of ['ugc_events', 'ugc_content', 'ugc_shipments', 'ugc_brief_products', 'ugc_briefs', 'ugc_creators']) await q(`DELETE FROM ${t}`);
+  // the performance test's made-up Meta rows are dated relative to today, so a
+  // rerun on another day would add to yesterday's instead of replacing them
+  await q("DELETE FROM meta_ad_insights_daily WHERE meta_ad_id IN ('120210000000001', '120210000000002', '120210000000003')");
   fx.admin = (await q("SELECT id FROM users WHERE email = 'ugc-admin@test.invalid'"))[0].id;
 });
 
