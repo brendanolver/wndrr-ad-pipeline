@@ -4061,3 +4061,15 @@ ON CONFLICT (concept_key) DO NOTHING;
 UPDATE concept_templates SET backup_video = '/Brendan Olver/KOH Industries/WNDRR/META ADS/2026/10. OCTOBER/DEL. 2/VIDEOS/genesis tee - ITW.mov',
        backup_for = 'meta:120254048908770754'
  WHERE concept_key = 'in the wild' AND backup_video IS NULL;
+
+-- v2.6.3 (WNDRR, 14 Dec 2026: "then can we do in the wild x flatlay?"): In the Wild x Flatlay is edited like its Creative Playbook example too
+-- (#321 Doomsday Box Fit Tees, In the Wild), shot for shot, with its orange hook text. Meta won't give out that ad's video either (it answers
+-- 500), so it keeps the team's copy in Dropbox (the file Meta's own copy is named after). Added once: turned off in Settings it stays off.
+INSERT INTO concept_templates (concept_key, concept_name, is_on)
+SELECT DISTINCT ON (lower(btrim(name))) lower(btrim(name)), btrim(name), true FROM proven_winners
+ WHERE lower(btrim(name)) = 'in the wild x flatlay'
+ ORDER BY lower(btrim(name)), id
+ON CONFLICT (concept_key) DO NOTHING;
+UPDATE concept_templates SET backup_video = '/Brendan Olver/KOH Industries/WNDRR/META ADS/2026/10. OCTOBER/DEL. 2/VIDEOS/DOOMSDAY TEE - ITW V2.mov',
+       backup_for = 'meta:120253701617550754'
+ WHERE concept_key = 'in the wild x flatlay' AND backup_video IS NULL;

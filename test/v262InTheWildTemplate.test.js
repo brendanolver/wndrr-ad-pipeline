@@ -71,8 +71,10 @@ test("a copy that isn't a video path is ignored", async () => {
 
 test('In the Wild is switched on once with its Dropbox copy; turned off stays off, a changed copy stays changed', () => {
   const schema = read('db', 'schema.sql');
-  const block = schema.slice(schema.indexOf('-- v2.6.2 (WNDRR, 14 Dec 2026: "ok can we work on in the wild now")'));
-  assert.ok(block.length > 100 && block.length < 2000, 'the block is at the end of the schema');
+  const from = schema.indexOf('-- v2.6.2 (WNDRR, 14 Dec 2026: "ok can we work on in the wild now")');
+  const next = schema.indexOf('\n-- v2.6.', from + 10);
+  const block = schema.slice(from, next > 0 ? next : undefined);
+  assert.ok(from > 0 && block.length > 100 && block.length < 2000, 'the v2.6.2 block');
   assert.match(block, /ALTER TABLE concept_templates ADD COLUMN IF NOT EXISTS backup_video TEXT;/);
   assert.match(block, /ALTER TABLE concept_templates ADD COLUMN IF NOT EXISTS backup_for TEXT;/);
   assert.match(block, /WHERE lower\(btrim\(name\)\) = 'in the wild'/);

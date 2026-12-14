@@ -287,6 +287,9 @@ function cleanRecipe(r) {
     pace: PACES.includes(r.pace) ? r.pace : null,
     text_until: textUntilOf(r.text_until),
     text_size: TEXT_SIZES.includes(r.text_size) ? r.text_size : null,
+    // v2.6.3: an edit template's hook text colour (In the Wild x Flatlay's example has orange text), so Song & hook keeps it. Only when
+    // the ad has one: every other recipe keeps its shape.
+    ...(typeof r.text_color === 'string' && /^#[0-9A-F]{6}$/i.test(r.text_color) ? { text_color: r.text_color.toUpperCase() } : {}),
     // v2.5.4: each shot's seconds on screen (ads made from v2.5.4), so a Redo can show the AI the ad as it was
     lengths: Array.isArray(r.lengths) && r.lengths.length === shots.length && r.lengths.every((n) => Number(n) > 0 && Number(n) < 60)
       ? r.lengths.map((n) => Math.round(Number(n) * 100) / 100) : null,
@@ -352,6 +355,7 @@ function beforeFor(prev, videos) {
       pace: r.pace,
       text_style: r.text_style,
       text_size: r.text_size,
+      ...(r.text_color ? { text_color: r.text_color } : {}), // v2.6.3
       text_until: r.text_until,
       seconds: Number(v.seconds) > 0 ? Number(v.seconds) : null,
       path: folder && file && !/[\r\n]/.test(file) ? `${folder}/${file}` : null,

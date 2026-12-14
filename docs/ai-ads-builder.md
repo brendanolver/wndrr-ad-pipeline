@@ -1,5 +1,24 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5)
 
+## In the Wild x Flatlay edit template (v2.6.3, worker 82c91e8)
+
+WNDRR, 14 Dec 2026: "then can we do in the wild x flatlay?". In the Wild x Flatlay ads are now edited like its Creative Playbook example
+(#321 Doomsday Box Fit Tees, In the Wild), shot for shot: 14.3s, 13 quick shots of about a second, the two colours in turn, flat lays of
+both tees between the model shots, and its hook text on the first two shots.
+
+- **Its example's video comes from Dropbox.** Meta's file server won't give out that ad's video either (it answers 500), so the template
+  keeps the team's copy, `META ADS/2026/10. OCTOBER/DEL. 2/VIDEOS/DOOMSDAY TEE - ITW V2.mov` (Meta's own copy of the video is named after
+  it, and it's 14.3s like the ad). Settings › Creative Playbook › Edit templates says so on the template. Used only while the example is
+  still that ad.
+- **Orange hook text.** The example's text is orange with a dark outline; the first test came out white. Edit templates now copy the
+  text's colour: the video maker reads it off the example's first frame (measured, not guessed: #FD8304 for Doomsday) and every ad from
+  the template uses it. Templates with white text (POV iPhone, Concrete Drop, Rug Drop, In the Wild) come out exactly as before. Each
+  ad's recipe keeps its colour, so Song & hook makes it again in the same colour.
+- **No shoes in the flat lays.** On the Members test one flat lay ran on as the camera pulled back and the filmer's shoes came in. The
+  planner now uses such a clip only before they appear (it already avoided feet and hands in flat lays).
+- Tested on Members and Channel Panel footage (this Mac, nothing live): both 14.25s, orange text, both colours' back prints given a proper
+  look on Members. The same plans through the live and new video maker give the same POV iPhone, Rug Drop and Concrete Drop edits.
+
 ## In the Wild edit template (v2.6.2, worker 5fa9e2d)
 
 WNDRR, 14 Dec 2026: "ok can we work on in the wild now".
