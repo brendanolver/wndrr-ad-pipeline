@@ -2,6 +2,19 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.6.4",
+      "date": "2026-12-15",
+      "title": "New UGC page: creators, briefs, gifting and content",
+      "changes": [
+        "A new UGC page for creators who film for us from home: a board of briefs from Draft to Live, and a table of creators with their socials, sizes, address and rate.",
+        "Claude can write each brief (hooks, script, shot list and captions) from the products and your direction. It never sees a creator's address, email or phone. Briefs can also be edited or written by hand.",
+        "Gifting shows a preview of the parcel first, then records it. Placing the ApparelMagic order and the Shippit parcel automatically is built but switched off, so for now parcels are raised by hand and the order number and tracking typed in.",
+        "Content review: approve, ask for changes or reject what a creator sends, and link the Meta ad ID once it's live.",
+        "Each creator shows the spend, ROAS and cost per purchase of their ads, from the Meta data the app already has.",
+        "Only admins can open UGC to start with, because it holds home addresses. Settings > Module Access can open it to others."
+      ]
+    },
+    {
       "version": "2.6.3",
       "date": "2026-12-14",
       "title": "In the Wild x Flatlay ads copy their example",
