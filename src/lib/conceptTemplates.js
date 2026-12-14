@@ -96,6 +96,14 @@ async function typeExampleOf(db, templateId, productType) {
   return hit ? { ...hit, type } : null;
 }
 
+// v2.6.2: the team's own copy of the Playbook example in Dropbox, when Meta won't give out the example's video file (WNDRR, 14 Dec 2026:
+// In the Wild's #321 Genesis ad -- Meta's file server answers 500 for it). Only while the example is still the ad it's a copy of
+// (backup_for), so a new example is never studied from an old copy. The video maker gets it from Dropbox (reference.dropbox).
+function backupOf(row, key) {
+  const file = oneLine(row && row.backup_video);
+  return file && row.backup_for === key && /^\/.+\.(mov|mp4|m4v)$/i.test(file) ? file : null;
+}
+
 // What a job of this concept carries (spread into brief.cloud), or {} when its edit template isn't on. productType (v2.5.9): see
 // typeExampleOf; a product type with its own example copies that ad.
 async function forJob(db, conceptName, deps = {}, productType = null) {
@@ -122,11 +130,15 @@ async function forJob(db, conceptName, deps = {}, productType = null) {
   else if (!ex.meta_ad_id) problem = `${row.concept_name}'s Creative Playbook example is a link, not one of WNDRR's Meta ads, so it can't be studied`;
   else {
     const key = `meta:${ex.meta_ad_id}`;
-    try {
-      const video = await withTimeout(videoOfAd({ adId: ex.meta_ad_id, creativeId: ex.meta_creative_id }, deps), deps.timeoutMs || META_TIMEOUT_MS);
-      out.reference = { key, name: oneLine(ex.ad_name) || `Meta ad ${ex.meta_ad_id}`, url: video.url };
-    } catch (e) {
-      problem = `the Creative Playbook example's video couldn't be fetched from Meta (${oneLine(e.message).slice(0, 160)})`;
+    const backup = backupOf(row, key);
+    if (backup) out.reference = { key, name: oneLine(ex.ad_name) || `Meta ad ${ex.meta_ad_id}`, dropbox: backup };
+    else {
+      try {
+        const video = await withTimeout(videoOfAd({ adId: ex.meta_ad_id, creativeId: ex.meta_creative_id }, deps), deps.timeoutMs || META_TIMEOUT_MS);
+        out.reference = { key, name: oneLine(ex.ad_name) || `Meta ad ${ex.meta_ad_id}`, url: video.url };
+      } catch (e) {
+        problem = `the Creative Playbook example's video couldn't be fetched from Meta (${oneLine(e.message).slice(0, 160)})`;
+      }
     }
     // the template, unless it was studied from a different example (then the video maker studies the new one)
     if (row.template && (row.source_key === key)) out.template = row.template;
@@ -208,7 +220,7 @@ async function saveBuilt(db, conceptName, template) {
 // Every concept with a template row, and the Creative Playbook concepts that could have one (their example is a Meta ad).
 async function list(db) {
   const rows = (await db.query(
-    `SELECT t.id, t.concept_name, t.is_on, t.template, t.source_key, t.built_at, t.team_notes, t.updated_at, u.name AS updated_by
+    `SELECT t.id, t.concept_name, t.is_on, t.template, t.source_key, t.built_at, t.team_notes, t.updated_at, t.backup_video, t.backup_for, u.name AS updated_by
        FROM concept_templates t LEFT JOIN users u ON u.id = t.updated_by_user_id ORDER BY lower(t.concept_name)`)).rows;
   const examples = (await db.query(
     `SELECT DISTINCT ON (lower(btrim(pw.name))) pw.name, r.meta_ad_id, m.ad_name
@@ -223,6 +235,8 @@ async function list(db) {
       example: ex ? { meta_ad_id: ex.meta_ad_id, ad_name: ex.ad_name || null } : null,
       // studied from an older example: the next ad studies the new one
       stale: Boolean(r.template && key && r.source_key !== key),
+      // v2.6.2: the example's video comes from this Dropbox copy (Meta won't give it out)
+      backup: key ? backupOf(r, key) : null,
     };
   });
   // v2.5.9: each template's examples per product type (its template only when it was studied from that ad)

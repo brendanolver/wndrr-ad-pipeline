@@ -22,8 +22,11 @@ test('the template keeps its drop shots; older templates have none', () => {
 
 test('Rug Drop is switched on once, from its Playbook name; turned off stays off', () => {
   const schema = read('db', 'schema.sql');
-  const block = schema.slice(schema.indexOf('-- v2.6.0 (WNDRR, 14 Dec 2026: "can we work on the rug drop'));
-  assert.ok(block.length > 100 && block.length < 1200, 'the block is at the end of the schema');
+  const start = schema.indexOf('-- v2.6.0 (WNDRR, 14 Dec 2026: "can we work on the rug drop');
+  // up to the next release's block (v2.6.2 added In the Wild after it)
+  const next = schema.indexOf('\n-- v2.6.', start + 10);
+  const block = schema.slice(start, next > 0 ? next : undefined);
+  assert.ok(start > 0 && block.length > 100 && block.length < 1200, 'the block is there, on its own');
   assert.match(block, /INSERT INTO concept_templates \(concept_key, concept_name, is_on\)/);
   assert.match(block, /WHERE lower\(btrim\(name\)\) = 'rug drop'/);
   assert.match(block, /ON CONFLICT \(concept_key\) DO NOTHING;/);

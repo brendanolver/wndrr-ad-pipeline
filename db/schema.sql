@@ -4046,3 +4046,18 @@ SELECT DISTINCT ON (lower(btrim(name))) lower(btrim(name)), btrim(name), true FR
  WHERE lower(btrim(name)) = 'rug drop'
  ORDER BY lower(btrim(name)), id
 ON CONFLICT (concept_key) DO NOTHING;
+
+-- v2.6.2 (WNDRR, 14 Dec 2026: "ok can we work on in the wild now"): In the Wild is edited like its Creative Playbook example too (#321
+-- Genesis Heavy Weight Tee live), shot for shot. Meta's file server won't give out that ad's video (it answers 500), so a template can keep
+-- the team's own copy of its example in Dropbox (backup_video), used only while the example is still that ad (backup_for). Like the
+-- others, In the Wild is added once: turned off in Settings it stays off. Its copy is filled in only while it has none.
+ALTER TABLE concept_templates ADD COLUMN IF NOT EXISTS backup_video TEXT;
+ALTER TABLE concept_templates ADD COLUMN IF NOT EXISTS backup_for TEXT;
+INSERT INTO concept_templates (concept_key, concept_name, is_on)
+SELECT DISTINCT ON (lower(btrim(name))) lower(btrim(name)), btrim(name), true FROM proven_winners
+ WHERE lower(btrim(name)) = 'in the wild'
+ ORDER BY lower(btrim(name)), id
+ON CONFLICT (concept_key) DO NOTHING;
+UPDATE concept_templates SET backup_video = '/Brendan Olver/KOH Industries/WNDRR/META ADS/2026/10. OCTOBER/DEL. 2/VIDEOS/genesis tee - ITW.mov',
+       backup_for = 'meta:120254048908770754'
+ WHERE concept_key = 'in the wild' AND backup_video IS NULL;

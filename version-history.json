@@ -2,6 +2,16 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.6.2",
+      "date": "2026-12-14",
+      "title": "In the Wild ads copy their example",
+      "changes": [
+        "In the Wild ads are now edited like the team's example ad (#321 Genesis Heavy Weight Tee), shot for shot: its length, cut timing, colour switches, close-ups and bold hook text.",
+        "Meta won't hand over that example's video, so the app uses the team's own copy in Dropbox. Settings says so on the template.",
+        "Close-ups and other shots can now come from anywhere in a long clip, so they land where the example has them."
+      ]
+    },
+    {
       "version": "2.6.1",
       "date": "2026-12-14",
       "title": "Rug Drop ads skip blurry moments",

@@ -1,5 +1,26 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5)
 
+## In the Wild edit template (v2.6.2, worker 9877907)
+
+WNDRR, 14 Dec 2026: "ok can we work on in the wild now".
+
+- **What was wrong.** In the Wild had no edit template, so the video maker made its own edit from the example ads: every test ad came out
+  10.8s with seven even 1.5s shots, thin hook text, and hardly any close-ups. The team's example (#321 Genesis Heavy Weight Tee, Meta ad
+  120254048908770754) is 13.7s and 11 shots of 0.7-2.2s, switching between the two colourways at almost every cut and mixing full length,
+  side on and close-ups, with bold capitals on the first two shots.
+- **What it does now.** In the Wild is edited like that example, shot for shot, like POV iPhone, Concrete Drop and Rug Drop. Seeded on once
+  (turned off in Settings › Creative Playbook › Edit templates it stays off).
+- **The example's video.** Meta's file server answers with an error for both In the Wild examples (Genesis, and In the Wild x Flatlay's
+  Doomsday), though Rug Drop's comes through. A template can now keep the team's own copy of its example in Dropbox (`backup_video`, used
+  only while the example is still the ad it's a copy of, `backup_for`); In the Wild's is
+  `META ADS/2026/10. OCTOBER/DEL. 2/VIDEOS/genesis tee - ITW.mov` (uploaded 14 minutes before the ad went live, same length). Settings says
+  so on the template.
+- **Video maker fixes (found testing it on the Members Box Fit Tee footage).** A shot where the example cuts to another take can come from
+  anywhere in a take, earlier or later than the shots already used (each colourway is one long take that only gets to the close-ups at the
+  end, and the example's close-ups come early); jump cuts still never go back. When it studies an example it looks at a larger still of
+  the first shot to judge the hook text (it took Genesis's bold capitals for plain text), and marks text only on shots whose own stills
+  show it. POV iPhone, Rug Drop and Concrete Drop edits come out the same as before (the same plans through the live and new code).
+
 ## No blurry moments in edit template ads (v2.6.1, worker 34a1667)
 
 WNDRR, 14 Dec 2026, on the first live Rug Drop (Members Box Fit Tee, Run 49): "it used some footage that was blurry and also the editing
