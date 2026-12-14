@@ -1,5 +1,115 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5)
 
+## In the Wild x Flatlay edit template (v2.6.3, worker 82c91e8)
+
+WNDRR, 14 Dec 2026: "then can we do in the wild x flatlay?". In the Wild x Flatlay ads are now edited like its Creative Playbook example
+(#321 Doomsday Box Fit Tees, In the Wild), shot for shot: 14.3s, 13 quick shots of about a second, the two colours in turn, flat lays of
+both tees between the model shots, and its hook text on the first two shots.
+
+- **Its example's video comes from Dropbox.** Meta's file server won't give out that ad's video either (it answers 500), so the template
+  keeps the team's copy, `META ADS/2026/10. OCTOBER/DEL. 2/VIDEOS/DOOMSDAY TEE - ITW V2.mov` (Meta's own copy of the video is named after
+  it, and it's 14.3s like the ad). Settings › Creative Playbook › Edit templates says so on the template. Used only while the example is
+  still that ad.
+- **Orange hook text.** The example's text is orange with a dark outline; the first test came out white. Edit templates now copy the
+  text's colour: the video maker reads it off the example's first frame (measured, not guessed: #FD8304 for Doomsday) and every ad from
+  the template uses it. Templates with white text (POV iPhone, Concrete Drop, Rug Drop, In the Wild) come out exactly as before. Each
+  ad's recipe keeps its colour, so Song & hook makes it again in the same colour.
+- **No shoes in the flat lays.** On the Members test one flat lay ran on as the camera pulled back and the filmer's shoes came in. The
+  planner now uses such a clip only before they appear (it already avoided feet and hands in flat lays).
+- Tested on Members and Channel Panel footage (this Mac, nothing live): both 14.25s, orange text, both colours' back prints given a proper
+  look on Members. The same plans through the live and new video maker give the same POV iPhone, Rug Drop and Concrete Drop edits.
+
+## In the Wild edit template (v2.6.2, worker 5fa9e2d)
+
+WNDRR, 14 Dec 2026: "ok can we work on in the wild now".
+
+- **What was wrong.** In the Wild had no edit template, so the video maker made its own edit from the example ads: every test ad came out
+  10.8s with seven even 1.5s shots, thin hook text, and hardly any close-ups. The team's example (#321 Genesis Heavy Weight Tee, Meta ad
+  120254048908770754) is 13.7s and 11 shots of 0.7-2.2s, switching between the two colourways at almost every cut and mixing full length,
+  side on and close-ups, with bold capitals on the first two shots.
+- **What it does now.** In the Wild is edited like that example, shot for shot, like POV iPhone, Concrete Drop and Rug Drop. Seeded on once
+  (turned off in Settings › Creative Playbook › Edit templates it stays off).
+- **The example's video.** Meta's file server answers with an error for both In the Wild examples (Genesis, and In the Wild x Flatlay's
+  Doomsday), though Rug Drop's comes through. A template can now keep the team's own copy of its example in Dropbox (`backup_video`, used
+  only while the example is still the ad it's a copy of, `backup_for`); In the Wild's is
+  `META ADS/2026/10. OCTOBER/DEL. 2/VIDEOS/genesis tee - ITW.mov` (uploaded 14 minutes before the ad went live, same length). Settings says
+  so on the template.
+- **Video maker fixes (found testing it on the Members Box Fit Tee footage).** A shot where the example cuts to another take can come from
+  anywhere in a take, earlier or later than the shots already used (each colourway is one long take that only gets to the close-ups at the
+  end, and the example's close-ups come early); jump cuts still never go back. When it studies an example it looks at a larger still of
+  the first shot to judge the hook text (it took Genesis's bold capitals for plain text), and marks text only on shots whose own stills
+  show it. POV iPhone, Rug Drop and Concrete Drop edits come out the same as before (the same plans through the live and new code).
+- **Back prints (WNDRR on the Members test: "the main thing about the t-shirt is the back piece, I didn't like how it cut the black
+  version a lot quicker").** Copying Genesis (a front print) shot for shot, the white tee's back showed only as he turned and the black's
+  for half a second. When a product's main design is on the back, every colourway now gets a clear back shot of about 1.5s on one of its
+  longer template shots, keeping the example's lengths and colour order.
+
+## No blurry moments in edit template ads (v2.6.1, worker 34a1667)
+
+WNDRR, 14 Dec 2026, on the first live Rug Drop (Members Box Fit Tee, Run 49): "it used some footage that was blurry and also the editing
+was a bit odd at the end of the video and when he was in the mirror".
+
+- **What was wrong.** A mirror selfie shot started 0.7s after the one before, in the same take, as he whipped round (a glitchy cut,
+  blurred), and the ad ended as he grabbed the phone (the picture tilting down, blurred). The drops were fine: the tee held up to the lens
+  is soft in the example too.
+- **The fix (video maker only).** It measures each take's blurry moments (the camera or the person moving fast) and shows them to Claude
+  with the stills, to pick steady moments; a shot that still lands on one moves along its take to the nearest steady moment, and the
+  ending moves earlier, before the phone is grabbed. Where the example cuts to another shot, a cut inside one take has to be at least 2s
+  on and look different (another angle or framing). Run 49's own plan, made again: the mirror shot moves to the front-on selfie, the ending
+  to his hand gestures at the camera. POV iPhone's ending (the whole walk back to the phone) is unchanged.
+
+## Rug Drop edit template (v2.6.0, worker cb6b97c)
+
+WNDRR, 14 Dec 2026: "can we work on the rug drop and getting that right?"
+
+- **What was wrong.** Rug Drop never had an edit template, so the video maker guessed its timing from stills of the example ads, and
+  the last AI Rug Drops (Channel Panel Box Fit Tee, runs 13-33) drew a long run of Redo notes about drop timing, quick cuts and the music.
+- **What it does now.** Rug Drop is edited like its Creative Playbook example (#321 Doomsday, Meta ad 120254048908760754), shot for shot
+  like POV iPhone and Concrete Drop: the two opening drops (hook text on for both), a wide flat lay, model shots and flat lays at the
+  example's lengths, cut to the example's own song on its beats, its text size, and a short ending at the camera. Seeded on once
+  (turned off in Settings › Creative Playbook › Edit templates it stays off). The first Rug Drop ad studies the example (once).
+- **Video maker fixes (found testing it on the Channel Panel footage).** Claude marks the drop shots when it studies the example (the
+  first drop was described as "held over the rug", which the drop-word check missed); the landing finder also finds a short handheld drop
+  (where the picture settles for good); a drop shot stays on at least 0.2s after the landing, so the beat snap can't cut the tee off
+  mid-fall; and only a one-take template (POV iPhone) ends on the whole walk back to the camera; Rug Drop's ending keeps the example's
+  0.9s instead of a 3s walk that squeezed the drops. POV iPhone edits come out the same as before.
+- **App.** The template keeps the drop marks (`drop` per shot; the app dropped unknown fields before), and Settings' shot list says
+  "drop, cut as it lands".
+
+## A different example per product type (v2.5.9)
+
+WNDRR, 14 Dec 2026: "depending on the product type (t-shirt, sweat etc.) the flatlay drop videos are slightly off. The havok rugby sweat
+is different which is why I had to show a t-shirt one to compare it" … "yes build it and start with tees".
+
+- **What it does.** An edit template can have other example ads, each for some product types (the Send to Meta / concept swap types: BOX
+  FIT TEES, SWEATS…). A product of one of those types copies that ad instead of the concept's Creative Playbook example; every other type
+  copies the Playbook example as before. Settings › Creative Playbook › Edit templates › "Different example for a product type": pick the
+  type, paste the Meta ad's ID or its Ads Manager link, + Use this ad (the app checks Meta gives it the ad's video). ✕ on a type takes it
+  off (it copies the Playbook example again); a type added to another ad moves there; Remove takes the whole example off.
+- **Started with tees.** Concrete Drop's seven tee types (Box Fit, Heavy Weight, Base Fit, Regular Fit, Custom Fit, Vintage Fit, Club)
+  copy the Nimbus Heavy Weight Tee ad (#344, Meta ad 120254650790920754). Sweats and everything else keep the Playbook's Havok Rugby sweat
+  (it has a hand-in-pocket close-up a tee can't do). Seeded once (`concept_templates.type_examples_seeded`): taken off it stays off.
+- **How.** `concept_template_examples` (one row per example ad, its `product_types`, and its own `template` / `source_key` / `built_at`).
+  `lib/conceptTemplates.js` `forJob(db, concept, deps, productType)` looks for the product type's example first (the type, or a function
+  that finds it, only asked when the template has examples, as it can ask the stock system); a tee example whose video Meta won't give falls
+  back to the Playbook example. A job keeps its type in `brief.cloud.product_type`, so Redo and Song & hook copy the same example (older
+  jobs look it up). The video maker is unchanged: it studies whatever reference it's sent and posts the template back; `saveBuilt` keeps it
+  with the example whose ad it was studied from, else on the template.
+
+## Concrete Drop endings run their full length (v2.5.8, worker 6f7803c)
+
+WNDRR, 14 Dec 2026, on the Channel Panel Box Fit Tee test: "the ending is not long enough", with the Nimbus Heavy Weight Tee ad
+(#344, Meta ad 120254650790920754) as the reference.
+
+- **What was wrong.** The reference's last shot is a slow pull-back from close up out to both tees lying together, about 3.4s (the
+  Playbook's Havok Rugby example: 3.3s). Claude planned 3.29s for it, but the video maker's close-up ending check (v2.5.7) cut it to
+  1.75s to stop before the filmer's shoes showed, so it ended mid pull-back and the ad came out 6.6s instead of about 8s (the song's length).
+- **The fix (worker only).** The last shot, when it's a take of its own, gets the template's seconds in full, out to the wide shot; it
+  starts earlier when the take runs out first. The ending check is gone: the reference ads show the filmer's shoes at the edge as the
+  camera pulls back too. Middle shots still avoid feet. POV iPhone's one-take ending is unchanged.
+- **Template saved.** The studied template was posted under the drop's name ("Concrete Drop"), which has no template row, so it never
+  saved and every Concrete Drop job studied the example again. The worker now saves it under the Playbook concept first.
+
 ## Concrete Drop edit template (v2.5.7)
 
 WNDRR, 11 Dec 2026: "Can we fix up the Concrete flatlay drop video like we did with the POV iPhone?"
@@ -11,8 +121,8 @@ WNDRR, 11 Dec 2026: "Can we fix up the Concrete flatlay drop video like we did w
   and the template is looked up under that first, then under its own name (lib/conceptTemplates.js `forConcept`). Redo and Song & hook of
   older jobs look the Playbook concept up from the drop concept.
 - **The video maker (worker e62a998):** a drop shot ends as the clothes land, held as long as the example holds after its landing (found on
-  the picture, like drop hooks); the last shot, a take of its own, is checked close up every quarter second and ends before the filmer's
-  feet or shoes come into the frame (it moves earlier in the take to keep its length when it can); the run-on-to-the-end ending is kept for
+  the picture, like drop hooks); the last shot, a take of its own, was checked close up every quarter second and ended before the filmer's
+  feet or shoes came into the frame (removed in v2.5.8: it cut the ending too short); the run-on-to-the-end ending is kept for
   POV iPhone's one-take ending only; the zoomed-in mix doesn't apply to a concept with a template (its own shots, close-ups included, are
   the edit). POV iPhone plans come out exactly as before.
 

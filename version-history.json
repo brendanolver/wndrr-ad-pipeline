@@ -2,6 +2,67 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.6.3",
+      "date": "2026-12-14",
+      "title": "In the Wild x Flatlay ads copy their example",
+      "changes": [
+        "In the Wild x Flatlay ads are now edited like the team's example ad (#321 Doomsday, In the Wild), shot for shot: its length, quick cuts, colour switches, flat lays between the model shots and its orange hook text.",
+        "Meta won't hand over that example's video, so the app uses the team's own copy in Dropbox. Settings says so on the template.",
+        "Edit templates now copy the hook text's colour from their example. Ads with white text look exactly as before."
+      ]
+    },
+    {
+      "version": "2.6.2",
+      "date": "2026-12-14",
+      "title": "In the Wild ads copy their example",
+      "changes": [
+        "In the Wild ads are now edited like the team's example ad (#321 Genesis Heavy Weight Tee), shot for shot: its length, cut timing, colour switches, close-ups and bold hook text.",
+        "Meta won't hand over that example's video, so the app uses the team's own copy in Dropbox. Settings says so on the template.",
+        "Close-ups and other shots can now come from anywhere in a long clip, so they land where the example has them.",
+        "Tees whose main print is on the back (like Members) get a proper look at the back in every colour, not just a glimpse as the model turns."
+      ]
+    },
+    {
+      "version": "2.6.1",
+      "date": "2026-12-14",
+      "title": "Rug Drop ads skip blurry moments",
+      "changes": [
+        "Ads that copy an example ad (Rug Drop, POV iPhone, Concrete Drop) no longer use moments where the camera or the person moves fast and the picture blurs.",
+        "Where the example cuts to a different shot, the ad does too, instead of a glitchy cut a moment later in the same clip (the Members Box Fit Tee mirror shots).",
+        "Rug Drop ends on the model's last moment at the camera, before he picks the phone up."
+      ]
+    },
+    {
+      "version": "2.6.0",
+      "date": "2026-12-14",
+      "title": "Rug Drop is edited like its example ad",
+      "changes": [
+        "Rug Drop now copies its Creative Playbook example ad (#321 Doomsday) shot for shot, like POV iPhone and Concrete Drop: both tees dropped with the hook text on, each cut just after it lands, then flat lays and model shots at the example's lengths, on the beat of its song, ending with a short wave at the camera.",
+        "Its hook text is the example's size, and the first Rug Drop ad studies the example once (a minute or two longer).",
+        "Settings › Creative Playbook › Edit templates shows Rug Drop, and which shots are drops. Turn it off there to go back to the old way."
+      ]
+    },
+    {
+      "version": "2.5.9",
+      "date": "2026-12-14",
+      "title": "A different example per product type",
+      "changes": [
+        "An edit template can now copy a different example ad for some product types. Concrete Drop tees now copy the Nimbus Heavy Weight Tee ad, while sweats and everything else keep the Havok Rugby sweat example, so a tee is no longer edited like a sweat.",
+        "Settings › Creative Playbook › Edit templates › Different example for a product type: pick a product type, paste the Meta ad's ID or its Ads Manager link, then + Use this ad. ✕ on a type takes it off again.",
+        "Each example is studied once, the first time an ad of one of its product types is made (a minute or two more, once)."
+      ]
+    },
+    {
+      "version": "2.5.8",
+      "date": "2026-12-14",
+      "title": "Concrete Drop endings run their full length",
+      "changes": [
+        "The last shot of a Concrete Drop ad, the slow pull-back over both tees, now plays for its full length like the Playbook example (about 3 seconds) and ends on the wide shot of everything together. On the Channel Panel Box Fit Tee test it was cut to under 2 seconds.",
+        "The filmer's shoes can peek in at the edge as the camera pulls back, like they do in the example ads. Cutting the ending short to hide them made it too short.",
+        "The Concrete Drop template is now saved after the first ad studies it, so later ads are made about a minute faster."
+      ]
+    },
+    {
       "version": "2.5.7",
       "date": "2026-12-11",
       "title": "Concrete Drop is edited like its Playbook example",

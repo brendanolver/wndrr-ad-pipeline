@@ -1,6 +1,7 @@
 // v2.5.5: Settings › Creative Playbook › Edit templates (/api/concept-templates). A concept with its edit template on is edited like its
 // Creative Playbook example, shot for shot (lib/conceptTemplates.js). Here the team sees what the video maker wrote down, turns a concept's
-// template on or off, types corrections in their own words, and has the example studied again.
+// template on or off, types corrections in their own words, and has the example studied again. v2.5.9: and gives a product type its own
+// example (a tee ad for tees).
 const express = require('express');
 const { pool } = require('../db');
 const templates = require('../lib/conceptTemplates');
@@ -36,6 +37,23 @@ router.put('/:id(\\d+)', wrap(async (req, res) => {
 // Study again: the next ad of the concept studies the example afresh
 router.post('/:id(\\d+)/restudy', wrap(async (req, res) => {
   await templates.restudy(pool, idOf(req), req.user.id);
+  res.json(await templates.list(pool));
+}));
+
+// v2.5.9: a different example per product type. { product_type, meta_ad } (the ad's id or its Ads Manager link)
+router.post('/:id(\\d+)/examples', wrap(async (req, res) => {
+  const added = await templates.addTypeExample(pool, idOf(req), req.body || {}, req.user.id);
+  res.status(201).json({ ...(await templates.list(pool)), added });
+}));
+
+// ?product_type=X takes one type off it; without, the whole example goes (those types copy the Playbook example again)
+router.delete('/:id(\\d+)/examples/:exampleId(\\d+)', wrap(async (req, res) => {
+  await templates.removeTypeExample(pool, idOf(req), Number(req.params.exampleId), req.query.product_type || null);
+  res.json(await templates.list(pool));
+}));
+
+router.post('/:id(\\d+)/examples/:exampleId(\\d+)/restudy', wrap(async (req, res) => {
+  await templates.restudyTypeExample(pool, idOf(req), Number(req.params.exampleId));
   res.json(await templates.list(pool));
 }));
 

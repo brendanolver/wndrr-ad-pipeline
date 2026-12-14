@@ -20335,6 +20335,46 @@ async function refreshAiLessonsSettings() {
 // what the video maker wrote down: the shots as a timeline (hook text shaded, jump cuts marked), what each one shows, the team's
 // corrections box, an on/off switch and Study again.
 const ctpWhen = (iso) => { try { return new Date(iso).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' }); } catch (e) { return ''; } };
+// the shots as a timeline, each as wide as it is long (hook text shaded, jump cuts marked)
+function ctpBar(tpl) {
+  const total = tpl.shots.reduce((sum, x) => sum + Number(x.seconds), 0) || 1;
+  return `<div class="ctp-bar" aria-hidden="true">${tpl.shots.map((x) => `<span class="ctp-seg${x.text ? ' text' : ''}${x.same_take ? ' jump' : ''}" style="flex:${Number(x.seconds) / total}" title="Shot ${x.n}: ${Number(x.seconds).toFixed(1)}s">${Number(x.seconds) >= total / 14 ? `${Number(x.seconds).toFixed(1)}s` : ''}</span>`).join('')}</div>`;
+}
+// v2.5.9: a different example per product type (WNDRR, 14 Dec 2026: tees and sweats are filmed a little differently, so a tee copies a
+// tee ad). Each example: its ad, the product types that copy it (✕ takes one off), what was studied, Study again and Remove.
+function ctpTypeExamples(t) {
+  const id = Number(t.id);
+  const types = (state.conceptTemplates && state.conceptTemplates.product_types) || [];
+  const exs = t.type_examples || [];
+  const rows = exs.map((e) => {
+    const tpl = e.template;
+    const status = tpl
+      ? `Studied ${escapeHtml(ctpWhen(e.built_at))}: ${tpl.shots.length} shot${tpl.shots.length === 1 ? '' : 's'}, ${Number(tpl.seconds).toFixed(1)}s.`
+      : 'Not studied yet: the next ad for one of these product types studies it first (a minute or two more, once).';
+    return `
+      <div class="ctp-tex">
+        <div class="ctp-tex-head">
+          <span class="ctp-tex-ad" title="${escapeHtml(e.ad_name || '')}">${escapeHtml(e.ad_name || `Meta ad ${e.meta_ad_id}`)}</span>
+          ${tpl ? `<button type="button" class="btn btn-ghost btn-sm" onclick="ctpRestudyType(${id}, ${Number(e.id)})">Study again</button>` : ''}
+          <button type="button" class="btn btn-ghost btn-sm" onclick="ctpRemoveType(${id}, ${Number(e.id)})">Remove</button>
+        </div>
+        <div class="ctp-chips">${(e.product_types || []).map((pt) => `<span class="ctp-chip">${escapeHtml(pt)}<button type="button" aria-label="Take ${escapeHtml(pt)} off" title="Take ${escapeHtml(pt)} off (it copies the Playbook example again)" onclick="ctpRemoveType(${id}, ${Number(e.id)}, '${escapeHtml(pt)}')">✕</button></span>`).join('')}</div>
+        <span class="ctp-status">${status}</span>
+        ${tpl ? ctpBar(tpl) : ''}
+      </div>`;
+  }).join('');
+  return `
+    <div class="ctp-types">
+      <div class="ctp-types-head"><strong>Different example for a product type</strong>
+        <span class="hint">A product of that type copies this ad instead of the example above (eg a tee ad for tees). Every other product type copies the example above.</span></div>
+      ${rows}
+      <div class="ctp-types-add">
+        <select id="ctp-type-${id}" aria-label="Product type">${types.map((pt) => `<option value="${escapeHtml(pt)}">${escapeHtml(pt)}</option>`).join('')}</select>
+        <input id="ctp-type-ad-${id}" type="text" placeholder="Meta ad ID, or its link from Ads Manager" aria-label="Meta ad ID or Ads Manager link">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="ctpAddType(${id})">+ Use this ad</button>
+      </div>
+    </div>`;
+}
 function ctpCard(t) {
   const tpl = t.template;
   const ex = t.example;
@@ -20344,10 +20384,9 @@ function ctpCard(t) {
   else if (!tpl) status = `Not studied yet. The next ${escapeHtml(t.concept_name)} ad studies ${escapeHtml(ex.ad_name || 'the example')} first (a minute or two more, once).`;
   else if (t.stale) { status = 'The example has changed: the next ad studies the new one.'; warn = true; }
   else status = `Studied ${escapeHtml(ctpWhen(t.built_at))} from ${escapeHtml(tpl.name || ex.ad_name || 'the example')}: ${tpl.shots.length} shot${tpl.shots.length === 1 ? '' : 's'}, ${Number(tpl.seconds).toFixed(1)}s.`;
-  const total = tpl ? tpl.shots.reduce((sum, x) => sum + Number(x.seconds), 0) || 1 : 1;
-  const bar = tpl ? `<div class="ctp-bar" aria-hidden="true">${tpl.shots.map((x) => `<span class="ctp-seg${x.text ? ' text' : ''}${x.same_take ? ' jump' : ''}" style="flex:${Number(x.seconds) / total}" title="Shot ${x.n}: ${Number(x.seconds).toFixed(1)}s">${Number(x.seconds) >= total / 14 ? `${Number(x.seconds).toFixed(1)}s` : ''}</span>`).join('')}</div>
+  const bar = tpl ? `${ctpBar(tpl)}
       <div class="ctp-key"><span><i></i>hook text on screen</span><span>${tpl.text && tpl.text.words ? `Text in the example: "${escapeHtml(tpl.text.words)}"` : ''}</span></div>` : '';
-  const shots = tpl ? `<ol class="ctp-shots">${tpl.shots.map((x) => `<li><span class="ctp-t">${x.n}. ${Number(x.seconds).toFixed(1)}s</span><span>${escapeHtml(x.shows || '')}${x.same_take || x.text ? ` <span class="ctp-tags">(${[x.same_take ? 'jump cut, same take' : '', x.text ? 'text on' : ''].filter(Boolean).join(', ')})</span>` : ''}</span></li>`).join('')}</ol>` : '';
+  const shots = tpl ? `<ol class="ctp-shots">${tpl.shots.map((x) => `<li><span class="ctp-t">${x.n}. ${Number(x.seconds).toFixed(1)}s</span><span>${escapeHtml(x.shows || '')}${x.same_take || x.text || x.drop ? ` <span class="ctp-tags">(${[x.drop ? 'drop, cut as it lands' : '', x.same_take ? 'jump cut, same take' : '', x.text ? 'text on' : ''].filter(Boolean).join(', ')})</span>` : ''}</span></li>`).join('')}</ol>` : '';
   return `
     <article class="ctp-card${t.is_on ? '' : ' off'}">
       <div class="ctp-head">
@@ -20357,8 +20396,10 @@ function ctpCard(t) {
         <button type="button" class="btn btn-ghost btn-sm" onclick="ctpSet(${Number(t.id)}, { is_on: ${t.is_on ? 'false' : 'true'} })">${t.is_on ? 'Turn off' : 'Turn on'}</button>
       </div>
       ${tpl && tpl.summary ? `<p class="ctp-summary">${escapeHtml(tpl.summary)}</p>` : ''}
+      ${t.backup ? `<p class="hint ctp-backup">Meta won't give the app this example's video, so it's taken from the team's copy in Dropbox: ${escapeHtml(String(t.backup).split('/').pop())}</p>` : ''}
       ${bar}
       ${shots}
+      ${ctpTypeExamples(t)}
       <div class="ctp-notes">
         <label for="ctp-notes-${Number(t.id)}" class="hint">Corrections, in your own words (these win over the template), e.g. "the last shot should be shorter" or "keep the text on for 3 shots"</label>
         <textarea id="ctp-notes-${Number(t.id)}" maxlength="2000">${escapeHtml(t.team_notes || '')}</textarea>
@@ -20407,6 +20448,37 @@ async function ctpRestudy(id) {
     state.conceptTemplates = await api(`/concept-templates/${id}/restudy`, { method: 'POST' });
     renderConceptTemplates();
     toast('The next ad will study the example again');
+  } catch (e) { toast(e.message, true); }
+}
+// v2.5.9: examples per product type
+async function ctpAddType(id) {
+  const type = (document.getElementById(`ctp-type-${id}`) || {}).value;
+  const input = document.getElementById(`ctp-type-ad-${id}`);
+  const ad = input ? input.value.trim() : '';
+  if (!type) return;
+  if (!ad) { toast("Paste the Meta ad's ID, or its link from Ads Manager", true); return; }
+  try {
+    const out = await api(`/concept-templates/${id}/examples`, { method: 'POST', body: JSON.stringify({ product_type: type, meta_ad: ad }) });
+    state.conceptTemplates = out;
+    renderConceptTemplates();
+    const a = out.added || {};
+    toast(`${a.type || type} now copies ${a.ad_name || 'that ad'}${a.moved_from ? ` (moved from ${a.moved_from})` : ''}`);
+  } catch (e) { toast(e.message, true); }
+}
+async function ctpRemoveType(id, exampleId, type) {
+  if (!type && !confirm('Remove this example? Its product types will copy the main example again.')) return;
+  try {
+    state.conceptTemplates = await api(`/concept-templates/${id}/examples/${exampleId}${type ? `?product_type=${encodeURIComponent(type)}` : ''}`, { method: 'DELETE' });
+    renderConceptTemplates();
+    toast(type ? `${type} copies the main example again` : 'Example removed');
+  } catch (e) { toast(e.message, true); }
+}
+async function ctpRestudyType(id, exampleId) {
+  if (!confirm('Study this example again? The next ad for one of its product types will look at it afresh (a minute or two more, once).')) return;
+  try {
+    state.conceptTemplates = await api(`/concept-templates/${id}/examples/${exampleId}/restudy`, { method: 'POST' });
+    renderConceptTemplates();
+    toast('The next ad will study it again');
   } catch (e) { toast(e.message, true); }
 }
 document.getElementById('ctp-add-btn').addEventListener('click', async () => {

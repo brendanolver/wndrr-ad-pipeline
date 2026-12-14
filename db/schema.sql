@@ -4004,3 +4004,72 @@ INSERT INTO meta_matching_concept_aliases (alias, alias_key, approved_name, remo
   ('FLATLAY PHOTO', 'flatlay photo', 'FLAT LAY', false)
 ON CONFLICT (alias_key) DO NOTHING;
 
+
+-- v2.5.9: an edit template's examples per product type (lib/conceptTemplates.js). WNDRR, 14 Dec 2026: "depending on the product type
+-- (t-shirt, sweat etc.) the flatlay drop videos are slightly off. The havok rugby sweat is different which is why I had to show a t-shirt
+-- one to compare it". A product of one of an example's product_types (the Send to Meta / concept swap types: BOX FIT TEES, SWEATS...)
+-- copies that ad instead of the concept's Creative Playbook example. template / source_key / built_at: as on concept_templates, studied
+-- from this ad. Set in Settings › Creative Playbook › Edit templates.
+CREATE TABLE IF NOT EXISTS concept_template_examples (
+  id SERIAL PRIMARY KEY,
+  concept_template_id INTEGER NOT NULL REFERENCES concept_templates(id) ON DELETE CASCADE,
+  meta_ad_id VARCHAR(64) NOT NULL,
+  meta_creative_id VARCHAR(64),
+  ad_name TEXT,
+  product_types TEXT[] NOT NULL DEFAULT '{}',
+  template JSONB,
+  source_key TEXT,
+  built_at TIMESTAMPTZ,
+  updated_by_user_id INTEGER, -- users.id (people are switched off, never removed)
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (concept_template_id, meta_ad_id)
+);
+-- Concrete Drop's tees copy the Nimbus Heavy Weight Tee ad (#344, the tee the team showed to compare); sweats and the rest keep the
+-- Playbook's Havok Rugby sweat. Added once (type_examples_seeded): taken off in Settings it stays off.
+ALTER TABLE concept_templates ADD COLUMN IF NOT EXISTS type_examples_seeded BOOLEAN NOT NULL DEFAULT false;
+INSERT INTO concept_template_examples (concept_template_id, meta_ad_id, ad_name, product_types)
+SELECT t.id, '120254650790920754',
+       COALESCE((SELECT ad_name FROM meta_ads WHERE meta_ad_id = '120254650790920754'), '#344 NIMBUS HEAVY WEIGHT TEES (Concrete Flat Lay)'),
+       ARRAY['BOX FIT TEES', 'HEAVY WEIGHT TEES', 'BASE FIT TEES', 'REGULAR FIT TEES', 'CUSTOM FIT TEES', 'VINTAGE FIT TEES', 'CLUB TEES']
+  FROM concept_templates t
+ WHERE t.concept_key IN ('concrete drop', 'concrete flat-lay drop', 'concrete flat lay drop', 'concrete flatlay drop') AND NOT t.type_examples_seeded
+ON CONFLICT (concept_template_id, meta_ad_id) DO NOTHING;
+UPDATE concept_templates SET type_examples_seeded = true
+ WHERE concept_key IN ('concrete drop', 'concrete flat-lay drop', 'concrete flat lay drop', 'concrete flatlay drop') AND NOT type_examples_seeded;
+
+-- v2.6.0 (WNDRR, 14 Dec 2026: "can we work on the rug drop and getting that right?"): Rug Drop is edited like its Creative Playbook example
+-- too (#321 Doomsday live), shot for shot: both opening drops cut just after each tee lands, the reference's song and cut timing, its text
+-- size. Like POV iPhone's and Concrete Drop's, added once: turned off in Settings it stays off.
+INSERT INTO concept_templates (concept_key, concept_name, is_on)
+SELECT DISTINCT ON (lower(btrim(name))) lower(btrim(name)), btrim(name), true FROM proven_winners
+ WHERE lower(btrim(name)) = 'rug drop'
+ ORDER BY lower(btrim(name)), id
+ON CONFLICT (concept_key) DO NOTHING;
+
+-- v2.6.2 (WNDRR, 14 Dec 2026: "ok can we work on in the wild now"): In the Wild is edited like its Creative Playbook example too (#321
+-- Genesis Heavy Weight Tee live), shot for shot. Meta's file server won't give out that ad's video (it answers 500), so a template can keep
+-- the team's own copy of its example in Dropbox (backup_video), used only while the example is still that ad (backup_for). Like the
+-- others, In the Wild is added once: turned off in Settings it stays off. Its copy is filled in only while it has none.
+ALTER TABLE concept_templates ADD COLUMN IF NOT EXISTS backup_video TEXT;
+ALTER TABLE concept_templates ADD COLUMN IF NOT EXISTS backup_for TEXT;
+INSERT INTO concept_templates (concept_key, concept_name, is_on)
+SELECT DISTINCT ON (lower(btrim(name))) lower(btrim(name)), btrim(name), true FROM proven_winners
+ WHERE lower(btrim(name)) = 'in the wild'
+ ORDER BY lower(btrim(name)), id
+ON CONFLICT (concept_key) DO NOTHING;
+UPDATE concept_templates SET backup_video = '/Brendan Olver/KOH Industries/WNDRR/META ADS/2026/10. OCTOBER/DEL. 2/VIDEOS/genesis tee - ITW.mov',
+       backup_for = 'meta:120254048908770754'
+ WHERE concept_key = 'in the wild' AND backup_video IS NULL;
+
+-- v2.6.3 (WNDRR, 14 Dec 2026: "then can we do in the wild x flatlay?"): In the Wild x Flatlay is edited like its Creative Playbook example too
+-- (#321 Doomsday Box Fit Tees, In the Wild), shot for shot, with its orange hook text. Meta won't give out that ad's video either (it answers
+-- 500), so it keeps the team's copy in Dropbox (the file Meta's own copy is named after). Added once: turned off in Settings it stays off.
+INSERT INTO concept_templates (concept_key, concept_name, is_on)
+SELECT DISTINCT ON (lower(btrim(name))) lower(btrim(name)), btrim(name), true FROM proven_winners
+ WHERE lower(btrim(name)) = 'in the wild x flatlay'
+ ORDER BY lower(btrim(name)), id
+ON CONFLICT (concept_key) DO NOTHING;
+UPDATE concept_templates SET backup_video = '/Brendan Olver/KOH Industries/WNDRR/META ADS/2026/10. OCTOBER/DEL. 2/VIDEOS/DOOMSDAY TEE - ITW V2.mov',
+       backup_for = 'meta:120253701617550754'
+ WHERE concept_key = 'in the wild x flatlay' AND backup_video IS NULL;

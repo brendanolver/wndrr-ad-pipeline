@@ -314,6 +314,7 @@ async function createProductJob({ dropId, productCode, concept, productName, foo
   cloud.withHook(brief.team_concepts[0], hook);
   const count = videos || cloud.videosFor({ musicPaths, hook }); // v2.5.0: always 1
   const playbookConcept = String(concept.playbook_name || '').replace(/\s+/g, ' ').trim() || null;
+  const typeOf = productTypeLater(dropId, productCode); // v2.5.9
   const zoom = zoomedDrops.ZOOM_CONCEPT.test(concept.concept_name)
     ? zoomedDrops.zoomFor({ conceptName: concept.concept_name, ...(await productCategory(dropId, productCode)), productName, videos: count })
     : null;
@@ -329,10 +330,11 @@ async function createProductJob({ dropId, productCode, concept, productName, foo
     hook: hook || null,
     lessons: await aiLessons.loadFor(pool, concept.concept_name), // v2.4.1: what the AI has learnt from the team's feedback
     ...(playbookConcept ? { playbook_concept: playbookConcept } : {}), // v2.5.7: the Creative Playbook concept it was planned from
-    ...(await templateFor({ concept_name: concept.concept_name, playbook_concept: playbookConcept })), // v2.5.5: edited like the team's reference ad (lib/conceptTemplates.js)
+    ...(await templateFor({ concept_name: concept.concept_name, playbook_concept: playbookConcept }, null, typeOf)), // v2.5.5: edited like the team's reference ad (lib/conceptTemplates.js); v2.5.9: its product type's own example when it has one
     ...(zoom ? { zoom } : {}), // v2.4.1: { group, zoomed, videos }: how many are the zoomed-in version (lib/zoomedDrops.js)
     ...(batch ? { batch: true } : {}),
   };
+  if (typeOf.found) brief.cloud.product_type = typeOf.found; // v2.5.9: so Redo and Song & hook copy the same example
   return (await pool.query(
     `INSERT INTO ai_builder_jobs (folder_name, brief, remake, requested_by_user_id, progress, drop_id, product_code, runner)
      VALUES ($1, $2, true, $3, 'Waiting for the cloud video maker', $4, $5, 'cloud') RETURNING id, status, progress, created_at`,
@@ -395,9 +397,33 @@ async function makeAgainProblem(prev) {
 // v2.5.5: a product concept's edit template as it is now (a whole drop ad never has one).
 // v2.5.7: under the Creative Playbook concept it was planned from, then its own name (lib/conceptTemplates.js forConcept). assetId: the
 // drop's concept, for jobs made before v2.5.7 (no playbook_concept in their brief).
-const templateFor = async (c, assetId = null) => (c && c.concept_name && !c.whole_drop
-  ? conceptTemplates.forConcept(pool, { conceptName: c.concept_name, playbookName: c.playbook_concept, assetId }) : {});
+// v2.5.9: productType: the product's type (BOX FIT TEES...) or a function that finds it, for a template with an example per product type.
+const templateFor = async (c, assetId = null, productType = null) => (c && c.concept_name && !c.whole_drop
+  ? conceptTemplates.forConcept(pool, { conceptName: c.concept_name, playbookName: c.playbook_concept, assetId, productType }) : {});
 const assetOf = (job) => ((job && job.brief && job.brief.team_concepts) || [])[0]?.creative_asset_id || null;
+// v2.5.9: a product's type, as Send to Meta and the concept swaps see it, found only when it's asked for (it can ask the stock system), and
+// once. fn.found: what was found. null when it can't be told.
+function productTypeLater(dropId, productCode) {
+  let found = null;
+  const fn = () => {
+    if (!found) {
+      found = (async () => {
+        if (!dropId || !productCode) return null;
+        try {
+          const { productInfo } = require('./aiMeta');
+          return require('../lib/conceptSwaps').cleanType((await productInfo(dropId, productCode)).productType) || null;
+        } catch (e) {
+          return null;
+        }
+      })().then((t) => { fn.found = t; return t; });
+    }
+    return found;
+  };
+  fn.found = null;
+  return fn;
+}
+// an earlier job's product type: kept in its brief (v2.5.9), or found
+const typeOfJob = (prev) => prev.brief.cloud.product_type || productTypeLater(prev.drop_id, prev.product_code);
 
 // ---------- v2.1.6: Make again with changes ----------
 // Not happy with a run? The team types what to change; the same footage folder and songs are made again, with the feedback for the AI
@@ -432,7 +458,7 @@ router.post('/redo', route(async (req, res) => {
       original_notes: originalNotes,
       ...(before ? { before } : {}),
       lessons: await aiLessons.loadFor(pool, prev.brief.cloud.concept_name), // v2.4.1: the lessons as they are now
-      ...(await templateFor(prev.brief.cloud, assetOf(prev))), // v2.5.5: the edit template as it is now
+      ...(await templateFor(prev.brief.cloud, assetOf(prev), typeOfJob(prev))), // v2.5.5: the edit template as it is now
     },
   };
   const job = (await pool.query(
@@ -483,7 +509,7 @@ router.post('/remake', route(async (req, res) => {
       ...(keep ? { keep } : {}),
       remake: { from_job_id: prev.id, from_video_id: v.id, video_number: v.video_number, new_song: musicPath ? musicPath.split('/').pop().replace(/^\d{4}-\d{2}-\d{2}\s+/, '') : null, new_hook: newHook ? hook : null, same_clips: Boolean(keep) },
       lessons: await aiLessons.loadFor(pool, earlier.concept_name),
-      ...(await templateFor(prev.brief.cloud, assetOf(prev))), // v2.5.5: the edit template as it is now (its song, and the shots when it's planned again)
+      ...(await templateFor(prev.brief.cloud, assetOf(prev), typeOfJob(prev))), // v2.5.5: the edit template as it is now (its song, and the shots when it's planned again)
     },
   };
   const job = (await pool.query(

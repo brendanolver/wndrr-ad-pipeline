@@ -12,7 +12,14 @@
 //   template_notes  the team's corrections to the template, in their words (they win over it)
 //   template_problem  why it can't be followed this time (the example isn't a Meta ad, Meta didn't answer...), for AI NOTES
 // The video maker does the studying, with the tools it already has (FFmpeg finds the cuts, Claude describes the shots).
+//
+// v2.5.9: an example per product type (WNDRR, 14 Dec 2026: "depending on the product type (t-shirt, sweat etc.) the flatlay drop videos
+// are slightly off. The havok rugby sweat is different which is why I had to show a t-shirt one to compare it"). A template can have
+// other example ads, each for some product types (concept_template_examples): a product of one of those types copies that ad instead of
+// the Playbook example, and its template is kept with that example. Every other product type copies the Playbook example.
 const metaAds = require('./metaAds');
+const { cleanType, validType } = require('./conceptSwaps');
+const { PRODUCT_TYPES } = require('./aiMeta');
 
 const oneLine = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
 const conceptKey = (name) => oneLine(name).toLowerCase();
@@ -69,24 +76,69 @@ async function videoOfAd({ adId, creativeId }, { get = metaAds.metaGet } = {}) {
 
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, reject) => setTimeout(() => reject(new Error("Meta didn't answer in time")), ms).unref())]);
 
-// What a job of this concept carries (spread into brief.cloud), or {} when its edit template isn't on.
-async function forJob(db, conceptName, deps = {}) {
+// v2.5.9: the example this product type copies instead of the Playbook's, or null. productType: the type (BOX FIT TEES...), or a function
+// that finds it (only asked when the template has examples per product type, as finding it can ask the stock system).
+async function typeExampleOf(db, templateId, productType) {
+  if (productType == null || !templateId) return null;
+  const examples = (await db.query('SELECT * FROM concept_template_examples WHERE concept_template_id = $1 ORDER BY id', [templateId])).rows;
+  if (!examples.length) return null;
+  let type = productType;
+  if (typeof type === 'function') {
+    try {
+      type = await type();
+    } catch (e) {
+      type = null;
+    }
+  }
+  type = cleanType(type);
+  if (!type) return null;
+  const hit = examples.find((e) => (e.product_types || []).map(cleanType).includes(type));
+  return hit ? { ...hit, type } : null;
+}
+
+// v2.6.2: the team's own copy of the Playbook example in Dropbox, when Meta won't give out the example's video file (WNDRR, 14 Dec 2026:
+// In the Wild's #321 Genesis ad -- Meta's file server answers 500 for it). Only while the example is still the ad it's a copy of
+// (backup_for), so a new example is never studied from an old copy. The video maker gets it from Dropbox (reference.dropbox).
+function backupOf(row, key) {
+  const file = oneLine(row && row.backup_video);
+  return file && row.backup_for === key && /^\/.+\.(mov|mp4|m4v)$/i.test(file) ? file : null;
+}
+
+// What a job of this concept carries (spread into brief.cloud), or {} when its edit template isn't on. productType (v2.5.9): see
+// typeExampleOf; a product type with its own example copies that ad.
+async function forJob(db, conceptName, deps = {}, productType = null) {
   const row = await rowFor(db, conceptName);
   if (!row || !row.is_on) return {};
   const out = {};
   const notes = oneLine(row.team_notes) ? String(row.team_notes).replace(/\r/g, '').trim().slice(0, MAX_NOTES) : '';
   if (notes) out.template_notes = notes;
+  const own = await typeExampleOf(db, row.id, productType);
+  if (own) {
+    const key = `meta:${own.meta_ad_id}`;
+    try {
+      const video = await withTimeout(videoOfAd({ adId: own.meta_ad_id, creativeId: own.meta_creative_id }, deps), deps.timeoutMs || META_TIMEOUT_MS);
+      out.reference = { key, name: oneLine(own.ad_name) || `Meta ad ${own.meta_ad_id}`, url: video.url };
+      if (own.template && own.source_key === key) out.template = own.template;
+      return out;
+    } catch (e) {
+      // its video couldn't be fetched: the Playbook example, so the ad still follows a template
+    }
+  }
   let problem = null;
   const ex = await exampleOf(db, conceptName);
   if (!ex) problem = `${row.concept_name} has no example in the Creative Playbook`;
   else if (!ex.meta_ad_id) problem = `${row.concept_name}'s Creative Playbook example is a link, not one of WNDRR's Meta ads, so it can't be studied`;
   else {
     const key = `meta:${ex.meta_ad_id}`;
-    try {
-      const video = await withTimeout(videoOfAd({ adId: ex.meta_ad_id, creativeId: ex.meta_creative_id }, deps), deps.timeoutMs || META_TIMEOUT_MS);
-      out.reference = { key, name: oneLine(ex.ad_name) || `Meta ad ${ex.meta_ad_id}`, url: video.url };
-    } catch (e) {
-      problem = `the Creative Playbook example's video couldn't be fetched from Meta (${oneLine(e.message).slice(0, 160)})`;
+    const backup = backupOf(row, key);
+    if (backup) out.reference = { key, name: oneLine(ex.ad_name) || `Meta ad ${ex.meta_ad_id}`, dropbox: backup };
+    else {
+      try {
+        const video = await withTimeout(videoOfAd({ adId: ex.meta_ad_id, creativeId: ex.meta_creative_id }, deps), deps.timeoutMs || META_TIMEOUT_MS);
+        out.reference = { key, name: oneLine(ex.ad_name) || `Meta ad ${ex.meta_ad_id}`, url: video.url };
+      } catch (e) {
+        problem = `the Creative Playbook example's video couldn't be fetched from Meta (${oneLine(e.message).slice(0, 160)})`;
+      }
     }
     // the template, unless it was studied from a different example (then the video maker studies the new one)
     if (row.template && (row.source_key === key)) out.template = row.template;
@@ -107,13 +159,13 @@ async function playbookNameOf(db, assetId) {
   return row ? oneLine(row.name) : '';
 }
 
-async function forConcept(db, { conceptName, playbookName = null, assetId = null }, deps = {}) {
+async function forConcept(db, { conceptName, playbookName = null, assetId = null, productType = null }, deps = {}) {
   const playbook = oneLine(playbookName) || (assetId ? await playbookNameOf(db, assetId) : '');
   if (playbook && conceptKey(playbook) !== conceptKey(conceptName)) {
-    const found = await forJob(db, playbook, deps);
+    const found = await forJob(db, playbook, deps, productType);
     if (Object.keys(found).length) return found;
   }
-  return forJob(db, conceptName, deps);
+  return forJob(db, conceptName, deps, productType);
 }
 
 // The template the video maker sends back (worker scripts/template.mjs), checked: null when it isn't one.
@@ -128,6 +180,8 @@ function cleanTemplate(t) {
     footage: oneLine(s && s.footage).slice(0, 300),
     same_take: i > 0 && Boolean(s && s.same_take),
     text: Boolean(s && s.text),
+    // v2.6.0: the product is let go and lands in this shot (the video maker cuts it just after it lands); only kept when it is one
+    ...(s && s.drop ? { drop: true } : {}),
   }));
   if (shots.some((s) => !(s.seconds >= 0.1 && s.seconds <= 60))) return null;
   const text = t.text && typeof t.text === 'object' ? t.text : {};
@@ -147,21 +201,26 @@ function cleanTemplate(t) {
   };
 }
 
-// The video maker studied the example: keep its template (the concept's row must be there and on).
+// The video maker studied the example: keep its template (the concept's row must be there and on). v2.5.9: studied from one of its product
+// type examples, it's kept with that example.
 async function saveBuilt(db, conceptName, template) {
   const t = cleanTemplate(template);
   if (!t) return null;
-  const r = await db.query(
-    `UPDATE concept_templates SET template = $2, source_key = $3, built_at = now(), updated_at = now() WHERE concept_key = $1 AND is_on RETURNING id`,
-    [conceptKey(conceptName), JSON.stringify(t), t.key]);
-  return r.rows[0] ? t : null;
+  const row = (await db.query('SELECT id FROM concept_templates WHERE concept_key = $1 AND is_on', [conceptKey(conceptName)])).rows[0];
+  if (!row) return null;
+  const own = await db.query(
+    `UPDATE concept_template_examples SET template = $2, source_key = $3, built_at = now(), updated_at = now()
+      WHERE concept_template_id = $1 AND 'meta:' || meta_ad_id = $3 RETURNING id`, [row.id, JSON.stringify(t), t.key]);
+  if (own.rows.length) return t;
+  await db.query('UPDATE concept_templates SET template = $2, source_key = $3, built_at = now(), updated_at = now() WHERE id = $1', [row.id, JSON.stringify(t), t.key]);
+  return t;
 }
 
 // ---------- Settings ----------
 // Every concept with a template row, and the Creative Playbook concepts that could have one (their example is a Meta ad).
 async function list(db) {
   const rows = (await db.query(
-    `SELECT t.id, t.concept_name, t.is_on, t.template, t.source_key, t.built_at, t.team_notes, t.updated_at, u.name AS updated_by
+    `SELECT t.id, t.concept_name, t.is_on, t.template, t.source_key, t.built_at, t.team_notes, t.updated_at, t.backup_video, t.backup_for, u.name AS updated_by
        FROM concept_templates t LEFT JOIN users u ON u.id = t.updated_by_user_id ORDER BY lower(t.concept_name)`)).rows;
   const examples = (await db.query(
     `SELECT DISTINCT ON (lower(btrim(pw.name))) pw.name, r.meta_ad_id, m.ad_name
@@ -176,10 +235,103 @@ async function list(db) {
       example: ex ? { meta_ad_id: ex.meta_ad_id, ad_name: ex.ad_name || null } : null,
       // studied from an older example: the next ad studies the new one
       stale: Boolean(r.template && key && r.source_key !== key),
+      // v2.6.2: the example's video comes from this Dropbox copy (Meta won't give it out)
+      backup: key ? backupOf(r, key) : null,
     };
   });
+  // v2.5.9: each template's examples per product type (its template only when it was studied from that ad)
+  const typeRows = (await db.query(
+    `SELECT id, concept_template_id, meta_ad_id, ad_name, product_types, template, source_key, built_at
+       FROM concept_template_examples ORDER BY id`)).rows;
+  for (const t of templates) {
+    t.type_examples = typeRows.filter((e) => e.concept_template_id === t.id).map((e) => ({
+      id: e.id,
+      meta_ad_id: e.meta_ad_id,
+      ad_name: e.ad_name || null,
+      product_types: e.product_types || [],
+      template: e.template && e.source_key === `meta:${e.meta_ad_id}` ? e.template : null,
+      built_at: e.template && e.source_key === `meta:${e.meta_ad_id}` ? e.built_at : null,
+    }));
+  }
   const taken = new Set(rows.map((r) => conceptKey(r.concept_name)));
-  return { templates, can_add: examples.filter((e) => !taken.has(conceptKey(e.name))).map((e) => ({ concept_name: e.name, ad_name: e.ad_name || null })) };
+  return {
+    templates,
+    can_add: examples.filter((e) => !taken.has(conceptKey(e.name))).map((e) => ({ concept_name: e.name, ad_name: e.ad_name || null })),
+    product_types: PRODUCT_TYPES,
+  };
+}
+
+// ---------- v2.5.9: examples per product type (Settings) ----------
+const fail = (status, message) => Object.assign(new Error(message), { status });
+
+// A Meta ad's id from what was pasted: the id itself, or an Ads Manager / Ads Library link with it in. '' when there isn't one.
+function adIdFrom(text) {
+  const s = oneLine(text);
+  if (/^\d{6,30}$/.test(s)) return s;
+  const noAccount = s.replace(/act(?:_|=|%3D)\d+/gi, ''); // an Ads Manager link's ad account isn't the ad
+  const m = noAccount.match(/[?&#](?:selected_ad_ids|ad_id|adId|id)=(\d{6,30})/) || noAccount.match(/(?:^|\D)(\d{12,30})(?:\D|$)/);
+  return m ? m[1] : '';
+}
+
+const templateRow = async (db, id) => {
+  const row = (await db.query('SELECT id, concept_name FROM concept_templates WHERE id = $1', [id])).rows[0];
+  if (!row) throw fail(404, "That edit template isn't there any more.");
+  return row;
+};
+
+// { product_type, meta_ad }: that product type copies this ad. The ad must be one of WNDRR's video ads Meta gives the app the file of
+// (checked now, so a wrong one is caught here, not on the next ad). A type that was on another example moves to this one.
+async function addTypeExample(db, templateId, body, userId, deps = {}) {
+  const type = cleanType(body && body.product_type);
+  if (!validType(type)) throw fail(400, 'Pick a product type from the list.');
+  const adId = adIdFrom(body && body.meta_ad);
+  if (!adId) throw fail(400, "Paste the Meta ad's ID, or its link from Ads Manager.");
+  const row = await templateRow(db, templateId);
+  const known = (await db.query('SELECT ad_name, meta_creative_id FROM meta_ads WHERE meta_ad_id = $1', [adId])).rows[0] || null;
+  let adName = known ? oneLine(known.ad_name) : '';
+  const creativeId = known ? known.meta_creative_id || null : null;
+  try {
+    if (!adName) adName = oneLine((await metaOk(deps.get || metaAds.metaGet, `/${encodeURIComponent(adId)}`, { fields: 'name' })).name);
+    await withTimeout(videoOfAd({ adId, creativeId }, deps), deps.timeoutMs || META_TIMEOUT_MS);
+  } catch (e) {
+    throw fail(400, `Meta couldn't give the app that ad's video. Check it's one of WNDRR's video ads (Meta said: ${oneLine(e.message).slice(0, 140)}).`);
+  }
+  const moved = (await db.query(
+    `UPDATE concept_template_examples SET product_types = array_remove(product_types, $2), updated_at = now()
+      WHERE concept_template_id = $1 AND meta_ad_id <> $3 AND $2 = ANY(product_types) RETURNING ad_name`, [row.id, type, adId])).rows;
+  await db.query("DELETE FROM concept_template_examples WHERE concept_template_id = $1 AND product_types = '{}'", [row.id]);
+  await db.query(
+    `INSERT INTO concept_template_examples (concept_template_id, meta_ad_id, meta_creative_id, ad_name, product_types, updated_by_user_id)
+     VALUES ($1, $2, $3, $4, ARRAY[$5]::text[], $6)
+     ON CONFLICT (concept_template_id, meta_ad_id) DO UPDATE SET
+       product_types = CASE WHEN $5 = ANY(concept_template_examples.product_types) THEN concept_template_examples.product_types
+                            ELSE array_append(concept_template_examples.product_types, $5) END,
+       ad_name = COALESCE(EXCLUDED.ad_name, concept_template_examples.ad_name), updated_by_user_id = $6, updated_at = now()`,
+    [row.id, adId, creativeId, adName.slice(0, 300) || null, type, userId || null]);
+  return { type, ad_name: adName || `Meta ad ${adId}`, moved_from: moved.length ? oneLine(moved[0].ad_name) || 'another example' : null };
+}
+
+// One product type off an example (it copies the Playbook example again), or the whole example when no type is given. An example left
+// with no product types is removed.
+async function removeTypeExample(db, templateId, exampleId, productType = null) {
+  const type = productType == null || productType === '' ? null : cleanType(productType);
+  const r = type
+    ? await db.query(
+      `UPDATE concept_template_examples SET product_types = array_remove(product_types, $3), updated_at = now()
+        WHERE id = $2 AND concept_template_id = $1 AND $3 = ANY(product_types) RETURNING id`, [templateId, exampleId, type])
+    : await db.query('DELETE FROM concept_template_examples WHERE id = $2 AND concept_template_id = $1 RETURNING id', [templateId, exampleId]);
+  if (!r.rows.length) throw fail(404, 'That example has already been removed.');
+  if (type) await db.query("DELETE FROM concept_template_examples WHERE id = $1 AND product_types = '{}'", [exampleId]);
+  return r.rows[0];
+}
+
+// Study again: the next ad of one of its product types studies the example afresh.
+async function restudyTypeExample(db, templateId, exampleId) {
+  const r = await db.query(
+    `UPDATE concept_template_examples SET template = NULL, source_key = NULL, built_at = NULL, updated_at = now()
+      WHERE id = $2 AND concept_template_id = $1 RETURNING id`, [templateId, exampleId]);
+  if (!r.rows.length) throw fail(404, "That example isn't there any more.");
+  return r.rows[0];
 }
 
 async function turnOn(db, conceptName, userId) {
@@ -214,4 +366,7 @@ async function restudy(db, id, userId) {
   return r.rows[0];
 }
 
-module.exports = { conceptKey, forJob, forConcept, playbookNameOf, videoOfAd, cleanTemplate, saveBuilt, list, turnOn, update, restudy, TEMPLATE_VERSION };
+module.exports = {
+  conceptKey, forJob, forConcept, playbookNameOf, videoOfAd, cleanTemplate, saveBuilt, list, turnOn, update, restudy, TEMPLATE_VERSION,
+  typeExampleOf, adIdFrom, addTypeExample, removeTypeExample, restudyTypeExample, // v2.5.9
+};
