@@ -4004,3 +4004,36 @@ INSERT INTO meta_matching_concept_aliases (alias, alias_key, approved_name, remo
   ('FLATLAY PHOTO', 'flatlay photo', 'FLAT LAY', false)
 ON CONFLICT (alias_key) DO NOTHING;
 
+
+-- v2.5.9: an edit template's examples per product type (lib/conceptTemplates.js). WNDRR, 14 Dec 2026: "depending on the product type
+-- (t-shirt, sweat etc.) the flatlay drop videos are slightly off. The havok rugby sweat is different which is why I had to show a t-shirt
+-- one to compare it". A product of one of an example's product_types (the Send to Meta / concept swap types: BOX FIT TEES, SWEATS...)
+-- copies that ad instead of the concept's Creative Playbook example. template / source_key / built_at: as on concept_templates, studied
+-- from this ad. Set in Settings › Creative Playbook › Edit templates.
+CREATE TABLE IF NOT EXISTS concept_template_examples (
+  id SERIAL PRIMARY KEY,
+  concept_template_id INTEGER NOT NULL REFERENCES concept_templates(id) ON DELETE CASCADE,
+  meta_ad_id VARCHAR(64) NOT NULL,
+  meta_creative_id VARCHAR(64),
+  ad_name TEXT,
+  product_types TEXT[] NOT NULL DEFAULT '{}',
+  template JSONB,
+  source_key TEXT,
+  built_at TIMESTAMPTZ,
+  updated_by_user_id INTEGER, -- users.id (people are switched off, never removed)
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (concept_template_id, meta_ad_id)
+);
+-- Concrete Drop's tees copy the Nimbus Heavy Weight Tee ad (#344, the tee the team showed to compare); sweats and the rest keep the
+-- Playbook's Havok Rugby sweat. Added once (type_examples_seeded): taken off in Settings it stays off.
+ALTER TABLE concept_templates ADD COLUMN IF NOT EXISTS type_examples_seeded BOOLEAN NOT NULL DEFAULT false;
+INSERT INTO concept_template_examples (concept_template_id, meta_ad_id, ad_name, product_types)
+SELECT t.id, '120254650790920754',
+       COALESCE((SELECT ad_name FROM meta_ads WHERE meta_ad_id = '120254650790920754'), '#344 NIMBUS HEAVY WEIGHT TEES (Concrete Flat Lay)'),
+       ARRAY['BOX FIT TEES', 'HEAVY WEIGHT TEES', 'BASE FIT TEES', 'REGULAR FIT TEES', 'CUSTOM FIT TEES', 'VINTAGE FIT TEES', 'CLUB TEES']
+  FROM concept_templates t
+ WHERE t.concept_key IN ('concrete drop', 'concrete flat-lay drop', 'concrete flat lay drop', 'concrete flatlay drop') AND NOT t.type_examples_seeded
+ON CONFLICT (concept_template_id, meta_ad_id) DO NOTHING;
+UPDATE concept_templates SET type_examples_seeded = true
+ WHERE concept_key IN ('concrete drop', 'concrete flat-lay drop', 'concrete flat lay drop', 'concrete flatlay drop') AND NOT type_examples_seeded;

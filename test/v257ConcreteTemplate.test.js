@@ -58,7 +58,7 @@ test('jobs carry their Playbook concept; Redo and Song & hook look it up', () =>
   const routes = read('src', 'routes', 'aiCloud.js');
   assert.match(routes, /LEFT JOIN proven_winners pw ON pw\.id = s\.proven_winner_id/);
   assert.match(routes, /\.\.\.\(playbookConcept \? \{ playbook_concept: playbookConcept \} : \{\}\)/);
-  assert.equal((routes.match(/templateFor\(prev\.brief\.cloud, assetOf\(prev\)\)/g) || []).length, 2);
+  assert.equal((routes.match(/templateFor\(prev\.brief\.cloud, assetOf\(prev\)(, typeOfJob\(prev\))?\)/g) || []).length, 2); // v2.5.9: + its product type
 });
 
 test('Concrete Drop\'s template is on from this release (under its Playbook name; off stays off)', () => {

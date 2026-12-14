@@ -2,6 +2,16 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.5.9",
+      "date": "2026-12-14",
+      "title": "A different example per product type",
+      "changes": [
+        "An edit template can now copy a different example ad for some product types. Concrete Drop tees now copy the Nimbus Heavy Weight Tee ad, while sweats and everything else keep the Havok Rugby sweat example, so a tee is no longer edited like a sweat.",
+        "Settings › Creative Playbook › Edit templates › Different example for a product type: pick a product type, paste the Meta ad's ID or its Ads Manager link, then + Use this ad. ✕ on a type takes it off again.",
+        "Each example is studied once, the first time an ad of one of its product types is made (a minute or two more, once)."
+      ]
+    },
+    {
       "version": "2.5.8",
       "date": "2026-12-14",
       "title": "Concrete Drop endings run their full length",

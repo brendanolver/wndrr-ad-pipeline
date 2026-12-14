@@ -6728,3 +6728,17 @@ body.no-ai-ads .dpv-table .dpv-row{grid-template-columns:28px minmax(200px,1.7fr
 .ctp-add{display:flex;gap:8px;align-items:center;margin-top:8px;}
 .ctp-add[hidden]{display:none;}
 .ctp-add select{height:32px;font-size:13px;}
+/* v2.5.9: examples per product type */
+.ctp-types{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--border);padding-top:10px;}
+.ctp-types-head{display:flex;flex-direction:column;gap:2px;font-size:13px;}
+.ctp-tex{display:flex;flex-direction:column;gap:6px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:8px 10px;}
+.ctp-tex-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.ctp-tex-ad{flex:1 1 240px;min-width:0;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.ctp-chips{display:flex;gap:6px;flex-wrap:wrap;}
+.ctp-tex .ctp-status{flex:none;}
+.ctp-chip{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;padding:2px 4px 2px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent-text);border:1px solid var(--accent-border);}
+.ctp-chip button{border:0;background:none;color:inherit;cursor:pointer;font-size:11px;line-height:1;padding:2px 4px;border-radius:999px;}
+.ctp-chip button:hover{background:var(--surface);}
+.ctp-types-add{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+.ctp-types-add select{height:32px;font-size:13px;}
+.ctp-types-add input{flex:1 1 260px;min-width:0;height:32px;font-size:13px;}

@@ -36,7 +36,9 @@ const APPROVED = GROUPS.flatMap(([, cs]) => cs);
 
 // parse the shipped seed
 const sql = read('db/schema.sql');
-const seed = sql.slice(sql.indexOf('-- Approved Ad Matching concepts'));
+// up to the next release's block, if one comes after it (v2.5.9's edit template examples)
+const seedEnd = sql.indexOf('-- v2.5.9: an edit template', sql.indexOf('-- Approved Ad Matching concepts'));
+const seed = sql.slice(sql.indexOf('-- Approved Ad Matching concepts'), seedEnd === -1 ? undefined : seedEnd);
 const approvedSeed = [...seed.matchAll(/\('concept', '((?:[^']|'')+)', '((?:[^']|'')+)', '((?:[^']|'')+)', (\d+), (\d+)\)/g)]
   .map((m) => ({ name: m[1].replace(/''/g, "'"), key: m[2].replace(/''/g, "'"), group: m[3].replace(/''/g, "'"), group_order: Number(m[4]), sort_order: Number(m[5]) }));
 const aliasBlock = seed.slice(seed.indexOf('INSERT INTO meta_matching_concept_aliases'));

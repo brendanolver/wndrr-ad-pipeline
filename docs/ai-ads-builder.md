@@ -1,5 +1,25 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5)
 
+## A different example per product type (v2.5.9)
+
+WNDRR, 14 Dec 2026: "depending on the product type (t-shirt, sweat etc.) the flatlay drop videos are slightly off. The havok rugby sweat
+is different which is why I had to show a t-shirt one to compare it" … "yes build it and start with tees".
+
+- **What it does.** An edit template can have other example ads, each for some product types (the Send to Meta / concept swap types: BOX
+  FIT TEES, SWEATS…). A product of one of those types copies that ad instead of the concept's Creative Playbook example; every other type
+  copies the Playbook example as before. Settings › Creative Playbook › Edit templates › "Different example for a product type": pick the
+  type, paste the Meta ad's ID or its Ads Manager link, + Use this ad (the app checks Meta gives it the ad's video). ✕ on a type takes it
+  off (it copies the Playbook example again); a type added to another ad moves there; Remove takes the whole example off.
+- **Started with tees.** Concrete Drop's seven tee types (Box Fit, Heavy Weight, Base Fit, Regular Fit, Custom Fit, Vintage Fit, Club)
+  copy the Nimbus Heavy Weight Tee ad (#344, Meta ad 120254650790920754). Sweats and everything else keep the Playbook's Havok Rugby sweat
+  (it has a hand-in-pocket close-up a tee can't do). Seeded once (`concept_templates.type_examples_seeded`): taken off it stays off.
+- **How.** `concept_template_examples` (one row per example ad, its `product_types`, and its own `template` / `source_key` / `built_at`).
+  `lib/conceptTemplates.js` `forJob(db, concept, deps, productType)` looks for the product type's example first (the type, or a function
+  that finds it, only asked when the template has examples, as it can ask the stock system); a tee example whose video Meta won't give falls
+  back to the Playbook example. A job keeps its type in `brief.cloud.product_type`, so Redo and Song & hook copy the same example (older
+  jobs look it up). The video maker is unchanged: it studies whatever reference it's sent and posts the template back; `saveBuilt` keeps it
+  with the example whose ad it was studied from, else on the template.
+
 ## Concrete Drop endings run their full length (v2.5.8, worker 6f7803c)
 
 WNDRR, 14 Dec 2026, on the Channel Panel Box Fit Tee test: "the ending is not long enough", with the Nimbus Heavy Weight Tee ad
