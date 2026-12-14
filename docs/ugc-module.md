@@ -22,10 +22,12 @@ A brief moves through Draft → Briefed → Gifting → Filming → Content rece
 | `src/lib/ugc/shippit.js` | Shippit: **`createOrder`, the one Shippit write**, plus the tracking lookup (GET). |
 | `src/lib/ugc/address.js` | Australian address checks, satchel sizes, parcel weight. |
 | `src/lib/ugc/brief.js` | The Claude prompt and the parser for its answer. |
+| `src/lib/ugc/sheetLink.js` | Reads a Google Sheets tab from its link for the import (CSV export, or the service account). GET only. |
 | `src/lib/ugc/creatorImport.js` | Creators from a spreadsheet: reads the sheet, matches headings, splits addresses and sizes, previews, imports. |
 | `src/routes/ugc.js` | `/api/ugc`, behind `requireAuth` + `requireModuleAccess('ugc')`. |
 | `public/ugc.js`, `public/ugc.css` | The page. |
 | `test/ugc.test.js` | Pure tests, plus static guards on the writes. Runs in `npm test`. |
+| `test/ugcSheetLink.test.js` | The Google Sheet link reader, against a fake Google. Runs in `npm test`. |
 | `test/ugcImport.test.js` | Pure tests of the spreadsheet import (made-up people only). Runs in `npm test`. |
 | `test/ugcDb.test.js` | Database tests. Opt-in: `UGC_TEST_DB_URL=postgres://localhost:5432/<scratch db> npm test`. |
 
@@ -39,7 +41,9 @@ Sending a gift (placing the ApparelMagic order or creating the Shippit parcel) a
 
 ## Importing creators
 
-UGC › Creators › **Import from a spreadsheet**. Either a Google Sheets tab downloaded as CSV (File › Download › Comma-separated values) or cells copied from Google Sheets or Excel and pasted (tab-separated). Excel files themselves aren't read: download or copy the tab first.
+UGC › Creators › **Import from a spreadsheet**. Paste a **Google Sheet link** (open the tab you want and copy the address bar), or choose a tab downloaded as CSV, or paste cells copied from Google Sheets or Excel (tab-separated). Excel files themselves aren't read.
+
+* **Reading a link** (`src/lib/ugc/sheetLink.js`, GET only). The pasted link is never fetched as given: only its spreadsheet id and tab (`gid`) are taken, and the request goes to Google's CSV export address for that tab. A sheet shared "Anyone with the link" (Viewer) is read that way, with no Google sign-in. A private sheet is read through the copy library's service account (`GOOGLE_SERVICE_ACCOUNT_JSON`, read-only) if it is shared with that account's email. Otherwise the dialog says how to share it. The sheet is read again when **Add** is clicked; if that changes who would be added, nothing is added and the person previews again.
 
 * **Headings.** The heading row is the first of the top five rows with a Name column and one other known column, so a title row above it is fine. It reads Name, Handle/Instagram, TikTok, Email, Mobile/Phone, Address, Address line 1/2, Suburb, State, Postcode, Country, Top size, Bottom size, Waist, Rate, Status and Notes (case and punctuation ignored). Every other column, the "UGC Hub" sheet's Genre, Avatar, Comments, Date Sent and Posted Content included, is kept in the creator's notes as `Heading: value`.
 * **Cleaning.** A one-cell address is split into street, suburb, state and postcode. One without an Australian state is kept as a single line with a note to check it (gifting refuses it until it is fixed). A mobile Sheets stored as a number gets its leading 0 back. "small"/"medium"/"large" become S/M/L, and "XL, 38" in Bottom size becomes letters XL plus waist 38. A rate like "$500/Reel" in a comments or notes column sets the rate per video. A name typed all in lower case is capitalised.

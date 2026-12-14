@@ -240,3 +240,11 @@ test('importing creators from a spreadsheet: the preview adds no one, then only 
   const jess = await store.getCreator(pool, fx.creator.id);
   assert.equal(jess.top_size, fx.creator.top_size, 'a creator already here is never changed by an import');
 });
+
+test('a sheet read through the Google account (rows, not CSV) previews the same way', { skip }, async () => {
+  const plan = await creatorImport.preview(pool, [['Potential creators'], ['Name', 'Email', 'Instagram Handle'], ['Kim Demo', 'KIM@example.com', ''], ['New Face', 'new.face@example.com', '@newface']], { defaultStatus: 'prospect' });
+  assert.equal(plan.heading_line, 2);
+  assert.deepEqual(plan.rows.map((r) => [r.line, r.action]), [[3, 'skip'], [4, 'add']]);
+  assert.equal(plan.rows[1].creator.status, 'prospect');
+  assert.equal(plan.rows[1].creator.instagram_handle, 'newface');
+});

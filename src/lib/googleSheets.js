@@ -80,16 +80,16 @@ async function sheetsGet(path, opts = {}) {
   throw new SheetsError('api_error', `Google Sheets returned an error (${res.status}).`, res.status);
 }
 
-// [{ title, rows, columns }]
+// [{ title, sheet_id, rows, columns }]. opts.sheetId reads another spreadsheet than the copy library (the UGC creator import).
 async function listTabs(opts = {}) {
-  const id = sheetId(opts.env);
+  const id = opts.sheetId || sheetId(opts.env);
   const meta = await sheetsGet(`/spreadsheets/${encodeURIComponent(id)}?fields=sheets.properties(title,sheetId,gridProperties)`, opts);
-  return (meta.sheets || []).map((s) => ({ title: s.properties.title, rows: s.properties.gridProperties && s.properties.gridProperties.rowCount, columns: s.properties.gridProperties && s.properties.gridProperties.columnCount }));
+  return (meta.sheets || []).map((s) => ({ title: s.properties.title, sheet_id: s.properties.sheetId, rows: s.properties.gridProperties && s.properties.gridProperties.rowCount, columns: s.properties.gridProperties && s.properties.gridProperties.columnCount }));
 }
 
 // → string[][] (formatted values, exactly as displayed). Read only.
 async function readTab(title, opts = {}) {
-  const id = sheetId(opts.env);
+  const id = opts.sheetId || sheetId(opts.env);
   const range = encodeURIComponent(`'${String(title).replace(/'/g, "''")}'`);
   const out = await sheetsGet(`/spreadsheets/${encodeURIComponent(id)}/values/${range}?valueRenderOption=FORMATTED_VALUE&majorDimension=ROWS`, opts);
   return out.values || [];

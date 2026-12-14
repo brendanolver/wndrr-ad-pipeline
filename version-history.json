@@ -2,6 +2,17 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.6.6",
+      "date": "2026-12-15",
+      "title": "Import UGC creators from a Google Sheet link",
+      "changes": [
+        "The creator import now takes a Google Sheet link: open the tab, copy the address bar, paste it in and preview.",
+        "The sheet needs sharing set to Anyone with the link (Viewer). A private sheet shared with the Pipeline's Google account also works. If neither, the import says how to share it.",
+        "The Pipeline only reads the sheet. It reads it again when you click Add, so the creators added are the ones in the sheet right then.",
+        "A CSV file or pasted cells still work too."
+      ]
+    },
+    {
       "version": "2.6.5",
       "date": "2026-12-15",
       "title": "Import UGC creators from a spreadsheet",

@@ -117,7 +117,8 @@ test('sizes, phones, handles and rates', () => {
 });
 
 test('a sheet it cannot read says why, before anything is added', () => {
-  assert.throws(() => ci.readSheet('  '), /Choose a CSV file or paste the cells/);
+  assert.throws(() => ci.readSheet('  '), /Paste a Google Sheet link, choose a CSV file or paste the cells/);
+  assert.throws(() => ci.readSheet([[''], []]), /That sheet is empty/);
   assert.throws(() => ci.readSheet('PK\u0003\u0004 binary'), /Excel file/);
   assert.throws(() => ci.readSheet('Foo,Bar\n1,2'), /heading row/);
   const big = ['Name,Email', ...Array.from({ length: ci.MAX_ROWS + 1 }, (_, i) => `P${i},p${i}@example.com`)].join('\n');

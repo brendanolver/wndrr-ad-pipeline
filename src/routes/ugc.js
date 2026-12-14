@@ -8,6 +8,7 @@ const { pool } = require('../db');
 const store = require('../lib/ugc/store');
 const gifting = require('../lib/ugc/gifting');
 const creatorImport = require('../lib/ugc/creatorImport');
+const sheetLink = require('../lib/ugc/sheetLink');
 const ugcBrief = require('../lib/ugc/brief');
 const am = require('../lib/ugc/amOrders');
 const shippit = require('../lib/ugc/shippit');
@@ -55,14 +56,24 @@ router.get('/creators', route(async (req, res) => {
 router.post('/creators', route(async (req, res) => {
   res.status(201).json({ creator: await store.createCreator(pool, req.body || {}, uid(req)) });
 }));
-// A spreadsheet of creators (CSV or pasted cells). Preview reads only; import adds the new rows in one go and skips anyone already here.
+// A spreadsheet of creators: a Google Sheets link, a CSV file or pasted cells. Preview reads only; import adds the new rows in one go and
+// skips anyone already here. A link is read again on import; if that changes who would be added, nothing is added (expect_add).
+async function importSource(b) {
+  if (b.sheet_url && String(b.sheet_url).trim()) {
+    const sheet = await sheetLink.readSheetLink(b.sheet_url);
+    return { input: sheet.text != null ? sheet.text : sheet.rows, source: { kind: 'google_sheet', via: sheet.via, tab: sheet.tab } };
+  }
+  return { input: b.text, source: { kind: 'text' } };
+}
 router.post('/creators/import/preview', route(async (req, res) => {
   const b = req.body || {};
-  res.json(await creatorImport.preview(pool, b.text, { defaultStatus: b.status }));
+  const { input, source } = await importSource(b);
+  res.json({ ...(await creatorImport.preview(pool, input, { defaultStatus: b.status })), source });
 }));
 router.post('/creators/import', route(async (req, res) => {
   const b = req.body || {};
-  res.status(201).json(await creatorImport.importCreators(pool, b.text, { defaultStatus: b.status, expectAdd: b.expect_add, userId: uid(req) }));
+  const { input } = await importSource(b);
+  res.status(201).json(await creatorImport.importCreators(pool, input, { defaultStatus: b.status, expectAdd: b.expect_add, userId: uid(req) }));
 }));
 router.get('/creators/:id', route(async (req, res) => {
   const cid = id(req.params.id);

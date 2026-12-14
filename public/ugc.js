@@ -512,9 +512,13 @@
         <div class="modal-header"><h3>Import creators from a spreadsheet</h3><button type="button" class="modal-close" data-act="modal-close" aria-label="Close">&times;</button></div>
         <div class="modal-body">
           <form data-form="import-preview" class="ugc-import">
-            <p class="ugc-muted">In Google Sheets, open the tab, then <strong>File › Download › Comma-separated values (.csv)</strong> and choose that file here. Or select the cells (heading row included), copy them and paste them below.</p>
-            <label class="ux-field">CSV file<input type="file" name="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"></label>
-            <label class="ux-field">Or paste the cells<textarea name="text" rows="7" placeholder="NAME&#9;HANDLE&#9;EMAIL&#9;ADDRESS&#9;TOP SIZE ...">${esc(m.text)}</textarea></label>
+            ${m.error ? `<div class="ugc-warn">${esc(m.error)}</div>` : ''}
+            <label class="ux-field">Google Sheet link<input type="text" name="sheet_url" value="${esc(m.link)}" placeholder="https://docs.google.com/spreadsheets/d/…/edit#gid=…" autocomplete="off" spellcheck="false"></label>
+            <div class="ugc-muted ugc-import-hint">Open the tab you want and copy the link from the address bar. The sheet needs sharing set to “Anyone with the link” (Viewer). The Pipeline only reads it.</div>
+            <details class="ugc-import-other"${m.text ? ' open' : ''}><summary>Or a CSV file, or pasted cells</summary>
+              <label class="ux-field">CSV file<input type="file" name="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"></label>
+              <label class="ux-field">Or paste the cells (heading row included)<textarea name="text" rows="6" placeholder="NAME&#9;HANDLE&#9;EMAIL&#9;ADDRESS&#9;TOP SIZE ...">${esc(m.text)}</textarea></label>
+            </details>
             <label class="ux-field">Creators with no status in the sheet are added as<select name="status">${options(['active', 'prospect'], m.status, CREATOR_LABEL)}</select></label>
             <div class="ugc-muted">It reads Name, Handle or Instagram, TikTok, Email, Mobile or Phone, Address (one cell is fine: it's split into street, suburb, state and postcode), Top size, Bottom size, Rate, Status and Notes. Any other column is kept in the creator's notes. Nobody already here is changed: a row with the same email, Instagram or TikTok as an existing creator is skipped.</div>
             <div class="ugc-actions"><button type="button" class="btn btn-ghost btn-sm" data-act="modal-close">Cancel</button><button type="submit" class="btn btn-primary btn-sm">Preview</button></div>
@@ -542,6 +546,7 @@
     showModal(`
       <div class="modal-header"><h3>Check before importing</h3><button type="button" class="modal-close" data-act="modal-close" aria-label="Close">&times;</button></div>
       <div class="modal-body">
+        ${p.source && p.source.kind === 'google_sheet' ? `<div class="ugc-muted ugc-import-from">From the Google Sheet${p.source.tab ? ` (tab “${esc(p.source.tab)}”)` : ''}. Read just now, and read again when you add.</div>` : ''}
         <div class="ugc-pills">${chip(`${p.counts.add} to add`, 'green')}${p.counts.skip ? chip(`${p.counts.skip} skipped`, 'neutral') : ''}${p.counts.error ? chip(`${p.counts.error} can't be added`, 'red') : ''}</div>
         <details class="ugc-import-cols"><summary>How the ${p.columns.length} columns were read (headings on row ${p.heading_line})</summary>
           <ul class="ugc-list">${p.columns.map((c) => `<li><strong>${esc(c.heading)}</strong> → ${esc(c.label)}</li>`).join('')}</ul></details>
@@ -556,24 +561,39 @@
       </div>`, true);
   }
 
+  // The link wins over a file, and a file over pasted cells. Problems (sharing, a bad link) show in the dialog, not in a toast.
   async function previewImport(form) {
     const m = S.modal;
-    const file = form.querySelector('input[type=file]').files[0];
-    let text = form.querySelector('textarea[name=text]').value;
-    if (file) {
-      if (/\.(xlsx?|numbers|ods)$/i.test(file.name)) throw new Error('That is a spreadsheet file, not a CSV. In Google Sheets use File › Download › Comma-separated values (.csv), or copy and paste the cells.');
-      text = await file.text();
-    }
-    m.text = text;
+    m.link = form.querySelector('input[name=sheet_url]').value.trim();
     m.status = form.querySelector('select[name=status]').value;
-    m.plan = await call('/creators/import/preview', 'POST', { text, status: m.status });
-    m.step = 'preview';
+    m.error = null;
+    try {
+      let body;
+      if (m.link) {
+        m.text = '';
+        body = { sheet_url: m.link, status: m.status };
+      } else {
+        const file = form.querySelector('input[type=file]').files[0];
+        let text = form.querySelector('textarea[name=text]').value;
+        if (file) {
+          if (/\.(xlsx?|numbers|ods)$/i.test(file.name)) throw new Error('That is a spreadsheet file, not a CSV. Paste the Google Sheet link instead, or in Google Sheets use File › Download › Comma-separated values (.csv).');
+          text = await file.text();
+        }
+        m.text = text;
+        body = { text, status: m.status };
+      }
+      m.plan = await call('/creators/import/preview', 'POST', body);
+      m.step = 'preview';
+    } catch (err) {
+      m.error = err && err.message ? err.message : 'Something went wrong.';
+    }
     renderImportModal();
   }
 
   async function runImport() {
     const m = S.modal;
-    const res = await call('/creators/import', 'POST', { text: m.text, status: m.status, expect_add: m.plan.counts.add });
+    const from = m.link ? { sheet_url: m.link } : { text: m.text };
+    const res = await call('/creators/import', 'POST', { ...from, status: m.status, expect_add: m.plan.counts.add });
     hideModal();
     S.view = 'creators';
     S.brief = null;
@@ -687,7 +707,7 @@
       case 'open-brief': run(() => openBrief(id)); break;
       case 'open-creator': run(() => openCreator(id)); break;
       case 'new-creator': run(() => openCreator(null)); break;
-      case 'import-creators': S.modal = { kind: 'import', step: 'input', text: '', status: 'active', plan: null }; renderImportModal(); break;
+      case 'import-creators': S.modal = { kind: 'import', step: 'input', link: '', text: '', status: 'active', plan: null, error: null }; renderImportModal(); break;
       case 'new-brief': run(() => openNewBrief(t.dataset.creator)); break;
       case 'product-add': {
         const p = (S.results || [])[Number(t.dataset.i)];

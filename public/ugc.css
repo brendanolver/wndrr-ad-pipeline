@@ -144,3 +144,7 @@
 .ugc-import-notes td{border-top:none;padding-top:0 !important;font-size:12px;}
 .ugc-table tr:has(+ .ugc-import-notes) td{border-bottom:none;}
 .ugc-import-note{color:var(--amber,#92400e);}
+.ugc-import .ugc-import-hint{margin-top:-6px;}
+.ugc-import-other summary{cursor:pointer;font-size:12px;color:var(--text-secondary);margin-bottom:8px;}
+.ugc-import-other .ux-field{margin-bottom:10px;}
+.ugc-import-from{margin-bottom:8px;}

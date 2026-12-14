@@ -1,6 +1,6 @@
 'use strict';
-// UGC creators from a spreadsheet (docs/ugc-module.md › Importing creators): a Google Sheets tab downloaded as CSV, or cells pasted from
-// Google Sheets or Excel (tab-separated). preview() only reads. importCreators() adds the new rows in one transaction.
+// UGC creators from a spreadsheet (docs/ugc-module.md › Importing creators): a Google Sheets link (read by sheetLink.js), a tab downloaded
+// as CSV, or cells pasted from Google Sheets or Excel (tab-separated). preview() only reads. importCreators() adds the new rows in one transaction.
 // A row whose email, Instagram or TikTok matches a creator already here (or an earlier row of the same sheet) is skipped, never overwritten.
 // Nothing here logs a row or sends it anywhere: rows hold home addresses and phone numbers.
 
@@ -255,12 +255,19 @@ async function existingKeys(db) {
   return keys;
 }
 
-function readSheet(text) {
-  const raw = String(text || '');
-  if (!raw.trim()) throw new store.InputError('Choose a CSV file or paste the cells first.');
-  if (raw.length > MAX_TEXT) throw new store.InputError('That sheet is too big. Import it in parts of up to 500 creators.');
-  if (/^PK\u0003\u0004/.test(raw)) throw new store.InputError('That looks like an Excel file. Download the tab as CSV instead (File › Download › Comma-separated values).');
-  const rows = parseCsv(raw, delimiterOf(raw));
+// CSV or pasted text, or rows already split into cells (a Google Sheet read through the Sheets API).
+function readSheet(source) {
+  let rows;
+  if (Array.isArray(source)) {
+    rows = source.map((r) => (Array.isArray(r) ? r.map((c) => (c == null ? '' : String(c))) : []));
+    if (!rows.some((r) => r.some((c) => clean(c)))) throw new store.InputError('That sheet is empty.');
+  } else {
+    const raw = String(source || '');
+    if (!raw.trim()) throw new store.InputError('Paste a Google Sheet link, choose a CSV file or paste the cells first.');
+    if (raw.length > MAX_TEXT) throw new store.InputError('That sheet is too big. Import it in parts of up to 500 creators.');
+    if (/^PK\u0003\u0004/.test(raw)) throw new store.InputError('That looks like an Excel file. Download the tab as CSV instead (File › Download › Comma-separated values).');
+    rows = parseCsv(raw, delimiterOf(raw));
+  }
   const at = findHeading(rows);
   if (at < 0) throw new store.InputError("Couldn't find the heading row. The sheet needs a Name column and at least one other column (Handle, Email, Address...).");
   const columns = mapColumns(rows[at]);
@@ -270,9 +277,9 @@ function readSheet(text) {
 }
 
 // What an import would do, row by row. Reads ugc_creators only.
-async function preview(db, text, { defaultStatus = 'active' } = {}) {
+async function preview(db, source, { defaultStatus = 'active' } = {}) {
   const status = store.CREATOR_STATUSES.includes(defaultStatus) ? defaultStatus : 'active';
-  const { columns, body, headingLine } = readSheet(text);
+  const { columns, body, headingLine } = readSheet(source);
   const known = await existingKeys(db);
   const seen = new Map();
   const rows = body.map(({ line, cells }) => {
@@ -304,8 +311,8 @@ async function preview(db, text, { defaultStatus = 'active' } = {}) {
 
 // Adds every row the preview marks "add", in one transaction. `expectAdd` is the count the person saw: if it differs (someone added a creator
 // in between), nothing is added and they preview again.
-async function importCreators(pool, text, { defaultStatus, expectAdd, userId } = {}) {
-  const plan = await preview(pool, text, { defaultStatus });
+async function importCreators(pool, source, { defaultStatus, expectAdd, userId } = {}) {
+  const plan = await preview(pool, source, { defaultStatus });
   if (expectAdd != null && Number(expectAdd) !== plan.counts.add) {
     throw new store.InputError('The creators changed since the preview. Preview the sheet again.', 409);
   }
