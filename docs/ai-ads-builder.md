@@ -1,5 +1,19 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5)
 
+## Concrete Drop endings run their full length (v2.5.8, worker 6f7803c)
+
+WNDRR, 14 Dec 2026, on the Channel Panel Box Fit Tee test: "the ending is not long enough", with the Nimbus Heavy Weight Tee ad
+(#344, Meta ad 120254650790920754) as the reference.
+
+- **What was wrong.** The reference's last shot is a slow pull-back from close up out to both tees lying together, about 3.4s (the
+  Playbook's Havok Rugby example: 3.3s). Claude planned 3.29s for it, but the video maker's close-up ending check (v2.5.7) cut it to
+  1.75s to stop before the filmer's shoes showed, so it ended mid pull-back and the ad came out 6.6s instead of about 8s (the song's length).
+- **The fix (worker only).** The last shot, when it's a take of its own, gets the template's seconds in full, out to the wide shot; it
+  starts earlier when the take runs out first. The ending check is gone: the reference ads show the filmer's shoes at the edge as the
+  camera pulls back too. Middle shots still avoid feet. POV iPhone's one-take ending is unchanged.
+- **Template saved.** The studied template was posted under the drop's name ("Concrete Drop"), which has no template row, so it never
+  saved and every Concrete Drop job studied the example again. The worker now saves it under the Playbook concept first.
+
 ## Concrete Drop edit template (v2.5.7)
 
 WNDRR, 11 Dec 2026: "Can we fix up the Concrete flatlay drop video like we did with the POV iPhone?"
@@ -11,8 +25,8 @@ WNDRR, 11 Dec 2026: "Can we fix up the Concrete flatlay drop video like we did w
   and the template is looked up under that first, then under its own name (lib/conceptTemplates.js `forConcept`). Redo and Song & hook of
   older jobs look the Playbook concept up from the drop concept.
 - **The video maker (worker e62a998):** a drop shot ends as the clothes land, held as long as the example holds after its landing (found on
-  the picture, like drop hooks); the last shot, a take of its own, is checked close up every quarter second and ends before the filmer's
-  feet or shoes come into the frame (it moves earlier in the take to keep its length when it can); the run-on-to-the-end ending is kept for
+  the picture, like drop hooks); the last shot, a take of its own, was checked close up every quarter second and ended before the filmer's
+  feet or shoes came into the frame (removed in v2.5.8: it cut the ending too short); the run-on-to-the-end ending is kept for
   POV iPhone's one-take ending only; the zoomed-in mix doesn't apply to a concept with a template (its own shots, close-ups included, are
   the edit). POV iPhone plans come out exactly as before.
 

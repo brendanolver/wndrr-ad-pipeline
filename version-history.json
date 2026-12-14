@@ -2,6 +2,16 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.5.8",
+      "date": "2026-12-14",
+      "title": "Concrete Drop endings run their full length",
+      "changes": [
+        "The last shot of a Concrete Drop ad, the slow pull-back over both tees, now plays for its full length like the Playbook example (about 3 seconds) and ends on the wide shot of everything together. On the Channel Panel Box Fit Tee test it was cut to under 2 seconds.",
+        "The filmer's shoes can peek in at the edge as the camera pulls back, like they do in the example ads. Cutting the ending short to hide them made it too short.",
+        "The Concrete Drop template is now saved after the first ad studies it, so later ads are made about a minute faster."
+      ]
+    },
+    {
       "version": "2.5.7",
       "date": "2026-12-11",
       "title": "Concrete Drop is edited like its Playbook example",
