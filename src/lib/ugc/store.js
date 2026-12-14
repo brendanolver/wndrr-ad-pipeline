@@ -361,16 +361,33 @@ async function reviewContent(db, briefId, contentId, input, userId) {
 }
 
 // ---------- Shipments ----------
-async function nextCustomerPo(db, briefId) {
-  const n = (await db.query('SELECT COUNT(*)::int AS n FROM ugc_shipments WHERE brief_id = $1', [briefId])).rows[0].n;
-  return `UGC-${briefId}-${n + 1}`;
+// The first Customer PO poFor(1), poFor(2)... that no parcel has yet: Tuesday's "JESS LEE 15/12/26", then "JESS LEE 15/12/26 #2"
+// for a second parcel for the same person that day (amOrders.customerPoFor).
+async function nextCustomerPo(db, poFor) {
+  for (let seq = 1; seq < 100; seq++) {
+    const po = poFor(seq);
+    if (!(await db.query('SELECT 1 FROM ugc_shipments WHERE upper(customer_po) = upper($1)', [po])).rows.length) return po;
+  }
+  throw new InputError('There are already 99 parcels for this person today.', 409);
 }
 
-async function insertShipment(db, { briefId, customerPo, shipTo, lines, grams, userId }) {
+async function insertShipment(db, { briefId, customerPo, shipTo, lines, grams, pickPriority = null, cardMessage = null, userId }) {
   return (await db.query(
-    `INSERT INTO ugc_shipments (brief_id, customer_po, ship_to, lines, parcel_grams, created_by_user_id)
-     VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-    [briefId, customerPo, JSON.stringify(shipTo), JSON.stringify(lines), grams || null, userId || null])).rows[0];
+    `INSERT INTO ugc_shipments (brief_id, customer_po, ship_to, lines, parcel_grams, pick_priority, card_message, created_by_user_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+    [briefId, customerPo, JSON.stringify(shipTo), JSON.stringify(lines), grams || null, pickPriority, cardMessage, userId || null])).rows[0];
+}
+
+// Claims a parcel for ONE outside call (Tuesday's compare-and-set before every ApparelMagic or Shippit POST), so a double click or two people
+// can't both send it. The claim is "Needs attention" with what to check, so a call that never comes back (a crash, a timeout) leaves the parcel
+// locked for a person, never free to be sent again. Returns false when someone else got there first.
+async function claimShipment(db, briefId, shipmentId, { from, needsAmOrder = false, message }) {
+  const r = await db.query(
+    `UPDATE ugc_shipments SET status = 'needs_attention', last_error = $4, updated_at = now()
+      WHERE id = $1 AND brief_id = $2 AND status = ANY($3::text[]) AND tracking_number IS NULL
+        AND ${needsAmOrder ? 'am_order_id IS NOT NULL' : 'am_order_id IS NULL'}`,
+    [shipmentId, briefId, from, String(message).slice(0, 1000)]);
+  return r.rowCount === 1;
 }
 
 const SHIPMENT_FIELDS = {
@@ -485,6 +502,6 @@ module.exports = {
   listBriefs, getBrief, createBrief, updateBrief, saveBriefText, advanceStatus,
   addProduct, updateProduct, removeProduct,
   addContent, reviewContent,
-  nextCustomerPo, insertShipment, getShipment, updateShipment,
+  nextCustomerPo, insertShipment, claimShipment, getShipment, updateShipment,
   logEvent, creatorEvents, creatorPerformance, summary,
 };

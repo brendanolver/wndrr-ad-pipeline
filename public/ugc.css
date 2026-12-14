@@ -102,6 +102,14 @@
 .ugc-warn ul,.ugc-caution ul,.ugc-plan{margin:4px 0 0;padding-left:18px;}
 .ugc-plan{font-size:13px;}
 .ugc-payloads summary{cursor:pointer;font-size:12px;color:var(--text-secondary);}
+.ugc-gift-choices{display:flex;flex-direction:column;gap:10px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:10px 12px;}
+.ugc-pick{border:0;margin:0;padding:0;display:flex;gap:16px;flex-wrap:wrap;align-items:center;}
+.ugc-pick legend{font-weight:600;font-size:13px;margin-bottom:6px;padding:0;}
+.ugc-pick label{display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;}
+.ugc-gift-choices textarea{width:100%;resize:vertical;}
+.ugc-pick-select{font-size:12px;padding:4px 6px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);color:var(--text);}
+.ugc-card-note{white-space:pre-line;}
+.ugc-bad{color:var(--red);font-weight:600;}
 .ugc-payloads pre{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:8px;font-size:11px;max-height:260px;overflow:auto;}
 .ugc-ship,.ugc-content{border:1px solid var(--border);border-radius:var(--r);padding:10px 12px;display:flex;flex-direction:column;gap:6px;margin-top:8px;}
 .ugc-ship-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;}

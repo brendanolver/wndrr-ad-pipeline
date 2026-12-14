@@ -25,7 +25,9 @@ function fakeFetch(status, body) {
   fn.calls = calls;
   return fn;
 }
-const amLive = (extra = {}) => am.settings({ AM_SUBDOMAIN: 'wndrr', AM_TOKEN: 'secret-token', UGC_AM_CUSTOMER_ID: '77', UGC_AM_WAREHOUSE_ID: '2', UGC_AM_CURRENCY_ID: '1', UGC_AM_ORDERS_MODE: 'live', ...extra });
+// The UGC customer's number is a code constant (amOrders.ORDER_CUSTOMER); tests hand in a made-up one.
+const TEST_CUSTOMER = { name: 'WNDRR UGC', customerId: '77' };
+const amLive = (extra = {}, customer = TEST_CUSTOMER) => am.settings({ AM_SUBDOMAIN: 'wndrr', AM_TOKEN: 'secret-token', UGC_AM_ORDERS_MODE: 'live', ...extra }, customer);
 const shLive = (extra = {}) => shippit.settings({ SHIPPIT_API_KEY: 'shippit-key', SHIPPIT_ENVIRONMENT: 'staging', UGC_SHIPPIT_MODE: 'live', ...extra });
 
 // ---------- address and parcel ----------
@@ -56,12 +58,95 @@ test('parcel weight: ApparelMagic weights in kg, 500 g each when missing, over 5
 test('ApparelMagic orders stay off unless every setting is there AND the live switch is on', () => {
   assert.equal(am.settings({}).mode, 'preview');
   assert.equal(amLive({ UGC_AM_ORDERS_MODE: '' }).mode, 'preview');
-  assert.equal(amLive({ UGC_AM_CUSTOMER_ID: '' }).mode, 'preview');
   assert.equal(amLive({ AM_TOKEN: '' }).mode, 'preview');
   assert.equal(amLive().mode, 'live');
   const pub = JSON.stringify(am.publicStatus(amLive()));
-  assert.doesNotMatch(pub, /secret-token|wndrr/, 'the public status never carries the token or subdomain');
-  assert.ok(am.publicStatus(amLive({ UGC_AM_CUSTOMER_ID: '' })).blockers.length, 'a half-set live switch says why it is off');
+  assert.doesNotMatch(pub, /secret-token|wndrr\b/, 'the public status never carries the token or subdomain');
+  // Until WNDRR UGC's customer number is in the code, the live switch can't turn orders on, and says why.
+  const noCustomer = amLive({}, am.ORDER_CUSTOMER);
+  assert.equal(noCustomer.mode, am.ORDER_CUSTOMER.customerId ? 'live' : 'preview');
+  if (!am.ORDER_CUSTOMER.customerId) assert.match(am.publicStatus(noCustomer).blockers.join(' '), /WNDRR UGC/);
+  assert.equal(amLive({}, { name: 'WNDRR UGC', customerId: 'abc' }).mode, 'preview', 'a customer id is digits');
+});
+
+test("the order settings are Tuesday's ambassador-gift constants, with the WNDRR UGC customer", () => {
+  assert.equal(am.ORDER_CUSTOMER.name, 'WNDRR UGC');
+  assert.ok(am.ORDER_CUSTOMER.customerId === null || /^\d+$/.test(am.ORDER_CUSTOMER.customerId));
+  assert.equal(am.WAREHOUSE_ID, '1002', 'the warehouse gifts are picked from');
+  assert.equal(am.CURRENCY_ID, '1001', 'AUD');
+  const s = amLive({ UGC_AM_CUSTOMER_ID: '9', UGC_AM_WAREHOUSE_ID: '1', UGC_AM_CURRENCY_ID: '2', UGC_AM_DUE_DAYS: '30' });
+  assert.deepEqual([s.customerId, s.warehouseId, s.currencyId, s.dueInDays], ['77', '1002', '1001', 0], 'no server setting can change who an order is for');
+  assert.doesNotMatch(read('src/lib/ugc/amOrders.js'), /env\.UGC_AM_(CUSTOMER|WAREHOUSE|CURRENCY|DUE)/);
+});
+
+test("Customer PO, pick priority and card message follow Tuesday's rules", () => {
+  assert.equal(am.customerPoFor('  jess   lee ', '2026-12-15'), 'JESS LEE 15/12/26');
+  assert.equal(am.customerPoFor('Jess Lee', '2026-12-15', 2), 'JESS LEE 15/12/26 #2');
+  const long = am.customerPoFor('Maximiliana Bartholomew-Featherstonehaugh', '2026-12-15', 3);
+  assert.ok(long.length <= am.PO_MAX, long);
+  assert.match(long, /^MAXIMILIANA .*… 15\/12\/26 #3$/);
+  assert.equal(am.warehouseNotes('urgent', null), 'URGENT: PICK TODAY');
+  assert.equal(am.warehouseNotes('no_rush', 'Hi Jess,\r\nenjoy!'), 'No rush\n\nCard message:\nHi Jess,\nenjoy!');
+  assert.equal(am.warehouseNotes(null, 'Just the card'), 'Just the card');
+  assert.equal(am.warehouseNotes('soon', '   '), null, 'an unknown priority and a blank card mean no Notes');
+  assert.equal(am.readPickPriority('urgent'), 'urgent');
+  assert.equal(am.readPickPriority('URGENT'), null);
+});
+
+test("stock is warehouse 1002's, the lower of available-to-sell and on hand less open orders; unknown never counts", async () => {
+  const row = (o) => ({ sku_id: '991', warehouse_id: '1002', qty_avail_sell: '5', qty_inventory: '6', qty_open_sales: '2', ...o });
+  assert.equal(am.availableFrom([row()], '991'), 4, 'min(5, 6 - 2, 6)');
+  assert.equal(am.availableFrom([row({ warehouse_id: '1001' })], '991'), null, 'another warehouse is not stock here');
+  assert.equal(am.availableFrom([row({ sku_id: '5' })], '991'), null, 'an ignored filter returns nothing usable');
+  assert.equal(am.availableFrom([row({ qty_avail_sell: 'n/a' })], '991'), null);
+  assert.equal(am.availableFrom([row({ qty_avail_sell: '-3' })], '991'), 0);
+  const asked = [];
+  const get = async (endpoint, params) => { asked.push([endpoint, params]); return { status: 200, data: { response: [row({ sku_id: params.sku_id, qty_avail_sell: params.sku_id === '991' ? '3' : '0' })] } }; };
+  const ok = await am.checkStock([{ sku_id: '991', product_name: 'Tee', quantity: 1 }, { sku_id: '991', product_name: 'Tee', quantity: 2 }], { get });
+  assert.equal(ok.ok, true, 'two lines of 1 and 2 fit 3 in stock');
+  assert.deepEqual(asked, [['sku_warehouse', { sku_id: '991', warehouse_id: '1002', 'pagination[page_size]': 10 }]], 'one fresh read per SKU, in 1002');
+  const short = await am.checkStock([{ sku_id: '991', product_name: 'Tee', size: 'M', quantity: 4 }, { sku_id: '992', product_name: 'Short', quantity: 1 }], { get });
+  assert.equal(short.ok, false);
+  assert.match(short.problems.join(' '), /Tee \(M\): only 3 in stock, and the gift needs 4/);
+  assert.match(short.problems.join(' '), /Short is out of stock/);
+  const down = await am.checkStock([{ sku_id: '991', quantity: 1 }], { get: async () => { throw new Error('token=secret'); } });
+  assert.equal(down.ok, false);
+  assert.doesNotMatch(down.problems.join(' '), /secret/);
+});
+
+test("an existing order is found by its Customer PO across every page of the UGC customer's orders", async () => {
+  const pages = {
+    first: { response: [...Array(500)].map((_, i) => ({ order_id: String(1000 + i), customer_id: '77', customer_po: `OTHER ${i}` })), meta: { pagination: { last_id: '1499' } } },
+    second: { response: [{ order_id: '2001', customer_id: '77', customer_po: 'jess lee 15/12/26' }, { order_id: '2002', customer_id: '88', customer_po: 'JESS LEE 15/12/26' }], meta: { pagination: { last_id: '2002' } } },
+  };
+  const asked = [];
+  const get = async (endpoint, params) => { asked.push([endpoint, params]); return { status: 200, data: params['pagination[last_id]'] ? pages.second : pages.first }; };
+  const found = await am.findOrdersByPo('77', 'JESS LEE 15/12/26', { get });
+  assert.equal(found.ok, true);
+  assert.deepEqual(found.orders.map((o) => o.order_id), ['2001'], "another customer's order never counts");
+  assert.equal(asked[0][0], 'customers/77/orders');
+  assert.equal(asked[1][1]['pagination[last_id]'], '1499');
+  assert.equal((await am.findOrdersByPo('77', 'X', { get: async () => ({ status: 500, data: 'err' }) })).ok, false, 'an error is "not sure", never "none"');
+  assert.equal((await am.findOrdersByPo('77', 'X', { get: async () => { throw new Error('x'); } })).ok, false);
+});
+
+test('a new order only counts when it reads back as sent, with 100% off, $0 and Approved', async () => {
+  const payload = am.buildOrderPayload({ settings: amLive(), customerPo: 'JESS LEE 15/12/26', today: '2026-12-15', lines: [{ sku_id: '991', quantity: 2, price: '89.95' }], notes: 'URGENT: PICK TODAY' });
+  const good = { order_id: '7001', ...payload.header, date_due: '12/15/2026', pct_discount: '100.00', amount: '0.00', credit_status: 'Approved', order_items: [{ sku_id: '991', qty: '2.00', unit_price: '89.95', is_taxable: '1', warehouse_id: '1002' }] };
+  assert.deepEqual(am.compareCreatedOrder(payload, good), { ok: true, problems: [] });
+  const bad = (o) => am.compareCreatedOrder(payload, { ...good, ...o });
+  assert.match(bad({ amount: '179.90' }).problems.join(' '), /could invoice/);
+  assert.match(bad({ credit_status: 'Hold' }).problems.join(' '), /not "Approved"/);
+  assert.match(bad({ customer_id: '2417' }).problems.join(' '), /customer_id came back as "2417"/);
+  assert.match(bad({ order_items: [{ ...good.order_items[0], warehouse_id: '1001' }] }).problems.join(' '), /warehouse 1001/);
+  assert.match(bad({ order_items: [{ ...good.order_items[0], qty: '1' }] }).problems.join(' '), /lines came back/);
+  const noTotal = { ...good }; delete noTotal.amount;
+  assert.equal(am.compareCreatedOrder(payload, noTotal).ok, false, 'a field ApparelMagic doesn\'t echo is a difference');
+  const get = (status, data) => async () => ({ status, data });
+  assert.equal((await am.readBackOrder('7001', { get: get(200, { response: [good] }) })).ok, true);
+  assert.equal((await am.readBackOrder('7001', { get: get(200, { response: [] }) })).kind, 'not_found');
+  assert.equal((await am.readBackOrder('7001', { get: get(502, 'x') })).kind, 'unreachable');
+  assert.equal((await am.readBackOrder('7001', { get: async () => { throw new Error('x'); } })).kind, 'unreachable');
 });
 
 test('SKU lookup only trusts rows whose own sku_alt matches, and exactly one SKU', async () => {
@@ -73,9 +158,10 @@ test('SKU lookup only trusts rows whose own sku_alt matches, and exactly one SKU
   assert.equal((await am.lookupSku('X', { get: async () => { throw new Error('boom https://wndrr.app.apparelmagic.com?token=secret'); } })).problem.includes('secret'), false);
 });
 
-test('the gift order payload: 100% discount, customer PO, due date, priced lines, no token', () => {
-  const p = am.buildOrderPayload({ settings: amLive(), customerPo: 'UGC-4-1', today: '2026-12-14', lines: [{ sku_id: '991', quantity: 2, price: '89.95' }], notes: 'UGC gift' });
-  assert.deepEqual(p.header, { customer_id: '77', warehouse_id: '2', currency_id: '1', customer_po: 'UGC-4-1', date_due: '2026-12-21', pct_discount: '100', notes: 'UGC gift' });
+test('the gift order payload: the UGC customer, 1002, AUD, due today, 100% discount, priced lines, Notes, no token', () => {
+  const p = am.buildOrderPayload({ settings: amLive(), customerPo: 'JESS LEE 14/12/26', today: '2026-12-14', lines: [{ sku_id: '991', quantity: 2, price: '89.95' }], notes: 'URGENT: PICK TODAY' });
+  assert.deepEqual(p.header, { customer_id: '77', warehouse_id: '1002', currency_id: '1001', customer_po: 'JESS LEE 14/12/26', date_due: '2026-12-14', pct_discount: '100', notes: 'URGENT: PICK TODAY' });
+  assert.equal(am.buildOrderPayload({ settings: amLive(), customerPo: 'X', today: '2026-12-14', lines: [], notes: null }).header.notes, undefined, 'no Notes when there is nothing to say');
   assert.deepEqual(p.items, [{ sku_id: '991', qty: '2', unit_price: '89.95', is_taxable: '1' }]);
   assert.doesNotMatch(JSON.stringify(p), /secret-token/);
 });
@@ -212,7 +298,7 @@ test('only amOrders.createOrder and shippit.createOrder write outside the app, a
 test('UGC is wired in like the other modules, behind its own permission', () => {
   assert.ok(require('../src/lib/permissions').ALL_MODULE_KEYS.includes('ugc'));
   assert.match(read('src/server.js'), /app\.use\('\/api\/ugc', requireAuth, requireModuleAccess\('ugc'\), require\('\.\/routes\/ugc'\)\)/);
-  assert.match(read('src/routes/ugc.js'), /requireSender\(req\);\n\s+const out = await gifting\.send/, 'sending a gift needs an admin or lead');
+  assert.match(read('src/routes/ugc.js'), /requireSender\(req\);\n(?:\s+(?:const b = |\/\/)[^\n]*\n)*\s+const out = await gifting\.send/, 'sending a gift needs an admin or lead');
   const html = read('public/index.html');
   assert.match(html, /data-tab="ugc"/);
   assert.match(html, /id="tab-ugc"/);

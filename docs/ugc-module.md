@@ -53,15 +53,34 @@ UGC › Creators › **Import from a spreadsheet**. Paste a **Google Sheet link*
 * **Status.** A Status column with Prospect, Active, Paused or Archived is used. Otherwise the status chosen on the import form (Active or Prospect) is used.
 * **Privacy.** Up to 500 rows per import. Rows are never logged. Each creator's history says "imported from a spreadsheet".
 
+## Gifting: the same as Tuesday's ambassador gifts
+
+A UGC gift is ordered exactly the way Tuesday's Ambassador Portal orders an ambassador gift (wndrrtuesday `src/lib/ambassadors/place-gift-order.ts`, `warehouse/`, `shipping/`). The only differences are the customer and the Shippit prefix.
+
+| | Ambassador gift (Tuesday) | UGC gift (here) |
+|---|---|---|
+| ApparelMagic customer | WNDRR AMBASSADORS (2417) | **WNDRR UGC** (`ORDER_CUSTOMER` in `amOrders.js`) |
+| Warehouse, currency, due | 1002, AUD (1001), the day it's ordered | the same |
+| Pricing | each line at the SKU's own price, taxable, 100% order discount (WNDRR PROMO's) | the same |
+| Customer PO | the name and date, `JESS LEE 15/12/26`, then ` #2` | the same (Melbourne date) |
+| Notes | `URGENT: PICK TODAY` or `No rush`, then the card message | the same |
+| Before the order | fresh stock check in 1002, then a search for an order with that PO | the same |
+| After the order | read back: customer, warehouse, AUD, PO, lines, prices, 100%, $0, Approved | the same |
+| Shippit order | `WNDRR AMBASSADORS <AM order>`, Express, validated, Australia only | `WNDRR UGC <AM order>`, the rest the same |
+| Label | the team confirms it in Shippit's New Orders and prints it | the same |
+
+The customer, warehouse, currency and due date are constants in code, as Tuesday's are, so no server setting can change who an order is raised against. Tuesday refuses to gift anyone it has moved to UGC, so its parcel tracking (which matches Shippit updates by its own gifts' POs) doesn't pick up UGC parcels.
+
 ## Gifting: safety
 
-- **Preview never writes.** It reads the creator's address and the brief's products, looks up each SKU's id, price and weight in ApparelMagic (GET `inventory?sku_alt=`), and shows the address, satchel, lines and exactly what would be sent.
-- **Send** only goes ahead if the fingerprint of what was reviewed still matches, so a changed address or product means reviewing again. It records the parcel first (customer PO `UGC-<brief>-<n>`, unique), then:
-  - ApparelMagic order, only if `UGC_AM_ORDERS_MODE=live` and its settings are set. Otherwise the history says to raise it by hand with that PO.
-  - Shippit parcel, only if `UGC_SHIPPIT_MODE=live` and an ApparelMagic order number exists. Otherwise the history says to create it by hand.
-- **No automatic retries.** A timeout, network error or unclear answer marks the parcel **Needs attention**, with what to look for first (the PO in ApparelMagic, `WNDRR UGC <order>` in Shippit). An order may exist even when no answer came back. A parcel in Needs attention can't be ordered again from the page until a person sorts it out.
-- **Names that can't be mixed up**: the customer PO starts `UGC-` (Tuesday's ambassador gifts use `AMB-`). The Shippit invoice is `WNDRR UGC <AM order>`, never a bare number, because the WMS reads a bare number as a Shopify order.
-- **What isn't automated**: Shippit's "Confirm order" (the label) stays in Shippit. Nothing here books a courier, cancels, or edits an order.
+- **Preview never writes.** It reads the creator's address and the brief's products, looks up each SKU's id, price and weight (GET `inventory?sku_alt=`) and its stock in warehouse 1002 (GET `sku_warehouse`), and shows the address, satchel, lines, stock and exactly what would be sent.
+- **Send** only goes ahead if the fingerprint of what was reviewed still matches, so a changed address or product means reviewing again. A live order needs **Urgent: pick today** or **No rush** chosen; a handwritten card is optional. It records the parcel first (the Customer PO is unique), then:
+  - the ApparelMagic order, only if `UGC_AM_ORDERS_MODE=live`, ApparelMagic is connected and WNDRR UGC's customer number is in the code. Otherwise the history says to raise it by hand with that PO.
+  - the Shippit order, only if `UGC_SHIPPIT_MODE=live` and the ApparelMagic order checked out. Otherwise the history says to create it by hand.
+- **Placing the ApparelMagic order** (`gifting.placeAmOrder`): a fresh stock check, then a search of WNDRR UGC's orders for the same PO (any found: nothing new is ordered), then the parcel is **claimed** (so a double click or a second person can't order twice), then the one POST, then the read-back. Everything before the POST only reads: a problem there means nothing was ordered and the parcel can be tried again.
+- **No automatic retries.** A timeout, network error or unclear answer marks the parcel **Needs attention**. After an unclear ApparelMagic answer the PO is looked up again and the parcel says what was found. An order that was created but didn't read back right is Needs attention with its number, and no Shippit order is made until a person checks it. A clear refusal (nothing created) leaves the parcel free to try again.
+- **Names that can't be mixed up**: the order is under WNDRR UGC, and the Shippit invoice is `WNDRR UGC <AM order>`, never a bare number, because the WMS reads a bare number as a Shopify order. Parcels recorded before v2.6.7 keep their `UGC-<brief>-<n>` PO.
+- **What isn't automated**: Shippit's "Confirm order" (the label) stays in Shippit, as for ambassadors. Nothing here books a courier, cancels, or edits an order.
 - **Rules copied from Tuesday's ambassador gifts**: Australia only, Express, Shippit `validate: true` (the suburb and postcode must match), 500 g per unit when ApparelMagic has no weight, and parcels over 5 kg packed by hand.
 - **Secrets**: tokens are never sent to the browser. A failed request never echoes its URL, and the address is never logged.
 - `test/ugc.test.js` checks that `amOrders.js` has exactly one write verb, that `shippit.js` has exactly one POST, and that nothing else under `src/lib/ugc/` (and nothing in the UGC route) calls out.
@@ -70,10 +89,9 @@ UGC › Creators › **Import from a spreadsheet**. Paste a **Google Sheet link*
 
 None of this has been run against the real ApparelMagic or Shippit; the tests use fakes.
 
-1. Set up a UGC gift customer in ApparelMagic (like Tuesday's ambassador customer), and note its customer, warehouse and AUD currency ids.
-2. Shippit: set `SHIPPIT_API_KEY` and `SHIPPIT_ENVIRONMENT=staging` first, turn on `UGC_SHIPPIT_MODE=live`, and send one test parcel to an office address. Check it in Shippit's staging account, then change to `production`.
-3. ApparelMagic: turn on `UGC_AM_ORDERS_MODE=live`, gift one product to a staff member, and check the order in ApparelMagic. Look at the customer, the 100% discount, the price, the PO and the warehouse.
-4. Check that the WMS and Tuesday ignore `UGC-` orders and `WNDRR UGC` parcels the way you expect.
+1. ApparelMagic: the WNDRR UGC customer, set up like WNDRR AMBASSADORS (AUD, 100% discount). Put its customer number in `ORDER_CUSTOMER` (`src/lib/ugc/amOrders.js`) and release.
+2. Railway: `UGC_AM_ORDERS_MODE=live`; `SHIPPIT_API_KEY` (the same Shippit account as Tuesday), `SHIPPIT_ENVIRONMENT=production` and `UGC_SHIPPIT_MODE=live`. `AM_SUBDOMAIN` / `AM_TOKEN` are already there for Planning.
+3. Gift one product to a staff member and check it: in ApparelMagic the customer, PO, Notes, 100% discount, $0 and Approved; in Shippit's New Orders `WNDRR UGC <order>` with the right address.
 
 ## Claude
 

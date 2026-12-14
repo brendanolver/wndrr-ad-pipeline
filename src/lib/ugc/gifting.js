@@ -1,13 +1,19 @@
 'use strict';
-// UGC gifting: a brief's products to the creator (docs/ugc-module.md).
+// UGC gifting: a brief's products to the creator (docs/ugc-module.md), placed the way Tuesday's Ambassador Portal places an ambassador gift
+// (wndrrtuesday src/lib/ambassadors/place-gift-order.ts and warehouse/am-order-core.ts).
 //
-//   preview  reads only: the creator's address, the products, ApparelMagic SKUs, prices and weights (GET), and builds exactly what
-//            would be sent to ApparelMagic and Shippit. Nothing is written anywhere. Its fingerprint is what the person reviewed.
-//   send     only for that same fingerprint: records the parcel, then (each only when its live switch is on) creates the ApparelMagic order
-//            and the Shippit order. When a switch is off, the parcel is recorded and the page says what to do by hand.
+//   preview  reads only: the creator's address, the products, ApparelMagic SKUs, prices, weights and stock in warehouse 1002 (GET), and
+//            builds exactly what would be sent to ApparelMagic and Shippit. Nothing is written anywhere. Its fingerprint is what the person reviewed.
+//   send     only for that same fingerprint: records the parcel with its pick priority and card, then (each only when its live switch is on)
+//            places the ApparelMagic order and the Shippit order. When a switch is off, the parcel is recorded and the page says what to do by hand.
+//
+// Placing the ApparelMagic order (placeAmOrder), in Tuesday's order: 1. a fresh stock check; 2. ApparelMagic is searched for an order that already
+// has this Customer PO under the UGC customer; 3. the parcel is claimed; 4. the one POST; 5. the order is read back and must show the UGC customer,
+// warehouse 1002, AUD, the PO, the lines and prices, the 100% discount, a $0 total and Approved; 6. only then the Shippit order, carrying its number.
+// Everything before 4 only reads, so a problem there means "nothing was ordered, try again".
 //
 // A failed or unclear write is never retried on its own: the parcel is marked "needs attention" with what to check first, because an
-// order may exist even when the answer didn't arrive.
+// order may exist even when the answer didn't arrive. A clear refusal (nothing created) leaves it free to try again.
 
 const crypto = require('crypto');
 const store = require('./store');
@@ -33,11 +39,16 @@ function shipToOf(creator) {
 
 const fingerprintOf = (x) => crypto.createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0, 32);
 
+// Today in Melbourne, YYYY-MM-DD: the date in the Customer PO and the order's due date.
+const melbourneToday = (now = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Melbourne', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+const getOpts = (amGet) => (amGet ? { get: amGet } : {});
+const PRIORITY_PLACEHOLDER = '<URGENT: PICK TODAY, or No rush: chosen when you send>';
+
 async function preview(db, briefId, opts = {}) {
   const amS = opts.amSettings || am.settings();
   const shS = opts.shippitSettings || shippit.settings();
   const lookup = opts.lookup || ((alt) => am.lookupSku(alt));
-  const today = opts.today || new Date().toISOString().slice(0, 10);
+  const today = opts.today || melbourneToday();
 
   const brief = await store.getBrief(db, briefId);
   if (brief.status === 'cancelled') throw new InputError('This brief is cancelled.', 409);
@@ -57,6 +68,7 @@ async function preview(db, briefId, opts = {}) {
     sku_id: null,
     price: null,
     grams: null,
+    available: null,
   }));
   lines.filter((l) => !l.size).forEach((l) => warnings.push(`${l.product_name} has no size: it is looked up as a one-size product (${l.sku_alt}).`));
 
@@ -74,8 +86,15 @@ async function preview(db, briefId, opts = {}) {
       l.grams = f.grams;
       if (!f.price) amIssue(`${l.product_name} (${l.sku_alt}) has no price in ApparelMagic, so its gift order can't be priced like a PROMO order.`);
     });
+    // Stock in the warehouse gifts are picked from, as Tuesday shows it while choosing (and checks again just before ordering).
+    const known = lines.filter((l) => l.sku_id);
+    if (known.length) {
+      const stock = await am.checkStock(known, getOpts(opts.amGet));
+      lines.forEach((l) => { if (l.sku_id && Object.prototype.hasOwnProperty.call(stock.available, l.sku_id)) l.available = stock.available[l.sku_id]; });
+      stock.problems.forEach(amIssue);
+    }
   } else {
-    warnings.push("ApparelMagic isn't connected here, so SKUs, prices and weights weren't checked.");
+    warnings.push("ApparelMagic isn't connected here, so SKUs, prices, weights and stock weren't checked.");
   }
 
   problems.push(...shipToProblems(shipTo, creator.email));
@@ -83,13 +102,13 @@ async function preview(db, briefId, opts = {}) {
   (shS.mode === 'live' ? problems : warnings).push(...weight.problems);
   if (weight.estimated.length) warnings.push(`No weight in ApparelMagic for ${weight.estimated.join(', ')}: counted as 500 g each.`);
 
-  const customerPo = await store.nextCustomerPo(db, briefId);
+  const customerPo = await store.nextCustomerPo(db, (seq) => am.customerPoFor(creator.name, today, seq));
   const amPayload = am.buildOrderPayload({
-    settings: { ...amS, customerId: amS.customerId || '(UGC_AM_CUSTOMER_ID)', warehouseId: amS.warehouseId || '(UGC_AM_WAREHOUSE_ID)', currencyId: amS.currencyId || '(UGC_AM_CURRENCY_ID)' },
+    settings: { ...amS, customerId: amS.customerId || `(${amS.customerName}'s customer number)` },
     customerPo,
     today,
     lines: lines.map((l) => ({ sku_id: l.sku_id || `(${l.sku_alt})`, quantity: l.quantity, price: l.price || '(price)' })),
-    notes: `UGC gift for ${creator.name}: ${brief.title}`,
+    notes: am.warehouseNotes(opts.pickPriority, opts.cardMessage) || PRIORITY_PLACEHOLDER,
   });
   const shippitPayload = parcelSizeFor(weight.grams) && !shipToProblems(shipTo, creator.email).length
     ? shippit.buildOrder({ customer_po: customerPo, am_order_id: '<ApparelMagic order number>', ship_to: shipTo, email: creator.email, lines }, weight.grams)
@@ -107,6 +126,7 @@ async function preview(db, briefId, opts = {}) {
     problems: [...new Set(problems)],
     warnings,
     modes: { apparelmagic: am.publicStatus(amS), shippit: shippit.publicStatus(shS) },
+    pick_priorities: am.PICK_PRIORITIES.map((key) => ({ key, label: am.PICK_PRIORITY_LABELS[key] })),
     am_payload: amPayload,
     shippit_payload: shippitPayload,
     fingerprint,
@@ -114,59 +134,115 @@ async function preview(db, briefId, opts = {}) {
   };
 }
 
-async function send(db, briefId, { fingerprint, userId, ...opts } = {}) {
+async function send(db, briefId, { fingerprint, userId, pickPriority, cardMessage, ...opts } = {}) {
   const amS = opts.amSettings || am.settings();
   const shS = opts.shippitSettings || shippit.settings();
+  const priority = am.readPickPriority(pickPriority);
+  if (pickPriority && !priority) throw new InputError(am.PICK_PRIORITY_REQUIRED);
+  if (amS.mode === 'live' && !priority) throw new InputError(am.PICK_PRIORITY_REQUIRED);
+  const card = am.normaliseCardMessage(cardMessage);
+  if (card && card.length > am.MAX_CARD_NOTE_LENGTH) throw new InputError(`The handwritten card message is too long. Keep it to ${am.MAX_CARD_NOTE_LENGTH.toLocaleString('en-AU')} characters or fewer.`);
   const p = await preview(db, briefId, { ...opts, amSettings: amS, shippitSettings: shS });
   if (!fingerprint || fingerprint !== p.fingerprint) throw new InputError('What would be sent has changed since you reviewed it. Review it again.', 409);
   if (!p.can_send) throw new InputError(`Nothing was sent: ${p.problems.join(' ')}`, 400);
 
   let shipment;
   try {
-    shipment = await store.insertShipment(db, { briefId, customerPo: p.customer_po, shipTo: p.ship_to, lines: p.lines, grams: p.parcel.grams, userId });
+    shipment = await store.insertShipment(db, { briefId, customerPo: p.customer_po, shipTo: p.ship_to, lines: p.lines, grams: p.parcel.grams, pickPriority: priority, cardMessage: card, userId });
   } catch (err) {
     if (err && err.code === '23505') throw new InputError('This parcel is already being recorded. Refresh the page.', 409);
     throw err;
   }
   const brief = await store.getBrief(db, briefId);
   const creatorId = brief.creator_id;
-  await store.logEvent(db, { briefId, creatorId, kind: 'shipment', message: `Gift parcel ${p.customer_po} recorded (${p.lines.length} product${p.lines.length === 1 ? '' : 's'}, ${(p.parcel.grams / 1000).toFixed(2)} kg).`, userId });
+  const how = [priority ? am.PICK_PRIORITY_LABELS[priority] : '', card ? 'with a card' : ''].filter(Boolean).join(', ');
+  await store.logEvent(db, { briefId, creatorId, kind: 'shipment', message: `Gift parcel ${p.customer_po} recorded (${p.lines.length} product${p.lines.length === 1 ? '' : 's'}, ${(p.parcel.grams / 1000).toFixed(2)} kg${how ? `, ${how}` : ''}).`, userId });
 
   if (amS.mode !== 'live') {
-    await store.logEvent(db, { briefId, creatorId, kind: 'shipment', message: `ApparelMagic orders are off for UGC: raise the order by hand with Customer PO ${p.customer_po}, then type its number on the parcel.`, userId });
+    const notes = am.warehouseNotes(priority, card);
+    await store.logEvent(db, { briefId, creatorId, kind: 'shipment', message: `ApparelMagic orders are off for UGC: raise the order by hand under ${amS.customerName} with Customer PO ${p.customer_po}${notes ? ' and the Notes shown on the parcel' : ''}, then type its number on the parcel.`, userId });
     return { brief: await store.getBrief(db, briefId), shipment_id: shipment.id };
   }
-  await placeAmOrder(db, briefId, shipment.id, { userId, amSettings: amS, shippitSettings: shS, fetchImpl: opts.fetchImpl, preview: p });
+  await placeAmOrder(db, briefId, shipment.id, { userId, amSettings: amS, shippitSettings: shS, fetchImpl: opts.fetchImpl, amGet: opts.amGet, today: opts.today });
   return { brief: await store.getBrief(db, briefId), shipment_id: shipment.id };
 }
 
-// The ApparelMagic order for a recorded parcel that doesn't have one yet (status draft). Then, if Shippit is live, its label order.
-async function placeAmOrder(db, briefId, shipmentId, { userId, amSettings, shippitSettings, fetchImpl, today } = {}) {
+// The ApparelMagic order for a recorded parcel that doesn't have one yet (status draft), placed the way Tuesday places a gift (see the top of
+// this file). Then, if Shippit is live and the order checked out, its Shippit order.
+async function placeAmOrder(db, briefId, shipmentId, { userId, amSettings, shippitSettings, fetchImpl, amGet, today, pickPriority } = {}) {
   const amS = amSettings || am.settings();
+  const reads = getOpts(amGet);
   const s = await store.getShipment(db, briefId, shipmentId);
   if (amS.mode !== 'live') throw new InputError('ApparelMagic orders are not switched on for UGC.', 409);
   if (s.status !== 'draft' || s.am_order_id) throw new InputError('This parcel already has an ApparelMagic order, or needs checking first.', 409);
   const lines = s.lines || [];
-  if (lines.some((l) => !l.sku_id || !l.price)) throw new InputError('This parcel was recorded without ApparelMagic SKUs and prices. Record it again.', 409);
-  const brief = await store.getBrief(db, briefId);
-  const payload = am.buildOrderPayload({
-    settings: amS, customerPo: s.customer_po, today: today || new Date().toISOString().slice(0, 10), lines,
-    notes: `UGC gift for ${s.ship_to && s.ship_to.name}: ${brief.title}`,
+  if (!lines.length || lines.some((l) => !l.sku_id || !l.price)) throw new InputError('This parcel was recorded without ApparelMagic SKUs and prices. Record it again.', 409);
+  // How soon to pick it: chosen with the send button, or (for a parcel recorded while orders were off) with this button.
+  const chosen = am.readPickPriority(pickPriority);
+  if (pickPriority && !chosen) throw new InputError(am.PICK_PRIORITY_REQUIRED);
+  const priority = chosen || am.readPickPriority(s.pick_priority);
+  if (!priority) throw new InputError(am.PICK_PRIORITY_REQUIRED);
+  if (chosen && chosen !== s.pick_priority) {
+    await db.query('UPDATE ugc_shipments SET pick_priority = $3, updated_at = now() WHERE id = $1 AND brief_id = $2 AND am_order_id IS NULL', [shipmentId, briefId, chosen]);
+  }
+  const po = s.customer_po;
+  const notOrdered = (why) => store.updateShipment(db, briefId, shipmentId, { last_error: `Nothing was ordered: ${why}` }, userId, { event: `ApparelMagic order for ${po} not placed: ${why}` });
+
+  // 1. A fresh look at stock in the warehouse it is picked from.
+  const stock = await am.checkStock(lines, reads);
+  if (!stock.ok) return notOrdered(stock.problems.join(' '));
+  // 2. An order that already carries this Customer PO under the UGC customer, whoever raised it.
+  const existing = await am.findOrdersByPo(amS.customerId, po, reads);
+  if (!existing.ok) return notOrdered(`${existing.why} Try again in a minute.`);
+  if (existing.orders.length) {
+    const ids = existing.orders.map((o) => o.order_id).join(', ');
+    return store.updateShipment(db, briefId, shipmentId,
+      { status: 'needs_attention', last_error: `ApparelMagic already has order ${ids} with Customer PO ${po} under ${amS.customerName}, so nothing new was ordered. Check it, then type its number on this parcel.` },
+      userId, { event: `ApparelMagic already has an order with Customer PO ${po} (${ids}): nothing new was ordered.` });
+  }
+  // 3. Claim it, so a double click or a second person can't place a second order.
+  const claimed = await store.claimShipment(db, briefId, shipmentId, {
+    from: ['draft'],
+    message: `Being sent to ApparelMagic. If this message stays, look for Customer PO ${po} in ApparelMagic before doing anything else, and type its number here if it's there.`,
   });
+  if (!claimed) throw new InputError('Someone else is placing this order right now. Refresh the page.', 409);
+
+  // 4. The one POST.
+  const payload = am.buildOrderPayload({ settings: amS, customerPo: po, today: today || melbourneToday(), lines, notes: am.warehouseNotes(priority, s.card_message) });
   const result = await am.createOrder(amS, payload, { fetchImpl: fetchImpl || fetch });
+  if (!result.ok && !result.uncertain) {
+    return store.updateShipment(db, briefId, shipmentId, { status: 'draft', last_error: `${result.problem} Nothing was created in ApparelMagic.` }, userId,
+      { event: `ApparelMagic refused the order for ${po}: nothing was created.` });
+  }
   if (!result.ok) {
-    const why = result.uncertain
-      ? `${result.problem} The order may still have been made: look for Customer PO ${s.customer_po} in ApparelMagic before trying again, and type its number here if it's there.`
-      : `${result.problem} Nothing was created in ApparelMagic.`;
-    await store.updateShipment(db, briefId, shipmentId, { status: 'needs_attention', last_error: why }, userId, { event: `ApparelMagic order for ${s.customer_po} didn't go through.` });
-    return store.getShipment(db, briefId, shipmentId);
+    // It may exist. Look the PO up again and say what was found; never retry by itself.
+    const again = await am.findOrdersByPo(amS.customerId, po, reads);
+    const seen = again.ok && again.orders.length
+      ? ` ApparelMagic now shows order ${again.orders.map((o) => o.order_id).join(', ')} with Customer PO ${po}: check it, then type its number here.`
+      : again.ok
+        ? ` ApparelMagic doesn't show an order with Customer PO ${po} yet. Look again in a few minutes before trying again, and type its number here if it appears.`
+        : ` The order may still have been made: look for Customer PO ${po} in ApparelMagic before trying again, and type its number here if it's there.`;
+    return store.updateShipment(db, briefId, shipmentId, { status: 'needs_attention', last_error: `${result.problem}${seen}` }, userId,
+      { event: `ApparelMagic order for ${po} didn't go through cleanly: it needs checking.` });
+  }
+  // 5. Read it back: it only counts as ordered when ApparelMagic's own copy is right.
+  const back = await am.readBackOrder(result.order_id, reads);
+  const check = back.ok ? am.compareCreatedOrder(payload, back.order) : { ok: false, problems: [back.why] };
+  if (!check.ok) {
+    return store.updateShipment(db, briefId, shipmentId, {
+      status: 'needs_attention',
+      am_order_id: result.order_id,
+      last_error: `ApparelMagic order ${result.order_id} was created, but it couldn't be confirmed as right: ${check.problems.join(' ')} Check it in ApparelMagic before it's picked. The Shippit parcel wasn't made: once the order is right, set this parcel to "ApparelMagic ordered" and create it.`,
+    }, userId, { event: `ApparelMagic order ${result.order_id} created for ${po}, but it needs checking before it's picked.` });
   }
   await store.updateShipment(db, briefId, shipmentId, { status: 'am_ordered', am_order_id: result.order_id, last_error: null }, userId,
-    { event: `ApparelMagic order ${result.order_id} created for ${s.customer_po}.` });
+    { event: `ApparelMagic order ${result.order_id} created for ${po} under ${amS.customerName} (${am.PICK_PRIORITY_LABELS[priority]}), and checked: 100% discount, $0, ${am.REQUIRED_CREDIT_STATUS}.` });
+  // 6. The Shippit order, carrying the ApparelMagic order's number.
   return createShippitOrder(db, briefId, shipmentId, { userId, shippitSettings, fetchImpl, quietWhenOff: true });
 }
 
-// The Shippit order for a parcel that has its ApparelMagic order number (made here or typed in) and no tracking number yet.
+// The Shippit order for a parcel that has its ApparelMagic order number (made here or typed in) and no tracking number yet. It lands in
+// Shippit's New Orders, where the team confirms it and prints the label, as they do for ambassador gifts.
 async function createShippitOrder(db, briefId, shipmentId, { userId, shippitSettings, fetchImpl, quietWhenOff = false } = {}) {
   const shS = shippitSettings || shippit.settings();
   const s = await store.getShipment(db, briefId, shipmentId);
@@ -186,18 +262,25 @@ async function createShippitOrder(db, briefId, shipmentId, { userId, shippitSett
   const problems = shipToProblems(s.ship_to, creator.email);
   if (!parcelSizeFor(s.parcel_grams)) problems.push('This parcel is over 5 kg (or has no weight), so it is packed and booked by hand.');
   if (problems.length) throw new InputError(problems.join(' '), 400);
+  const ref = shippit.shippitReference(s.am_order_id);
   const payload = shippit.buildOrder({ customer_po: s.customer_po, am_order_id: s.am_order_id, ship_to: s.ship_to, email: creator.email, lines: s.lines }, s.parcel_grams);
+  const claimed = await store.claimShipment(db, briefId, shipmentId, {
+    from: ['am_ordered', 'draft'], needsAmOrder: true,
+    message: `Being sent to Shippit. If this message stays, look for "${ref}" in Shippit before doing anything else, and type its tracking number here if it's there.`,
+  });
+  if (!claimed) throw new InputError('Someone else is creating this parcel right now. Refresh the page.', 409);
   const result = await shippit.createOrder(shS, payload, { fetchImpl: fetchImpl || fetch });
+  if (!result.ok && !result.uncertain) {
+    return store.updateShipment(db, briefId, shipmentId, { status: s.status, last_error: result.problem }, userId, { event: `Shippit refused the parcel for ${s.customer_po}: nothing was created.` });
+  }
   if (!result.ok) {
-    const why = result.uncertain
-      ? `${result.problem} The parcel may still have been created: look for "${shippit.shippitReference(s.am_order_id)}" in Shippit before trying again.`
-      : result.problem;
-    await store.updateShipment(db, briefId, shipmentId, { status: 'needs_attention', last_error: why }, userId, { event: `Shippit parcel for ${s.customer_po} didn't go through.` });
-    return store.getShipment(db, briefId, shipmentId);
+    return store.updateShipment(db, briefId, shipmentId,
+      { status: 'needs_attention', last_error: `${result.problem} The parcel may still have been created: look for "${ref}" in Shippit before trying again.` }, userId,
+      { event: `Shippit parcel for ${s.customer_po} didn't go through cleanly: it needs checking.` });
   }
   return store.updateShipment(db, briefId, shipmentId,
     { status: 'shippit_created', tracking_number: result.tracking_number, tracking_url: result.tracking_url, last_error: null }, userId,
-    { event: `Shippit parcel created for ${s.customer_po} (tracking ${result.tracking_number}). Confirm it in Shippit to print the label.` });
+    { event: `Shippit order "${ref}" created for ${s.customer_po} (tracking ${result.tracking_number}). It's in Shippit's New Orders: confirm it there to print the label.` });
 }
 
 // Read-only tracking refresh for one parcel.

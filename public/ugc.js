@@ -8,6 +8,7 @@
   const CREATOR_LABEL = { prospect: 'Prospect', active: 'Active', paused: 'Paused', archived: 'Archived' };
   const PAYMENT_LABEL = { unpaid: 'Unpaid', approved: 'Approved to pay', paid: 'Paid', not_applicable: 'No fee' };
   const CONTENT_LABEL = { received: 'To review', approved: 'Approved', changes_requested: 'Changes requested', rejected: 'Rejected', sent_to_meta: 'On Meta' };
+  const PICK_LABEL = { urgent: 'Urgent: pick today', no_rush: 'No rush' };
   const SHIP_LABEL = { draft: 'Recorded', am_ordered: 'ApparelMagic ordered', shippit_created: 'Shippit parcel made', in_transit: 'In transit', delivered: 'Delivered', needs_attention: 'Needs attention', cancelled: 'Cancelled' };
   const AU_STATES = ['NSW', 'VIC', 'QLD', 'SA', 'WA', 'TAS', 'NT', 'ACT'];
   const TOP_SIZES = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL'];
@@ -319,7 +320,10 @@
     const st = S.status;
     const tone = s.status === 'needs_attention' ? 'red' : s.status === 'delivered' ? 'green' : 'blue';
     const acts = [];
-    if (canSend() && st.apparelmagic.mode === 'live' && s.status === 'draft' && !s.am_order_id) acts.push(`<button type="button" class="btn btn-primary btn-sm" data-act="ship-am" data-id="${s.id}">Place ApparelMagic order</button>`);
+    if (canSend() && st.apparelmagic.mode === 'live' && s.status === 'draft' && !s.am_order_id) {
+      acts.push(`<select class="ugc-pick-select" name="pick_priority" data-pick-for="${s.id}" aria-label="How soon the warehouse picks it">${!s.pick_priority ? '<option value="">How soon to pick it?</option>' : ''}${Object.entries(PICK_LABEL).map(([k, v]) => `<option value="${k}"${s.pick_priority === k ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>`);
+      acts.push(`<button type="button" class="btn btn-primary btn-sm" data-act="ship-am" data-id="${s.id}">Place ApparelMagic order</button>`);
+    }
     if (canSend() && st.shippit.mode === 'live' && s.am_order_id && !s.tracking_number && ['am_ordered', 'draft'].includes(s.status)) acts.push(`<button type="button" class="btn btn-primary btn-sm" data-act="ship-shippit" data-id="${s.id}">Create Shippit parcel</button>`);
     if (s.tracking_number && st.shippit.can_track) acts.push(`<button type="button" class="btn btn-ghost btn-sm" data-act="ship-track" data-id="${s.id}">Refresh tracking</button>`);
     acts.push(`<button type="button" class="btn btn-ghost btn-sm" data-act="ship-record" data-id="${s.id}">${S.recordFor === s.id ? 'Close' : 'Record by hand'}</button>`);
@@ -340,7 +344,8 @@
         ${s.tracking_number ? `<span class="ugc-muted">Tracking ${s.tracking_url ? `<a href="${esc(s.tracking_url)}" target="_blank" rel="noopener">${esc(s.tracking_number)}</a>` : esc(s.tracking_number)}${s.tracking_state ? ` · ${esc(s.tracking_state.replace(/_/g, ' '))}` : ''}</span>` : ''}
         ${s.delivered_on ? `<span class="ugc-muted">Delivered ${esc(dayFmt(s.delivered_on))}</span>` : ''}
       </div>
-      <div class="ugc-muted">${lines}${s.parcel_grams ? ` · ${(s.parcel_grams / 1000).toFixed(2)} kg` : ''}</div>
+      <div class="ugc-muted">${lines}${s.parcel_grams ? ` · ${(s.parcel_grams / 1000).toFixed(2)} kg` : ''}${s.pick_priority ? ` · ${esc(PICK_LABEL[s.pick_priority] || s.pick_priority)}` : ''}</div>
+      ${s.card_message ? `<div class="ugc-muted ugc-card-note">Card: ${esc(s.card_message)}</div>` : ''}
       ${s.last_error ? `<div class="ugc-warn">${esc(s.last_error)}</div>` : ''}
       <div class="ugc-actions">${acts.join('')}</div>
       ${record}
@@ -355,9 +360,9 @@
     const shLive = p.modes.shippit.mode === 'live';
     const addr = p.ship_to;
     const plan = [
-      amLive ? `Creates the ApparelMagic order (Customer PO ${esc(p.customer_po)}), priced like WNDRR PROMO gifts with a 100% discount.`
-        : `Records the parcel here. ApparelMagic orders are off for UGC, so raise the order by hand with Customer PO <strong>${esc(p.customer_po)}</strong> and type its number on the parcel.`,
-      shLive ? `Then creates the Shippit parcel (${esc(p.modes.shippit.environment)}), Express, ${esc(p.parcel.satchel || '')}. Confirm it in Shippit to print the label.`
+      amLive ? `Checks stock again, makes sure ApparelMagic has no order with Customer PO ${esc(p.customer_po)} yet, then creates the order under ${esc(p.modes.apparelmagic.customer)}: warehouse 1002, priced like WNDRR PROMO gifts with a 100% discount. It's read back to confirm $0 and Approved.`
+        : `Records the parcel here. ApparelMagic orders are off for UGC, so raise the order by hand under ${esc(p.modes.apparelmagic.customer)} with Customer PO <strong>${esc(p.customer_po)}</strong> and type its number on the parcel.`,
+      shLive ? `Then creates the Shippit order "WNDRR UGC &lt;order number&gt;" (${esc(p.modes.shippit.environment)}), Express, ${esc(p.parcel.satchel || '')}. It lands in Shippit's New Orders: confirm it there to print the label.`
         : 'Shippit is off for UGC: create the parcel in Shippit by hand, then type the tracking number on the parcel.',
     ];
     const blockers = [...(p.modes.apparelmagic.blockers || []), ...(p.modes.shippit.blockers || [])];
@@ -370,10 +375,16 @@
           <div>${esc([addr.suburb, addr.state, addr.postcode].filter(Boolean).join(' '))}</div><div class="ugc-muted">${esc(addr.country)}${p.email ? ` · ${esc(p.email)}` : ''}</div></div>
         <div><h4>Parcel</h4><div>${(p.parcel.grams / 1000).toFixed(2)} kg${p.parcel.satchel ? ` · ${esc(p.parcel.satchel)}` : ''}</div><div class="ugc-muted">Customer PO ${esc(p.customer_po)}</div></div>
       </div>
-      <table class="ugc-table ugc-table-tight"><thead><tr><th>Product</th><th>Size</th><th>Qty</th><th>SKU</th><th>Price</th><th>Weight</th></tr></thead><tbody>
-        ${p.lines.map((l) => `<tr><td>${esc(l.product_name)}</td><td>${esc(l.size || '')}</td><td>${esc(l.quantity)}</td><td>${esc(l.sku_alt)}${l.sku_id ? ` <span class="ugc-muted">#${esc(l.sku_id)}</span>` : ''}</td><td>${l.price ? money(l.price) : ''}</td><td>${l.grams ? `${l.grams} g` : '<span class="ugc-muted">500 g est.</span>'}</td></tr>`).join('')}
+      <table class="ugc-table ugc-table-tight"><thead><tr><th>Product</th><th>Size</th><th>Qty</th><th>SKU</th><th>Price</th><th>Weight</th><th>Stock</th></tr></thead><tbody>
+        ${p.lines.map((l) => `<tr><td>${esc(l.product_name)}</td><td>${esc(l.size || '')}</td><td>${esc(l.quantity)}</td><td>${esc(l.sku_alt)}${l.sku_id ? ` <span class="ugc-muted">#${esc(l.sku_id)}</span>` : ''}</td><td>${l.price ? money(l.price) : ''}</td><td>${l.grams ? `${l.grams} g` : '<span class="ugc-muted">500 g est.</span>'}</td><td>${l.available == null ? '<span class="ugc-muted">unknown</span>' : l.available < l.quantity ? `<span class="ugc-bad">${esc(l.available)}</span>` : esc(l.available)}</td></tr>`).join('')}
       </tbody></table>
       <ul class="ugc-plan">${plan.map((x) => `<li>${x}</li>`).join('')}</ul>
+      <form class="ugc-gift-choices" data-form="gift-choices">
+        <fieldset class="ugc-pick"><legend>How soon should the warehouse pick it?${amLive ? '' : ' <span class="ugc-muted">(goes in the order\'s Notes)</span>'}</legend>
+          ${(p.pick_priorities || []).map((o) => `<label><input type="radio" name="pick_priority" value="${esc(o.key)}"${S.giftPick === o.key ? ' checked' : ''}> ${esc(o.label)}</label>`).join('')}
+        </fieldset>
+        <label class="ux-field">Handwritten card <span class="ugc-muted">(optional: the warehouse writes it)</span><textarea name="card_message" rows="2" maxlength="1000">${esc(S.giftCard || '')}</textarea></label>
+      </form>
       <details class="ugc-payloads"><summary>What would be sent</summary>
         <div class="ugc-muted">ApparelMagic (the token is added on the server and never shown)</div><pre>${esc(JSON.stringify(p.am_payload, null, 2))}</pre>
         ${p.shippit_payload ? `<div class="ugc-muted">Shippit</div><pre>${esc(JSON.stringify(p.shippit_payload, null, 2))}</pre>` : ''}
@@ -739,17 +750,22 @@
       case 'gift-preview':
         run(async () => { S.preview = (await call(`/briefs/${S.brief.id}/gift/preview`, 'POST', {})).preview; render(); });
         break;
-      case 'gift-close': S.preview = null; render(); break;
+      case 'gift-close': S.preview = null; S.giftPick = null; S.giftCard = ''; render(); break;
       case 'gift-send':
         run(async () => {
           const p = S.preview;
           const live = p.modes.apparelmagic.mode === 'live';
+          const form = document.querySelector('form[data-form="gift-choices"]');
+          const picked = form && form.querySelector('input[name="pick_priority"]:checked');
+          S.giftPick = picked ? picked.value : null;
+          S.giftCard = form ? form.querySelector('textarea[name="card_message"]').value : '';
+          if (live && !S.giftPick) { toast('Choose whether the warehouse should pick it today (Urgent) or whenever they can (No rush).', true); return; }
           const msg = live
-            ? `Create the ApparelMagic order${p.modes.shippit.mode === 'live' ? ' and the Shippit parcel' : ''} for ${p.ship_to.name} now? This places a real order.`
+            ? `Create the ApparelMagic order (${PICK_LABEL[S.giftPick]})${p.modes.shippit.mode === 'live' ? ' and the Shippit order' : ''} for ${p.ship_to.name} now? This places a real order.`
             : `Record this gift parcel (${p.customer_po})? Nothing is sent to ApparelMagic or Shippit: you raise them by hand.`;
           if (!(await confirmDialog(msg, { okLabel: live ? 'Send gift' : 'Record gift' }))) return;
-          const out = await call(`/briefs/${S.brief.id}/gift/send`, 'POST', { fingerprint: p.fingerprint });
-          S.preview = null;
+          const out = await call(`/briefs/${S.brief.id}/gift/send`, 'POST', { fingerprint: p.fingerprint, pick_priority: S.giftPick || undefined, card_message: S.giftCard || undefined });
+          S.preview = null; S.giftPick = null; S.giftCard = '';
           await refreshBrief(out.brief);
           toast(live ? 'Gift sent. Check the parcel below.' : 'Gift recorded.');
         });
@@ -757,13 +773,16 @@
       case 'ship-record': S.recordFor = S.recordFor === id ? null : id; render(); break;
       case 'ship-am':
         run(async () => {
-          if (!(await confirmDialog('Create this gift order in ApparelMagic now?', { okLabel: 'Create order' }))) return;
-          await refreshBrief((await call(`/briefs/${S.brief.id}/shipments/${id}/am-order`, 'POST', {})).brief);
+          const sel = document.querySelector(`select[data-pick-for="${id}"]`);
+          const pick = sel ? sel.value : '';
+          if (!pick) { toast('Choose whether the warehouse should pick it today (Urgent) or whenever they can (No rush).', true); return; }
+          if (!(await confirmDialog(`Create this gift order in ApparelMagic now (${PICK_LABEL[pick]})?`, { okLabel: 'Create order' }))) return;
+          await refreshBrief((await call(`/briefs/${S.brief.id}/shipments/${id}/am-order`, 'POST', { pick_priority: pick })).brief);
         });
         break;
       case 'ship-shippit':
         run(async () => {
-          if (!(await confirmDialog('Create this parcel in Shippit now?', { okLabel: 'Create parcel' }))) return;
+          if (!(await confirmDialog('Create this parcel in Shippit now? It lands in New Orders, where the team confirms it to print the label.', { okLabel: 'Create parcel' }))) return;
           await refreshBrief((await call(`/briefs/${S.brief.id}/shipments/${id}/shippit`, 'POST', {})).brief);
         });
         break;

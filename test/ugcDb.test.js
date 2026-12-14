@@ -24,7 +24,32 @@ function fakeFetch(status, body) {
   fn.calls = calls;
   return fn;
 }
-const AM_LIVE = { AM_SUBDOMAIN: 'wndrr', AM_TOKEN: 't', UGC_AM_CUSTOMER_ID: '77', UGC_AM_WAREHOUSE_ID: '2', UGC_AM_CURRENCY_ID: '1', UGC_AM_ORDERS_MODE: 'live' };
+const AM_LIVE = { AM_SUBDOMAIN: 'wndrr', AM_TOKEN: 't', UGC_AM_ORDERS_MODE: 'live' };
+const TEST_CUSTOMER = { name: 'WNDRR UGC', customerId: '77' }; // the real number is a code constant (amOrders.ORDER_CUSTOMER)
+const TODAY = '2026-12-15';
+const PO = (seq = 1) => `JESS LEE 15/12/26${seq > 1 ? ` #${seq}` : ''}`;
+
+// A fake ApparelMagic for the reads (stock, orders by PO, read-back). `orders` maps an order id to what ApparelMagic holds; byPo lists
+// orders already raised by hand. Every read is recorded.
+function fakeAm({ stock = '10', byPo = [], orders = {} } = {}) {
+  const reads = [];
+  const get = async (endpoint, params) => {
+    reads.push(endpoint);
+    if (endpoint === 'sku_warehouse') return { status: 200, data: { response: [{ sku_id: params.sku_id, warehouse_id: '1002', qty_avail_sell: stock, qty_inventory: stock, qty_open_sales: '0' }] } };
+    if (endpoint === 'customers/77/orders') return { status: 200, data: { response: byPo, meta: { pagination: { last_id: null } } } };
+    const m = /^orders\/(\d+)$/.exec(endpoint);
+    if (m) return { status: 200, data: { response: orders[m[1]] ? [orders[m[1]]] : [] } };
+    throw new Error(`unexpected read ${endpoint}`);
+  };
+  get.reads = reads;
+  return get;
+}
+// What ApparelMagic would hold for the order just POSTed: the header and lines as sent, 100% off, $0, Approved.
+function heldAs(orderId, body, extra = {}) {
+  const [y, m, d] = body.header.date_due.split('-');
+  return { order_id: orderId, ...body.header, date_due: `${m}/${d}/${y}`, amount: '0.00', credit_status: 'Approved',
+    order_items: body.items.map((i) => ({ ...i, warehouse_id: '1002' })), ...extra };
+}
 const SH_LIVE = { SHIPPIT_API_KEY: 'k', SHIPPIT_ENVIRONMENT: 'staging', UGC_SHIPPIT_MODE: 'live' };
 const lookup = async (alt) => ({ ok: true, sku_id: `9${alt.length}`, price: '79.95', grams: 450 });
 
@@ -105,7 +130,7 @@ test('briefs: the fee comes from the creator rate, and statuses move forward on 
 
 test('gifting by hand: the preview writes nothing; sending records the parcel and calls nobody', { skip }, async () => {
   const before = (await q('SELECT COUNT(*)::int AS n FROM ugc_shipments'))[0].n;
-  const off = { amSettings: am.settings({ AM_SUBDOMAIN: 'wndrr', AM_TOKEN: 't' }), shippitSettings: shippit.settings({}), lookup };
+  const off = { amSettings: am.settings({ AM_SUBDOMAIN: 'wndrr', AM_TOKEN: 't' }, TEST_CUSTOMER), shippitSettings: shippit.settings({}), lookup, amGet: fakeAm(), today: TODAY };
   await store.updateCreator(pool, fx.creator.id, { email: '' });
   const p = await gifting.preview(pool, fx.brief.id, off);
   assert.equal((await q('SELECT COUNT(*)::int AS n FROM ugc_shipments'))[0].n, before, 'preview never writes');
@@ -114,17 +139,22 @@ test('gifting by hand: the preview writes nothing; sending records the parcel an
   await store.updateCreator(pool, fx.creator.id, { email: 'jess@example.com' });
   const ok = await gifting.preview(pool, fx.brief.id, off);
   assert.deepEqual(ok.problems, []);
-  assert.equal(ok.customer_po, `UGC-${fx.brief.id}-1`);
+  assert.equal(ok.customer_po, PO(1), "Tuesday's PO: the name and the date");
+  assert.ok(ok.lines.every((l) => l.available === 10), 'stock in 1002 is shown');
   assert.equal(ok.parcel.grams, 900);
   assert.equal(ok.ship_to.state, 'VIC');
   await assert.rejects(() => gifting.send(pool, fx.brief.id, { ...off, fingerprint: 'stale' }), (e) => e.status === 409);
   const f = fakeFetch(500, {});
-  const out = await gifting.send(pool, fx.brief.id, { ...off, fingerprint: ok.fingerprint, userId: fx.admin, fetchImpl: f });
+  await assert.rejects(() => gifting.send(pool, fx.brief.id, { ...off, fingerprint: ok.fingerprint, pickPriority: 'today' }), (e) => e.status === 400, 'only urgent or no_rush');
+  const out = await gifting.send(pool, fx.brief.id, { ...off, fingerprint: ok.fingerprint, userId: fx.admin, fetchImpl: f, pickPriority: 'no_rush', cardMessage: 'Thanks Jess!' });
   assert.equal(f.calls.length, 0, 'nothing leaves the app when the switches are off');
   const s = out.brief.shipments[0];
   assert.equal(s.status, 'draft');
-  assert.equal(s.customer_po, `UGC-${fx.brief.id}-1`);
-  assert.ok(out.brief.events.some((e) => /raise the order by hand/.test(e.message)));
+  assert.equal(s.customer_po, PO(1));
+  assert.equal(s.pick_priority, 'no_rush');
+  assert.equal(s.card_message, 'Thanks Jess!');
+  assert.ok(out.brief.events.some((e) => /raise the order by hand under WNDRR UGC/.test(e.message)));
+  assert.equal((await gifting.preview(pool, fx.brief.id, off)).customer_po, PO(2), 'a second parcel that day gets #2');
   // recorded by hand: the AM order number, then tracking, then delivered moves the brief to filming
   await store.updateShipment(pool, fx.brief.id, s.id, { am_order_id: '5511', status: 'am_ordered' }, fx.admin);
   assert.equal((await store.getBrief(pool, fx.brief.id)).status, 'gifting');
@@ -133,38 +163,136 @@ test('gifting by hand: the preview writes nothing; sending records the parcel an
   assert.equal((await store.getBrief(pool, fx.brief.id)).status, 'filming');
 });
 
-test('gifting live (fakes): ApparelMagic then Shippit; an unclear answer is parked, never retried', { skip }, async () => {
+test('gifting live (fakes): stock, PO search, order, read-back, then Shippit; an unclear answer is parked, never retried', { skip }, async () => {
   const b = await store.createBrief(pool, { creator_id: fx.creator.id, title: 'Live gift' }, fx.admin);
   await store.addProduct(pool, b.id, { style_code: 'AB1234567CD', product_name: 'Boxy Tee', size: 'L', quantity: 1 });
-  const live = { amSettings: am.settings(AM_LIVE), shippitSettings: shippit.settings(SH_LIVE), lookup };
+  const amS = am.settings(AM_LIVE, TEST_CUSTOMER);
+  const orders = {};
+  const amGet = fakeAm({ orders });
+  const live = { amSettings: amS, shippitSettings: shippit.settings(SH_LIVE), lookup, amGet, today: TODAY };
   const p = await gifting.preview(pool, b.id, live);
   assert.deepEqual(p.problems, []);
   assert.equal(p.am_payload.header.pct_discount, '100');
-  let n = 0;
+  assert.equal(p.am_payload.header.warehouse_id, '1002');
+  await assert.rejects(() => gifting.send(pool, b.id, { ...live, fingerprint: p.fingerprint }), (e) => e.status === 400 && /Urgent/.test(e.message), 'a live order needs a pick priority');
+  const posts = [];
   const f = async (url, opts) => {
-    n += 1;
-    if (url.includes('apparelmagic')) return { status: 200, text: async () => JSON.stringify({ response: [{ order_id: '7001' }] }) };
-    assert.match(JSON.parse(opts.body).order.retailer_invoice, /^WNDRR UGC 7001$/);
+    const body = JSON.parse(opts.body);
+    posts.push({ url, body });
+    if (url.includes('apparelmagic')) { orders['7001'] = heldAs('7001', body); return { status: 200, text: async () => JSON.stringify({ response: [{ order_id: '7001' }] }) }; }
+    assert.match(body.order.retailer_invoice, /^WNDRR UGC 7001$/);
+    assert.equal(body.order.retailer_reference, p.customer_po);
     return { status: 200, text: async () => JSON.stringify({ response: { tracking_number: 'PPX123', tracking_url: 'https://app.shippit.com/tracking/PPX123' } }) };
   };
-  const out = await gifting.send(pool, b.id, { ...live, fingerprint: p.fingerprint, userId: fx.admin, fetchImpl: f });
-  assert.equal(n, 2);
+  const out = await gifting.send(pool, b.id, { ...live, fingerprint: p.fingerprint, userId: fx.admin, fetchImpl: f, pickPriority: 'urgent', cardMessage: 'Hi Jess' });
+  assert.equal(posts.length, 2);
+  assert.equal(posts[0].body.header.customer_id, '77');
+  assert.equal(posts[0].body.header.customer_po, p.customer_po);
+  assert.equal(posts[0].body.header.date_due, TODAY, 'due the day it is ordered');
+  assert.equal(posts[0].body.header.notes, 'URGENT: PICK TODAY\n\nCard message:\nHi Jess');
+  assert.deepEqual(amGet.reads.slice(-3), ['sku_warehouse', 'customers/77/orders', 'orders/7001'], 'fresh stock, then the PO search, then the read-back');
   const s = out.brief.shipments[0];
   assert.equal(s.am_order_id, '7001');
   assert.equal(s.tracking_number, 'PPX123');
   assert.equal(s.status, 'shippit_created');
   assert.equal(out.brief.status, 'gifting');
-  await assert.rejects(() => gifting.placeAmOrder(pool, b.id, s.id, { amSettings: live.amSettings, fetchImpl: f }), (e) => e.status === 409, 'no second order');
+  assert.ok(out.brief.events.some((e) => /checked: 100% discount, \$0, Approved/.test(e.message)));
+  await assert.rejects(() => gifting.placeAmOrder(pool, b.id, s.id, { amSettings: amS, amGet, fetchImpl: f }), (e) => e.status === 409, 'no second order');
 
+  // An unclear answer: parked, and the PO is looked up again to say what ApparelMagic shows.
   const b2 = await store.createBrief(pool, { creator_id: fx.creator.id, title: 'Timeout gift' }, fx.admin);
   await store.addProduct(pool, b2.id, { style_code: 'AB1234567CD', size: 'S', quantity: 1 });
   const p2 = await gifting.preview(pool, b2.id, live);
   const timeout = async () => { const e = new Error('timeout'); e.name = 'AbortError'; throw e; };
-  const out2 = await gifting.send(pool, b2.id, { ...live, fingerprint: p2.fingerprint, userId: fx.admin, fetchImpl: timeout });
+  const out2 = await gifting.send(pool, b2.id, { ...live, fingerprint: p2.fingerprint, userId: fx.admin, fetchImpl: timeout, pickPriority: 'no_rush' });
   const s2 = out2.brief.shipments[0];
   assert.equal(s2.status, 'needs_attention');
-  assert.match(s2.last_error, new RegExp(`Customer PO UGC-${b2.id}-1`), 'says what to look for before trying again');
-  await assert.rejects(() => gifting.placeAmOrder(pool, b2.id, s2.id, { amSettings: live.amSettings, fetchImpl: f }), (e) => e.status === 409, 'a parked parcel needs a person');
+  assert.match(s2.last_error, new RegExp(`Customer PO ${p2.customer_po.replace(/[/#]/g, '.')}`), 'says what to look for before trying again');
+  assert.match(s2.last_error, /doesn't show an order/);
+  await assert.rejects(() => gifting.placeAmOrder(pool, b2.id, s2.id, { amSettings: amS, amGet, fetchImpl: f }), (e) => e.status === 409, 'a parked parcel needs a person');
+});
+
+test("gifting live (fakes): Tuesday's guards stop an order before it is sent, and a wrong read-back holds the parcel", { skip }, async () => {
+  const amS = am.settings(AM_LIVE, TEST_CUSTOMER);
+  const shS = shippit.settings(SH_LIVE);
+  const newGift = async (title) => {
+    const b = await store.createBrief(pool, { creator_id: fx.creator.id, title }, fx.admin);
+    await store.addProduct(pool, b.id, { style_code: 'AB1234567CD', product_name: 'Boxy Tee', size: 'M', quantity: 2 });
+    return b;
+  };
+  const recordByHandThenPlace = async (b, amGet, fetchImpl) => {
+    // recorded while orders were "off", then placed with the button, as a parcel from before the switch would be
+    const off = { amSettings: am.settings({ AM_SUBDOMAIN: 'wndrr', AM_TOKEN: 't' }, TEST_CUSTOMER), shippitSettings: shS, lookup, amGet: fakeAm(), today: TODAY };
+    const p = await gifting.preview(pool, b.id, off);
+    const rec = await gifting.send(pool, b.id, { ...off, fingerprint: p.fingerprint, userId: fx.admin });
+    const sid = rec.shipment_id;
+    await assert.rejects(() => gifting.placeAmOrder(pool, b.id, sid, { amSettings: amS, shippitSettings: shS, amGet, fetchImpl, today: TODAY }), (e) => e.status === 400, 'a pick priority is needed');
+    await gifting.placeAmOrder(pool, b.id, sid, { amSettings: amS, shippitSettings: shS, amGet, fetchImpl, today: TODAY, pickPriority: 'urgent', userId: fx.admin });
+    return store.getShipment(pool, b.id, sid);
+  };
+  const countingFetch = (handler) => { const f = async (url, opts) => { f.calls.push(url); return handler(url, JSON.parse(opts.body)); }; f.calls = []; return f; };
+
+  // 1. Not enough stock: nothing is sent, and the parcel can be tried again.
+  const short = countingFetch(() => { throw new Error('must not be called'); });
+  const s1 = await recordByHandThenPlace(await newGift('Short stock'), fakeAm({ stock: '1' }), short);
+  assert.equal(short.calls.length, 0);
+  assert.equal(s1.status, 'draft');
+  assert.match(s1.last_error, /^Nothing was ordered: .*only 1 in stock, and the gift needs 2/);
+  assert.equal(s1.pick_priority, 'urgent', 'the choice is kept on the parcel');
+
+  // 2. ApparelMagic already has an order with this PO (raised by hand): nothing new is ordered.
+  const dup = countingFetch(() => { throw new Error('must not be called'); });
+  const b2 = await newGift('Already ordered');
+  const off2 = { amSettings: am.settings({ AM_SUBDOMAIN: 'wndrr', AM_TOKEN: 't' }, TEST_CUSTOMER), shippitSettings: shS, lookup, amGet: fakeAm(), today: TODAY };
+  const rec2 = await gifting.send(pool, b2.id, { ...off2, fingerprint: (await gifting.preview(pool, b2.id, off2)).fingerprint, userId: fx.admin, pickPriority: 'urgent' });
+  const po2 = (await store.getShipment(pool, b2.id, rec2.shipment_id)).customer_po;
+  const others = fakeAm({ byPo: [{ order_id: '6099', customer_id: '88', customer_po: po2 }] });
+  const handRaised = fakeAm({ byPo: [{ order_id: '6100', customer_id: '77', customer_po: po2.toLowerCase() }] });
+  await gifting.placeAmOrder(pool, b2.id, rec2.shipment_id, { amSettings: amS, shippitSettings: shS, amGet: handRaised, fetchImpl: dup, today: TODAY, userId: fx.admin });
+  const s2 = await store.getShipment(pool, b2.id, rec2.shipment_id);
+  assert.equal(dup.calls.length, 0);
+  assert.equal(s2.status, 'needs_attention');
+  assert.match(s2.last_error, /already has order 6100/);
+  assert.equal((await am.findOrdersByPo('77', po2, { get: others })).orders.length, 0, "another customer's order with the same PO doesn't count");
+
+  // 3. A clear refusal: nothing was created, so the parcel is free to try again.
+  const refuse = countingFetch(() => ({ status: 400, text: async () => '{"error":"bad sku"}' }));
+  const s3 = await recordByHandThenPlace(await newGift('Refused'), fakeAm(), refuse);
+  assert.equal(refuse.calls.length, 1);
+  assert.equal(s3.status, 'draft');
+  assert.match(s3.last_error, /Nothing was created in ApparelMagic/);
+
+  // 4. Created, but the read-back shows a total: held for a person, and no Shippit order.
+  const orders = {};
+  const madeWrong = countingFetch((url, body) => {
+    if (!url.includes('apparelmagic')) throw new Error('Shippit must not be called');
+    orders['7100'] = heldAs('7100', body, { amount: '179.90' });
+    return { status: 200, text: async () => JSON.stringify({ response: [{ order_id: '7100' }] }) };
+  });
+  const s4 = await recordByHandThenPlace(await newGift('Wrong total'), fakeAm({ orders }), madeWrong);
+  assert.equal(madeWrong.calls.length, 1);
+  assert.equal(s4.status, 'needs_attention');
+  assert.equal(s4.am_order_id, '7100', 'the order exists, so its number is kept');
+  assert.match(s4.last_error, /could invoice/);
+  assert.equal(s4.tracking_number, null);
+
+  // 5. Two clicks at once: one order.
+  const orders5 = {};
+  const slow = countingFetch(async (url, body) => {
+    if (!url.includes('apparelmagic')) return { status: 200, text: async () => JSON.stringify({ response: { tracking_number: 'PPX900' } }) };
+    await new Promise((r) => setTimeout(r, 50));
+    orders5['7200'] = heldAs('7200', body);
+    return { status: 200, text: async () => JSON.stringify({ response: [{ order_id: '7200' }] }) };
+  });
+  const b5 = await newGift('Double click');
+  const off5 = { amSettings: am.settings({ AM_SUBDOMAIN: 'wndrr', AM_TOKEN: 't' }, TEST_CUSTOMER), shippitSettings: shS, lookup, amGet: fakeAm(), today: TODAY };
+  const rec5 = await gifting.send(pool, b5.id, { ...off5, fingerprint: (await gifting.preview(pool, b5.id, off5)).fingerprint, userId: fx.admin, pickPriority: 'no_rush' });
+  const place = () => gifting.placeAmOrder(pool, b5.id, rec5.shipment_id, { amSettings: amS, shippitSettings: shS, amGet: fakeAm({ orders: orders5 }), fetchImpl: slow, today: TODAY, userId: fx.admin });
+  const results = await Promise.allSettled([place(), place()]);
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+  assert.equal(results.find((r) => r.status === 'rejected').reason.status, 409);
+  assert.equal(slow.calls.filter((u) => u.includes('apparelmagic')).length, 1, 'one ApparelMagic order');
+  assert.equal((await store.getShipment(pool, b5.id, rec5.shipment_id)).status, 'shippit_created');
 });
 
 test('content: approving moves the brief on; a change request needs feedback; a Meta ad ID must be the number', { skip }, async () => {

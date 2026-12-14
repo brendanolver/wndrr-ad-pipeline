@@ -93,7 +93,7 @@ CREATE TABLE IF NOT EXISTS ugc_shipments (
   brief_id INTEGER NOT NULL REFERENCES ugc_briefs(id) ON DELETE RESTRICT,
   status VARCHAR(30) NOT NULL DEFAULT 'draft'
     CHECK (status IN ('draft', 'am_ordered', 'shippit_created', 'in_transit', 'delivered', 'needs_attention', 'cancelled')),
-  -- "UGC-<brief>-<n>": the ApparelMagic Customer PO and Shippit's retailer_reference. Never "AMB-": that prefix is Tuesday's ambassadors'.
+  -- The ApparelMagic Customer PO and Shippit's retailer_reference: "JESS LEE 15/12/26" (Tuesday's rule; parcels made before v2.6.7 have "UGC-<brief>-<n>").
   customer_po VARCHAR(40) NOT NULL UNIQUE,
   am_order_id VARCHAR(40),
   tracking_number VARCHAR(60),
@@ -110,6 +110,9 @@ CREATE TABLE IF NOT EXISTS ugc_shipments (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_ugc_shipments_brief ON ugc_shipments (brief_id);
+-- v2.6.7, as Tuesday's ambassador gifts: how soon the warehouse picks it, and the handwritten card. Both go in the ApparelMagic order's Notes.
+ALTER TABLE ugc_shipments ADD COLUMN IF NOT EXISTS pick_priority VARCHAR(10) CHECK (pick_priority IN ('urgent', 'no_rush'));
+ALTER TABLE ugc_shipments ADD COLUMN IF NOT EXISTS card_message TEXT;
 
 -- The content a creator sends back (a Dropbox / Drive / WeTransfer link) and what the team decided about it.
 CREATE TABLE IF NOT EXISTS ugc_content (

@@ -143,7 +143,9 @@ router.post('/briefs/:id/gift/preview', route(async (req, res) => {
 }));
 router.post('/briefs/:id/gift/send', route(async (req, res) => {
   requireSender(req);
-  const out = await gifting.send(pool, id(req.params.id), { fingerprint: req.body && req.body.fingerprint, userId: uid(req) });
+  const b = req.body || {};
+  // pick_priority ('urgent' | 'no_rush') and card_message go in the ApparelMagic order's Notes, as on Tuesday's ambassador gifts.
+  const out = await gifting.send(pool, id(req.params.id), { fingerprint: b.fingerprint, pickPriority: b.pick_priority, cardMessage: b.card_message, userId: uid(req) });
   res.status(201).json(out);
 }));
 // Recording what was done by hand (an ApparelMagic order number, a tracking number, delivered).
@@ -155,7 +157,7 @@ router.patch('/briefs/:id/shipments/:sid', route(async (req, res) => {
 router.post('/briefs/:id/shipments/:sid/am-order', route(async (req, res) => {
   requireSender(req);
   const bid = id(req.params.id);
-  await gifting.placeAmOrder(pool, bid, id(req.params.sid), { userId: uid(req) });
+  await gifting.placeAmOrder(pool, bid, id(req.params.sid), { userId: uid(req), pickPriority: req.body && req.body.pick_priority });
   res.json({ brief: await store.getBrief(pool, bid) });
 }));
 router.post('/briefs/:id/shipments/:sid/shippit', route(async (req, res) => {

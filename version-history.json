@@ -2,6 +2,19 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.6.7",
+      "date": "2026-12-15",
+      "title": "UGC gift orders work like Tuesday's ambassador gifts",
+      "changes": [
+        "A UGC gift order is now made the same way as an ambassador gift in Tuesday. It goes into ApparelMagic under the WNDRR UGC customer, from warehouse 1002, in AUD, due the same day, at normal prices with a 100% discount.",
+        "The Customer PO is the creator's name and the date, like JESS LEE 15/12/26, as for ambassadors.",
+        "When you send a gift you choose Urgent: pick today or No rush, and can add a handwritten card message. Both go in the order's Notes for the warehouse.",
+        "Before ordering, stock is checked again in warehouse 1002, and ApparelMagic is searched for an order with the same PO. After ordering, the order is read back to confirm the 100% discount, a $0 total and Approved.",
+        "The Shippit order follows as WNDRR UGC plus the order number. It lands in Shippit's New Orders, where the team prints the label, as for ambassadors.",
+        "Ordering stays switched off until WNDRR UGC's ApparelMagic customer number is added."
+      ]
+    },
+    {
       "version": "2.6.6",
       "date": "2026-12-15",
       "title": "Import UGC creators from a Google Sheet link",
