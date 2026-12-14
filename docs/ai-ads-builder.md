@@ -1,5 +1,19 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5)
 
+## No blurry moments in edit template ads (v2.6.1, worker 34a1667)
+
+WNDRR, 14 Dec 2026, on the first live Rug Drop (Members Box Fit Tee, Run 49): "it used some footage that was blurry and also the editing
+was a bit odd at the end of the video and when he was in the mirror".
+
+- **What was wrong.** A mirror selfie shot started 0.7s after the one before, in the same take, as he whipped round (a glitchy cut,
+  blurred), and the ad ended as he grabbed the phone (the picture tilting down, blurred). The drops were fine: the tee held up to the lens
+  is soft in the example too.
+- **The fix (video maker only).** It measures each take's blurry moments (the camera or the person moving fast) and shows them to Claude
+  with the stills, to pick steady moments; a shot that still lands on one moves along its take to the nearest steady moment, and the
+  ending moves earlier, before the phone is grabbed. Where the example cuts to another shot, a cut inside one take has to be at least 2s
+  on and look different (another angle or framing). Run 49's own plan, made again: the mirror shot moves to the front-on selfie, the ending
+  to his hand gestures at the camera. POV iPhone's ending (the whole walk back to the phone) is unchanged.
+
 ## Rug Drop edit template (v2.6.0, worker cb6b97c)
 
 WNDRR, 14 Dec 2026: "can we work on the rug drop and getting that right?"

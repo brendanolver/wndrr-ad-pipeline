@@ -2,6 +2,16 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.6.1",
+      "date": "2026-12-14",
+      "title": "Rug Drop ads skip blurry moments",
+      "changes": [
+        "Ads that copy an example ad (Rug Drop, POV iPhone, Concrete Drop) no longer use moments where the camera or the person moves fast and the picture blurs.",
+        "Where the example cuts to a different shot, the ad does too, instead of a glitchy cut a moment later in the same clip (the Members Box Fit Tee mirror shots).",
+        "Rug Drop ends on the model's last moment at the camera, before he picks the phone up."
+      ]
+    },
+    {
       "version": "2.6.0",
       "date": "2026-12-14",
       "title": "Rug Drop is edited like its example ad",
