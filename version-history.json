@@ -2,6 +2,16 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.6.0",
+      "date": "2026-12-14",
+      "title": "Rug Drop is edited like its example ad",
+      "changes": [
+        "Rug Drop now copies its Creative Playbook example ad (#321 Doomsday) shot for shot, like POV iPhone and Concrete Drop: both tees dropped with the hook text on, each cut just after it lands, then flat lays and model shots at the example's lengths, on the beat of its song, ending with a short wave at the camera.",
+        "Its hook text is the example's size, and the first Rug Drop ad studies the example once (a minute or two longer).",
+        "Settings › Creative Playbook › Edit templates shows Rug Drop, and which shots are drops. Turn it off there to go back to the old way."
+      ]
+    },
+    {
       "version": "2.5.9",
       "date": "2026-12-14",
       "title": "A different example per product type",

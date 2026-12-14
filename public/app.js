@@ -20384,7 +20384,7 @@ function ctpCard(t) {
   else status = `Studied ${escapeHtml(ctpWhen(t.built_at))} from ${escapeHtml(tpl.name || ex.ad_name || 'the example')}: ${tpl.shots.length} shot${tpl.shots.length === 1 ? '' : 's'}, ${Number(tpl.seconds).toFixed(1)}s.`;
   const bar = tpl ? `${ctpBar(tpl)}
       <div class="ctp-key"><span><i></i>hook text on screen</span><span>${tpl.text && tpl.text.words ? `Text in the example: "${escapeHtml(tpl.text.words)}"` : ''}</span></div>` : '';
-  const shots = tpl ? `<ol class="ctp-shots">${tpl.shots.map((x) => `<li><span class="ctp-t">${x.n}. ${Number(x.seconds).toFixed(1)}s</span><span>${escapeHtml(x.shows || '')}${x.same_take || x.text ? ` <span class="ctp-tags">(${[x.same_take ? 'jump cut, same take' : '', x.text ? 'text on' : ''].filter(Boolean).join(', ')})</span>` : ''}</span></li>`).join('')}</ol>` : '';
+  const shots = tpl ? `<ol class="ctp-shots">${tpl.shots.map((x) => `<li><span class="ctp-t">${x.n}. ${Number(x.seconds).toFixed(1)}s</span><span>${escapeHtml(x.shows || '')}${x.same_take || x.text || x.drop ? ` <span class="ctp-tags">(${[x.drop ? 'drop, cut as it lands' : '', x.same_take ? 'jump cut, same take' : '', x.text ? 'text on' : ''].filter(Boolean).join(', ')})</span>` : ''}</span></li>`).join('')}</ol>` : '';
   return `
     <article class="ctp-card${t.is_on ? '' : ' off'}">
       <div class="ctp-head">

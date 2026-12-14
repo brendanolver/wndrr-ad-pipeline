@@ -4037,3 +4037,12 @@ SELECT t.id, '120254650790920754',
 ON CONFLICT (concept_template_id, meta_ad_id) DO NOTHING;
 UPDATE concept_templates SET type_examples_seeded = true
  WHERE concept_key IN ('concrete drop', 'concrete flat-lay drop', 'concrete flat lay drop', 'concrete flatlay drop') AND NOT type_examples_seeded;
+
+-- v2.6.0 (WNDRR, 14 Dec 2026: "can we work on the rug drop and getting that right?"): Rug Drop is edited like its Creative Playbook example
+-- too (#321 Doomsday live), shot for shot: both opening drops cut just after each tee lands, the reference's song and cut timing, its text
+-- size. Like POV iPhone's and Concrete Drop's, added once: turned off in Settings it stays off.
+INSERT INTO concept_templates (concept_key, concept_name, is_on)
+SELECT DISTINCT ON (lower(btrim(name))) lower(btrim(name)), btrim(name), true FROM proven_winners
+ WHERE lower(btrim(name)) = 'rug drop'
+ ORDER BY lower(btrim(name)), id
+ON CONFLICT (concept_key) DO NOTHING;

@@ -1,5 +1,23 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5)
 
+## Rug Drop edit template (v2.6.0, worker cb6b97c)
+
+WNDRR, 14 Dec 2026: "can we work on the rug drop and getting that right?"
+
+- **What was wrong.** Rug Drop never had an edit template, so the video maker guessed its timing from stills of the example ads, and
+  the last AI Rug Drops (Channel Panel Box Fit Tee, runs 13-33) drew a long run of Redo notes about drop timing, quick cuts and the music.
+- **What it does now.** Rug Drop is edited like its Creative Playbook example (#321 Doomsday, Meta ad 120254048908760754), shot for shot
+  like POV iPhone and Concrete Drop: the two opening drops (hook text on for both), a wide flat lay, model shots and flat lays at the
+  example's lengths, cut to the example's own song on its beats, its text size, and a short ending at the camera. Seeded on once
+  (turned off in Settings › Creative Playbook › Edit templates it stays off). The first Rug Drop ad studies the example (once).
+- **Video maker fixes (found testing it on the Channel Panel footage).** Claude marks the drop shots when it studies the example (the
+  first drop was described as "held over the rug", which the drop-word check missed); the landing finder also finds a short handheld drop
+  (where the picture settles for good); a drop shot stays on at least 0.2s after the landing, so the beat snap can't cut the tee off
+  mid-fall; and only a one-take template (POV iPhone) ends on the whole walk back to the camera; Rug Drop's ending keeps the example's
+  0.9s instead of a 3s walk that squeezed the drops. POV iPhone edits come out the same as before.
+- **App.** The template keeps the drop marks (`drop` per shot; the app dropped unknown fields before), and Settings' shot list says
+  "drop, cut as it lands".
+
 ## A different example per product type (v2.5.9)
 
 WNDRR, 14 Dec 2026: "depending on the product type (t-shirt, sweat etc.) the flatlay drop videos are slightly off. The havok rugby sweat

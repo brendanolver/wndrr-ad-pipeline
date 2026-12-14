@@ -168,6 +168,8 @@ function cleanTemplate(t) {
     footage: oneLine(s && s.footage).slice(0, 300),
     same_take: i > 0 && Boolean(s && s.same_take),
     text: Boolean(s && s.text),
+    // v2.6.0: the product is let go and lands in this shot (the video maker cuts it just after it lands); only kept when it is one
+    ...(s && s.drop ? { drop: true } : {}),
   }));
   if (shots.some((s) => !(s.seconds >= 0.1 && s.seconds <= 60))) return null;
   const text = t.text && typeof t.text === 'object' ? t.text : {};
