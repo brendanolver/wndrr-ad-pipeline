@@ -91,5 +91,5 @@ test('version 2.6.2 and its docs', () => {
   assert.ok(require('../package.json').version >= '2.6.2');
   const entry = require('../version-history.json').entries.find((e) => e.version === '2.6.2');
   assert.ok(entry && /In the Wild/.test(entry.title));
-  assert.match(read('docs', 'ai-ads-builder.md'), /## In the Wild edit template \(v2\.6\.2, worker 9877907\)/);
+  assert.match(read('docs', 'ai-ads-builder.md'), /## In the Wild edit template \(v2\.6\.2, worker 5fa9e2d\)/);
 });

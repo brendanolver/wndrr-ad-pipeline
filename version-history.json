@@ -8,7 +8,8 @@
       "changes": [
         "In the Wild ads are now edited like the team's example ad (#321 Genesis Heavy Weight Tee), shot for shot: its length, cut timing, colour switches, close-ups and bold hook text.",
         "Meta won't hand over that example's video, so the app uses the team's own copy in Dropbox. Settings says so on the template.",
-        "Close-ups and other shots can now come from anywhere in a long clip, so they land where the example has them."
+        "Close-ups and other shots can now come from anywhere in a long clip, so they land where the example has them.",
+        "Tees whose main print is on the back (like Members) get a proper look at the back in every colour, not just a glimpse as the model turns."
       ]
     },
     {
@@ -28,7 +29,7 @@
       "changes": [
         "Rug Drop now copies its Creative Playbook example ad (#321 Doomsday) shot for shot, like POV iPhone and Concrete Drop: both tees dropped with the hook text on, each cut just after it lands, then flat lays and model shots at the example's lengths, on the beat of its song, ending with a short wave at the camera.",
         "Its hook text is the example's size, and the first Rug Drop ad studies the example once (a minute or two longer).",
-        "Settings › Creative Playbook › Edit templates shows Rug Drop, and which shots are drops. Turn it off there to go back to the old way."
+        "Settings \u203a Creative Playbook \u203a Edit templates shows Rug Drop, and which shots are drops. Turn it off there to go back to the old way."
       ]
     },
     {
@@ -37,7 +38,7 @@
       "title": "A different example per product type",
       "changes": [
         "An edit template can now copy a different example ad for some product types. Concrete Drop tees now copy the Nimbus Heavy Weight Tee ad, while sweats and everything else keep the Havok Rugby sweat example, so a tee is no longer edited like a sweat.",
-        "Settings › Creative Playbook › Edit templates › Different example for a product type: pick a product type, paste the Meta ad's ID or its Ads Manager link, then + Use this ad. ✕ on a type takes it off again.",
+        "Settings \u203a Creative Playbook \u203a Edit templates \u203a Different example for a product type: pick a product type, paste the Meta ad's ID or its Ads Manager link, then + Use this ad. \u2715 on a type takes it off again.",
         "Each example is studied once, the first time an ad of one of its product types is made (a minute or two more, once)."
       ]
     },
@@ -56,7 +57,7 @@
       "date": "2026-12-11",
       "title": "Concrete Drop is edited like its Playbook example",
       "changes": [
-        "Concrete Drop ads now follow the Creative Playbook example shot for shot, like POV iPhone: the walk and drop with the hook text, quick cuts of each colour laid flat, close-ups, then both together. Its edit template is on from today (Settings › Creative Playbook › Edit templates).",
+        "Concrete Drop ads now follow the Creative Playbook example shot for shot, like POV iPhone: the walk and drop with the hook text, quick cuts of each colour laid flat, close-ups, then both together. Its edit template is on from today (Settings \u203a Creative Playbook \u203a Edit templates).",
         "The drop cuts the moment the clothes hit the ground, like the example, instead of leaving them lying there for half a second.",
         "The last shot never shows your feet or shoes: the video maker looks at it closely and ends it just before they come into the frame.",
         "Fixed: an edit template turned on for a Playbook concept now reaches the drops' ads even when the drop calls the concept something else (the Playbook's \"Concrete Flat-Lay Drop\" is \"Concrete Drop\" on the drops)."
@@ -69,7 +70,7 @@
       "changes": [
         "POV iPhone ads: every jump cut now lands on a new pose. The video maker compares the picture either side of each cut, and one that would show him in the same pose moves on to a new one, or plays on without the cut.",
         "The ending shows him walking all the way back up to the camera to turn it off, in one unbroken shot, instead of jumping to the last few frames of the footage.",
-        "Your two notes about this are saved in POV iPhone's corrections (Settings › Creative Playbook › Edit templates), so every POV iPhone ad follows them.",
+        "Your two notes about this are saved in POV iPhone's corrections (Settings \u203a Creative Playbook \u203a Edit templates), so every POV iPhone ad follows them.",
         "Ticking Pick on an ad under a concept now turns on Send to Meta beside it straight away. Before, the button stayed grey until you clicked somewhere else on the page."
       ]
     },
@@ -79,7 +80,7 @@
       "title": "Edit templates: POV iPhone copies its example",
       "changes": [
         "POV iPhone ads are now edited like the concept's example in the Creative Playbook (#285 FIT CHECK), shot for shot: the same jump cuts, the same shot lengths, the text gone at the same moment, and the same opening (the phone being set down) and ending (walking back up to it).",
-        "The video maker studies the example once and writes it down. See it under Settings › Creative Playbook › Edit templates: every shot on a timeline, what it shows, and where the text is.",
+        "The video maker studies the example once and writes it down. See it under Settings \u203a Creative Playbook \u203a Edit templates: every shot on a timeline, what it shows, and where the text is.",
         "Got something wrong? Type a correction there in your own words and every ad after follows it, or press Study again. Other concepts can be turned on there too, once their example is one of WNDRR's Meta ads."
       ]
     },
@@ -98,7 +99,7 @@
       "date": "2026-12-10",
       "title": "Ads are made faster, and tell you when they're ready",
       "changes": [
-        "When your ads are made (or couldn't be), your computer shows a notification, so you can do something else meanwhile. The first time you press a Make button, the browser asks to allow notifications: press Allow. Clicking the notification opens that product. The tab's title shows ✅ too.",
+        "When your ads are made (or couldn't be), your computer shows a notification, so you can do something else meanwhile. The first time you press a Make button, the browser asks to allow notifications: press Allow. Clicking the notification opens that product. The tab's title shows \u2705 too.",
         "The cloud video maker gets its video engine ready once when it starts, not before every ad: about 1.5 minutes quicker for each ad.",
         "Its saved clips and example ads are now kept on a permanent disk, so an update no longer clears them. Making ads again from footage it has already seen skips getting the clips ready (about 4 minutes)."
       ]
@@ -169,9 +170,9 @@
       "date": "2026-12-10",
       "title": "Meta Upload",
       "changes": [
-        "New Meta Upload page in the sidebar: drag in any video (MP4 or MOV, up to 1 GB). It's saved to Dropbox in AI ADS BUILDER › META UPLOADS.",
+        "New Meta Upload page in the sidebar: drag in any video (MP4 or MOV, up to 1 GB). It's saved to Dropbox in AI ADS BUILDER \u203a META UPLOADS.",
         "Pick what each video is for (a product from any drop, or No product for a brand ad), the concept and the text on screen. The Send to Meta window then fills in the ad name, text, headline and link the same way as on Upcoming Drops.",
-        "Ads go into the Creative Library as paused drafts, through the same queue as the AI ads. An admin can switch the page off for anyone in Settings › Users."
+        "Ads go into the Creative Library as paused drafts, through the same queue as the AI ads. An admin can switch the page off for anyone in Settings \u203a Users."
       ]
     },
     {
@@ -179,7 +180,7 @@
       "date": "2026-12-10",
       "title": "What the AI couldn't do",
       "changes": [
-        "Settings › Creative Playbook has a new list under What the AI has learnt: everything people asked for in their AI ad notes that the video maker can't do yet, with the note, the product, the concept, who asked and when. Clear takes one off once it's sorted."
+        "Settings \u203a Creative Playbook has a new list under What the AI has learnt: everything people asked for in their AI ad notes that the video maker can't do yet, with the note, the product, the concept, who asked and when. Clear takes one off once it's sorted."
       ]
     },
     {
@@ -219,7 +220,7 @@
       "date": "2026-12-07",
       "title": "Hook copy: only in-stock colours",
       "changes": [
-        "The hook copy's 'available now in …' names only colourways with stock on hand (Stream Panel: black/grey and camo/white, not white marle/blue)."
+        "The hook copy's 'available now in \u2026' names only colourways with stock on hand (Stream Panel: black/grey and camo/white, not white marle/blue)."
       ]
     },
     {
@@ -227,7 +228,7 @@
       "date": "2026-12-07",
       "title": "AI ads on drops for everyone",
       "changes": [
-        "The AI switch in Settings › Users now only hides the AI Ads Builder page in the sidebar. Everyone with Upcoming Drops sees and uses the AI ads there (Make ads, Send to Meta)."
+        "The AI switch in Settings \u203a Users now only hides the AI Ads Builder page in the sidebar. Everyone with Upcoming Drops sees and uses the AI ads there (Make ads, Send to Meta)."
       ]
     },
     {
@@ -267,7 +268,7 @@
       "date": "2026-12-07",
       "title": "Users settings tidied",
       "changes": [
-        "Settings › Users: the Password column says Already set or Not set yet (a status, not a button), and Edit User's module ticks sit in two neat columns with each tick beside its name. Shorter, plainer notes."
+        "Settings \u203a Users: the Password column says Already set or Not set yet (a status, not a button), and Edit User's module ticks sit in two neat columns with each tick beside its name. Shorter, plainer notes."
       ]
     },
     {
@@ -315,7 +316,7 @@
       "date": "2026-12-07",
       "title": "Find sale ads that have a label before their number",
       "changes": [
-        "Green Screen and Ladder Flatlay examples use the ads' full names (BF RELOADED LIVE 12 #337…, MID SALE 65 #338…). An example typed without such a label still finds the ad."
+        "Green Screen and Ladder Flatlay examples use the ads' full names (BF RELOADED LIVE 12 #337\u2026, MID SALE 65 #338\u2026). An example typed without such a label still finds the ad."
       ]
     },
     {
@@ -404,9 +405,9 @@
     {
       "version": "2.1.8",
       "date": "2026-12-05",
-      "title": "▶ Examples button in the Reference column",
+      "title": "\u25b6 Examples button in the Reference column",
       "changes": [
-        "A video concept with example ads in Dropbox (AI ADS BUILDER › EXAMPLES) shows '▶ Examples (N)' in the Reference column, on a product page and on Overall Drop Creative.",
+        "A video concept with example ads in Dropbox (AI ADS BUILDER \u203a EXAMPLES) shows '\u25b6 Examples (N)' in the Reference column, on a product page and on Overall Drop Creative.",
         "It opens a window that plays them, newest first: the same videos the AI video maker learns from, so changing a folder changes both.",
         "Anyone with the Upcoming Drops page can watch them; + Add link stays for a specific reference."
       ]
@@ -417,10 +418,10 @@
       "title": "Upcoming Drops: arrow, hide ads, red rows, AI access",
       "changes": [
         "An arrow before a concept's name opens its AI ads, on a product page and Overall Drop Creative.",
-        "Each AI ad has an ✕ to hide it (Bring back shows it again); ads already in Meta can't be hidden.",
+        "Each AI ad has an \u2715 to hide it (Bring back shows it again); ads already in Meta can't be hidden.",
         "A product short of concepts shows red 'Concept needed' rows for the team to fill in.",
-        "AI Ads Builder is its own page in Settings › Users: on for Lucy, Max and Brendan, off for everyone else.",
-        "The two people Upcoming Drops concepts are assigned to are chosen in Settings › Shoot Prep (Shez and Mark to start)."
+        "AI Ads Builder is its own page in Settings \u203a Users: on for Lucy, Max and Brendan, off for everyone else.",
+        "The two people Upcoming Drops concepts are assigned to are chosen in Settings \u203a Shoot Prep (Shez and Mark to start)."
       ]
     },
     {
@@ -454,14 +455,14 @@
       "changes": [
         "An Overall Drop Creative table on each drop, under the products: ads that use all or several of the drop's products together (roll bar talk-through, rug drop with every style, founder video, ladder climb)",
         "The same table as a product's Creative Production: concept, reference link, AI Ads, Assigned To, and Filmed / Edited / Uploaded to Meta ticks, with + Add New Concept",
-        "✨ Make ads: the cloud video maker makes 5 ads using clips of every product, from AI ADS BUILDER › 1. FOOTAGE IN › drop › WHOLE DROP › concept",
+        "\u2728 Make ads: the cloud video maker makes 5 ads using clips of every product, from AI ADS BUILDER \u203a 1. FOOTAGE IN \u203a drop \u203a WHOLE DROP \u203a concept",
         "Product coverage and planning numbers are unchanged"
       ]
     },
     {
       "version": "2.1.3",
       "date": "2026-12-04",
-      "title": "AI Ads → Meta: same footage, same person",
+      "title": "AI Ads \u2192 Meta: same footage, same person",
       "changes": [
         "Who's in the video fills itself in from the newest ad already sent from the same footage folder, with a note saying so; footage nobody has named yet stays red",
         "In the send window, typing who's in one video fills the other ads made from the same footage, unless someone has typed in them already"
@@ -470,7 +471,7 @@
     {
       "version": "2.1.2",
       "date": "2026-12-04",
-      "title": "AI Ads → Meta: the team's Product Type, who's in the video, description, display link, Relevant comments, new text",
+      "title": "AI Ads \u2192 Meta: the team's Product Type, who's in the video, description, display link, Relevant comments, new text",
       "changes": [
         "Product Type in the ad name is the stock system's category (BOX FIT TEES), the same values as the team's template, with a list to change it",
         "Who's in the video: a red box that has to be filled before sending (suggestions from the team's creators, * for no one on camera); it goes into the ad name instead of AI",
@@ -482,7 +483,7 @@
     {
       "version": "2.1.1",
       "date": "2026-12-03",
-      "title": "AI Ads → Meta: stop sending the enhancements setting Meta retired",
+      "title": "AI Ads \u2192 Meta: stop sending the enhancements setting Meta retired",
       "changes": [
         "Meta now refuses any ad that uses its old all-in-one 'standard enhancements' switch, so the app no longer sends it and switches each enhancement off one by one",
         "When Meta refuses one setting by name (written either way), the app drops just that one and tries again, and the tile lists anything Meta left on"
@@ -491,7 +492,7 @@
     {
       "version": "2.1.0",
       "date": "2026-12-03",
-      "title": "AI Ads → Meta: fixes from the first live test",
+      "title": "AI Ads \u2192 Meta: fixes from the first live test",
       "changes": [
         "An unnamed drop (shown as December Drop 2) now finds its ad set in the Creative Library, and new ad set names use that name",
         "A product with no Ad Setup copy starts from the text and link of its newest Creative Library ad, and the window says which ad",
@@ -524,9 +525,9 @@
       "date": "2026-12-03",
       "title": "Make ads in the cloud from any laptop",
       "changes": [
-        "Each video concept on an Upcoming Drops product has a ✨ Make ads button in a new AI Ads column (between Reference and Assigned To): 5 ads are made in the cloud, from any laptop",
-        "The app makes the Dropbox folders for each drop: AI ADS BUILDER › 1. FOOTAGE IN › drop › style › concept. Put the footage and a song in, press Make ads",
-        "The ads land in the matching folder: 2. ADS OUT › drop › style › concept, and show on the product to watch and pick",
+        "Each video concept on an Upcoming Drops product has a \u2728 Make ads button in a new AI Ads column (between Reference and Assigned To): 5 ads are made in the cloud, from any laptop",
+        "The app makes the Dropbox folders for each drop: AI ADS BUILDER \u203a 1. FOOTAGE IN \u203a drop \u203a style \u203a concept. Put the footage and a song in, press Make ads",
+        "The ads land in the matching folder: 2. ADS OUT \u203a drop \u203a style \u203a concept, and show on the product to watch and pick",
         "No footage in the folder yet? It finds the shoot in RAW FOOTAGE instead. No song? It uses songs from example ads of that concept, then from older WNDRR ads",
         "An admin connects Dropbox once from the AI Ads section"
       ]
@@ -762,7 +763,7 @@
       "changes": [
         "Selected Colourways is now a Select samples dialog: real colourway names, stock, size and an In office? tick for each sample, with live warehouse / in-office counts and Save samples",
         "Only samples not marked in office go to the warehouse CSV and the Samples to request figure; in-office samples still count as selected",
-        "Shoot Plan cards show one line: N colourways · N samples, with Edit"
+        "Shoot Plan cards show one line: N colourways \u00b7 N samples, with Edit"
       ]
     },
     {
@@ -806,7 +807,7 @@
       "date": "2026-10-20",
       "title": "Upcoming Drops product page: options menu no longer cut off",
       "changes": [
-        "The ··· menu on the last concept row (for example a newly added concept) is no longer clipped by the table"
+        "The \u00b7\u00b7\u00b7 menu on the last concept row (for example a newly added concept) is no longer clipped by the table"
       ]
     },
     {
@@ -976,7 +977,7 @@
       "changes": [
         "The Core Catalogue tab is now one clean list with five columns: Product, Sales (7D), Stock, Creative Status and Action",
         "Colourways of one product are grouped into one row; each row expands to sales history, inventory and on order, creative history and freshness, Meta ads, colourways and planning actions",
-        "Creative Status shows one soft badge and one short line from the existing recommendation results; Action is a black + Shoot, ✓ Shooting, or a quiet View for covered products",
+        "Creative Status shows one soft badge and one short line from the existing recommendation results; Action is a black + Shoot, \u2713 Shooting, or a quiet View for covered products",
         "Search, Priority / By Category and All Products / Needs Attention / In Production filters; the old category table and View All Core Products list are replaced",
         "Sales (7D) % change is exact (the server now also sends the previous 7 days' units); no recommendation or calculation changed"
       ]
@@ -1505,7 +1506,7 @@
       "date": "2026-10-13",
       "title": "Performance Benchmarks redesign",
       "changes": [
-        "Settings → Meta Performance → Performance Benchmarks is redesigned: a colour guide, one section per funnel (TOF, TOM, MOF) with six benchmark cards each, and a right-hand editor with a live colour preview.",
+        "Settings \u2192 Meta Performance \u2192 Performance Benchmarks is redesigned: a colour guide, one section per funnel (TOF, TOM, MOF) with six benchmark cards each, and a right-hand editor with a live colour preview.",
         "Set or edit a target from its card; several reporting windows per measure are shown together in the card. Change history is now a collapsed section at the bottom. All existing benchmarks, rules and history are unchanged."
       ]
     },

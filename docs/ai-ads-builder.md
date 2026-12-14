@@ -1,6 +1,6 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5)
 
-## In the Wild edit template (v2.6.2, worker 9877907)
+## In the Wild edit template (v2.6.2, worker 5fa9e2d)
 
 WNDRR, 14 Dec 2026: "ok can we work on in the wild now".
 
@@ -20,6 +20,10 @@ WNDRR, 14 Dec 2026: "ok can we work on in the wild now".
   end, and the example's close-ups come early); jump cuts still never go back. When it studies an example it looks at a larger still of
   the first shot to judge the hook text (it took Genesis's bold capitals for plain text), and marks text only on shots whose own stills
   show it. POV iPhone, Rug Drop and Concrete Drop edits come out the same as before (the same plans through the live and new code).
+- **Back prints (WNDRR on the Members test: "the main thing about the t-shirt is the back piece, I didn't like how it cut the black
+  version a lot quicker").** Copying Genesis (a front print) shot for shot, the white tee's back showed only as he turned and the black's
+  for half a second. When a product's main design is on the back, every colourway now gets a clear back shot of about 1.5s on one of its
+  longer template shots, keeping the example's lengths and colour order.
 
 ## No blurry moments in edit template ads (v2.6.1, worker 34a1667)
 
