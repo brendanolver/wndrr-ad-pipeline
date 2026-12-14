@@ -1,0 +1,70 @@
+# UGC module
+
+The **UGC** page (sidebar, under Promotions) runs the work with creators who film for WNDRR from home:
+
+1. **Creators**: name, socials, sizes, address, rate per video, and an optional link to a filming person in `content_creators`.
+2. **Briefs**: one per job. They have a title, concept (picked from the Meta Matching concept list), videos wanted, due date, fee, payment, usage rights, and "what we want".
+3. **The brief text**: Claude writes hooks, a beat-by-beat script, shots, dos and don'ts, and caption ideas. A person can edit the result or write it all themselves, and "Copy as text" turns it into plain text to send.
+4. **Gifting**: the products go to the creator as an ApparelMagic gift order plus a Shippit parcel, or they are recorded here and raised by hand.
+5. **Content**: links the creator sends get approved, sent back with changes requested, or rejected. Typing the Meta ad ID ties a video to its results.
+6. **Results**: each creator's spend, purchases, ROAS and cost per purchase over 90 days, from the stored Meta data.
+
+A brief moves through Draft → Briefed → Gifting → Filming → Content received → Approved → Live, or to Cancelled. Some steps move it forward automatically: an order or parcel moves it to Gifting, delivery to Filming, the first content to Content received, an approval to Approved, and "On Meta" to Live. These automatic moves only ever go forward and never leave Cancelled. A person can still set any status by hand.
+
+## Files
+
+| | |
+|---|---|
+| `db/ugc.sql` | The six `ugc_*` tables. Additive and idempotent; `runMigrations` runs it on every boot, after `ONE_TIME_CHANGES_SQL`. |
+| `src/lib/ugc/store.js` | All database reads and writes, with a field whitelist and validation per table. Writes only `ugc_*` tables. |
+| `src/lib/ugc/gifting.js` | Preview and send, by-hand parcel fields, tracking refresh. |
+| `src/lib/ugc/amOrders.js` | ApparelMagic: SKU lookup (GET) and **`createOrder`, the one ApparelMagic write**. |
+| `src/lib/ugc/shippit.js` | Shippit: **`createOrder`, the one Shippit write**, plus the tracking lookup (GET). |
+| `src/lib/ugc/address.js` | Australian address checks, satchel sizes, parcel weight. |
+| `src/lib/ugc/brief.js` | The Claude prompt and the parser for its answer. |
+| `src/routes/ugc.js` | `/api/ugc`, behind `requireAuth` + `requireModuleAccess('ugc')`. |
+| `public/ugc.js`, `public/ugc.css` | The page. |
+| `test/ugc.test.js` | Pure tests, plus static guards on the writes. Runs in `npm test`. |
+| `test/ugcDb.test.js` | Database tests. Opt-in: `UGC_TEST_DB_URL=postgres://localhost:5432/<scratch db> npm test`. |
+
+The module changes only a handful of lines in shared files: the route mount in `server.js`, the `ugc` key in `permissions.js`, one line in `db.js`, the nav button, page section and script and stylesheet tags in `index.html`, and the `switchTab` hook and two label entries in `app.js`.
+
+## Who can open it
+
+`ugc` is a module key like the others (Settings › Users › Module Access). It holds creators' home addresses, so the first boot restricts it for every user who isn't an admin. This happens once, marked `ugc-module-admins-only-v1` in `app_one_time_changes`. After that, admins grant access in Settings as usual. Module access is a deny-list, so **a user added later can open UGC unless they are restricted**.
+
+Sending a gift (placing the ApparelMagic order or creating the Shippit parcel) also needs the role **admin** or **lead**. Anyone with the module can preview a gift and record what was done by hand.
+
+## Gifting: safety
+
+- **Preview never writes.** It reads the creator's address and the brief's products, looks up each SKU's id, price and weight in ApparelMagic (GET `inventory?sku_alt=`), and shows the address, satchel, lines and exactly what would be sent.
+- **Send** only goes ahead if the fingerprint of what was reviewed still matches, so a changed address or product means reviewing again. It records the parcel first (customer PO `UGC-<brief>-<n>`, unique), then:
+  - ApparelMagic order, only if `UGC_AM_ORDERS_MODE=live` and its settings are set. Otherwise the history says to raise it by hand with that PO.
+  - Shippit parcel, only if `UGC_SHIPPIT_MODE=live` and an ApparelMagic order number exists. Otherwise the history says to create it by hand.
+- **No automatic retries.** A timeout, network error or unclear answer marks the parcel **Needs attention**, with what to look for first (the PO in ApparelMagic, `WNDRR UGC <order>` in Shippit). An order may exist even when no answer came back. A parcel in Needs attention can't be ordered again from the page until a person sorts it out.
+- **Names that can't be mixed up**: the customer PO starts `UGC-` (Tuesday's ambassador gifts use `AMB-`). The Shippit invoice is `WNDRR UGC <AM order>`, never a bare number, because the WMS reads a bare number as a Shopify order.
+- **What isn't automated**: Shippit's "Confirm order" (the label) stays in Shippit. Nothing here books a courier, cancels, or edits an order.
+- **Rules copied from Tuesday's ambassador gifts**: Australia only, Express, Shippit `validate: true` (the suburb and postcode must match), 500 g per unit when ApparelMagic has no weight, and parcels over 5 kg packed by hand.
+- **Secrets**: tokens are never sent to the browser. A failed request never echoes its URL, and the address is never logged.
+- `test/ugc.test.js` checks that `amOrders.js` has exactly one write verb, that `shippit.js` has exactly one POST, and that nothing else under `src/lib/ugc/` (and nothing in the UGC route) calls out.
+
+### Before switching gifting on
+
+None of this has been run against the real ApparelMagic or Shippit; the tests use fakes.
+
+1. Set up a UGC gift customer in ApparelMagic (like Tuesday's ambassador customer), and note its customer, warehouse and AUD currency ids.
+2. Shippit: set `SHIPPIT_API_KEY` and `SHIPPIT_ENVIRONMENT=staging` first, turn on `UGC_SHIPPIT_MODE=live`, and send one test parcel to an office address. Check it in Shippit's staging account, then change to `production`.
+3. ApparelMagic: turn on `UGC_AM_ORDERS_MODE=live`, gift one product to a staff member, and check the order in ApparelMagic. Look at the customer, the 100% discount, the price, the PO and the warehouse.
+4. Check that the WMS and Tuesday ignore `UGC-` orders and `WNDRR UGC` parcels the way you expect.
+
+## Claude
+
+The brief uses the same client and settings as the copy assistant (`ANTHROPIC_API_KEY`, `COPY_AI_MODEL`, and `ANTHROPIC_WORKSPACE_ID` when set). It sends the creator's name, the concept, the products (name, colour, size, style code) and "what we want". **It never sends an address, email or phone number.** The prompt tells Claude to use only the facts given. Every brief says it was written by Claude, and someone reads it before it goes to the creator.
+
+## Results
+
+These come only from data already stored, with no Meta call. A creator's ads are:
+- the ones Ad Matching gave their name as **Creator**, ignoring case and extra spaces;
+- any Meta ad ID typed on their content.
+
+Results add up `meta_ad_insights_daily` over the last 90 days. For Ad Matching to count a UGC creator's ads, their name there must match the UGC creator's name.

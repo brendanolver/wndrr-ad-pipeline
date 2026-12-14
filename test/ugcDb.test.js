@@ -1,0 +1,197 @@
+// Database test for the UGC module (db/ugc.sql, lib/ugc/store.js, lib/ugc/gifting.js).
+// Needs a throwaway Postgres database: UGC_TEST_DB_URL=postgres://localhost:5432/wndrr_pipeline_ugc_test npm test
+// Without it the suite is skipped (it never touches any other database). The app's own migrations build the schema first.
+// ApparelMagic and Shippit are fakes here: no request leaves the machine.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const DB_URL = process.env.UGC_TEST_DB_URL;
+const skip = DB_URL ? false : 'set UGC_TEST_DB_URL to a scratch Postgres database to run this suite';
+
+let pool;
+let store;
+let gifting;
+let am;
+let shippit;
+const fx = {};
+
+async function q(sql, params) { return (await pool.query(sql, params)).rows; }
+
+function fakeFetch(status, body) {
+  const calls = [];
+  const fn = async (url, opts) => { calls.push({ url, opts }); return { status, text: async () => JSON.stringify(body) }; };
+  fn.calls = calls;
+  return fn;
+}
+const AM_LIVE = { AM_SUBDOMAIN: 'wndrr', AM_TOKEN: 't', UGC_AM_CUSTOMER_ID: '77', UGC_AM_WAREHOUSE_ID: '2', UGC_AM_CURRENCY_ID: '1', UGC_AM_ORDERS_MODE: 'live' };
+const SH_LIVE = { SHIPPIT_API_KEY: 'k', SHIPPIT_ENVIRONMENT: 'staging', UGC_SHIPPIT_MODE: 'live' };
+const lookup = async (alt) => ({ ok: true, sku_id: `9${alt.length}`, price: '79.95', grams: 450 });
+
+test.before(async () => {
+  if (skip) return;
+  process.env.DATABASE_URL = DB_URL;
+  const db = require('../src/db');
+  pool = db.pool;
+  await db.runMigrations();
+  // Users only seed when APP_PASSWORD is set, so make an admin and a member, then replay the one-time admins-only step as a
+  // first deploy (with staff already there) would run it. Then run the migrations again: every boot does, so they must be idempotent.
+  await pool.query(`INSERT INTO users (name, email, password_hash, role) VALUES
+    ('UGC Test Admin', 'ugc-admin@test.invalid', 'x', 'admin'), ('UGC Test Member', 'ugc-member@test.invalid', 'x', 'member')
+    ON CONFLICT DO NOTHING`);
+  await pool.query("DELETE FROM app_one_time_changes WHERE change_key = 'ugc-module-admins-only-v1'");
+  await db.runMigrations();
+  await db.runMigrations();
+  store = require('../src/lib/ugc/store');
+  gifting = require('../src/lib/ugc/gifting');
+  am = require('../src/lib/ugc/amOrders');
+  shippit = require('../src/lib/ugc/shippit');
+  // a clean slate on reruns (this database is a throwaway one)
+  for (const t of ['ugc_events', 'ugc_content', 'ugc_shipments', 'ugc_brief_products', 'ugc_briefs', 'ugc_creators']) await q(`DELETE FROM ${t}`);
+  fx.admin = (await q("SELECT id FROM users WHERE email = 'ugc-admin@test.invalid'"))[0].id;
+});
+
+test.after(async () => { if (pool) await pool.end(); });
+
+test('migrations: the six UGC tables exist, and the module starts admins-only', { skip }, async () => {
+  const tables = (await q("SELECT table_name FROM information_schema.tables WHERE table_name LIKE 'ugc\\_%' ORDER BY 1")).map((r) => r.table_name);
+  assert.deepEqual(tables, ['ugc_brief_products', 'ugc_briefs', 'ugc_content', 'ugc_creators', 'ugc_events', 'ugc_shipments']);
+  const open = await q(`SELECT u.role FROM users u WHERE NOT EXISTS (SELECT 1 FROM user_module_restrictions r WHERE r.user_id = u.id AND r.module_key = 'ugc')`);
+  assert.ok(open.length >= 1);
+  assert.ok(open.every((u) => u.role === 'admin'), 'only admins can open UGC after the first boot');
+  assert.equal((await q("SELECT COUNT(*)::int AS n FROM app_one_time_changes WHERE change_key = 'ugc-module-admins-only-v1'"))[0].n, 1);
+  assert.equal((await q("SELECT COUNT(*)::int AS n FROM user_module_restrictions r JOIN users u ON u.id = r.user_id WHERE u.email = 'ugc-member@test.invalid' AND r.module_key = 'ugc'"))[0].n, 1);
+});
+
+test('creators: validated, unique email, and archived rather than deleted once they have work', { skip }, async () => {
+  const c = await store.createCreator(pool, { name: '  Jess Lee ', email: 'Jess@Example.com', instagram_handle: '@jessfilms', rate_per_video: '$250', state: 'VIC', postcode: '3065', suburb: 'Fitzroy', address_line1: '12 Smith St', status: 'active', bogus: 'ignored' }, fx.admin);
+  assert.equal(c.name, 'Jess Lee');
+  assert.equal(c.instagram_handle, 'jessfilms');
+  assert.equal(Number(c.rate_per_video), 250);
+  assert.equal(c.bogus, undefined);
+  fx.creator = c;
+  await assert.rejects(() => store.createCreator(pool, { name: 'Copy', email: 'jess@example.com ' }), (e) => e.status === 409);
+  await assert.rejects(() => store.createCreator(pool, { name: '' }), (e) => e.status === 400);
+  await assert.rejects(() => store.createCreator(pool, { name: 'X', email: 'not-an-email' }), (e) => e.status === 400);
+  await assert.rejects(() => store.updateCreator(pool, c.id, { status: 'famous' }), (e) => e.status === 400);
+  const spare = await store.createCreator(pool, { name: 'Spare' });
+  await store.deleteCreator(pool, spare.id);
+  assert.equal((await q('SELECT 1 FROM ugc_creators WHERE id = $1', [spare.id])).length, 0);
+});
+
+test('briefs: the fee comes from the creator rate, and statuses move forward on their own', { skip }, async () => {
+  const b = await store.createBrief(pool, { creator_id: fx.creator.id, title: 'Summer try-on', videos_requested: 2, concept: 'UGC Try On' }, fx.admin);
+  assert.equal(Number(b.fee), 500, '2 videos × $250');
+  const blank = await store.createBrief(pool, { creator_id: fx.creator.id, title: 'Blank fee', fee: '' }, fx.admin);
+  assert.equal(Number(blank.fee), 250, 'a blank fee box (as the form sends it) also takes the rate');
+  await store.updateBrief(pool, blank.id, { status: 'cancelled' }, fx.admin);
+  assert.equal(b.status, 'draft');
+  fx.brief = b;
+  await assert.rejects(() => store.deleteCreator(pool, fx.creator.id), (e) => e.status === 409);
+  await store.updateBrief(pool, b.id, { status: 'filming' }, fx.admin);
+  assert.equal(await store.advanceStatus(pool, b.id, 'gifting'), false, 'never moved backwards automatically');
+  await store.updateBrief(pool, b.id, { status: 'draft' }, fx.admin);
+  const products = await store.addProduct(pool, b.id, { style_code: 'ab12345 67cd', product_name: 'Boxy Tee', size: 'M', quantity: 2 }, fx.admin);
+  assert.equal(products.products[0].style_code, 'AB1234567CD');
+  await assert.rejects(() => store.addProduct(pool, b.id, { style_code: 'X', quantity: 50 }), (e) => e.status === 400);
+  const saved = await store.saveBriefText(pool, b.id, { hooks: ['Hi'], script: [], shots: [], dos: [], donts: [], caption_ideas: [] }, { model: 'claude-test', userId: fx.admin });
+  assert.equal(saved.brief_model, 'claude-test');
+  assert.ok(saved.events.some((e) => e.kind === 'brief_written'));
+});
+
+test('gifting by hand: the preview writes nothing; sending records the parcel and calls nobody', { skip }, async () => {
+  const before = (await q('SELECT COUNT(*)::int AS n FROM ugc_shipments'))[0].n;
+  const off = { amSettings: am.settings({ AM_SUBDOMAIN: 'wndrr', AM_TOKEN: 't' }), shippitSettings: shippit.settings({}), lookup };
+  await store.updateCreator(pool, fx.creator.id, { email: '' });
+  const p = await gifting.preview(pool, fx.brief.id, off);
+  assert.equal((await q('SELECT COUNT(*)::int AS n FROM ugc_shipments'))[0].n, before, 'preview never writes');
+  assert.equal(p.can_send, false);
+  assert.ok(p.problems.some((x) => /email/i.test(x)), 'no email, no parcel');
+  await store.updateCreator(pool, fx.creator.id, { email: 'jess@example.com' });
+  const ok = await gifting.preview(pool, fx.brief.id, off);
+  assert.deepEqual(ok.problems, []);
+  assert.equal(ok.customer_po, `UGC-${fx.brief.id}-1`);
+  assert.equal(ok.parcel.grams, 900);
+  assert.equal(ok.ship_to.state, 'VIC');
+  await assert.rejects(() => gifting.send(pool, fx.brief.id, { ...off, fingerprint: 'stale' }), (e) => e.status === 409);
+  const f = fakeFetch(500, {});
+  const out = await gifting.send(pool, fx.brief.id, { ...off, fingerprint: ok.fingerprint, userId: fx.admin, fetchImpl: f });
+  assert.equal(f.calls.length, 0, 'nothing leaves the app when the switches are off');
+  const s = out.brief.shipments[0];
+  assert.equal(s.status, 'draft');
+  assert.equal(s.customer_po, `UGC-${fx.brief.id}-1`);
+  assert.ok(out.brief.events.some((e) => /raise the order by hand/.test(e.message)));
+  // recorded by hand: the AM order number, then tracking, then delivered moves the brief to filming
+  await store.updateShipment(pool, fx.brief.id, s.id, { am_order_id: '5511', status: 'am_ordered' }, fx.admin);
+  assert.equal((await store.getBrief(pool, fx.brief.id)).status, 'gifting');
+  await assert.rejects(() => store.updateShipment(pool, fx.brief.id, s.id, { am_order_id: 'AMB-1' }), (e) => e.status === 400);
+  await store.updateShipment(pool, fx.brief.id, s.id, { status: 'delivered', delivered_on: '2026-12-12' }, fx.admin);
+  assert.equal((await store.getBrief(pool, fx.brief.id)).status, 'filming');
+});
+
+test('gifting live (fakes): ApparelMagic then Shippit; an unclear answer is parked, never retried', { skip }, async () => {
+  const b = await store.createBrief(pool, { creator_id: fx.creator.id, title: 'Live gift' }, fx.admin);
+  await store.addProduct(pool, b.id, { style_code: 'AB1234567CD', product_name: 'Boxy Tee', size: 'L', quantity: 1 });
+  const live = { amSettings: am.settings(AM_LIVE), shippitSettings: shippit.settings(SH_LIVE), lookup };
+  const p = await gifting.preview(pool, b.id, live);
+  assert.deepEqual(p.problems, []);
+  assert.equal(p.am_payload.header.pct_discount, '100');
+  let n = 0;
+  const f = async (url, opts) => {
+    n += 1;
+    if (url.includes('apparelmagic')) return { status: 200, text: async () => JSON.stringify({ response: [{ order_id: '7001' }] }) };
+    assert.match(JSON.parse(opts.body).order.retailer_invoice, /^WNDRR UGC 7001$/);
+    return { status: 200, text: async () => JSON.stringify({ response: { tracking_number: 'PPX123', tracking_url: 'https://app.shippit.com/tracking/PPX123' } }) };
+  };
+  const out = await gifting.send(pool, b.id, { ...live, fingerprint: p.fingerprint, userId: fx.admin, fetchImpl: f });
+  assert.equal(n, 2);
+  const s = out.brief.shipments[0];
+  assert.equal(s.am_order_id, '7001');
+  assert.equal(s.tracking_number, 'PPX123');
+  assert.equal(s.status, 'shippit_created');
+  assert.equal(out.brief.status, 'gifting');
+  await assert.rejects(() => gifting.placeAmOrder(pool, b.id, s.id, { amSettings: live.amSettings, fetchImpl: f }), (e) => e.status === 409, 'no second order');
+
+  const b2 = await store.createBrief(pool, { creator_id: fx.creator.id, title: 'Timeout gift' }, fx.admin);
+  await store.addProduct(pool, b2.id, { style_code: 'AB1234567CD', size: 'S', quantity: 1 });
+  const p2 = await gifting.preview(pool, b2.id, live);
+  const timeout = async () => { const e = new Error('timeout'); e.name = 'AbortError'; throw e; };
+  const out2 = await gifting.send(pool, b2.id, { ...live, fingerprint: p2.fingerprint, userId: fx.admin, fetchImpl: timeout });
+  const s2 = out2.brief.shipments[0];
+  assert.equal(s2.status, 'needs_attention');
+  assert.match(s2.last_error, new RegExp(`Customer PO UGC-${b2.id}-1`), 'says what to look for before trying again');
+  await assert.rejects(() => gifting.placeAmOrder(pool, b2.id, s2.id, { amSettings: live.amSettings, fetchImpl: f }), (e) => e.status === 409, 'a parked parcel needs a person');
+});
+
+test('content: approving moves the brief on; a change request needs feedback; a Meta ad ID must be the number', { skip }, async () => {
+  const b = await store.addContent(pool, fx.brief.id, { url: 'https://www.dropbox.com/s/abc/video1.mp4', title: 'Video 1' }, fx.admin);
+  assert.equal(b.status, 'content_received');
+  const id = b.content[0].id;
+  await assert.rejects(() => store.addContent(pool, fx.brief.id, { url: 'javascript:alert(1)' }), (e) => e.status === 400);
+  await assert.rejects(() => store.reviewContent(pool, fx.brief.id, id, { status: 'changes_requested' }), (e) => e.status === 400);
+  await assert.rejects(() => store.reviewContent(pool, fx.brief.id, id, { meta_ad_id: 'abc' }), (e) => e.status === 400);
+  const approved = await store.reviewContent(pool, fx.brief.id, id, { status: 'approved', meta_ad_id: '120210000000001' }, fx.admin);
+  assert.equal(approved.status, 'approved');
+  assert.equal(approved.content[0].reviewed_by_user_id, fx.admin);
+  const live = await store.reviewContent(pool, fx.brief.id, id, { status: 'sent_to_meta' }, fx.admin);
+  assert.equal(live.status, 'live');
+});
+
+test('performance reads only stored Meta data: Ad Matching creator name, plus ad IDs typed on content', { skip }, async () => {
+  await q("INSERT INTO meta_ads (meta_ad_id) VALUES ('120210000000001'), ('120210000000002'), ('120210000000003') ON CONFLICT DO NOTHING");
+  await q("INSERT INTO meta_ad_classifications (meta_ad_id, creator_name) VALUES ('120210000000002', '  jess   LEE '), ('120210000000003', 'Someone Else') ON CONFLICT (meta_ad_id) DO UPDATE SET creator_name = EXCLUDED.creator_name");
+  await q(`INSERT INTO meta_ad_insights_daily (meta_ad_id, insight_date, spend, purchases, purchase_value, impressions) VALUES
+    ('120210000000001', CURRENT_DATE - 3, 100, 2, 300, 1000),
+    ('120210000000002', CURRENT_DATE - 5, 50, 1, 100, 500),
+    ('120210000000002', CURRENT_DATE - 200, 999, 9, 9999, 1),
+    ('120210000000003', CURRENT_DATE - 1, 70, 7, 700, 700)
+    ON CONFLICT (meta_ad_id, insight_date) DO NOTHING`);
+  const perf = await store.creatorPerformance(pool, fx.creator.id, 90);
+  assert.equal(perf.ads, 2);
+  assert.equal(perf.spend, 150);
+  assert.equal(perf.purchases, 3);
+  assert.equal(perf.roas, 2.67);
+  assert.equal(perf.cpa, 50);
+  const sum = await store.summary(pool);
+  assert.ok(sum.active_creators >= 1);
+  assert.ok(sum.parcels_need_attention >= 1);
+});

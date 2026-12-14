@@ -431,6 +431,7 @@ function switchTab(name) {
   if (name === 'editing') refreshCurrentEditingView();
   if (name === 'ai-builder' && typeof loadAiBuilderPage === 'function') loadAiBuilderPage();
   if (name === 'meta-upload' && typeof muLoadPage === 'function') muLoadPage();
+  if (name === 'ugc' && typeof ugcLoadPage === 'function') ugcLoadPage();
   // Final Approval is the direct downstream consumer of Editing's Mark as
   // Edited action, so it needs a fresh fetch on every visit too. Loads
   // whichever of its 3 sub-tabs is currently active (see
@@ -4748,6 +4749,7 @@ const MODULE_LABELS = {
   'reference-library': 'Reference Library', drops: 'Upcoming Drops', promotions: 'Promotions',
   settings: 'Settings', 'ai-builder': 'AI Ads Builder page (AI ads on Upcoming Drops come with Upcoming Drops)',
   'meta-upload': 'Meta Upload (drag in any video, send it to Meta as a paused ad)',
+  ugc: 'UGC (creators, their addresses, gifting and content)',
 };
 // Only the three roles the brief actually wants offered going forward --
 // every current account already holds one of these three (see the Round 11
@@ -4764,7 +4766,7 @@ const MODULE_SHORT_LABELS = {
   dashboard: 'Dash', planning: 'Plan', 'concept-dev': 'CD', 'tuesday-review': 'TR',
   shooting: 'Shoot', editing: 'Edit', 'final-approval': 'FA', board: 'Board',
   admin: 'Styles', 'reference-library': 'RefLib', drops: 'Drops', promotions: 'Promo',
-  settings: 'Sett.', 'ai-builder': 'AI', 'meta-upload': 'Upload',
+  settings: 'Sett.', 'ai-builder': 'AI', 'meta-upload': 'Upload', ugc: 'UGC',
 };
 
 async function loadUsersAccessPanel() {

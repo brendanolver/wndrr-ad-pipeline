@@ -24,6 +24,8 @@ const ALL_MODULE_KEYS = [
   'ai-builder',
   // v2.4.6: Meta Upload (drag in any video, send it to Meta as a paused draft). On for everyone to start with.
   'meta-upload',
+  // UGC creators, briefs, gifting and content. Starts on for admins only (db/ugc.sql), because it holds creators' addresses.
+  'ugc',
 ];
 
 async function getRestrictedModules(userId) {

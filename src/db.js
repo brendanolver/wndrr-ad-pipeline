@@ -138,6 +138,8 @@ async function runMigrations() {
   await pool.query(schema);
   await seedUsersAndBackfill();
   await pool.query(ONE_TIME_CHANGES_SQL);
+  // UGC module: its own additive, idempotent file (docs/ugc-module.md), after the users and app_one_time_changes it refers to exist.
+  await pool.query(fs.readFileSync(path.join(__dirname, '..', 'db', 'ugc.sql'), 'utf8'));
 
   if (process.env.SEED_EXAMPLE_DATA === 'true') {
     const seed = fs.readFileSync(path.join(__dirname, '..', 'db', 'seed.sql'), 'utf8');

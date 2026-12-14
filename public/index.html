@@ -30,6 +30,7 @@
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="aiBuilder.css">
 <link rel="stylesheet" href="dropCreatives.css">
+<link rel="stylesheet" href="ugc.css">
 <!-- the Meta-native ad preview loads in an iframe from here: open the connection before it is needed -->
 <link rel="preconnect" href="https://business.facebook.com" crossorigin>
 </head>
@@ -126,6 +127,7 @@
       <div class="sidebar-spacer"></div>
       <button class="tab-btn" data-tab="drops"><span class="sidebar-nav-icon"><svg class=ic aria-hidden=true focusable=false><use href=#i-package></use></svg></span>Upcoming Drops</button>
       <button class="tab-btn" data-tab="promotions"><span class="sidebar-nav-icon"><svg class=ic aria-hidden=true focusable=false><use href=#i-megaphone></use></svg></span>Promotions</button>
+      <button class="tab-btn" data-tab="ugc"><span class="sidebar-nav-icon"><svg class=ic aria-hidden=true focusable=false><use href=#i-camera></use></svg></span>UGC</button>
     </nav>
     <div class="sidebar-footer">
       <button class="tab-btn" data-tab="update-requests" id="sidebar-update-requests"><span class="sidebar-nav-icon"><svg class=ic aria-hidden=true focusable=false><use href=#i-chat></use></svg></span>Update Requests<span class="sidebar-count" id="ur-open-count" hidden></span></button>
@@ -1225,6 +1227,17 @@
         </div>
       </div>
       <div id="mu-root" class="aib-root mu-root"></div>
+    </section>
+
+    <!-- UGC creators, briefs, gifting and content (filled by ugc.js; docs/ugc-module.md) -->
+    <section id="tab-ugc" class="tab-panel">
+      <div class="ux-page-header">
+        <div class="ux-page-header-text">
+          <h1 class="ux-page-title">UGC</h1>
+          <p class="ux-page-desc">Creators who film for us from home: brief them with Claude, gift them the products, review what they send, and see how their ads do.</p>
+        </div>
+      </div>
+      <div id="ugc-root" class="aib-root ugc-root"></div>
     </section>
 
     <section id="tab-final-approval" class="tab-panel">
@@ -4566,5 +4579,6 @@
 <script src="dropCreatives.js"></script>
 <script src="examplePreview.js"></script>
 <script src="adsNotify.js"></script>
+<script src="ugc.js"></script>
 </body>
 </html>
