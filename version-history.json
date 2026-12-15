@@ -2,6 +2,15 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.7.7",
+      "date": "2026-12-15",
+      "title": "Make Edits: hooks from your best-selling past ads",
+      "changes": [
+        "Generate reads the on-screen hooks of the concept's best-selling past ads of the same kind (e.g. Rug Drop) in your ad account and builds on one of them",
+        "The hook list shows those past hooks with their sales, to pick one as it is"
+      ]
+    },
+    {
       "version": "2.7.6",
       "date": "2026-12-15",
       "title": "Make Edits: better hooks and your own song first",
