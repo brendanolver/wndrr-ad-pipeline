@@ -2,6 +2,16 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.7.6",
+      "date": "2026-12-15",
+      "title": "Make Edits: better hooks and your own song first",
+      "changes": [
+        "Generate studies the example ad (its picture, its shots, its on-screen hook) and the product's photo and colours, and writes about the product, never the concept's name",
+        "Generate all hooks writes one concept at a time so hooks don't repeat; a hook over 45 characters is asked for again, shorter",
+        "Music starts on Upload your own song, with a button and a drop area; until a file is added the example ad's song is used"
+      ]
+    },
+    {
       "version": "2.7.5",
       "date": "2026-12-15",
       "title": "Make Edits window redesigned: Bulk settings, a card per concept, Variations",
