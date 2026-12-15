@@ -2,6 +2,16 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.7.2",
+      "date": "2026-12-15",
+      "title": "Make Edits makes new versions too",
+      "changes": [
+        "Ticking a concept that already has ads and pressing Make Edits now makes a new set of versions beside them. The ads made already stay.",
+        "While new versions are being made, the row keeps its View Ads button, with New versions queued or Making new versions under it.",
+        "Select All Ready still ticks only the concepts with footage and no ads yet."
+      ]
+    },
+    {
       "version": "2.7.1",
       "date": "2026-12-15",
       "title": "UGC jobs: one list from brief to Meta",

@@ -8,6 +8,8 @@
 // (the drop's Make my ads, for the ticked concepts) and Upload to Meta (the existing Send to Meta window, for the ticked concepts' picked
 // ads). Filmed, Edited and Uploaded to Meta move on by themselves (src/lib/productionStatus.js); a still image keeps its Uploaded tick.
 // Ads already made are never removed or replaced: + and Remake ads make another set beside them.
+// v2.7.2 (WNDRR, 15 Dec 2026: "I should be able to make new versions?"): Make Edits also makes a new set for a ticked concept that has ads
+// already, beside them. Select All Ready still ticks only the ones with no ads yet.
 
 const prodState = { key: null, selected: new Set(), filter: 'all', syncAt: 0, syncing: false, making: false };
 
@@ -64,7 +66,8 @@ function prodRow(s) {
     uploadedByHand: prodAtLeast(s.asset_status, 'uploaded_live'),
   };
   r.footageReady = !isStatic && r.clips > 0;
-  r.readyToEdit = !isStatic && !!id && r.footageReady && !busy && !r.ads;
+  r.canMake = !isStatic && !!id && r.footageReady && !busy; // Make Edits: a first set, or new versions beside the ads made already
+  r.readyToEdit = r.canMake && !r.ads;
   r.edited = !isStatic ? r.ads > 0 || prodAtLeast(s.asset_status, 'qc') : prodAtLeast(s.asset_status, 'qc');
   r.review = !isStatic && r.ads > 0 && !busy && !picked.length && !metaFailed.length && !sending.length && !inMeta.length;
   r.readyUpload = !isStatic && (picked.length > 0 || metaFailed.length > 0);
@@ -108,16 +111,25 @@ function prodAdsHtml(r) {
   if (r.isStatic) return '<span class="cpd-na" title="A still image: the video maker makes videos">Not applicable</span>';
   if (!r.id || !prodData()) return '';
   const more = `<button type="button" class="cpd-more-btn" onclick="aicOpen(${r.id})" title="Make more variations (the ones made already stay)" aria-label="Make more variations">${AIB_PLUS_SVG}</button>`;
-  if (r.busy) {
-    const queued = r.busy.status === 'queued';
-    return `<button type="button" class="cpd-ads-btn ${queued ? 'queued' : 'editing'}" onclick="aicOpen(${r.id})" title="${prodAttr(r.busy.progress || (queued ? 'Waiting for the video maker' : 'Editing'))}">${queued ? '' : '<span class="aibp-spin" aria-hidden="true"></span>'}${queued ? 'Queued' : 'Editing…'}</button>`
-      + (!queued && r.busy.progress ? `<small class="cpd-sub" title="${prodAttr(r.busy.progress)}">${escapeHtml(r.busy.progress)}</small>` : '');
-  }
-  if (r.hasVideos) {
+  const view = () => {
     const open = aibpState.open.has(r.id);
     const picked = r.picked.length;
+    return `<button type="button" class="cpd-ads-btn view${open ? ' open' : ''}" onclick="aicToggleAds(${r.id})" aria-expanded="${open}" title="${open ? 'Hide' : 'Watch, pick and send'} the ads">View Ads (${r.ads})${picked ? `<span class="aibp-n-picked" title="${picked} picked">${AIB_CHECK_SVG}${picked}</span>` : ''}</button>`;
+  };
+  if (r.busy) {
+    const queued = r.busy.status === 'queued';
+    const state = `<button type="button" class="cpd-ads-btn ${queued ? 'queued' : 'editing'}" onclick="aicOpen(${r.id})" title="${prodAttr(r.busy.progress || (queued ? 'Waiting for the video maker' : 'Editing'))}">${queued ? '' : '<span class="aibp-spin" aria-hidden="true"></span>'}${queued ? 'Queued' : 'Editing…'}</button>`;
+    const progress = !queued && r.busy.progress ? `<small class="cpd-sub" title="${prodAttr(r.busy.progress)}">${escapeHtml(r.busy.progress)}</small>` : '';
+    // v2.7.2: new versions being made for a concept with ads already: its ads stay in view beside them
+    if (r.hasVideos) {
+      const now = queued ? 'New versions queued' : `Making new versions${r.busy.progress ? ` · ${r.busy.progress}` : '…'}`;
+      return `<span class="cpd-ads-line">${view()}</span><small class="cpd-sub cpd-new ${queued ? 'queued' : 'editing'}" title="${prodAttr(`${now}. The ${prodPlural(r.ads, 'ad')} made already stay.`)}">${escapeHtml(now)}</small>`;
+    }
+    return state + progress;
+  }
+  if (r.hasVideos) {
     const retry = r.failed ? `<button type="button" class="cpd-link-btn fail" onclick="prodRetry(${r.failed.id}, this)" title="${prodAttr(`The last set didn't work: ${r.failed.error || ''}`)}">Last try failed · Retry</button>` : '';
-    return `<span class="cpd-ads-line"><button type="button" class="cpd-ads-btn view${open ? ' open' : ''}" onclick="aicToggleAds(${r.id})" aria-expanded="${open}" title="${open ? 'Hide' : 'Watch, pick and send'} the ads">View Ads (${r.ads})${picked ? `<span class="aibp-n-picked" title="${picked} picked">${AIB_CHECK_SVG}${picked}</span>` : ''}</button>${more}</span>${retry}`;
+    return `<span class="cpd-ads-line">${view()}${more}</span>${retry}`;
   }
   if (r.failed) {
     return `<button type="button" class="cpd-ads-btn retry" onclick="prodRetry(${r.failed.id}, this)" title="${prodAttr(r.failed.error || '')}">Retry</button><small class="cpd-sub fail" title="${prodAttr(r.failed.error || '')}">Didn't work: ${escapeHtml(r.failed.error || 'unknown problem')}</small>`;
@@ -259,7 +271,7 @@ function prodRenderBar(rows) {
   }
   const selected = rows.filter((r) => r.id && prodState.selected.has(r.id));
   const ready = rows.filter((r) => r.readyToEdit);
-  const toMake = selected.filter((r) => r.readyToEdit);
+  const toMake = selected.filter((r) => r.canMake);
   // Upload to Meta: the ticked concepts' picked ads, or every picked ad on the product when none are ticked
   const uploadFrom = selected.length ? selected : rows.filter((r) => r.id);
   const toUpload = uploadFrom.reduce((n, r) => n + r.picked.length + r.metaFailed.length, 0);
@@ -280,8 +292,9 @@ function prodRenderBar(rows) {
   if (make) {
     make.disabled = !toMake.length || prodState.making || !d;
     make.textContent = prodState.making ? 'Queuing…' : `Make Edits (${toMake.length})`;
-    make.title = toMake.length ? `Queues ${prodPlural(toMake.length, 'concept')} for the video maker. You can leave this page.`
-      : selected.length ? "None of the ticked concepts can be made now (no footage, already has ads, or being made)" : 'Tick the concepts to edit, or press Select All Ready';
+    const more = toMake.filter((r) => r.ads).length;
+    make.title = toMake.length ? `Queues ${prodPlural(toMake.length, 'concept')} for the video maker${more ? ` (${more === toMake.length ? 'all' : more} with ads already: they get new versions, and the ads made already stay)` : ''}. You can leave this page.`
+      : selected.length ? "None of the ticked concepts can be made now (no footage in Dropbox, or being made)" : 'Tick the concepts to edit, or press Select All Ready';
   }
   const up = document.getElementById('cpd-upload');
   if (up) {
@@ -349,10 +362,12 @@ function prodClearSelection() {
 
 // Make Edits: the ticked concepts that can be made are queued for the cloud video maker, one set each (as Make my ads does). The page
 // can be left: the video maker works through them, and each row shows Queued, Editing, View Ads or Retry as it goes.
+// v2.7.2: a concept with ads already gets new versions beside them (the same as its + with nothing changed); none are replaced.
 async function prodMakeEdits() {
-  const rows = prodRows().filter((r) => r.id && prodState.selected.has(r.id) && r.readyToEdit);
+  const rows = prodRows().filter((r) => r.id && prodState.selected.has(r.id) && r.canMake);
   if (!rows.length || prodState.making) return;
-  if (!confirm(`Make edits for ${prodPlural(rows.length, 'concept')}?\n\n${rows.map((r) => `• ${r.s.concept_name} (${prodPlural(r.clips, 'clip')})`).join('\n')}\n\nThey're queued for the video maker. You can leave this page.`)) return;
+  const line = (r) => `• ${r.s.concept_name} (${prodPlural(r.clips, 'clip')})${r.ads ? ` – new versions; ${r.ads === 1 ? 'the ad made already stays' : `the ${r.ads} ads made already stay`}` : ''}`;
+  if (!confirm(`Make edits for ${prodPlural(rows.length, 'concept')}?\n\n${rows.map(line).join('\n')}\n\nThey're queued for the video maker. You can leave this page.`)) return;
   prodState.making = true;
   prodFillRows();
   try {
@@ -360,7 +375,7 @@ async function prodMakeEdits() {
       method: 'POST',
       body: JSON.stringify({ drop_id: aibpState.dropId, product_code: aibpState.product.product_code, asset_ids: rows.map((r) => r.id) }),
     });
-    const why = { has_ads: 'already has ads', busy: 'already being made', no_footage: 'no footage in Dropbox', not_on_list: 'not on this list any more' };
+    const why = { busy: 'already being made', no_footage: 'no footage in Dropbox', not_on_list: 'not on this list any more' };
     const skipped = out.skipped.map((x) => `${x.concept_name || 'A concept'}: ${x.error || why[x.status] || x.status}`);
     toast(`${out.made.length ? `${prodPlural(out.made.length, 'concept')} queued for editing.` : 'Nothing was queued.'}${skipped.length ? ` Skipped ${skipped.join('; ')}.` : ''}`, !out.made.length);
     out.made.forEach((m) => prodState.selected.delete(m.asset_id));

@@ -155,14 +155,15 @@ test('footage is kept per drop: the product page reads it, Sync now and a 10-min
   assert.match(routes, /quick: true/, 'Make ads opens on the concept\'s own folder straight away when it has footage');
 });
 
-test('no duplicate sets: a concept\'s set is checked and added under one lock; Make edits only queues ready concepts; Retry only a failed one', () => {
+test('no duplicate sets: a concept\'s set is checked and added under one lock; Make edits skips one with no footage or being made; Retry only a failed one', () => {
   const routes = read('src', 'routes', 'aiCloud.js');
   const lock = routes.slice(routes.indexOf('async function insertUnlessBusy('), routes.indexOf('async function insertUnlessBusy(') + 1200);
   assert.match(lock, /SELECT pg_advisory_xact_lock\(\$1, \$2\)', \[JOB_LOCK, Number\(assetId\)\]/);
   assert.ok(lock.indexOf('pg_advisory_xact_lock') < lock.indexOf("status IN ('queued', 'working')") && lock.indexOf("status IN ('queued', 'working')") < lock.indexOf('await insert(client)'));
   assert.equal((routes.match(/(return|await) insertUnlessBusy\(\{ dropId/g) || []).length, 2, 'Make ads / Make edits / Make my ads, and Retry');
   const make = routes.slice(routes.indexOf("router.post('/product-make'"), routes.indexOf("router.post('/retry'"));
-  assert.match(make, /if \(status !== 'ready'\) \{ skipped\.push\(\{ \.\.\.row, status \}\); continue; \}/, 'busy, has ads or no footage: skipped and says why');
+  assert.match(make, /if \(status === 'busy' \|\| !it\.footage_videos\) \{ skipped\.push/, 'being made or no footage: skipped and says why');
+  assert.match(make, /if \(status === 'has_ads'\) row\.more = true;/, 'v2.7.2: a concept with ads already gets new versions beside them');
   assert.match(make, /if \(ids\.size > 50\)/);
   assert.match(make, /createProductJob\(\{/, 'the same set Make my ads queues');
   const retry = routes.slice(routes.indexOf("router.post('/retry'"), routes.indexOf('// ---------- Connecting Dropbox'));
@@ -231,12 +232,24 @@ test('Meta column: Upload (picked), Uploading, green Uploaded (N) to Ads Manager
   assert.match(ui.prodMetaHtml(row([], {}, { asset_format: 'static', asset_status: 'uploaded_live' })), / checked onchange="toggleDropMilestone\(this\)"[\s\S]*>Uploaded</);
 });
 
-test('filters and Select All Ready: never a concept with ads already or one being made', () => {
+test('filters and Select All Ready: never a concept with ads already or one being made; Make Edits can make new versions (v2.7.2)', () => {
   const ready = row();
-  assert.ok(ready.readyToEdit && ui.prodMatches(ready, 'ready_edit') && ui.prodMatches(ready, 'footage_ready') && ui.prodMatches(ready, 'mine'));
-  assert.ok(!row([{ id: 1, status: 'queued', videos: [] }]).readyToEdit, 'being made');
+  assert.ok(ready.readyToEdit && ready.canMake && ui.prodMatches(ready, 'ready_edit') && ui.prodMatches(ready, 'footage_ready') && ui.prodMatches(ready, 'mine'));
+  const busy = row([{ id: 1, status: 'queued', videos: [] }]);
+  assert.ok(!busy.readyToEdit && !busy.canMake, 'being made');
   const made = row([{ id: 2, status: 'done', videos: [{ id: 11 }] }]);
   assert.ok(!made.readyToEdit && made.review && made.edited && ui.prodMatches(made, 'review'));
+  assert.ok(made.canMake, 'ticked, a concept with ads already gets new versions');
+  assert.ok(!row([{ id: 2, status: 'done', videos: [{ id: 11 }] }], { status: 'missing', videos: 0 }).canMake, 'no footage: nothing to make');
+  assert.ok(!row([], {}, { asset_format: 'static' }).canMake, 'a still image');
+  const page = read('public', 'production.js');
+  assert.match(page, /const toMake = selected\.filter\(\(r\) => r\.canMake\)/);
+  assert.match(page, /prodState\.selected\.has\(r\.id\) && r\.canMake\)/);
+  assert.match(page, /new versions; \$\{r\.ads === 1 \? 'the ad made already stays' : `the \$\{r\.ads\} ads made already stay`\}/);
+  const more = row([{ id: 7, status: 'queued', videos: [] }, { id: 2, status: 'done', videos: [{ id: 11 }, { id: 12 }] }]);
+  assert.match(ui.prodAdsHtml(more), /View Ads \(2\)<\/button><\/span><small class="cpd-sub cpd-new queued"[^>]*>New versions queued</, 'the ads made stay in view while new versions are made');
+  const making = row([{ id: 7, status: 'working', progress: 'Cutting video 1 of 3', videos: [] }, { id: 2, status: 'done', videos: [{ id: 11 }] }]);
+  assert.match(ui.prodAdsHtml(making), /View Ads \(1\)[\s\S]*>Making new versions · Cutting video 1 of 3</);
   const picked = row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true }] }]);
   assert.ok(picked.readyUpload && !picked.review);
   assert.ok(row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true, meta_status: 'done' }] }]).uploaded);

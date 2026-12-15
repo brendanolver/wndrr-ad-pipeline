@@ -767,7 +767,8 @@ router.post('/mine', route(async (req, res) => {
 // WNDRR (15 Dec 2026): "select multiple concepts and initiate editing for all selected concepts in one action". The same as Make my ads
 // (the drop's button stays), for the ticked concepts of one product: each one with footage in its own Dropbox folder, nothing being made and
 // no ads yet gets a set queued for the cloud video maker, with the footage and songs in its folder. The rest are skipped and say why.
-// Ads already made are never touched: more of them, or new ones, is the row's + or Remake ads.
+// Ads already made are never touched. v2.7.2 (WNDRR: "I should be able to make new versions?"): a ticked concept that has ads already gets a
+// new set too, beside them (as its + does with nothing changed); only no footage or a set still being made skips one.
 router.post('/product-make', route(async (req, res) => {
   const b = req.body || {};
   const { dropId, productCode } = productKey(req, b);
@@ -782,7 +783,8 @@ router.post('/product-make', route(async (req, res) => {
   for (const it of items) {
     const status = myAds.statusOf({ footageVideos: it.footage_videos, busy: it.busy, adsShown: it.adsShown });
     const row = { asset_id: Number(it.concept.id), concept_name: it.concept_name };
-    if (status !== 'ready') { skipped.push({ ...row, status }); continue; }
+    if (status === 'busy' || !it.footage_videos) { skipped.push({ ...row, status: status === 'busy' ? 'busy' : 'no_footage' }); continue; }
+    if (status === 'has_ads') row.more = true; // new versions beside the ones made already
     try {
       const footage = await client.getMetadata(it.footage_path);
       const job = await createProductJob({

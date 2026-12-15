@@ -24,8 +24,8 @@ to Meta, with each concept's status moving on by itself. The product overview at
   Review, Ready to Upload, Uploaded to Meta, each with its count.
 - **Bulk**: a tick box on each video concept and select all in the header. **Select All Ready** ticks only concepts with footage, no
   ads yet and nothing being made. **Make Edits (N)** queues one set each for the cloud video maker, the same set the drop's Make my ads
-  makes (`POST /api/ai-cloud/product-make`); the server checks each one again and skips (and says why) any that's being made, has ads
-  or has no footage. **Upload to Meta (N)** opens the usual Send to Meta window (campaign, ad set, naming and text as before) with the
+  makes (`POST /api/ai-cloud/product-make`); the server checks each one again and skips (and says why) any that's being made or has
+  no footage. A ticked concept that has ads already gets new versions beside them (v2.7.2); the ads made already stay. **Upload to Meta (N)** opens the usual Send to Meta window (campaign, ad set, naming and text as before) with the
   picked ads of the ticked concepts. Only picked ads go.
 - **Ads**: **Make Ads** (off until there's footage), **Queued**, **Editing…** with the video maker's progress, **View Ads (N)** with a
   small **+** for more variations, or **Retry** when a set didn't work. A still image says **Not applicable**. The page can be left while
