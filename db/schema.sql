@@ -4086,3 +4086,14 @@ CREATE TABLE IF NOT EXISTS drop_footage_index (
   checked_at TIMESTAMPTZ,
   error TEXT
 );
+
+-- v2.7.7 (WNDRR, 15 Dec 2026: "Can it look through our ad account ... look at the same video types e.g. Rug Drop and then source ideas for
+-- text there?"): the on-screen hook of a past ad's creative, read by Claude off its cover picture (lib/provenHooks.js), kept so it's read
+-- once. status: read (hook has the words), none (no caption on the cover, or no cover), failed (tried again a day later; error says why).
+CREATE TABLE IF NOT EXISTS meta_creative_hooks (
+  meta_creative_id VARCHAR(64) PRIMARY KEY,
+  hook TEXT NOT NULL DEFAULT '',
+  status VARCHAR(10) NOT NULL CHECK (status IN ('read', 'none', 'failed')),
+  error TEXT,
+  read_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);

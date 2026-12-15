@@ -26,15 +26,14 @@ const CONCEPT = { concept_name: 'Concrete Drop', angle: 'the print up close', ex
 
 test('the rules: study the example and the product first; never the concept\'s name; the video maker\'s hook rules kept', () => {
   const s = ec.HOOK_SYSTEM;
-  assert.match(s, /You're given the example ad this new edit copies/);
+  assert.match(s, /the example ad this new edit copies \(what happens in it shot by shot, and the hook it had on screen\)/); // v2.7.7: after the best sellers
   assert.match(s, /The example shows a different product: the new edit is the same video with this product in it\./);
-  assert.match(s, /what the viewer sees while the hook is on screen \(the opening shot\)/);
-  assert.match(s, /its print or graphic \(what it shows, any words on it, front vs back\)/);
-  assert.match(s, /The print is often the best thing to hook on\./);
+  assert.match(s, /Make it fit this product and the opening shot/); // v2.7.7 wording
+  assert.match(s, /its print or graphic, what it shows and any words on it, front vs back/);
   assert.match(s, /Never name the concept or the edit style \("concrete drop", "rug drop", "flat lay", "POV iPhone", "edition"\)/);
-  assert.match(s, /Don't just narrate the action \("unrolling"/, 'the live "unrolling something good for you" hook');
-  assert.match(s, /Lowercase, casual, like a friend talking\. Under 45 characters\. At most one emoji\./);
-  assert.match(s, /Never mention prices, discounts, stock levels or delivery/);
+  assert.match(s, /or narrate the action \("unrolling"/, 'the live "unrolling something good for you" hook');
+  assert.match(s, /Under 45 characters\. At most one emoji\. Casual, like a friend talking\./); // v2.7.7: the casing follows the best seller
+  assert.match(s, /Never mention prices, discounts or delivery/);
   assert.match(s, /Answer with the hook line only/);
 });
 

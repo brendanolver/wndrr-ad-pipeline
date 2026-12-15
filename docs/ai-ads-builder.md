@@ -97,6 +97,25 @@ to Meta, with each concept's status moving on by itself. The product overview at
     - **Music starts on "Upload your own song"**, first in each menu and in Bulk settings, with a **Choose song file** button and a drop area
       (a song file dropped on a card or on Bulk settings is uploaded as its song; one dropped anywhere else in the window is ignored). Until a
       file is added, the example ad's song is used, so nothing waits on it. A concept with a song in its footage folder still starts on that.
+  - **v2.7.7 (WNDRR, 15 Dec 2026: "the hooks aren't much better? Can it look through our ad account or ad library and look at the same
+    video types e.g. Rug Drop and then source ideas for text there?")**:
+    - **The hooks of the concept's best-selling past ads** (`lib/provenHooks.js`). The ads in the account labelled with the concept's kind of
+      video (its name, its Playbook name, and its Playbook example ad's label, e.g. RUG DROP, CONCRETE FLAT LAY, FIT CHECK for POV iPhone;
+      matched on the ad's classification or a part of its name, ignoring spaces, case and a plural S), grouped by creative, best-selling first
+      (at least $50 spent and 3 sales; the top 15 are looked at). The hook is burned into the video, so Claude reads it off the creative's
+      cover picture from Meta (read-only) once, and it's kept in `meta_creative_hooks` (a cover with no caption is kept as none; a failed read
+      is tried again a day later). Read in the background a few minutes after start-up and once a day for every active Playbook concept, and
+      when the Make Edits window opens; Generate waits up to 12 seconds for any not read yet. Meta is asked with the same care as the tables'
+      cover pictures (not while META_AUTO_SYNC is off, a sync has priority or Meta asked us to wait; within the per-minute budget).
+      `PROVEN_HOOKS=off` stops the reading. Other brands' ads (the Meta Ad Library) can't be searched this way: its API only covers political
+      and EU ads.
+    - **Generate starts from one of them**: up to 8 are sent with their sales, and the rules ask Claude to take a best seller's trick and
+      style (its casing, punctuation, emoji), make it this product's, leave out what was that ad's alone (another product's or a person's
+      name, a season, a price), and use a different best seller each time. Tried on the live Channel Panel Box Fit Tee with real Claude: Rug
+      Drop "DID WE COOK WITH THIS ONE? 🫣", "NOT YOUR AVERAGE BOX FIT TEE🔥"; Concrete Drop "DID WE COOK WITH THIS TWO-TONE BOX FIT? 🫣",
+      "probably the cleanest box tee you'll ever own"; POV iPhone "THE PERFECT FITTING BOX TEE🔥".
+    - **The ▾ list** has them too, under "Best-selling … hooks from past ads", each with its sales; picking one puts it in the box.
+    - When Claude thinks out loud before the hook, the last line is taken as the hook.
 - **⋯ menu**: Retry the last set, **Remake ads** (a new set beside the ones made), Copy footage folder path, Mark as uploaded to Meta
   (for ads that went in another way). Ads are never deleted or replaced from here.
 - **Statuses move on by themselves** (`src/lib/productionStatus.js`): footage found → **Filmed**, a set made with ads to watch → **Edited**,

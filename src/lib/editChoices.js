@@ -129,20 +129,26 @@ function setHooks(teamHooks, chosen, usedHooks) {
 // video maker wrote down when it studied it (every shot, the words on screen), its picture and the team's note on it -- and the product:
 // its colourways and its photo from the stock system (the print is often the best thing to hook on). It writes about the product over that
 // opening shot, never the concept's name.
+// v2.7.7 (WNDRR: "the hooks aren't much better? Can it look through our ad account ... look at the same video types e.g. Rug Drop and then
+// source ideas for text there?"): and the on-screen hooks of WNDRR's best-selling past ads of the same kind of video, with their sales
+// (lib/provenHooks.js), which it builds on first.
 const HOOK_SYSTEM = `You write the on-screen hook for one WNDRR video ad: the line of text shown over the opening shot, read in the first second. WNDRR is an Australian streetwear label (graphic tees, sweats, shorts, tanks).
 
-You're given the example ad this new edit copies (what happens in it shot by shot, and the hook it had on screen), often a picture of it, and the product the new edit is for, often with its photo. The example shows a different product: the new edit is the same video with this product in it. Before you write, work out:
-- what the viewer sees while the hook is on screen (the opening shot), so the hook makes sense over that picture;
-- what's worth stopping the scroll for in this product: its print or graphic (what it shows, any words on it, front vs back), the colourways, the fit, the fabric, how it's worn;
-- the voice and length of the example's own hook, which worked.
+You're given the on-screen hooks of WNDRR's best-selling past ads of this same kind of video, with how many sales each made; the example ad this new edit copies (what happens in it shot by shot, and the hook it had on screen), often a picture of it; and the product the new edit is for, often with its photo. The example shows a different product: the new edit is the same video with this product in it.
+
+HOW TO WRITE IT
+1. When you're given best-selling hooks, start from one of them. Work out its trick (a cheeky "did we cook?" question, a POV, a bold "cleanest one yet" claim, an "only for the real ones" call-out, a "these won't last" nudge) and write a line with the same trick and shape, about this product. Keep the best seller's style: its casing (ALL CAPS or lowercase), punctuation and emoji. Make it this product's: change a word or two so it fits (its print, its colours, what it is), the way the team reuses a winner. Only the trick carries over: leave out what was about that ad alone (another product's name like "Doomsday", a person's name, a season, a price).
+2. Pick the best seller to start from in order of sales, skipping any whose trick the hooks used already have (look at the HOOKS USED ALREADY list: use a different best seller's trick each time).
+3. Make it fit this product and the opening shot: what's worth stopping the scroll for in it (its print or graphic, what it shows and any words on it, front vs back, the colourways, the fit, the fabric).
+4. With no best-selling hooks, go by the example ad's own hook and the angles below.
 
 HOOK RULES
-- Write about the product and why it's worth watching, the way the example's hook does. The print is often the best thing to hook on. Never name the concept or the edit style ("concrete drop", "rug drop", "flat lay", "POV iPhone", "edition"): viewers don't know those names.
-- Don't just narrate the action ("unrolling", "dropping my tee", "unboxing"); give the reason to keep watching.
-- Lowercase, casual, like a friend talking. Under 45 characters. At most one emoji.
-- Angles that work: a question ("white or black? 👀"), a POV ("POV: it's graphic tee szn"), a claim ("not your average graphic tee..."), curiosity ("wait for the back print"), a fit or feature callout ("front: simple. back: loud. 🔊", "this back print goes crazy 😮‍💨", "the tee you'll wear on repeat").
-- Make it clearly different from the hooks listed as used already (a different angle, not just different words).
-- Never mention prices, discounts, stock levels or delivery. No tobacco, alcohol or drug references. Don't call out the viewer's body or personal traits.
+- Under 45 characters. At most one emoji. Casual, like a friend talking.
+- Never name the concept or the edit style ("concrete drop", "rug drop", "flat lay", "POV iPhone", "edition"): viewers don't know those names.
+- Don't just describe the product ("two-tone box fit tee") or narrate the action ("unrolling", "dropping my tee"); give a reason to keep watching.
+- Angles that work: a question ("DID WE COOK WITH THIS ONE? 🫣"), a POV ("POV: it's graphic tee szn"), a claim ("THE CLEANEST TEE WE'VE DROPPED."), a call-out ("this one's for the real ones"), curiosity ("wait for the back print"), a nudge ("these won't last long").
+- Make it clearly different from the hooks listed as used already (a different trick, not just different words).
+- Never mention prices, discounts or delivery (you aren't given them), and don't claim facts you weren't given (that it sold out before, how many are left). No tobacco, alcohol or drug references. Don't call out the viewer's body or personal traits.
 
 Answer with the hook line only: no quotes, no label, nothing else.`;
 
@@ -191,7 +197,8 @@ async function exampleFor(db, assetId) {
 // colours: the product's colourways; productImage: photoFrom. The pictures go first, each with a line saying what it is, so Claude looks
 // before it reads.
 // tooLong: the hook Claude just wrote, over HOOK_MAX characters, to say again shorter.
-function hookRequest({ productName, productType = '', colours = [], productImage = null, concept, study = null, example = null, teamHooks = [], usedHooks = [], current = '', tooLong = '' }) {
+// proven: lib/provenHooks.js forConcept ({ label, hooks: [{ hook, sales, roas, ads }] }), or null.
+function hookRequest({ productName, productType = '', colours = [], productImage = null, concept, study = null, example = null, proven = null, teamHooks = [], usedHooks = [], current = '', tooLong = '' }) {
   const c = concept || {};
   const shots = study && Array.isArray(study.shots) ? study.shots.slice(0, 16) : [];
   const exampleLines = [
@@ -206,6 +213,9 @@ function hookRequest({ productName, productType = '', colours = [], productImage
     `THIS PRODUCT: ${oneLine(productName, 120) || 'a WNDRR product'}${productType ? ` (${oneLine(productType, 60).toLowerCase()})` : ''}`,
     colours.length ? `COLOURWAYS: ${[...new Set(colours.map((x) => oneLine(x, 40)).filter(Boolean))].slice(0, 8).join(', ')}` : '',
     `CONCEPT (the team's name for the edit style; never put it in the hook): ${oneLine(c.concept_name, 120)}`,
+    proven && proven.hooks && proven.hooks.length
+      ? `WNDRR'S BEST-SELLING ${oneLine(proven.label || c.concept_name, 60).toUpperCase()} ADS: THEIR ON-SCREEN HOOKS (the same kind of video, from WNDRR's own ad account, best first: start from one of these)\n${proven.hooks.map((h) => `- "${oneLine(h.hook, 200)}" (${h.sales} sale${h.sales === 1 ? '' : 's'}${h.roas ? `, ${h.roas}x return` : ''}${h.ads > 1 ? `, ${h.ads} ads` : ''})`).join('\n')}`
+      : '',
     exampleLines.length ? `THE EXAMPLE AD THIS EDIT COPIES\n${exampleLines.join('\n')}` : 'There is no study of the example ad, so go by the concept notes below.',
     c.angle ? `ANGLE: ${oneLine(c.angle)}` : '',
     c.execution ? `WHAT THE VIDEO SHOWS: ${oneLine(c.execution)}` : '',
@@ -228,8 +238,10 @@ function hookRequest({ productName, productType = '', colours = [], productImage
 
 // The hook out of Claude's answer: its first line, without a list mark, a "Hook:" label or quotes around it. '' when there's none.
 // v2.7.6: quotes around the whole line go; quotes inside it stay ('"members only" print, read the fine print' kept its first one).
+// v2.7.7: the last line, when there are several (Claude sometimes thinks out loud first and gives the hook last)
 function parseHook(text) {
-  const line = String(text || '').split(/\r?\n/).map((l) => l.trim()).find(Boolean) || '';
+  const lines = String(text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const line = lines[lines.length - 1] || '';
   let h = line.replace(/^(?:[-*•]|\d+[.)])\s*/, '').replace(/^hook\s*:\s*/i, '').trim();
   const wrapped = h.match(/^["“](.*)["”]$/) || h.match(/^[‘](.*)[’]$/) || h.match(/^'(.*)'$/);
   if (wrapped && !/["“”]/.test(wrapped[1])) h = wrapped[1].trim();

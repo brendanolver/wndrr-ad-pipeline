@@ -19,6 +19,7 @@ const myAds = require('../lib/myAds');
 const dropFootage = require('../lib/footageIndex'); // v2.6.8: each drop's footage, looked at once and kept
 const productionStatus = require('../lib/productionStatus'); // v2.6.8: Filmed / Edited / Uploaded to Meta follow what really happened
 const editChoices = require('../lib/editChoices'); // v2.7.4: the Make Edits window's text and song for each concept
+const provenHooks = require('../lib/provenHooks'); // v2.7.7: the hooks of the concept's best-selling past ads
 const copyAi = require('../lib/copyAi');
 const { jobsWithVideos } = require('./aiBuilder');
 
@@ -871,12 +872,17 @@ router.get('/make-plan', route(async (req, res) => {
   const items = await withFootage(dropId, mine); // a fresh look, so the songs listed are the ones there now
   const used = await usedOf(dropId, productCode, items.map((it) => it.concept.id));
   const concepts = [];
+  const toRead = [];
   for (const it of items) {
     const u = used.get(String(it.concept.id));
     const hooks = ab.hooksOf(it.concept).map(cloud.cleanHook).filter(Boolean);
     const next = editChoices.nextHook(hooks, u.hooks);
     const format = cloud.formatHint(it.concept_name);
     const template = await conceptTemplates.templateOn(pool, { conceptName: it.concept_name, assetId: it.concept.id });
+    // v2.7.7: the hooks of the concept's best-selling past ads read so far (for the ▾ list); the others are read in the background
+    const names = { conceptName: it.concept_name, playbookName: await conceptTemplates.playbookNameOf(pool, it.concept.id) };
+    const proven = await provenHooks.forConcept(pool, names).catch(() => ({ label: '', hooks: [] }));
+    toRead.push(names);
     concepts.push({
       asset_id: Number(it.concept.id),
       concept_name: it.concept_name,
@@ -892,8 +898,11 @@ router.get('/make-plan', route(async (req, res) => {
       format,
       format_label: editChoices.FORMAT_LABELS[format] || null,
       songs: editChoices.songsFor(format, u.library),
+      proven_hooks: proven.hooks,
+      proven_label: proven.label,
     });
   }
+  provenHooks.warm(pool, toRead);
   res.json({ concepts, max_upload_mb: Math.round(cloud.MAX_MUSIC_BYTES / 1024 / 1024), song_files: cloud.MUSIC_EXTENSIONS, max_variations: editChoices.MAX_VARIATIONS });
 }));
 
@@ -933,14 +942,16 @@ router.post('/write-hook', route(async (req, res) => {
   const used = (await usedOf(dropId, productCode, [assetId])).get(String(assetId));
   const avoid = (Array.isArray(b.avoid) ? b.avoid : []).map(cloud.cleanHook).filter(Boolean).slice(0, 20);
   // v2.7.6: what Claude studies first -- the example ad (the video maker's study of it, its picture, the team's note) and the product's colours
-  const [study, example, look] = await Promise.all([
+  // v2.7.7: and the hooks of the concept's best-selling past ads (covers not read yet are read first, for up to 12 seconds)
+  const [study, example, look, proven] = await Promise.all([
     conceptTemplates.studyOf(pool, { conceptName: concept.concept_name, playbookName: concept.playbook_name, productType: productTypeLater(dropId, productCode) }).catch(() => null),
     editChoices.exampleFor(pool, assetId).catch(() => null),
     productLook(dropId, productCode).catch(() => ({ colours: [], type: '', photo: null })),
+    provenHooks.forConcept(pool, { conceptName: concept.concept_name, playbookName: concept.playbook_name }, { read: true, budgetMs: 12000 }).catch(() => null),
   ]);
   const productImage = look.photo ? await editChoices.photoFrom(look.photo) : null;
   const ask = {
-    productName, productType: look.type, colours: look.colours, productImage, concept, study, example,
+    productName, productType: look.type, colours: look.colours, productImage, concept, study, example, proven,
     teamHooks: ab.hooksOf(concept), usedHooks: [...used.hooks, ...avoid], current: cloud.cleanHook(b.current),
   };
   let answer;

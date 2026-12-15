@@ -244,6 +244,9 @@ a.cpd-meta-state.done:hover{text-decoration:underline;}
 .cpd-mk-menu-item{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;font:inherit;font-size:13px;color:var(--text);background:none;border:none;border-radius:7px;padding:8px 10px;cursor:pointer;}
 .cpd-mk-menu-item:hover{background:var(--accent-softer);}
 .cpd-mk-menu-item > span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.cpd-mk-menu-head{padding:8px 10px 4px;font-size:11px;font-weight:600;letter-spacing:.02em;text-transform:uppercase;color:var(--text-muted);}
+.cpd-mk-sales{flex:none;font-size:11px;font-weight:600;color:#067647;background:#ecfdf3;border-radius:999px;padding:2px 8px;}
+.cpd-mk-menu{max-height:280px;}
 .cpd-mk-gen{background:var(--surface);border:1px solid var(--border-strong);color:var(--accent-text);}
 .cpd-mk-gen:hover:not(:disabled){border-color:var(--accent);background:var(--accent-softer);}
 .cpd-mk-songbox{display:flex;gap:8px;min-width:0;}

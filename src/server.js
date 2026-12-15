@@ -280,6 +280,8 @@ async function start() {
     require('./lib/aiLimitations').start();
     // v2.6.8: every upcoming drop's footage in Dropbox, looked at every 10 minutes, for the product pages' Footage column (read only).
     require('./routes/aiCloud').startFootageScheduler();
+    // v2.7.7: the on-screen hooks of each Creative Playbook concept's best-selling past ads, read off their covers once (Meta read-only).
+    require('./lib/provenHooks').startScheduler(require('./db').pool);
     // v2.2.5: a team example whose Meta ad isn't in the app yet (e.g. one that only starts running at a drop's launch) is tried again every 3 hours.
     setInterval(() => {
       require('./lib/exampleAds').applyTeamExamples(require('./db').pool)

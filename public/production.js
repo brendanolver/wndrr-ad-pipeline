@@ -553,8 +553,15 @@ function prodMakeCardHtml(c, line) {
   const used = new Set(c.used_hooks.map((h) => h.toLowerCase()));
   const song = line.song;
   const playing = prodMake.playing === id;
-  const menu = prodMake.menu === id && c.hooks.length
-    ? `<div class="cpd-mk-menu" role="listbox" aria-label="Concept Dev hooks">${c.hooks.map((h, i) => `<button type="button" role="option" class="cpd-mk-menu-item" onclick="prodMakeUseHook(${id}, ${i})"><span>${prodAttr(h)}</span>${used.has(h.toLowerCase()) ? '<span class="cpd-mk-flag warn">Used before</span>' : ''}</button>`).join('')}</div>`
+  // v2.7.7: the ▾ list has the Concept Dev hooks and the hooks of the concept's best-selling past ads (with their sales)
+  const proven = c.proven_hooks || [];
+  const listed = c.hooks.length || proven.length;
+  const usedFlag = (h) => (used.has(h.toLowerCase()) ? '<span class="cpd-mk-flag warn">Used before</span>' : '');
+  const menu = prodMake.menu === id && listed
+    ? `<div class="cpd-mk-menu" role="listbox" aria-label="Hooks to pick from">${[
+      c.hooks.length ? `${proven.length ? '<div class="cpd-mk-menu-head">Concept Dev hooks</div>' : ''}${c.hooks.map((h, i) => `<button type="button" role="option" class="cpd-mk-menu-item" onclick="prodMakeUseHook(${id}, ${i})"><span>${prodAttr(h)}</span>${usedFlag(h)}</button>`).join('')}` : '',
+      proven.length ? `<div class="cpd-mk-menu-head">Best-selling ${prodAttr(c.proven_label || c.concept_name)} hooks from past ads</div>${proven.map((p, i) => `<button type="button" role="option" class="cpd-mk-menu-item" onclick="prodMakeUseProven(${id}, ${i})" title="${prodAttr(`${prodPlural(p.sales, 'sale')}${p.roas ? `, ${p.roas}x return` : ''}${p.ads > 1 ? ` over ${p.ads} ads` : ''}`)}"><span>${prodAttr(p.hook)}</span>${usedFlag(p.hook) || `<span class="cpd-mk-sales">${prodPlural(p.sales, 'sale')}</span>`}</button>`).join('')}` : '',
+    ].join('')}</div>`
     : '';
   // an edit template's cuts are timed to its example ad's song; another song may not fit them
   const songFlag = c.template && song.kind !== 'example' && !prodMakeNoFile(song)
@@ -573,9 +580,9 @@ function prodMakeCardHtml(c, line) {
     </div>
     <div class="cpd-mk-right">
       <div class="cpd-mk-lab cpd-mk-wide"><label for="cpd-mk-hook-${id}">On-screen hook</label><span class="cpd-mk-flags" id="cpd-mk-flags-${id}">${prodMakeHookFlags(c, line)}</span></div>
-      <div class="cpd-mk-hookbox${c.hooks.length ? ' has-list' : ''}">
+      <div class="cpd-mk-hookbox${listed ? ' has-list' : ''}">
         <input id="cpd-mk-hook-${id}" type="text" maxlength="150" value="${prodAttr(line.hook)}" placeholder="Enter a hook or leave blank to auto-generate" oninput="prodMakeTyped(${id}, this.value)"${line.writing ? ' disabled' : ''}>
-        ${c.hooks.length ? `<button type="button" class="cpd-mk-list-btn" onclick="prodMakeHookMenu(${id})" title="Pick one of this concept's Concept Dev hooks" aria-label="Concept Dev hooks" aria-expanded="${prodMake.menu === id}"${line.writing ? ' disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>` : ''}
+        ${listed ? `<button type="button" class="cpd-mk-list-btn" onclick="prodMakeHookMenu(${id})" title="${proven.length ? 'Pick a hook: this concept\'s best-selling past hooks' : 'Pick one of this concept\'s Concept Dev hooks'}${proven.length && c.hooks.length ? ' and its Concept Dev hooks' : ''}" aria-label="Hooks to pick from" aria-expanded="${prodMake.menu === id}"${line.writing ? ' disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>` : ''}
         ${menu}
       </div>
       <button type="button" class="btn cpd-mk-gen" onclick="prodMakeWrite(${id})" title="Claude writes a new hook for this concept"${line.writing ? ' disabled' : ''}>${PROD_MK_SPARK}${line.writing ? 'Writing…' : 'Generate'}</button>
@@ -681,6 +688,18 @@ function prodMakeUseHook(id, i) {
   const line = prodMake.lines.get(id);
   if (!c || !line || !c.hooks[i]) return;
   line.hook = c.hooks[i];
+  line.from = 'dev';
+  prodMake.menu = null;
+  prodMakeRender();
+}
+
+// v2.7.7: a best-selling past hook picked from the list: the person's own choice, like a Concept Dev hook
+function prodMakeUseProven(id, i) {
+  const c = prodMakeConcept(id);
+  const line = prodMake.lines.get(id);
+  const p = c && (c.proven_hooks || [])[i];
+  if (!p || !line) return;
+  line.hook = p.hook;
   line.from = 'dev';
   prodMake.menu = null;
   prodMakeRender();

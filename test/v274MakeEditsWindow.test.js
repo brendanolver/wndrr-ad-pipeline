@@ -48,15 +48,16 @@ test('✨ Write one: the video maker\'s hook rules, the concept, its hooks, the 
     productName: 'Members Box Fit Tee', concept: { concept_name: 'POV iPhone', angle: 'the back print reveal', execution: 'phone POV, tee dropped on concrete' },
     teamHooks: ['this back print goes crazy 😮‍💨'], usedHooks: ['white or black? 👀', 'white or black? 👀'], current: 'fit check ✅',
   });
-  assert.match(r.system, /Lowercase, casual, like a friend talking\. Under 45 characters\. At most one emoji\./);
-  assert.match(r.system, /Never mention prices, discounts, stock levels or delivery/);
+  assert.match(r.system, /Under 45 characters\. At most one emoji\. Casual, like a friend talking\./); // v2.7.7: the casing follows the best seller
+  assert.match(r.system, /Never mention prices, discounts or delivery/);
   assert.match(r.system, /Answer with the hook line only/);
   const msg = r.messages[0].content;
   assert.equal(r.messages[0].role, 'user');
   for (const part of ['PRODUCT: Members Box Fit Tee', "CONCEPT (the team's name for the edit style; never put it in the hook): POV iPhone", 'ANGLE: the back print reveal', 'WHAT THE VIDEO SHOWS: phone POV', '- this back print goes crazy', 'IN THE BOX NOW (write a different one): fit check ✅']) assert.ok(msg.includes(part), part);
   assert.equal((msg.match(/white or black/g) || []).length, 1, 'a used hook listed once');
   assert.ok(r.maxTokens >= 2000, 'room for thinking as well as the line');
-  assert.equal(ec.parseHook('1. "this back print goes crazy 😮‍💨"\nor another'), 'this back print goes crazy 😮‍💨');
+  // v2.7.7: the last line (Claude sometimes thinks out loud first and gives the hook last)
+  assert.equal(ec.parseHook('A question fits the opening shot best.\n1. "this back print goes crazy 😮‍💨"'), 'this back print goes crazy 😮‍💨');
   assert.equal(ec.parseHook('\n\nHook: “front: simple. back: loud.”'), 'front: simple. back: loud.');
   assert.equal(ec.parseHook('- pov: you found the one'), 'pov: you found the one');
   assert.equal(ec.parseHook(''), '');
