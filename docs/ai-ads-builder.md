@@ -1,5 +1,44 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## View Ads workspace (v2.8.1, worker ads-workspace)
+
+WNDRR (15 Dec 2026, from their mockup, "Creative Production – Ad Review & Editing Workspace"): View Ads under a concept on an Upcoming
+Drops product is one workspace (`public/adsWorkspace.js`, `adsWorkspace.css`), in place of Latest Ads / Show Earlier Ads, Edit &
+Regenerate, Song & Hook and Send to Meta. Overall Drop Creative on the drop page keeps its own view (`aicRunsHtml`).
+
+- **Generated Ads** (left): every ad of the concept, newest first, 10 at a time with Load more; All / Latest Batch / Picked / Uploaded,
+  each with its count. Each row: thumbnail (only thumbnails here), duration, Version N (its place among the concept's ads on this
+  product, oldest = 1, from `GET /ai-cloud/product`), date, what made it (AI edit, New hook, New song, Your changes), Latest (every ad of
+  the newest set), In Meta / Uploading / Upload failed, and the pick tick. A set being made shows first as Queued or Editing… with its
+  progress; a newest set that failed shows with Retry. Hidden ads stay out; "N hidden ads · Bring back" shows them again. Clicking a row
+  shows that ad and fills the edit panel with its settings. It never picks it.
+- **Preview** (middle): the selected ad only (its small preview, 9:16, `object-fit: contain`), the browser's own play, timeline, volume
+  and full screen, ‹ › for the next ad in the list shown, **Pick this ad** / Picked (the same PATCH as the tick, so the tick, the counts and
+  the bar follow at once), and **Download**: the full-size ad from Dropbox (`GET /ai-cloud/videos/:id/download`, `?check=1` first so a
+  missing file is a message).
+- **Edit & Regenerate** (right, the default tab): On-screen hook (the ad's own, ▾ its hook, the concept's Concept Dev hooks and best-selling
+  past hooks, ✨ Generate), Font (the ad's own; an ad made before fonts could be picked says "This ad's font" and sends none unless one is
+  picked), Weight, Variations (always starts at 1), Music (Keep current song, Use example ad song, the footage folder's songs, past ads'
+  songs, Upload your own, with ▶ and a drop area), Editing instructions (optional, up to 300 characters) and **Generate new version**. The
+  button is off until something changed (or Variations is over 1) and while the concept has a set queued or being made. The workspace
+  refreshes every few seconds without touching the player or a box being typed in. Colour and size are not here (not in the mockup): a
+  new version keeps the ad's own.
+- **Edit Details** (the second tab): version (and the version it was made from), who asked, when, duration, the set's AI cost, hook,
+  font and weight, song, source footage, the AI editing summary, earlier editing instructions, the AI's warnings (what it couldn't do, Meta's
+  warnings or error), the Dropbox output folder with **Open in Dropbox**, and Hide this ad.
+- **Upload to Meta bar** (under the three): N ads picked, how many can go (picked, not in Meta or on the way; a failed one can go again),
+  **Clear selection** (unpicks this concept's ones that can go, nothing else) and **Upload to Meta (N)**, which opens the existing Send to
+  Meta window with them (paused drafts, campaign / ad set / names as before). An ad in Meta can't be unpicked or sent twice.
+- **Generate new version** (`POST /ai-cloud/regenerate`, `lib/regenerate.js`): starts from the selected ad and keeps what wasn't changed.
+  No editing instructions and an ad with its recipe: the same clips in the same order with its pace and text look, cut to the song (its own,
+  or the new one), no Claude cost; 2 to 5 versions each get their own hook (the box's, then Concept Dev hooks not on an ad yet). Editing
+  instructions, an ad from before recipes, or more versions than hooks: planned again from the same footage, shown that ad (as a Redo is),
+  with the instructions as the newest note (and learned from). Hook, font, song and instructions can change together. It's a new set
+  (`brief.cloud.regen_of`): the ad itself is never changed or removed. Same checks and lock as Make Edits (one set per concept at a time).
+- **Video maker** (wndrr-video-worker): a remake can have up to 5 hooks (`remake.hooks`, one concept.txt `hook:` block each with the same
+  shots, song and look), and "Use example ad song" (`remake.example_song`): the edit template's song, else an example ad's, else a proven
+  song for its format.
+
 ## Creative Production as a production dashboard (v2.6.8)
 
 WNDRR, 15 Dec 2026: "Upcoming Drops – Product-Level Creative Production Improvements". A product's Creative Production table (Upcoming

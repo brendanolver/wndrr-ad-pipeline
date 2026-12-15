@@ -409,6 +409,7 @@ async function loadProductAiAds(dropId, group) {
   if (typeof prodReset === 'function') prodReset(key); // v2.6.8: nothing ticked, every concept shown, on a new product
   if (aibpState.key !== key) {
     Object.assign(aibpState, { key, data: null, showEarlier: new Set(), open: new Set(), connect: { url: null } });
+    if (typeof awReset === 'function') awReset(); // v2.8.1: the View Ads workspace starts afresh on another product
     root.innerHTML = '';
     document.getElementById('aibp-count').textContent = 'Loading…';
     aicFolderInfo(document.getElementById('aibp-folder'), null);
@@ -627,7 +628,13 @@ function aicFillPanels() {
     const id = Number(panel.dataset.assetId);
     const jobs = id ? aicJobsFor(id) : [];
     const open = aibpState.open.has(id) && jobs.length > 0;
-    if (!open) { panel.hidden = true; panel.innerHTML = ''; return; }
+    if (!open) {
+      if (typeof awState !== 'undefined' && awState.playing === id) awStopSong();
+      panel.hidden = true; panel.innerHTML = ''; return;
+    }
+    // v2.8.1: the View Ads workspace (adsWorkspace.js): library, preview, Edit & Regenerate, Upload to Meta. It keeps the player and any
+    // box being typed in as they are when the ads refresh.
+    if (typeof awFill === 'function') { panel.hidden = false; awFill(panel, id); return; }
     // v2.5.6: only a box someone types in counts. A ticked Pick box keeps the focus too, and skipping the redraw for it left Send to
     // Meta greyed out (and the tick saying "Pick") after picking an ad here.
     if (!panel.hidden && panel.contains(document.activeElement) && aicTyping(document.activeElement)) return;

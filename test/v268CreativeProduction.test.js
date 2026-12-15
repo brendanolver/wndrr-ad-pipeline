@@ -160,7 +160,7 @@ test('no duplicate sets: a concept\'s set is checked and added under one lock; M
   const lock = routes.slice(routes.indexOf('async function insertUnlessBusy('), routes.indexOf('async function insertUnlessBusy(') + 1200);
   assert.match(lock, /SELECT pg_advisory_xact_lock\(\$1, \$2\)', \[JOB_LOCK, Number\(assetId\)\]/);
   assert.ok(lock.indexOf('pg_advisory_xact_lock') < lock.indexOf("status IN ('queued', 'working')") && lock.indexOf("status IN ('queued', 'working')") < lock.indexOf('await insert(client)'));
-  assert.equal((routes.match(/(return|await) insertUnlessBusy\(\{ dropId/g) || []).length, 2, 'Make ads / Make edits / Make my ads, and Retry');
+  assert.equal((routes.match(/(return|await) insertUnlessBusy\(\{ dropId/g) || []).length, 3, 'Make ads / Make edits / Make my ads, Retry, and (v2.8.1) Generate New Version');
   const make = routes.slice(routes.indexOf("router.post('/product-make'"), routes.indexOf("router.post('/retry'"));
   assert.match(make, /if \(status === 'busy' \|\| !it\.footage_videos\) \{ skipped\.push/, 'being made or no footage: skipped and says why');
   assert.match(make, /if \(status === 'has_ads'\) row\.more = true;/, 'v2.7.2: a concept with ads already gets new versions beside them');

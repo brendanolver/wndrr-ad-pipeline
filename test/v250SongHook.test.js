@@ -58,7 +58,8 @@ test('each ad keeps its recipe, and the page knows which have one', () => {
 });
 
 test('POST /remake makes 1 ad again with the song or hook line, with the same checks as Make again with changes', () => {
-  const body = route.slice(route.indexOf("router.post('/remake'"), route.indexOf('function learnFrom('));
+  // v2.8.1: up to Generate New Version (the View Ads workspace), which comes next and learns from editing instructions
+  const body = route.slice(route.indexOf("router.post('/remake'"), route.indexOf("router.post('/regenerate'"));
   assert.ok(body.length > 100);
   assert.match(body, /if \(!musicPath && !newHook\) return res\.status\(400\)/, 'something new is needed');
   assert.match(body, /dbx\.isInside\(musicPath, cloud\.paths\(base\)\.music\)/, 'only a song uploaded to the music folder');

@@ -7,6 +7,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { Readable } = require('stream');
 
 const API = 'https://api.dropboxapi.com';
 const CONTENT = 'https://content.dropboxapi.com';
@@ -207,6 +208,17 @@ class DropboxClient {
     return { created: (r.entries || []).filter((e) => e['.tag'] === 'success').length };
   }
 
+  // v2.8.1: one file to send on (Download on the ads workspace, the full-size ad): { stream, size }
+  async openDownload(p) {
+    const res = await fetch(`${CONTENT}/2/files/download`, {
+      method: 'POST',
+      headers: this.headers({ 'Dropbox-API-Arg': headerJson({ path: p }) }),
+      signal: AbortSignal.timeout(10 * TIMEOUT_MS),
+    });
+    if (!res.ok) throw await readError(res);
+    return { stream: Readable.fromWeb(res.body), size: Number(res.headers.get('content-length')) || null };
+  }
+
   // A direct download link to one file that works for 4 hours (v2.0.9: Meta fetches a picked ad's full-size video from it).
   async temporaryLink(p) {
     const r = await this.rpc('files/get_temporary_link', { path: p });
@@ -341,6 +353,13 @@ class LocalDropbox {
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.renameSync(src, dest);
     return this.entry(dest, to);
+  }
+
+  // v2.8.1: Download, from the test folder
+  async openDownload(p) {
+    const full = this.local(p);
+    if (!fs.existsSync(full)) throw new DropboxError('Dropbox said: path/not_found/', 409, 'path/not_found/');
+    return { stream: fs.createReadStream(full), size: fs.statSync(full).size };
   }
 
   // Watching an example ad from a test folder: the app sends the file itself (/api/concept-examples/local-file).

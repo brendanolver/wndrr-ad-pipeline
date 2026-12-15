@@ -5,6 +5,7 @@
 // Railway service, see docs/ai-ads-builder.md) picks up through /api/ai-builder/machine. Videos, picks
 // and previews use the same tables and endpoints as the AI Ads Builder.
 const express = require('express');
+const { pipeline } = require('stream/promises');
 const { pool } = require('../db');
 const ab = require('../lib/aiBuilder');
 const cloud = require('../lib/aiCloud');
@@ -23,6 +24,7 @@ const provenHooks = require('../lib/provenHooks'); // v2.7.7: the hooks of the c
 const hookFonts = require('../lib/hookFonts'); // v2.7.8: the hook text fonts the Make Edits window offers
 const copyAi = require('../lib/copyAi');
 const { jobsWithVideos } = require('./aiBuilder');
+const regenerate = require('../lib/regenerate'); // v2.8.1: Generate New Version in the View Ads workspace
 
 const router = express.Router();
 
@@ -178,13 +180,44 @@ async function syncFootage(dropId) {
 }
 
 // ---------- One product: its concepts, Dropbox, the video maker, and the ads made so far ----------
+// v2.8.1: what the page shows of a set. The edit template, its reference ad, the lessons and the ad a Redo started from are only for the
+// video maker (and a few KB each), so they aren't sent to the browser every few seconds.
+const BRIEF_FOR_VIDEO_MAKER = ['template', 'reference', 'template_notes', 'template_problem', 'lessons', 'before', 'keep', 'examples_root'];
+const RESULT_FOR_VIDEO_MAKER = ['engine', 'examples', 'template'];
+function forBrowser(job) {
+  const out = { ...job };
+  if (job.brief && job.brief.cloud) {
+    const c = { ...job.brief.cloud };
+    BRIEF_FOR_VIDEO_MAKER.forEach((k) => delete c[k]);
+    out.brief = { ...job.brief, cloud: c };
+  }
+  if (job.result) {
+    const r = { ...job.result };
+    RESULT_FOR_VIDEO_MAKER.forEach((k) => delete r[k]);
+    out.result = r;
+  }
+  return out;
+}
+// v2.8.1: each ad's version number in its concept: 1 for the first one made, counting every ad (hidden ones too), so the numbers stay put
+async function withVersions(dropId, productCode, jobs) {
+  const rows = (await pool.query(
+    `SELECT v.id, row_number() OVER (PARTITION BY j.brief->'team_concepts'->0->>'creative_asset_id' ORDER BY v.id)::int AS version
+       FROM ai_builder_videos v JOIN ai_builder_jobs j ON j.id = v.job_id
+      WHERE j.drop_id = $1 AND j.product_code = $2 AND j.runner = 'cloud' AND j.drop_creative_id IS NULL`, [dropId, productCode]
+  )).rows;
+  const byId = new Map(rows.map((r) => [r.id, r.version]));
+  jobs.forEach((j) => (j.videos || []).forEach((v) => { v.version = byId.get(v.id) || null; }));
+}
+
 router.get('/product', route(async (req, res) => {
   const { dropId, productCode } = productKey(req, req.query);
   const concepts = (await productConcepts(dropId, productCode)).map((c) => ({
     id: c.id, rank: c.slot_rank, concept_name: c.concept_name, format: c.format, status: c.status,
     proven: c.source === 'proven', hooks: ab.hooksOf(c), type: cloud.formatHint(c.concept_name),
   }));
-  const jobs = await jobsWithVideos(`WHERE j.drop_id = $1 AND j.product_code = $2 AND j.runner = 'cloud'`, [dropId, productCode], 30);
+  // v2.8.1: up to 100 sets (the workspace's library keeps every version), each without the parts of its brief only the video maker reads
+  const jobs = (await jobsWithVideos(`WHERE j.drop_id = $1 AND j.product_code = $2 AND j.runner = 'cloud'`, [dropId, productCode], 100)).map(forBrowser);
+  await withVersions(dropId, productCode, jobs);
   const who = await myAds.whoOf(pool, req.user.id);
   res.json({
     dropbox: { ...(await store.status()), can_connect: isAdmin(req) },
@@ -631,6 +664,79 @@ router.post('/remake', route(async (req, res) => {
     [prev.folder_name, JSON.stringify(brief), req.user.id, prev.drop_id, prev.product_code, prev.drop_creative_id || null]
   )).rows[0];
   res.status(201).json({ job, same_clips: Boolean(keep) });
+}));
+
+// ---------- v2.8.1: Generate New Version (the View Ads workspace) ----------
+// WNDRR (15 Dec 2026): "When generating a new version, use the selected ad as the starting point rather than starting the entire concept
+// from scratch. Any settings that have not been changed should remain the same." One ad, its hook, font and weight, song and editing
+// instructions as the workspace has them, and 1 to 5 versions. lib/regenerate.js works out the new set; the ad itself is never touched.
+router.post('/regenerate', route(async (req, res) => {
+  const b = req.body || {};
+  const videoId = ab.positiveId(b.video_id);
+  if (!videoId) return res.status(400).json({ error: 'Pick the ad first.' });
+  const v = (await pool.query(
+    'SELECT id, job_id, hook, song, seconds, video_number, recipe, file_path, hidden_at FROM ai_builder_videos WHERE id = $1', [videoId])).rows[0];
+  const prev = v ? (await jobsWithVideos(`WHERE j.id = $1 AND j.runner = 'cloud'`, [v.job_id], 1))[0] : null;
+  if (!prev || !prev.brief || !prev.brief.cloud || !prev.brief.cloud.footage_path || prev.drop_creative_id || !prev.drop_id) {
+    return res.status(404).json({ error: "That ad isn't there any more." });
+  }
+  const assetId = ab.positiveId(assetOf(prev));
+  const { base } = await store.connected();
+  // the song, checked as the Make Edits window's are: a song in the concept's own footage folder, one uploaded to the songs folder, a
+  // library song, the example ad's, or (keep) the ad's own
+  const m = b.music && typeof b.music === 'object' ? b.music : { kind: 'keep' };
+  const keepSong = !m.kind || m.kind === 'keep';
+  const footagePath = prev.brief.cloud.footage_path;
+  const folderSongs = m.kind === 'folder' && typeof m.path === 'string' && dbx.isInside(m.path, footagePath) && cloud.SONG_FILE.test(m.path) ? [m.path] : [];
+  const choice = editChoices.readChoice(
+    { hook: b.hook, font: b.font, weight: b.weight, variations: b.variations, song: keepSong ? { kind: 'example' } : m },
+    { folderSongs, musicRoot: cloud.paths(base).music, isInside: dbx.isInside },
+  );
+  const instructions = cloud.cleanFeedback(b.instructions);
+  const problem = await makeAgainProblem(prev);
+  if (problem) return res.status(problem.status).json({ error: problem.error });
+  const concept = (await productConcepts(prev.drop_id, prev.product_code, assetId))[0];
+  const used = (await usedOf(prev.drop_id, prev.product_code, [assetId])).get(String(assetId));
+  const lib = choice.songSource && choice.songSource.library ? editChoices.librarySong(choice.songSource.library) : null;
+  const songName = keepSong ? null : choice.musicPaths.length ? choice.musicPaths[0].split('/').pop().replace(/^\d{4}-\d{2}-\d{2}\s+/, '') : lib ? `Song ${lib.id}` : null;
+  const plan = regenerate.planFor({
+    prev, video: v, choice, keepSong, instructions, songName,
+    conceptHooks: concept ? ab.hooksOf(concept) : [], usedHooks: used ? used.hooks : [],
+  });
+  plan.brief.cloud.lessons = await aiLessons.loadFor(pool, prev.brief.cloud.concept_name);
+  Object.assign(plan.brief.cloud, await templateFor(prev.brief.cloud, assetOf(prev), typeOfJob(prev))); // the edit template as it is now
+  // one set per concept at a time, under the same lock as Make Edits, so two presses make one
+  const job = await insertUnlessBusy({ dropId: prev.drop_id, productCode: prev.product_code, assetId }, (db) => db.query(
+    `INSERT INTO ai_builder_jobs (folder_name, brief, remake, requested_by_user_id, progress, drop_id, product_code, runner)
+     VALUES ($1, $2, true, $3, 'Waiting for the cloud video maker', $4, $5, 'cloud') RETURNING id, status, progress, created_at`,
+    [prev.folder_name, JSON.stringify(plan.brief), req.user.id, prev.drop_id, prev.product_code]
+  ));
+  res.status(201).json({ job, mode: plan.mode, versions: plan.brief.cloud.videos, changes: plan.changes });
+  // the AI learns from editing instructions, as from Make again with changes
+  if (plan.learn) learnFrom({ feedback: instructions, history: plan.brief.cloud.history, conceptName: prev.brief.cloud.concept_name, productName: prev.brief.cloud.product_name, jobId: job.id, userId: req.user.id });
+}));
+
+// v2.8.1: Download on the workspace: the ad itself (the full-size file in Dropbox), not the small preview the app plays.
+// ?check=1 first (the page asks whether it's there, so a missing file is a message, not a broken download), then the file.
+router.get('/videos/:id/download', route(async (req, res) => {
+  const id = ab.positiveId(req.params.id);
+  const v = id ? (await pool.query(
+    `SELECT v.file_path FROM ai_builder_videos v JOIN ai_builder_jobs j ON j.id = v.job_id WHERE v.id = $1 AND j.runner = 'cloud'`, [id])).rows[0] : null;
+  if (!v || !v.file_path) return res.status(404).json({ error: "That ad isn't there any more." });
+  const { client, base } = await store.connected();
+  if (!dbx.isInside(v.file_path, base)) return res.status(404).json({ error: "That ad isn't in the WNDRR Dropbox folder." });
+  const name = v.file_path.split('/').pop().replace(/["\r\n\\/]/g, '') || `ad-${id}.mp4`;
+  if (req.query.check) {
+    const meta = await client.getMetadata(v.file_path);
+    if (!meta || meta['.tag'] !== 'file') return res.status(404).json({ error: `${name} isn't in Dropbox any more (it may have been moved or renamed).` });
+    return res.json({ name, size: meta.size || null });
+  }
+  const file = await client.openDownload(v.file_path);
+  res.set('Content-Disposition', `attachment; filename="${name.replace(/[^\x20-\x7E]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`);
+  res.set('Cache-Control', 'private, no-store');
+  res.type(/\.mov$/i.test(name) ? 'video/quicktime' : 'video/mp4');
+  if (file.size) res.set('Content-Length', String(file.size));
+  await pipeline(file.stream, res);
 }));
 
 function learnFrom(args) {

@@ -2,6 +2,17 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.8.1",
+      "date": "2026-12-15",
+      "title": "View Ads: one workspace to browse, preview, edit and upload",
+      "changes": [
+        "View Ads under a concept is now one workspace: Generated Ads (newest first, filters for All, Latest Batch, Picked and Uploaded), a big preview with Pick this ad and Download, and Edit & Regenerate beside it",
+        "Generate new version starts from the ad you're looking at and keeps everything you didn't change: a new hook, font or song uses the same clips; editing instructions are made from that ad",
+        "Edit Details shows who made an ad, when, its cost, hook, font, song, footage, the AI's summary and warnings, and Open in Dropbox",
+        "Upload to Meta bar under each concept: how many are picked, Clear selection, and Upload to Meta (paused drafts, never twice)"
+      ]
+    },
+    {
       "version": "2.8.0",
       "date": "2026-12-15",
       "title": "Make Edits: only the colour and size you pick are sent",
