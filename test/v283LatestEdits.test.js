@@ -129,7 +129,7 @@ test('picks don\'t depend on the list: the bar counts picked ads in Previous Edi
   const bar = t.awBarHtml(9);
   assert.match(bar, /2 ads picked/);
   assert.match(bar, /Upload to Meta \(1\)/, 'version 12 (picked, not in Meta) can go, though it isn\'t in Latest Edits');
-  assert.match(t.awHeadHtml(9), /49 generated ads<span class="aw-dot" aria-hidden="true">·<\/span>2 picked/);
+  assert.match(t.awHeadHtml(9), /49 edits<span class="aw-dot" aria-hidden="true">·<\/span>2 picked/);
 });
 
 test('while a set is being made, the last finished set stays in Latest Edits; one that failed shows with Retry', () => {

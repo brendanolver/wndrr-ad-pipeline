@@ -86,7 +86,7 @@ test('a card: example ad, Proven, clips found (as the table counts), ads made, F
   assert.match(h, /<example https:\/\/example\.com\/ad>/, 'the example ad, played as in the table');
   assert.match(h, /<b title="Rug Drop">Rug Drop<\/b><span class="cpd-mk-src proven">Proven<\/span>/);
   assert.match(h, /9 clips found/);
-  assert.match(h, /2 existing ads/);
+  assert.match(h, /2 existing edits/);
   assert.match(h, /Footage ready/);
   assert.match(h, /<label for="cpd-mk-hook-5">On-screen hook<\/label>/);
   assert.match(h, /placeholder="Enter a hook or leave blank to auto-generate"[^>]*>white or black\? 👀<\/textarea>/, 'v2.7.8: a box that takes line breaks');
@@ -98,7 +98,7 @@ test('a card: example ad, Proven, clips found (as the table counts), ads made, F
   assert.match(h, /<select id="cpd-mk-var-5" class="cpd-mk-var"[^>]*><option value="1" selected>1<\/option><option value="2">2<\/option><option value="3">3<\/option><option value="4">4<\/option><option value="5">5<\/option><\/select>/);
   assert.doesNotMatch(h, /Same song for all|Text on screen|The next Concept Dev hook not used yet/, 'no repeated buttons or explanations under each box');
   const other = html(concept({ ads: 0, hooks: [], slot: { source: 'new' } }), line({ hook: '' }));
-  assert.match(other, /No ads yet/);
+  assert.match(other, /No edits yet/);
   assert.match(other, /<span class="cpd-mk-src">New<\/span>/);
   assert.match(other, /class="cpd-mk-nothumb" title="No example ad yet"/);
   assert.doesNotMatch(other, /cpd-mk-list-btn/, 'no Concept Dev hooks: no list');
@@ -197,7 +197,7 @@ test('the footer: the edits add up the variations, "Make N Edits", off while a h
   [a, b, c].forEach((x) => ui.prodMake.lines.set(x.asset_id, line()));
   assert.equal(ui.prodMakeEditCount([a, b, c]), 3, 'Rug Drop 1 + Concrete Drop 1 + In the Wild 1');
   let f = ui.prodMakeFootHtml([a, b, c]);
-  assert.match(f, /Existing ads will be retained\. Edits will run in the background and you can leave this page\./);
+  assert.match(f, /Existing edits will be kept\. New edits run in the background and you can leave this page\./);
   assert.match(f, /<b>3 new edits<\/b><span>Across 3 concepts<\/span>/);
   assert.match(f, /id="cpd-mk-go" onclick="prodMakeGo\(\)">[\s\S]*Make 3 Edits<\/button>/);
   ui.prodMake.lines.get(1).variations = 3;

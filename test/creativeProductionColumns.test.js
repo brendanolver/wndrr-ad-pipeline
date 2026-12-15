@@ -30,7 +30,7 @@ test('column order: # | Concept | Example | Generated Ads | Action | Assigned To
   const want = ['#', 'Concept', 'Example', 'Generated Ads', 'Action', 'Assigned To', 'Filmed', 'Edited', 'Uploaded to Meta'];
   const head = html.slice(html.indexOf('id="product-plan-slots-header"'), html.indexOf('id="product-plan-slots"'));
   assert.deepStrictEqual([...head.matchAll(/<span class="dpv-c-([a-z]+)"/g)].map((m) => m[1]), ['sel', 'concept', 'ref', 'foot', 'ads', 'meta', 'assign', 'more']);
-  assert.match(head, /<span class="dpv-c-foot">Footage <small>\(Dropbox\)<\/small><\/span>\s*<span class="dpv-c-ads">Ads<\/span>\s*<span class="dpv-c-meta">Meta<\/span>\s*<span class="dpv-c-assign">Assigned To<\/span>/);
+  assert.match(head, /<span class="dpv-c-foot">Footage <small>\(Dropbox\)<\/small><\/span>\s*<span class="dpv-c-ads">Edits<\/span>\s*<span class="dpv-c-meta">Meta<\/span>\s*<span class="dpv-c-assign">Assigned To<\/span>/);
   assert.match(head, /<input type="checkbox" id="cpd-select-all"/);
   const dcHead = dc.slice(dc.indexOf('<div class="dpv-row dpv-row-head">'), dc.indexOf('<div class="dpv-list">'));
   assert.deepStrictEqual([...dcHead.matchAll(/<span[^>]*>([^<]*)<\/span>/g)].map((m) => m[1]), want);

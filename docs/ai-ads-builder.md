@@ -1,5 +1,25 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## Edits column on Creative Production (v2.8.4)
+
+WNDRR, 16 Dec 2026: "Currently, the button displays 'View Ads (49)', which can be misleading because this represents the total number of
+historical generated versions rather than the number of ads ready to use."
+
+- The product page's Creative Production column **Ads** is **Edits**. Buttons: **Make Edits** and **View Edits** (no count on it), with the
+  **+** beside View Edits for more variations.
+- Under View Edits: **N latest · N total**, and **· N picked** in green once one is picked. Latest is the newest *finished* set (1 edit, or
+  the 3 variations made together): the same set View Edits opens on as Latest Edits. A set still being made is never the latest. Total is
+  every edit; hidden ones aren't counted.
+- Each state says underneath what's happening: + Make Edits / Ready to edit; Queued / Awaiting video maker; Editing… / N edits in progress;
+  Retry / Edit failed; Make Edits (off) / Awaiting footage; a still image: Not applicable / —.
+- Meta: **Pick in View Edits** under No ads picked, **Ready to upload** under Upload to Meta (N), **No edits yet** before anything's made.
+  An edit is only an ad for Meta once it's picked.
+- Words: **Edits** are every version made (old ones too); **Latest Edits** the newest finished set; **Previous Edits** the rest; **Picked
+  Ads** the edits picked for advertising; **Uploaded Ads** the ones in Meta. The Make edits panel, the ⋯ menu (Make new edits) and View
+  Edits ("N edits · N picked") use the same words.
+- How: `prodRow` works out `latestCount`, `prodAdsHtml` / `prodMetaHtml` draw it (public/production.js); `awLatestJob` skips a set being
+  made (public/adsWorkspace.js). Nothing on the server changed.
+
 ## Latest Edits in View Ads (v2.8.3)
 
 WNDRR, 16 Dec 2026: "make the latest generated ads the primary focus of the review process, while still providing easy access to all

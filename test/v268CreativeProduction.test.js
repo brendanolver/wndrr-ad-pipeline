@@ -210,24 +210,27 @@ test('Footage column: green found with clips, amber incomplete, red missing, gre
   assert.match(ui.prodFootageHtml(ui.prodRow(slot())), /Checking…/);
 });
 
-test('Ads column: Make Ads (off without footage), Queued, Editing with progress, View Ads (N) with +, Retry; Not applicable for a still', () => {
-  assert.match(ui.prodAdsHtml(row()), /onclick="aicOpen\(5\)"[^>]*>Make Ads</);
-  assert.match(ui.prodAdsHtml(row([], { status: 'missing', videos: 0 })), /disabled title="Add footage to the concept's Dropbox folder first">Make Ads/);
-  assert.match(ui.prodAdsHtml(row([{ id: 1, status: 'queued', videos: [] }])), />Queued</);
-  assert.match(ui.prodAdsHtml(row([{ id: 1, status: 'working', progress: 'Cutting the clips (2 of 4)', videos: [] }])), /Editing…<\/button><small class="cpd-sub"[^>]*>Cutting the clips \(2 of 4\)/);
+test('Edits column (v2.8.4, was Ads): + Make Edits (off without footage), Queued, Editing with how many, View Edits with +, Retry; Not applicable for a still', () => {
+  assert.match(ui.prodAdsHtml(row()), /onclick="aicOpen\(5\)"[^>]*><plus>Make Edits<\/button><small class="cpd-sub">Ready to edit<\/small>$/);
+  assert.match(ui.prodAdsHtml(row([], { status: 'missing', videos: 0 })), /disabled title="Add footage to the concept's Dropbox folder first">Make Edits<\/button><small class="cpd-sub">Awaiting footage<\/small>$/);
+  assert.match(ui.prodAdsHtml(row([{ id: 1, status: 'queued', videos: [] }])), />Queued<\/button><small class="cpd-sub">Awaiting video maker<\/small>$/);
+  assert.match(ui.prodAdsHtml(row([{ id: 1, status: 'working', progress: 'Cutting the clips (2 of 4)', videos: [] }])), /Editing…<\/button><small class="cpd-sub" title="Cutting the clips \(2 of 4\)">1 edit in progress<\/small>$/);
+  assert.match(ui.prodAdsHtml(row([{ id: 1, status: 'working', brief: { cloud: { videos: 3 } }, videos: [] }])), />3 edits in progress</, 'the Variations asked for');
   const made = ui.prodAdsHtml(row([{ id: 2, status: 'done', videos: [{ id: 11 }, { id: 12 }, { id: 13, hidden_at: 'x' }] }]));
-  assert.match(made, /View Ads \(2\)/, 'hidden ads aren\'t counted');
+  assert.match(made, />View Edits<\/button>/, 'no count on the button');
+  assert.match(made, />2 latest · 2 total</, 'hidden edits aren\'t counted');
   assert.match(made, /class="cpd-more-btn" onclick="aicOpen\(5\)"/, '+ for more variations');
-  assert.match(ui.prodAdsHtml(row([{ id: 3, status: 'failed', error: 'No usable clips', videos: [] }])), /onclick="prodRetry\(3, this\)"[^>]*>Retry<[\s\S]*No usable clips/);
-  assert.match(ui.prodAdsHtml(row([{ id: 4, status: 'failed', videos: [] }, { id: 2, status: 'done', videos: [{ id: 11 }] }])), /View Ads \(1\)[\s\S]*Last try failed · Retry/, 'a failed newer set doesn\'t hide the ads made before');
-  assert.match(ui.prodAdsHtml(row([], {}, { asset_format: 'static' })), /Not applicable/);
+  assert.match(ui.prodAdsHtml(row([{ id: 3, status: 'failed', error: 'No usable clips', videos: [] }])), /onclick="prodRetry\(3, this\)"[^>]*>Retry<\/button><small class="cpd-sub fail" title="Didn't work: No usable clips">Edit failed<\/small>$/);
+  assert.match(ui.prodAdsHtml(row([{ id: 4, status: 'failed', videos: [] }, { id: 2, status: 'done', videos: [{ id: 11 }] }])), /View Edits<\/button>[\s\S]*1 latest · 1 total[\s\S]*Edit failed · Retry/, 'a failed newer set doesn\'t hide the edits made before');
+  assert.match(ui.prodAdsHtml(row([], {}, { asset_format: 'static' })), /Not applicable<\/span><small class="cpd-sub">&mdash;<\/small>$/);
+  assert.doesNotMatch(read('public', 'production.js').replace(/^\s*\/\/.*$/gm, ''), /View Ads|Make Ads|Pick in View Ads/, 'only the notes still say it');
 });
 
-test('Meta column (v2.7.3): No ads generated, No ads picked, Upload to Meta (X), Uploading…, Partially uploaded (X of Y), Uploaded (X), Upload failed – Retry; a still keeps its tick', () => {
-  assert.match(ui.prodMetaHtml(row()), /cpd-meta-none[^>]*>[\s\S]*No ads generated</);
-  assert.match(ui.prodMetaHtml(row([{ id: 2, status: 'done', videos: [{ id: 11 }] }])), /cpd-meta-none" title="Open View Ads and press Pick[^>]*>[\s\S]*No ads picked</);
+test('Meta column (v2.7.3, v2.8.4 words): No edits yet, No ads picked (Pick in View Edits), Upload to Meta (X) Ready to upload, Uploading…, Partially uploaded (X of Y), Uploaded (X), Upload failed – Retry; a still keeps its tick', () => {
+  assert.match(ui.prodMetaHtml(row()), /cpd-meta-none[^>]*>[\s\S]*No edits yet</);
+  assert.match(ui.prodMetaHtml(row([{ id: 2, status: 'done', videos: [{ id: 11 }] }])), /cpd-meta-none" title="Open View Edits and pick the edits to use as ads">[\s\S]*No ads picked<\/span><small class="cpd-sub">Pick in View Edits<\/small>$/, 'an edit isn\'t an ad for Meta until it\'s picked');
   const up = ui.prodMetaHtml(row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true }, { id: 12 }] }]));
-  assert.match(up, /onclick="prodUpload\(\[5\]\)"[^>]*><svg class="cpd-meta-ic"[\s\S]*Upload to Meta \(1\)<\/button>$/, 'the Meta logo, and no Partially line when none are in Meta');
+  assert.match(up, /onclick="prodUpload\(\[5\]\)"[^>]*><svg class="cpd-meta-ic"[\s\S]*Upload to Meta \(1\)<\/button><small class="cpd-sub">Ready to upload<\/small>$/, 'the Meta logo, and Ready to upload when none are in Meta');
   assert.match(ui.prodMetaHtml(row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true, meta_status: 'working' }] }])), /Uploading…/);
   assert.match(ui.prodMetaHtml(row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true, meta_status: 'done', meta_ad_id: '777' }] }])), /cpd-meta-state done" href="https:\/\/adsmanager\.facebook\.com\/[^"]*777"[\s\S]*Uploaded \(1\)/);
   assert.match(ui.prodMetaHtml(row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true, meta_status: 'failed', meta_error: 'Token' }] }])), /cpd-meta-btn retry[\s\S]*Upload failed – Retry/);
@@ -253,12 +256,12 @@ test('filters and Select All Ready: never a concept with ads already or one bein
   const page = read('public', 'production.js');
   assert.match(page, /const toMake = selected\.filter\(\(r\) => r\.canMake\)/);
   assert.match(page, /prodState\.selected\.has\(r\.id\) && r\.canMake\)/);
-  assert.match(page, /\$\{c\.ads \? prodPlural\(c\.ads, 'existing ad'\) : 'No ads yet'\}/, 'v2.7.5: the Make Edits window shows the ads made already');
-  assert.match(page, /Existing ads will be retained\. Edits will run in the background and you can leave this page\./, 'v2.7.5: and says they stay');
+  assert.match(page, /\$\{c\.ads \? prodPlural\(c\.ads, 'existing edit'\) : 'No edits yet'\}/, 'v2.7.5: the Make Edits window shows the edits made already');
+  assert.match(page, /Existing edits will be kept\. New edits run in the background and you can leave this page\./, 'v2.7.5: and says they stay');
   const more = row([{ id: 7, status: 'queued', videos: [] }, { id: 2, status: 'done', videos: [{ id: 11 }, { id: 12 }] }]);
-  assert.match(ui.prodAdsHtml(more), /View Ads \(2\)<\/button><span class="cpd-busy-chip queued" title="New versions queued[^"]*">Queued<\/span><\/span><small class="cpd-sub cpd-counts"[^>]*><b class="none">0 picked<\/b> · 2 generated/, 'the ads made stay in view while new versions are made');
+  assert.match(ui.prodAdsHtml(more), /View Edits<\/button><span class="cpd-busy-chip queued" title="New versions queued[^"]*">Queued<\/span><\/span><small class="cpd-sub cpd-counts"[^>]*>2 latest · 2 total<\/small>/, 'the edits made stay in view while new versions are made');
   const making = row([{ id: 7, status: 'working', progress: 'Cutting video 1 of 3', videos: [] }, { id: 2, status: 'done', videos: [{ id: 11 }] }]);
-  assert.match(ui.prodAdsHtml(making), /View Ads \(1\)<\/button><span class="cpd-busy-chip editing" title="New versions being made: Cutting video 1 of 3\.[^"]*">[\s\S]*Editing…/);
+  assert.match(ui.prodAdsHtml(making), /View Edits<\/button><span class="cpd-busy-chip editing" title="New versions being made: Cutting video 1 of 3\.[^"]*">[\s\S]*Editing…/);
   assert.doesNotMatch(ui.prodAdsHtml(making), /cpd-more-btn/, 'no + while a set is being made (it would be refused)');
   const picked = row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true }] }]);
   assert.ok(picked.readyUpload && !picked.review);
@@ -269,9 +272,9 @@ test('filters and Select All Ready: never a concept with ads already or one bein
   assert.equal(ui.cpdBusyText([{ busy: { status: 'working' } }, { busy: { status: 'queued' } }, { busy: { status: 'queued' } }, { busy: null }]), '1 editing · 2 queued');
 });
 
-test('⋯ menu: Remake ads beside the ads made (nothing is ever deleted or replaced)', () => {
+test('⋯ menu: Make new edits beside the edits made (nothing is ever deleted or replaced)', () => {
   const menu = ui.prodMenuHtml(row([{ id: 2, status: 'done', videos: [{ id: 11 }] }]));
-  assert.match(menu, /onclick="aicOpen\(5\)" title="A new set from the footage\. The ads made already stay\.">Remake ads</);
+  assert.match(menu, /onclick="aicOpen\(5\)" title="A new set of edits from the footage\. The edits made already stay\.">Make new edits</);
   assert.match(menu, /Copy footage folder path/);
   assert.doesNotMatch(menu + read('public', 'production.js'), /aibHide|\/hide|method: 'DELETE'/);
 });
@@ -290,11 +293,11 @@ test('page: four cards and the bulk bar above the table; columns Select | Concep
 });
 
 // ---------- v2.7.3 refinements ----------
-test('Ads column: N picked · N generated under View Ads, green once one is picked; hidden ads not counted; the + stays', () => {
+test('Edits column (v2.8.4): N latest · N total under View Edits, · N picked in green only once one is picked; hidden edits not counted; the + stays', () => {
   const none = ui.prodAdsHtml(row([{ id: 2, status: 'done', videos: [{ id: 11 }, { id: 12 }, { id: 13, hidden_at: 'x', picked: true }] }]));
-  assert.match(none, /View Ads \(2\)<\/button><button type="button" class="cpd-more-btn"[\s\S]*<small class="cpd-sub cpd-counts"[^>]*><b class="none">0 picked<\/b> · 2 generated<\/small>/);
+  assert.match(none, /View Edits<\/button><button type="button" class="cpd-more-btn"[\s\S]*<small class="cpd-sub cpd-counts"[^>]*>2 latest · 2 total<\/small>$/);
   const some = ui.prodAdsHtml(row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true }, { id: 12, picked: true, meta_status: 'done' }, { id: 13 }] }]));
-  assert.match(some, /<b class="yes">2 picked<\/b> · 3 generated/, 'picked counts the ones already in Meta too');
+  assert.match(some, />3 latest · 3 total · <b class="yes">2 picked<\/b><\/small>/, 'picked counts the ones already in Meta too');
   assert.doesNotMatch(some, /aibp-n-picked/, 'the count moved under the button');
   const css = read('public', 'production.css');
   assert.match(css, /\.cpd-counts b\.yes\{color:#15803d;\}/);

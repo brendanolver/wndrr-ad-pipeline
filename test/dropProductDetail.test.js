@@ -77,8 +77,8 @@ test('example (v2.2.0): one small picture that opens the example in a window (a 
 test('page markup: header + chips + progress, five-column table, collapsed Other Creative Concepts with a count', () => {
   for (const id of ['product-view-name', 'product-view-code', 'product-view-chips', 'product-view-colours', 'product-view-plan-btn', 'product-plan-slots-header', 'product-plan-slots', 'product-view-other-count', 'product-view-concepts']) assert.ok(html.includes(`id="${id}"`), id);
   const head = html.slice(html.indexOf('id="product-plan-slots-header"'), html.indexOf('id="product-plan-slots"'));
-  // v2.6.8: Select | Concept | Example | Footage (Dropbox) | Ads | Meta | Assigned To | ⋯ (Filmed, Edited and Uploaded are set from real data now)
-  eq([...head.matchAll(/<span class="dpv-c-[a-z]+">([^<]*)/g)].map((m) => m[1].trim()).filter(Boolean), ['Concept', 'Example', 'Footage', 'Ads', 'Meta', 'Assigned To']);
+  // v2.6.8: Select | Concept | Example | Footage (Dropbox) | Ads | Meta (v2.8.4: Ads is Edits) | Assigned To | ⋯ (Filmed, Edited and Uploaded are set from real data now)
+  eq([...head.matchAll(/<span class="dpv-c-[a-z]+">([^<]*)/g)].map((m) => m[1].trim()).filter(Boolean), ['Concept', 'Example', 'Footage', 'Edits', 'Meta', 'Assigned To']);
   assert.match(html, /<details id="product-view-other-concepts-section" class="dpv-other"[^>]*>/); assert.ok(!/<details id="product-view-other-concepts-section"[^>]*\bopen\b/.test(html), 'collapsed by default (no open attribute)');
   assert.match(html, /Other Creative Concepts/);
   const sum = app.slice(app.indexOf('function renderProductSummary()'), app.indexOf('function renderProductSummary()') + 2400);

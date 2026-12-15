@@ -242,7 +242,7 @@ test('the library: newest first, the filters and their counts, the latest batch'
   assert.match(lib, /Latest Edits \(2\)/);
   assert.match(lib, /Picked \(3\)/);
   assert.match(lib, /Uploaded \(1\)/);
-  assert.match(lib, /1 hidden ad · Bring back/);
+  assert.match(lib, /1 hidden edit · Bring back/);
   // the bar: picked, and only those not in Meta can be uploaded (the failed one again)
   const bar = t.awBarHtml(9);
   assert.match(bar, /3 ads picked/);

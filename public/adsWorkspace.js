@@ -6,6 +6,7 @@
 // Selecting an ad never picks it. Only the selected ad's video is loaded. A refresh every few seconds (aiBuilder.js) updates the list, the
 // counts and the bar without touching the player or a box being typed in.
 // Uses aibpState, aicJobsFor, aibPick, aimOpen, aicBusy (aiBuilder.js), prodRetry, prodMakeLoadFonts, prodDropboxUrl (production.js).
+// v2.8.4: words as on the Edits column: edits are every version made; an edit is an ad once it's picked ("N edits · N picked").
 // v2.8.3 (WNDRR, 16 Dec 2026: "make the latest generated ads the primary focus of the review process, while still providing easy access to
 // all historical versions"): the library opens on Latest Edits, the newest finished set only (1 ad, or the 3 variations made together),
 // with View Previous Edits (every other ad, newest first, collapsed, 10 at a time) under it. All Edits / Picked / Uploaded as before. A set
@@ -71,8 +72,10 @@ function awWs(assetId) {
 }
 
 // The newest set that has ads: "Latest Edits" (a set being made, or one that failed, has none, so the one before stays)
+// v2.8.4: the newest FINISHED set (a set still being made isn't it, even once its first edits are in), the same one the Edits column
+// counts as "N latest"
 function awLatestJob(assetId) {
-  return aicJobsFor(assetId).find((j) => (j.videos || []).some(awShown)) || null;
+  return aicJobsFor(assetId).find((j) => !aicBusy(j) && (j.videos || []).some(awShown)) || null;
 }
 
 const AW_FILTERS = [['latest', 'Latest Edits'], ['all', 'All Edits'], ['picked', 'Picked'], ['uploaded', 'Uploaded']];
@@ -259,7 +262,7 @@ function awHeadHtml(assetId) {
   return `<span class="aw-head-ic">${AW_SVG.film}</span>
     <b class="aw-head-name">${awEsc(c.concept_name || 'Concept')}</b>
     ${c.proven ? '<span class="aw-chip proven">Proven</span>' : c.concept_name ? '<span class="aw-chip">New</span>' : ''}
-    <span class="aw-head-counts">${awPlural(shown.length, 'generated ad')}<span class="aw-dot" aria-hidden="true">·</span>${picked} picked</span>`;
+    <span class="aw-head-counts">${awPlural(shown.length, 'edit')}<span class="aw-dot" aria-hidden="true">·</span>${picked} picked</span>`;
 }
 
 // The library: filters with counts, then the ads (newest first, 10 at a time), what's being made, a set that failed, Load more. Latest Edits:
@@ -278,7 +281,7 @@ function awLibHtml(assetId, sel) {
   const more = list.length - shown.length;
   const hidden = awAds(assetId).filter((x) => !awShown(x.v)).length;
   const empty = !list.length && !pending && !failed
-    ? `<div class="aw-empty">${ws.filter === 'picked' ? 'No ads picked yet. Tick the ones you want to upload.' : ws.filter === 'uploaded' ? 'Nothing uploaded to Meta yet.' : 'No ads yet.'}</div>` : '';
+    ? `<div class="aw-empty">${ws.filter === 'picked' ? 'No ads picked yet. Tick the edits you want to use as ads.' : ws.filter === 'uploaded' ? 'Nothing uploaded to Meta yet.' : 'No edits yet.'}</div>` : '';
   const filters = `<div class="aw-filters" role="tablist" aria-label="Show">${AW_FILTERS.map(([k]) => `<button type="button" role="tab" aria-selected="${ws.filter === k}" class="aw-filter${ws.filter === k ? ' on' : ''}" onclick="awFilter(${assetId}, '${k}')">${awFilterLabel(k, counts[k])} (${counts[k]})</button>`).join('')}</div>`;
   const items = (xs) => xs.map((x) => awItemHtml(assetId, x, sel, latest)).join('');
   const moreBtn = (n, fn) => (n > 0 ? `<button type="button" class="aw-more" onclick="${fn}(${assetId})">Load more (${n}) ${AW_SVG.down}</button>` : '');
@@ -289,11 +292,11 @@ function awLibHtml(assetId, sel) {
     return `${filters}
     <div class="aw-list">
       ${pending}${failed}
-      ${list.length ? `<div class="aw-sec"><h4>${awFilterLabel('latest', list.length)}</h4><span class="aw-sec-ic" title="The newest set of ads made for this concept${made ? ` (${awEsc(made)})` : ''}" aria-hidden="true">${AW_SVG.clock}</span></div>` : ''}
+      ${list.length ? `<div class="aw-sec"><h4>${awFilterLabel('latest', list.length)}</h4><span class="aw-sec-ic" title="The newest set of edits made for this concept${made ? ` (${awEsc(made)})` : ''}" aria-hidden="true">${AW_SVG.clock}</span></div>` : ''}
       ${items(shown)}
       ${empty}
       ${moreBtn(more, 'awMore')}
-      ${prev.length ? `<button type="button" class="aw-prev${ws.prevOpen ? ' open' : ''}" aria-expanded="${ws.prevOpen}" onclick="awPrevToggle(${assetId})" title="${ws.prevOpen ? 'Hide the earlier ads' : 'Show every earlier ad of this concept, newest first'}">${AW_SVG.caret}View Previous Edits (${prev.length})</button>` : ''}
+      ${prev.length ? `<button type="button" class="aw-prev${ws.prevOpen ? ' open' : ''}" aria-expanded="${ws.prevOpen}" onclick="awPrevToggle(${assetId})" title="${ws.prevOpen ? 'Hide the earlier edits' : 'Show every earlier edit of this concept, newest first'}">${AW_SVG.caret}View Previous Edits (${prev.length})</button>` : ''}
       ${ws.prevOpen && prev.length ? `<div class="aw-prevlist">${items(prevShown)}${moreBtn(prev.length - prevShown.length, 'awPrevMore')}</div>` : ''}
     </div>`;
   }
@@ -303,7 +306,7 @@ function awLibHtml(assetId, sel) {
       ${items(shown)}
       ${empty}
       ${moreBtn(more, 'awMore')}
-      ${hidden && ws.filter === 'all' && !more ? `<button type="button" class="aw-unhide" onclick="awUnhide(${assetId})" title="Ads hidden with ✕ before. They're still in Dropbox.">${awPlural(hidden, 'hidden ad')} · Bring back</button>` : ''}
+      ${hidden && ws.filter === 'all' && !more ? `<button type="button" class="aw-unhide" onclick="awUnhide(${assetId})" title="Edits hidden with ✕ before. They're still in Dropbox.">${awPlural(hidden, 'hidden edit')} · Bring back</button>` : ''}
     </div>`;
 }
 
@@ -410,7 +413,7 @@ function awChanges(a, f) {
 }
 
 function awEditHtml(assetId, a) {
-  if (!a) return '<div class="aw-empty">Make ads for this concept first.</div>';
+  if (!a) return '<div class="aw-empty">Make edits for this concept first.</div>';
   const ws = awWs(assetId);
   const f = ws.form;
   const plan = awPlan(assetId);
@@ -560,7 +563,7 @@ function awUploadHtml(assetId, f) {
 
 // ---------- Edit Details ----------
 function awDetailsHtml(assetId, a) {
-  if (!a) return '<div class="aw-empty">No ad selected.</div>';
+  if (!a) return '<div class="aw-empty">No edit selected.</div>';
   const v = a.v;
   const j = a.job;
   const c = (j.brief && j.brief.cloud) || {};

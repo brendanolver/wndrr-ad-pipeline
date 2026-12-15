@@ -61,14 +61,14 @@ test('the window says what the 1 ad is made with', () => {
   assert.strictEqual(aicAdCount({ songs: 0, hook: '' }), 1);
   assert.strictEqual(aicAdCount({ songs: 1, hook: '' }), 1);
   assert.strictEqual(aicAdCount({ songs: 0, hook: 'hi' }), 1);
-  assert.strictEqual(aicCountText({ songs: 0, hook: '' }), 'Makes 1 ad. The AI picks the song and hook line, and you can add yours after.');
-  assert.strictEqual(aicCountText({ songs: 0, hook: '   ' }), 'Makes 1 ad. The AI picks the song and hook line, and you can add yours after.');
-  assert.strictEqual(aicCountText({ songs: 1, hook: '' }), 'Makes 1 ad with your song.');
-  assert.strictEqual(aicCountText({ songs: 2, hook: '' }), 'Makes 1 ad with your first song.');
-  assert.strictEqual(aicCountText({ songs: 0, hook: 'pov' }), 'Makes 1 ad with your hook line.');
-  assert.strictEqual(aicCountText({ songs: 1, hook: 'pov' }), 'Makes 1 ad with your song and hook line.');
-  assert.strictEqual(aicGenerateLabel({ songs: 0, hook: '' }), 'Generate ad');
-  assert.strictEqual(aicGenerateLabel({ songs: 0, hook: 'x' }), 'Generate ad');
+  assert.strictEqual(aicCountText({ songs: 0, hook: '' }), 'Makes 1 edit. The AI picks the song and hook line, and you can add yours after.');
+  assert.strictEqual(aicCountText({ songs: 0, hook: '   ' }), 'Makes 1 edit. The AI picks the song and hook line, and you can add yours after.');
+  assert.strictEqual(aicCountText({ songs: 1, hook: '' }), 'Makes 1 edit with your song.');
+  assert.strictEqual(aicCountText({ songs: 2, hook: '' }), 'Makes 1 edit with your first song.');
+  assert.strictEqual(aicCountText({ songs: 0, hook: 'pov' }), 'Makes 1 edit with your hook line.');
+  assert.strictEqual(aicCountText({ songs: 1, hook: 'pov' }), 'Makes 1 edit with your song and hook line.');
+  assert.strictEqual(aicGenerateLabel({ songs: 0, hook: '' }), 'Generate edit');
+  assert.strictEqual(aicGenerateLabel({ songs: 0, hook: 'x' }), 'Generate edit');
   assert.ok(!/5 to pick from|Generate 5 ads|Make 5 ads/.test(aib + dc), 'nothing says 5 any more');
   // a product concept's window
   assert.match(aib, /<input type="text" id="aic-hook" class="aic-hook" maxlength="150" value="\$\{aibAttr\(m\.hook\)\}"[^>]*oninput="aicHookTyped\(this\.value\)">/);

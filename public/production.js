@@ -14,6 +14,11 @@
 // generated / No ads picked) and counts only picked ads not in Meta yet, with Partially uploaded (X of Y); Select Ready to Edit and Select Ready
 // to Upload; the cards show X / Y with a thin bar; the footage status opens a small panel (folder, clips, what's missing, Open in Dropbox,
 // Refresh Footage); a row is green only once every picked ad is in Meta.
+// v2.8.4 (WNDRR, 16 Dec 2026: "View Ads (49) can be misleading because this represents the total number of historical generated versions
+// rather than the number of ads ready to use"): the Ads column is Edits. View Edits has no count on it; under it "N latest · N total"
+// (· N picked in green once one is picked). Latest = the newest finished set, the same one View Edits opens on as Latest Edits; total = every
+// edit (hidden ones not counted). Make Edits / Queued / Editing… / Retry each say underneath what's happening. Words, everywhere here:
+// Edits are every version made; Picked Ads are the edits picked for advertising; Uploaded Ads are in Meta. An edit isn't an ad until it's picked.
 
 const prodState = { key: null, selected: new Set(), filter: 'all', syncAt: 0, syncing: false, making: false };
 
@@ -80,6 +85,9 @@ function prodRow(s) {
   r.pickedCount = shown.filter((v) => v.picked).length;
   r.metaTotal = new Set([...picked, ...metaFailed, ...sending, ...inMeta].map((v) => v.id)).size;
   r.fullyUploaded = isStatic ? r.uploadedByHand : r.uploaded && !picked.length && !metaFailed.length && !sending.length;
+  // v2.8.4: the edits in the newest finished set (Latest Edits in View Edits): 1, or the 3 variations made together. Not a set still being made.
+  const latestDone = jobs.find((j) => j.status !== 'queued' && j.status !== 'working' && (j.videos || []).some((v) => !v.hidden_at));
+  r.latestCount = latestDone ? latestDone.videos.filter((v) => !v.hidden_at).length : 0;
   return r;
 }
 
@@ -120,38 +128,43 @@ function prodFootageHtml(r) {
 }
 
 function prodAdsHtml(r) {
-  if (r.isStatic) return '<span class="cpd-na" title="A still image: the video maker makes videos">Not applicable</span>';
+  const sub = (text, cls = '', title = '') => `<small class="cpd-sub${cls ? ` ${cls}` : ''}"${title ? ` title="${prodAttr(title)}"` : ''}>${text}</small>`;
+  if (r.isStatic) return `<span class="cpd-na" title="A still image: the video maker makes videos">Not applicable</span>${sub('&mdash;')}`;
   if (!r.id || !prodData()) return '';
-  const more = `<button type="button" class="cpd-more-btn" onclick="aicOpen(${r.id})" title="Make more variations (the ones made already stay)" aria-label="Make more variations">${AIB_PLUS_SVG}</button>`;
+  const more = `<button type="button" class="cpd-more-btn" onclick="aicOpen(${r.id})" title="Make more variations (the edits made already stay)" aria-label="Make more variations">${AIB_PLUS_SVG}</button>`;
   const view = () => {
     const open = aibpState.open.has(r.id);
-    return `<button type="button" class="cpd-ads-btn view${open ? ' open' : ''}" onclick="aicToggleAds(${r.id})" aria-expanded="${open}" title="${open ? 'Hide' : 'Watch, pick and send'} the ads">View Ads (${r.ads})</button>`;
+    return `<button type="button" class="cpd-ads-btn view${open ? ' open' : ''}" onclick="aicToggleAds(${r.id})" aria-expanded="${open}" title="${open ? 'Hide the edits' : 'Watch and pick the edits, and upload the picked ads to Meta'}">View Edits</button>`;
   };
-  // v2.7.3: "N picked · N generated" under View Ads (green once one is picked), from the same ads the panel shows: a new set, a pick, an
-  // unpick or a hidden ad changes it straight away
-  const counts = () => `<small class="cpd-sub cpd-counts" title="${prodAttr(`${prodPlural(r.pickedCount, 'ad')} picked of the ${prodPlural(r.ads, 'ad')} made (hidden ones not counted)`)}"><b class="${r.pickedCount ? 'yes' : 'none'}">${r.pickedCount} picked</b> · ${r.ads} generated</small>`;
+  // v2.8.4: "N latest · N total · N picked" under View Edits (picked in green, only once one is picked), from the same edits View Edits
+  // shows: a new set, a pick, an unpick or a hidden edit changes it straight away
+  const counts = () => {
+    const tip = `${prodPlural(r.latestCount, 'edit')} in the latest set, ${prodPlural(r.ads, 'edit')} in all${r.pickedCount ? `. ${prodPlural(r.pickedCount, 'edit')} picked as ${r.pickedCount === 1 ? 'an ad' : 'ads'}` : ''} (hidden ones not counted)`;
+    return `<small class="cpd-sub cpd-counts" title="${prodAttr(tip)}">${r.latestCount} latest · ${r.ads} total${r.pickedCount ? ` · <b class="yes">${r.pickedCount} picked</b>` : ''}</small>`;
+  };
   if (r.busy) {
     const queued = r.busy.status === 'queued';
+    const n = Number(r.busy.brief && r.busy.brief.cloud && r.busy.brief.cloud.videos) || 1;
     const tip = r.busy.progress || (queued ? 'Waiting for the video maker' : 'Editing');
-    // v2.7.2/2.7.3: new versions being made for a concept with ads already: its ads and counts stay in view, the + is the set's state while it's made
+    // v2.7.2/2.7.3: new versions being made for a concept with edits already: its edits and counts stay in view, the + is the set's state while it's made
     if (r.hasVideos) {
-      const chip = `<span class="cpd-busy-chip ${queued ? 'queued' : 'editing'}" title="${prodAttr(`New versions ${queued ? 'queued' : 'being made'}: ${tip}. The ${prodPlural(r.ads, 'ad')} made already stay.`)}">${queued ? 'Queued' : '<span class="aibp-spin" aria-hidden="true"></span>Editing…'}</span>`;
+      const chip = `<span class="cpd-busy-chip ${queued ? 'queued' : 'editing'}" title="${prodAttr(`New versions ${queued ? 'queued' : 'being made'}: ${tip}. The ${prodPlural(r.ads, 'edit')} made already stay.`)}">${queued ? 'Queued' : '<span class="aibp-spin" aria-hidden="true"></span>Editing…'}</span>`;
       return `<span class="cpd-ads-line">${view()}${chip}</span>${counts()}`;
     }
     const state = `<button type="button" class="cpd-ads-btn ${queued ? 'queued' : 'editing'}" onclick="aicOpen(${r.id})" title="${prodAttr(tip)}">${queued ? '' : '<span class="aibp-spin" aria-hidden="true"></span>'}${queued ? 'Queued' : 'Editing…'}</button>`;
-    return state + (!queued && r.busy.progress ? `<small class="cpd-sub" title="${prodAttr(r.busy.progress)}">${escapeHtml(r.busy.progress)}</small>` : '');
+    return state + (queued ? sub('Awaiting video maker') : sub(`${prodPlural(n, 'edit')} in progress`, '', r.busy.progress || ''));
   }
   if (r.hasVideos) {
-    const retry = r.failed ? `<button type="button" class="cpd-link-btn fail" onclick="prodRetry(${r.failed.id}, this)" title="${prodAttr(`The last set didn't work: ${r.failed.error || ''}`)}">Last try failed · Retry</button>` : '';
+    const retry = r.failed ? `<button type="button" class="cpd-link-btn fail" onclick="prodRetry(${r.failed.id}, this)" title="${prodAttr(`The last set didn't work: ${r.failed.error || ''}`)}">Edit failed · Retry</button>` : '';
     return `<span class="cpd-ads-line">${view()}${more}</span>${counts()}${retry}`;
   }
   if (r.failed) {
-    return `<button type="button" class="cpd-ads-btn retry" onclick="prodRetry(${r.failed.id}, this)" title="${prodAttr(r.failed.error || '')}">Retry</button><small class="cpd-sub fail" title="${prodAttr(r.failed.error || '')}">Didn't work: ${escapeHtml(r.failed.error || 'unknown problem')}</small>`;
+    return `<button type="button" class="cpd-ads-btn retry" onclick="prodRetry(${r.failed.id}, this)" title="${prodAttr(r.failed.error || '')}">Retry</button>${sub('Edit failed', 'fail', `Didn't work: ${r.failed.error || 'unknown problem'}`)}`;
   }
   const f = r.footage.status;
-  if (f === 'missing') return '<button type="button" class="cpd-ads-btn make" disabled title="Add footage to the concept\'s Dropbox folder first">Make Ads</button>';
-  if (f === 'checking') return '<button type="button" class="cpd-ads-btn make" disabled title="Looking in Dropbox for the footage">Make Ads</button>';
-  return `<button type="button" class="cpd-ads-btn make" onclick="aicOpen(${r.id})" title="Make ads for this concept with AI">Make Ads</button>`;
+  if (f === 'missing') return `<button type="button" class="cpd-ads-btn make" disabled title="Add footage to the concept's Dropbox folder first">Make Edits</button>${sub('Awaiting footage')}`;
+  if (f === 'checking') return `<button type="button" class="cpd-ads-btn make" disabled title="Looking in Dropbox for the footage">Make Edits</button>${sub('Checking footage…')}`;
+  return `<button type="button" class="cpd-ads-btn make" onclick="aicOpen(${r.id})" title="Make edits for this concept with AI">${AIB_PLUS_SVG}Make Edits</button>${r.footageReady ? sub('Ready to edit') : ''}`;
 }
 
 function prodMetaHtml(r) {
@@ -176,7 +189,7 @@ function prodMetaHtml(r) {
   }
   if (r.picked.length) {
     // only picked ads that aren't in Meta yet: the ones already there are never sent twice
-    return `<button type="button" class="cpd-meta-btn" onclick="prodUpload([${r.id}])" title="Upload the picked ads that aren't in Meta yet, as paused drafts (you check everything first)">${PROD_META_SVG}Upload to Meta (${r.picked.length})</button>${partly}`;
+    return `<button type="button" class="cpd-meta-btn" onclick="prodUpload([${r.id}])" title="Upload the picked ads that aren't in Meta yet, as paused drafts (you check everything first)">${PROD_META_SVG}Upload to Meta (${r.picked.length})</button>${partly || '<small class="cpd-sub">Ready to upload</small>'}`;
   }
   if (inMeta || r.uploadedByHand) {
     const first = r.inMeta.find((v) => v.meta_ad_id);
@@ -187,8 +200,9 @@ function prodMetaHtml(r) {
       : `<span class="cpd-meta-state done" title="Marked as uploaded to Meta">${label}</span>`;
   }
   // v2.7.3: says why there's nothing to upload yet
-  if (r.ads) return `<span class="cpd-meta-none" title="Open View Ads and press Pick on the ads to upload">${PROD_META_SVG}No ads picked</span><small class="cpd-sub">Pick in View Ads</small>`;
-  return `<span class="cpd-meta-none" title="Make the ads first">${PROD_META_SVG}No ads generated</span>`;
+  // v2.8.4: an edit isn't an ad for Meta until it's picked
+  if (r.ads) return `<span class="cpd-meta-none" title="Open View Edits and pick the edits to use as ads">${PROD_META_SVG}No ads picked</span><small class="cpd-sub">Pick in View Edits</small>`;
+  return `<span class="cpd-meta-none" title="Make the edits first, then pick the ones to use as ads">${PROD_META_SVG}No edits yet</span>`;
 }
 
 function prodMenuHtml(r) {
@@ -197,7 +211,7 @@ function prodMenuHtml(r) {
   const items = [];
   if (!r.isStatic && prodData()) {
     if (r.failed && !r.busy) items.push(`<button type="button" class="dpv-menu-item" onclick="prodRetry(${r.failed.id}, this)">Retry the last set</button>`);
-    if (!r.busy && (r.ads || r.failed)) items.push(`<button type="button" class="dpv-menu-item" onclick="aicOpen(${r.id})" title="A new set from the footage. The ads made already stay.">Remake ads</button>`);
+    if (!r.busy && (r.ads || r.failed)) items.push(`<button type="button" class="dpv-menu-item" onclick="aicOpen(${r.id})" title="A new set of edits from the footage. The edits made already stay.">Make new edits</button>`);
     if (r.footage.path) items.push(`<button type="button" class="dpv-menu-item" onclick="prodCopyPath(${prodAttr(JSON.stringify(r.footage.path))})">Copy footage folder path</button>`);
     if (!r.uploaded) items.push(`<button type="button" class="dpv-menu-item" onclick="prodMarkUploaded(${r.id})" title="For ads of this concept put in Meta another way">Mark as uploaded to Meta</button>`);
   }
@@ -337,7 +351,7 @@ function prodRenderBar(rows) {
     make.disabled = !toMake.length || prodState.making || !d;
     make.textContent = prodState.making ? 'Queuing…' : `Make Edits (${toMake.length})`;
     const more = toMake.filter((r) => r.ads).length;
-    make.title = toMake.length ? `Queues ${prodPlural(toMake.length, 'concept')} for the video maker${more ? ` (${more === toMake.length ? 'all' : more} with ads already: they get new versions, and the ads made already stay)` : ''}. You can leave this page.`
+    make.title = toMake.length ? `Queues ${prodPlural(toMake.length, 'concept')} for the video maker${more ? ` (${more === toMake.length ? 'all' : more} with edits already: they get new versions, and the edits made already stay)` : ''}. You can leave this page.`
       : selected.length ? "None of the ticked concepts can be made now (no footage in Dropbox, or being made)" : 'Tick the concepts to edit, or press Select Ready to Edit';
   }
   const up = document.getElementById('cpd-upload');
@@ -537,7 +551,7 @@ function prodMakeHookFlags(c, line) {
   if (!typed) return '';
   const same = (h) => h.replace(/\s+/g, ' ').trim().toLowerCase() === typed.toLowerCase();
   return [
-    c.used_hooks.some(same) ? '<span class="cpd-mk-flag warn" title="This hook is on one of this concept\'s ads already">Used before</span>' : '',
+    c.used_hooks.some(same) ? '<span class="cpd-mk-flag warn" title="This hook is on one of this concept\'s edits already">Used before</span>' : '',
     typed.length > 45 ? '<span class="cpd-mk-flag warn" title="Under 45 characters reads best on screen">Long</span>' : '',
     line.hook.split('\n').filter((l) => l.trim()).length > 3 ? '<span class="cpd-mk-flag warn" title="The video shows the first 3 lines">3 lines max</span>' : '',
   ].join('');
@@ -755,7 +769,7 @@ function prodMakeCardHtml(c, line) {
       <div class="cpd-mk-about">
         <div class="cpd-mk-name"><b title="${prodAttr(c.concept_name)}">${prodAttr(c.concept_name)}</b>${source}</div>
         <span class="cpd-mk-fact">${prodMkIcon('film')}${prodPlural(clips, 'clip')} found</span>
-        <span class="cpd-mk-fact">${prodMkIcon('layers')}${c.ads ? prodPlural(c.ads, 'existing ad') : 'No ads yet'}</span>
+        <span class="cpd-mk-fact">${prodMkIcon('layers')}${c.ads ? prodPlural(c.ads, 'existing edit') : 'No edits yet'}</span>
         <span class="cpd-mk-ready">${prodMkIcon('check-circle')}Footage ready</span>
       </div>
     </div>
@@ -820,7 +834,7 @@ function prodMakeFootHtml(go) {
   const edits = prodMakeEditCount(go);
   const waiting = go.some((c) => { const l = prodMake.lines.get(c.asset_id); return l && (l.writing || (l.song.kind === 'upload' && l.song.uploading)); });
   const off = !go.length || waiting || prodMake.sending;
-  return `<p class="cpd-mk-foot-note">${PROD_MK_INFO}<span>Existing ads will be retained. Edits will run in the background and you can leave this page.</span></p>
+  return `<p class="cpd-mk-foot-note">${PROD_MK_INFO}<span>Existing edits will be kept. New edits run in the background and you can leave this page.</span></p>
     ${go.length ? `<div class="cpd-mk-total"><b>${prodPlural(edits, 'new edit')}</b><span>Across ${prodPlural(go.length, 'concept')}</span></div>` : ''}
     <button type="button" class="btn cpd-mk-cancel" onclick="prodMakeClose()"${prodMake.sending ? ' disabled' : ''}>Cancel</button>
     <button type="button" class="btn btn-primary cpd-mk-go" id="cpd-mk-go" onclick="prodMakeGo()"${off ? ' disabled' : ''}${waiting && !prodMake.sending ? ' title="Waiting for a hook or a song upload to finish"' : ''}>${PROD_MK_SPARK}${prodMake.sending ? 'Queuing…' : `Make ${edits} Edit${edits === 1 ? '' : 's'}`}</button>`;

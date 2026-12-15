@@ -677,14 +677,14 @@
         </section>
         <!-- The compact production table (v2.6.8: Select | Concept | Example | Footage | Ads | Meta | Assigned To | ⋯). Its column template is shared by the header and
              the rows (.dpv-row) so they always line up. Example: the concept's one example as a small picture that opens it (examplePreview.js). Footage: what's in the
-             concept's Dropbox folder. Ads: Make Ads, Queued, Editing, View Ads (X) with + for more, or Retry. Meta: Upload (the picked ads), Uploading, Uploaded, or Retry. -->
+             concept's Dropbox folder. Edits (v2.8.4, was Ads): Make Edits, Queued, Editing, View Edits with + for more and "N latest · N total" under it, or Retry. Meta: Upload (the picked ads), Uploading, Uploaded, or Retry. -->
         <div class="dpv-table" id="product-plan-table">
           <div id="product-plan-slots-header" class="dpv-row dpv-row-head" style="display:none;">
             <span class="dpv-c-sel"><input type="checkbox" id="cpd-select-all" aria-label="Select all concepts shown" onchange="prodToggleAll(this.checked)"></span>
             <span class="dpv-c-concept">Concept</span>
             <span class="dpv-c-ref">Example</span>
             <span class="dpv-c-foot">Footage <small>(Dropbox)</small></span>
-            <span class="dpv-c-ads">Ads</span>
+            <span class="dpv-c-ads">Edits</span>
             <span class="dpv-c-meta">Meta</span>
             <span class="dpv-c-assign">Assigned To</span>
             <span class="dpv-c-more"></span>
@@ -4546,7 +4546,7 @@
 <div id="aic-modal" class="modal-backdrop">
   <div class="modal aic-modal" role="dialog" aria-modal="true" aria-labelledby="aic-modal-title">
     <div class="modal-header">
-      <h3 id="aic-modal-title">Make ads</h3>
+      <h3 id="aic-modal-title">Make edits</h3>
       <button type="button" class="modal-close" onclick="aicClose()" aria-label="Close">&times;</button>
     </div>
     <div class="modal-body" id="aic-modal-body"></div>

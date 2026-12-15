@@ -2,6 +2,15 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.8.4",
+      "date": "2026-12-16",
+      "title": "Creative Production says Edits: View Edits with N latest · N total under it",
+      "changes": [
+        "The Ads column is Edits: Make Edits, and View Edits (no count on it) with + for more. Under it: N latest · N total, and N picked in green once one is picked. Latest is the newest finished set, the same one View Edits opens on.",
+        "Each state says what's happening underneath (Ready to edit, Awaiting video maker, N edits in progress, Edit failed, Awaiting footage), and Meta says Pick in View Edits. An edit is only an ad for Meta once it's picked."
+      ]
+    },
+    {
       "version": "2.8.3",
       "date": "2026-12-16",
       "title": "View Ads opens on Latest Edits, with View Previous Edits under it",

@@ -503,7 +503,7 @@ function renderProductAiAds() {
 // Only when something needs doing: an admin connects Dropbox, or the video maker is offline while ads are waiting.
 function aicNoticesHtml(d) {
   if (!d.dropbox.connected || !d.dropbox.base_path) return aicConnectHtml(d);
-  if (!d.worker.online && d.jobs.some(aicBusy)) return '<div class="aib-banner warn">The cloud video maker is offline right now. Ads you asked for are made as soon as it\'s back.</div>';
+  if (!d.worker.online && d.jobs.some(aicBusy)) return '<div class="aib-banner warn">The cloud video maker is offline right now. Edits you asked for are made as soon as it\'s back.</div>';
   return '';
 }
 
@@ -923,7 +923,7 @@ function aicRenderModal(light) {
   if (!m || !body) return;
   const concept = aicConcept(m.assetId);
   if (!concept) { aicClose(); return; }
-  document.getElementById('aic-modal-title').textContent = `Make ads · ${concept.concept_name}`;
+  document.getElementById('aic-modal-title').textContent = `Make edits · ${concept.concept_name}`;
   const job = aicJobsFor(m.assetId)[0];
   // a refresh only redraws when the job changed state or is in progress (never under someone choosing a song)
   if (light && !document.getElementById('aic-status') && !aicBusy(job)) return;
@@ -942,10 +942,10 @@ function aicModalHtml(m, concept, job) {
   if (aicBusy(job)) {
     return `<div id="aic-status" data-busy="1" class="aic-status">
       <div class="aic-product">${product}</div>
-      <div class="aic-big">${job.status === 'queued' ? '⏳ Waiting for the video maker…' : '🎬 Making your ads…'}</div>
+      <div class="aic-big">${job.status === 'queued' ? '⏳ Waiting for the video maker…' : '🎬 Making your edits…'}</div>
       <div class="aib-muted">${escapeHtml(job.progress || '')}</div>
       ${!d.worker.online ? '<div class="aib-banner warn">The cloud video maker is offline right now. These are made as soon as it\'s back.</div>' : ''}
-      <p class="aib-muted">Usually about 10 minutes. You can close this: the ads appear under this concept.</p>
+      <p class="aib-muted">Usually about 10 minutes. You can close this: the edits appear under this concept.</p>
       <div class="aib-form-actions">
         ${job.status === 'queued' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="aicCancel(${job.id})">Cancel</button>` : ''}
         <button type="button" class="btn btn-primary btn-sm" onclick="aicClose()">Close</button>
@@ -957,7 +957,7 @@ function aicModalHtml(m, concept, job) {
       <div class="aib-form-actions"><button type="button" class="btn btn-primary btn-sm" onclick="aicClose(); document.getElementById('aibp-section').scrollIntoView({ behavior: 'smooth' })">OK</button></div>`;
   }
   const done = job && job.status === 'done' && job.videos.length
-    ? `<div class="aib-banner">Made ${job.videos.length} ads ${escapeHtml(aibAgo(job.finished_at))}. Making again keeps those and adds the new ones.</div>` : '';
+    ? `<div class="aib-banner">Made ${job.videos.length} edit${job.videos.length === 1 ? '' : 's'} ${escapeHtml(aibAgo(job.finished_at))}. Making again keeps those and adds the new ones.</div>` : '';
   const failed = job && job.status === 'failed' ? `<div class="aib-banner warn">Last try didn't work: ${escapeHtml(job.error || 'unknown problem')}</div>` : '';
   const hooks = concept.hooks.length
     ? 'Left empty, it uses the first hook written for this concept, word for word.'
@@ -1004,12 +1004,12 @@ function aicAdCount() {
 }
 function aicCountText({ songs = 0, hook = '' } = {}) {
   const typed = String(hook || '').trim();
-  if (!songs && !typed) return 'Makes 1 ad. The AI picks the song and hook line, and you can add yours after.';
+  if (!songs && !typed) return 'Makes 1 edit. The AI picks the song and hook line, and you can add yours after.';
   const what = songs && typed ? 'your song and hook line' : songs ? (songs === 1 ? 'your song' : 'your first song') : 'your hook line';
-  return `Makes 1 ad with ${what}.`;
+  return `Makes 1 edit with ${what}.`;
 }
 function aicGenerateLabel() {
-  return 'Generate ad';
+  return 'Generate edit';
 }
 // songs in the concept's own folder (only known for that folder; the server adds any in another folder too)
 function aicBesideSongs(m) {
@@ -1122,7 +1122,7 @@ async function aicGenerate() {
         notes: document.getElementById('aic-notes').value,
       }),
     });
-    toast(aibpState.data.worker.online ? 'Started. Your ads are being made.' : 'Queued. It starts when the video maker is back.');
+    toast(aibpState.data.worker.online ? 'Started. Your edits are being made.' : 'Queued. It starts when the video maker is back.');
     await loadProductAiAds(aibpState.dropId, aibpState.product);
     aicRenderModal();
   } catch (err) {
