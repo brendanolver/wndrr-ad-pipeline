@@ -20398,6 +20398,7 @@ function ctpCard(t) {
         <button type="button" class="btn btn-ghost btn-sm" onclick="ctpSet(${Number(t.id)}, { is_on: ${t.is_on ? 'false' : 'true'} })">${t.is_on ? 'Turn off' : 'Turn on'}</button>
       </div>
       ${tpl && tpl.summary ? `<p class="ctp-summary">${escapeHtml(tpl.summary)}</p>` : ''}
+      ${t.only_when_fits ? `<p class="hint ctp-fits">Used only when the footage was filmed like the example (the team films ${escapeHtml(t.concept_name)} a few ways). Footage filmed another way is edited the usual way, and AI notes says why.</p>` : ''}
       ${t.backup ? `<p class="hint ctp-backup">Meta won't give the app this example's video, so it's taken from the team's copy in Dropbox: ${escapeHtml(String(t.backup).split('/').pop())}</p>` : ''}
       ${bar}
       ${shots}

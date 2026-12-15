@@ -60,7 +60,7 @@ function planFor({ prev, video, choice, keepSong, instructions = '', conceptHook
   }
   // the ad's earlier brief, without what belonged to how it was made (the template and lessons are added as they are now, by the route)
   const {
-    feedback: _f, keep: _k, remake: _r, before: _b, history: _h, template: _t, reference: _ref, template_notes: _n, template_problem: _p,
+    feedback: _f, keep: _k, remake: _r, before: _b, history: _h, template: _t, reference: _ref, template_notes: _n, template_problem: _p, template_when_fits: _w,
     song_source: oldSongSource, music_paths: oldMusic, retry_of: _retry, regen_of: _regen, ...earlier
   } = was;
   const font = choice.font ? { text_font: choice.font.id, text_weight: choice.font.weight } : {};

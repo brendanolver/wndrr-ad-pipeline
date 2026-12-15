@@ -182,7 +182,7 @@ async function syncFootage(dropId) {
 // ---------- One product: its concepts, Dropbox, the video maker, and the ads made so far ----------
 // v2.8.1: what the page shows of a set. The edit template, its reference ad, the lessons and the ad a Redo started from are only for the
 // video maker (and a few KB each), so they aren't sent to the browser every few seconds.
-const BRIEF_FOR_VIDEO_MAKER = ['template', 'reference', 'template_notes', 'template_problem', 'lessons', 'before', 'keep', 'examples_root'];
+const BRIEF_FOR_VIDEO_MAKER = ['template', 'reference', 'template_notes', 'template_problem', 'template_when_fits', 'lessons', 'before', 'keep', 'examples_root'];
 const RESULT_FOR_VIDEO_MAKER = ['engine', 'examples', 'template'];
 function forBrowser(job) {
   const out = { ...job };
@@ -585,7 +585,7 @@ router.post('/redo', route(async (req, res) => {
   const problem = await makeAgainProblem(prev);
   if (problem) return res.status(problem.status).json({ error: problem.error });
   // v2.5.0: redoing an ad made with Song & hook plans it afresh (not the same clips again), with that ad's song
-  const { keep, remake: _remake, before: _before, template: _t, reference: _r, template_notes: _n, template_problem: _p, ...earlier } = prev.brief.cloud;
+  const { keep, remake: _remake, before: _before, template: _t, reference: _r, template_notes: _n, template_problem: _p, template_when_fits: _w, ...earlier } = prev.brief.cloud;
   const songSource = keep && keep.song && !(earlier.music_paths || []).length ? keep.song : null;
   // v2.5.4: the ad(s) the note is about, so the video maker changes them instead of starting again (lib/aiCloud.js beforeFor)
   const shown = (await pool.query(
@@ -642,7 +642,7 @@ router.post('/remake', route(async (req, res) => {
   const useHook = hook || cloud.cleanHook(v.hook);
   const team = (prev.brief.team_concepts || []).map((c) => ({ ...c, hooks: [...(c.hooks || [])] }));
   if (team[0]) cloud.withHook(team[0], useHook);
-  const { feedback, keep: _oldKeep, remake: _oldRemake, before: _oldBefore, history: _oldHistory, template: _t, reference: _r, template_notes: _n, template_problem: _p, ...earlier } = prev.brief.cloud; // v2.5.4: not a Redo
+  const { feedback, keep: _oldKeep, remake: _oldRemake, before: _oldBefore, history: _oldHistory, template: _t, reference: _r, template_notes: _n, template_problem: _p, template_when_fits: _w, ...earlier } = prev.brief.cloud; // v2.5.4: not a Redo
   const brief = {
     ...prev.brief,
     team_concepts: team,
@@ -1119,7 +1119,7 @@ router.post('/retry', route(async (req, res) => {
   if (prev.status !== 'failed') return res.status(409).json({ error: prev.status === 'done' ? 'These ads were made.' : 'These ads are still being made.' });
   const problem = await makeAgainProblem(prev);
   if (problem) return res.status(problem.status).json({ error: problem.error });
-  const { template: _t, reference: _r, template_notes: _n, template_problem: _p, ...asked } = prev.brief.cloud;
+  const { template: _t, reference: _r, template_notes: _n, template_problem: _p, template_when_fits: _w, ...asked } = prev.brief.cloud;
   const brief = {
     ...prev.brief,
     cloud: {

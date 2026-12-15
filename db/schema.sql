@@ -4097,3 +4097,15 @@ CREATE TABLE IF NOT EXISTS meta_creative_hooks (
   error TEXT,
   read_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- v2.8.2 (WNDRR, 15 Dec 2026: "can we work on styling. Now this is a bit different has there are sometimes a few different versions but would
+-- still be good to have a template"): Styling is edited like its Creative Playbook example too (#296 Motif + Reaper Layered L/S Tees: each colour
+-- held up on a hanger with the hook, then each one worn), but only when the footage was filmed that way (they chose "Hanger, then wear it",
+-- worked out from the footage): only_when_fits. Footage filmed another way (Style With Me, one take outside...) is planned the usual way.
+-- Added once, on: turned off in Settings it stays off.
+ALTER TABLE concept_templates ADD COLUMN IF NOT EXISTS only_when_fits BOOLEAN NOT NULL DEFAULT false;
+INSERT INTO concept_templates (concept_key, concept_name, is_on, only_when_fits)
+SELECT DISTINCT ON (lower(btrim(name))) lower(btrim(name)), btrim(name), true, true FROM proven_winners
+ WHERE lower(btrim(name)) = 'styling'
+ ORDER BY lower(btrim(name)), id
+ON CONFLICT (concept_key) DO NOTHING;

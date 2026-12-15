@@ -69,7 +69,7 @@ test('the Redo route sends it, keeps the chain, and a Song & hook remake carries
   assert.match(redo, /history: cloud\.redoHistory\(prev\.brief\.cloud\),/);
   assert.match(redo, /original_notes: originalNotes,\n\s+\.\.\.\(before \? \{ before \} : \{\}\),/);
   const remake = route.slice(route.indexOf("router.post('/remake'"));
-  assert.match(remake, /before: _oldBefore, history: _oldHistory, template: _t, reference: _r, template_notes: _n, template_problem: _p, \.\.\.earlier \} = prev\.brief\.cloud;/);
+  assert.match(remake, /before: _oldBefore, history: _oldHistory, template: _t, reference: _r, template_notes: _n, template_problem: _p, template_when_fits: _w, \.\.\.earlier \} = prev\.brief\.cloud;/);
 });
 
 test('what makes a lesson: only what is meant for every ad, never firmer than said, and a later note takes back an earlier lesson', () => {

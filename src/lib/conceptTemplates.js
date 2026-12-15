@@ -11,6 +11,8 @@
 //                   sends the template back (POST /api/ai-builder/machine/templates)
 //   template_notes  the team's corrections to the template, in their words (they win over it)
 //   template_problem  why it can't be followed this time (the example isn't a Meta ad, Meta didn't answer...), for AI NOTES
+//   template_when_fits  v2.8.2: true when the template is only copied if the footage was filmed like it (Styling: the team films it a few
+//                   ways); the video maker checks the clips first and plans the usual way when they weren't
 // The video maker does the studying, with the tools it already has (FFmpeg finds the cuts, Claude describes the shots).
 //
 // v2.5.9: an example per product type (WNDRR, 14 Dec 2026: "depending on the product type (t-shirt, sweat etc.) the flatlay drop videos
@@ -112,6 +114,7 @@ async function forJob(db, conceptName, deps = {}, productType = null) {
   const out = {};
   const notes = oneLine(row.team_notes) ? String(row.team_notes).replace(/\r/g, '').trim().slice(0, MAX_NOTES) : '';
   if (notes) out.template_notes = notes;
+  if (row.only_when_fits) out.template_when_fits = true;
   const own = await typeExampleOf(db, row.id, productType);
   if (own) {
     const key = `meta:${own.meta_ad_id}`;
@@ -287,7 +290,7 @@ async function saveBuilt(db, conceptName, template) {
 // Every concept with a template row, and the Creative Playbook concepts that could have one (their example is a Meta ad).
 async function list(db) {
   const rows = (await db.query(
-    `SELECT t.id, t.concept_name, t.is_on, t.template, t.source_key, t.built_at, t.team_notes, t.updated_at, t.backup_video, t.backup_for, u.name AS updated_by
+    `SELECT t.id, t.concept_name, t.is_on, t.template, t.source_key, t.built_at, t.team_notes, t.updated_at, t.backup_video, t.backup_for, t.only_when_fits, u.name AS updated_by
        FROM concept_templates t LEFT JOIN users u ON u.id = t.updated_by_user_id ORDER BY lower(t.concept_name)`)).rows;
   const examples = (await db.query(
     `SELECT DISTINCT ON (lower(btrim(pw.name))) pw.name, r.meta_ad_id, m.ad_name

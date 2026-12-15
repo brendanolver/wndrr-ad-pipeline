@@ -1,6 +1,33 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
-## View Ads workspace (v2.8.1, worker ads-workspace)
+## Styling edit template (v2.8.2, worker styling-template)
+
+WNDRR, 15 Dec 2026: "can we work on styling. Now this is a bit different has there are sometimes a few different versions but would still be
+good to have a template".
+
+- **The versions.** WNDRR's Styling ads are filmed a few ways: *Hanger, then wear it* (each colour held up on a hanger in front of him with
+  the hook, then each one worn, adjusting the sleeves and hem, side on and the back, quick cuts; the Creative Playbook example #296 Motif +
+  Reaper Layered L/S Tees, and both best sellers, #283 Mantra 85 sales and #283 Privacy Panel Hood 72), *Style With Me* (wearing the product,
+  then adding pieces one by one), *Wear it, then flat lay* (Mark's newer ones, in a real space, ending on the colours laid flat) and a
+  one-take model walk. The team chose *Hanger, then wear it*, worked out from the footage.
+- **What it does now.** Styling is edited like its Playbook example, shot for shot, like the other templates, but only when the footage was
+  filmed that way. Before the plan, the video maker reads the clips' descriptions against the template's shots (a quick Claude check, about
+  a cent): filmed like it (hanger hold-ups and wearing shots, even in a mirror, outside or in one colour), it copies the template; filmed
+  another way, the ad is planned the usual way from the example ads, and AI NOTES says why ("Edit template: not used this time (the footage
+  wasn't filmed like ...)"). If the check itself fails, the template is used.
+- **How.** `concept_templates.only_when_fits` (Styling seeded on with it, once: turned off in Settings it stays off); `forJob` sends
+  `brief.cloud.template_when_fits`, looked up again for every Redo, retry and new version like the rest of the template. Settings says so
+  on the card. Video maker: `ai.mjs templateFits` (TemplateFitSchema: fits, why), called in `worker.mjs` right after the template is loaded.
+- **Only the model, never anyone else (every ad type).** The test on the Channel Panel Box Fit Tee mirror footage put a team member who walked
+  in front of the mirror into the ad, and shots of him shirtless. Three fixes: the footage reader (`LABEL_SYSTEM`, `LABELS_VERSION` 3) now
+  cuts off any part with someone else in the picture and says so (footage read before is looked at again once, about 20 cents); the
+  template planner never uses someone else or someone getting changed unless the template shot shows it; and in `setEditFrom` a jump cut
+  that waits for a new pose no longer skips past the moment Claude picked for the take's next shot (it had moved 4 shots 12s on, to where
+  the other person walked in), and a cut it moves, or a shot it lets play on, stays inside the parts the footage reader marked usable
+  (`usableIn`; it had played the hanger shots on into him walking out of the mirror). Claude's own picks are kept as they are (POV iPhone
+  opens on the phone being set down). Edits that exist today come out the same (checked against POV iPhone, Rug Drop and Concrete Drop plans).
+
+## View Ads workspace (v2.8.1, worker 2e52169)
 
 WNDRR (15 Dec 2026, from their mockup, "Creative Production – Ad Review & Editing Workspace"): View Ads under a concept on an Upcoming
 Drops product is one workspace (`public/adsWorkspace.js`, `adsWorkspace.css`), in place of Latest Ads / Show Earlier Ads, Edit &
