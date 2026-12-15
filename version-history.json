@@ -2,6 +2,16 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.7.9",
+      "date": "2026-12-15",
+      "title": "Make Edits: the hook's colour and size",
+      "changes": [
+        "Colour (White, Black, Yellow, Orange, Red, Pink, or any colour) and Size (S, M, L, XL) for each concept's hook, and in Bulk settings with Apply to all",
+        "Each concept starts on its edit template's colour and size, else White at M; the preview shows them",
+        "The video maker draws them; very dark text gets a white outline so it reads on dark tees"
+      ]
+    },
+    {
       "version": "2.7.8",
       "date": "2026-12-15",
       "title": "Make Edits: choose the hook's font",
