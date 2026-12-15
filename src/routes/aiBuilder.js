@@ -414,6 +414,8 @@ machineRouter.post('/jobs/:id/finish', safe(async (req, res) => {
   res.json({ ok: true });
   // v2.5.1: what it couldn't do goes on Settings › Creative Playbook › What the AI couldn't do (in the background; see lib/aiLimitations.js)
   if (status === 'done' && job.runner === 'cloud') require('../lib/aiLimitations').kick();
+  // v2.6.8: a product concept with ads made is Edited on its product page (lib/productionStatus.js), in the background
+  if (status === 'done' && job.runner === 'cloud') require('../lib/productionStatus').jobDoneLater(pool, job.id);
 }));
 
 module.exports = { userRouter, machineRouter, jobsWithVideos };

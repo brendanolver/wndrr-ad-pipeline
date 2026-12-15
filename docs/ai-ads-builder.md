@@ -1,4 +1,51 @@
-# AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5)
+# AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
+
+## Creative Production as a production dashboard (v2.6.8)
+
+WNDRR, 15 Dec 2026: "Upcoming Drops – Product-Level Creative Production Improvements". A product's Creative Production table (Upcoming
+Drops › a product) now runs the whole flow: footage in Dropbox → the app sees it → tick concepts → Make Edits → watch and pick → Upload
+to Meta, with each concept's status moving on by itself. The product overview at the top, Overall Drop Creative and the drop's own
+**Make my ads** button are unchanged. App only (the video maker didn't change).
+
+- **Columns**: `Select | Concept | Example | Footage (Dropbox) | Ads | Meta | Assigned To | ⋯`. Proven/New labels, the example
+  thumbnail, the ads panel under a row, Assigned To, View Creative Playbook, Plan Creative and Add New Concept all stay.
+- **Footage (Dropbox)**: each concept's own folder, `AI ADS BUILDER/1. FOOTAGE IN/<drop>/<product>/<concept>` (the folders the app already
+  makes). Green **Footage found · N clips**, amber **Incomplete** (usable clips plus files that can't be used yet: a video under 200KB is
+  still uploading, and .MTS/.3GP etc. need converting; the names show on hover), red **Footage missing · 0 clips**, grey **Not required**
+  for a still image, and **Checking…** while it looks.
+- **Kept, not searched each time** (`src/lib/footageIndex.js`, table `drop_footage_index`): one recursive listing of the drop's FOOTAGE IN
+  folder is kept per drop. The page reads it straight from the database. It's looked at again in the background every 10 minutes for
+  drops with product plans launching from 14 days ago onwards (`FOOTAGE_SYNC=off` turns that off), when a product page opens and the
+  copy is over 5 minutes old, when someone presses **Sync now** (next to "Dropbox synced · Updated N ago"), and just before Make Edits. One
+  look per drop at a time. A Dropbox problem is kept with the last good listing, so the page still shows what it knew.
+- **Summary cards**: Concepts Planned, Footage Ready, Edited (with "N editing · N queued") and Uploaded to Meta, counted from the rows.
+  Clicking a card shows only those concepts; clicking it again shows all.
+- **Filters**: All Concepts, Assigned to Me (the signed-in user's assignee name), Footage Missing, Ready to Edit, Editing, Ready to
+  Review, Ready to Upload, Uploaded to Meta, each with its count.
+- **Bulk**: a tick box on each video concept and select all in the header. **Select All Ready** ticks only concepts with footage, no
+  ads yet and nothing being made. **Make Edits (N)** queues one set each for the cloud video maker, the same set the drop's Make my ads
+  makes (`POST /api/ai-cloud/product-make`); the server checks each one again and skips (and says why) any that's being made, has ads
+  or has no footage. **Upload to Meta (N)** opens the usual Send to Meta window (campaign, ad set, naming and text as before) with the
+  picked ads of the ticked concepts. Only picked ads go.
+- **Ads**: **Make Ads** (off until there's footage), **Queued**, **Editing…** with the video maker's progress, **View Ads (N)** with a
+  small **+** for more variations, or **Retry** when a set didn't work. A still image says **Not applicable**. The page can be left while
+  the video maker works through the queue.
+- **Retry** (`POST /api/ai-cloud/retry`) makes only that one failed set again, with the same footage, songs, hook and note (and the
+  edit template and lessons as they are now). Nothing else in the batch is touched.
+- **No duplicate sets**: a product concept's set is checked and added under one database lock per concept, so two presses at once
+  (two people, or Make Edits and Make Ads together) make one set.
+- **Meta**: **Upload (N)** with Meta's mark (the concept's picked ads), **Uploading N…**, green **✓ Uploaded (N)** (opens those ads in
+  Ads Manager), **Retry** when an ad didn't reach Meta, or a greyed Upload until ads are picked. A still image keeps its own tick box.
+- **⋯ menu**: Retry the last set, **Remake ads** (a new set beside the ones made), Copy footage folder path, Mark as uploaded to Meta
+  (for ads that went in another way). Ads are never deleted or replaced from here.
+- **Statuses move on by themselves** (`src/lib/productionStatus.js`): footage found → **Filmed**, a set made with ads to watch → **Edited**,
+  an ad Meta made → **Uploaded to Meta**. It's the concept's one asset status (the same one Shooting, Editing, Final Approval and the Board
+  use), only ever moved forward, with a status history line such as "Automatic: footage found in Dropbox". Archived, killed and still
+  image concepts are left alone, and a New Drop style's untested concept still needs a person to move it into filming. Live on Meta still
+  comes from Meta's own numbers.
+- **Make Ads opens faster**: when the concept's folder has footage, the window uses it straight away instead of searching RAW FOOTAGE
+  first; **Use a different folder…** still searches everywhere.
+- Tested on this Mac only (a copy of the database, the synced Dropbox folders read-only, a stand-in video maker and Meta).
 
 ## In the Wild x Flatlay edit template (v2.6.3, worker 82c91e8)
 

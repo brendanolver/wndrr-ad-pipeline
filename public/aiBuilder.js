@@ -406,6 +406,7 @@ async function loadProductAiAds(dropId, group) {
   // v2.3.9: AI ads here come with Upcoming Drops; the AI switch in Settings › Users is the sidebar page only
   if (typeof state !== 'undefined' && ['ai-builder', 'drops'].every((k) => (state.restrictedModules || []).includes(k))) { section.hidden = true; return; }
   const key = `${dropId}|${group.product_code}`;
+  if (typeof prodReset === 'function') prodReset(key); // v2.6.8: nothing ticked, every concept shown, on a new product
   if (aibpState.key !== key) {
     Object.assign(aibpState, { key, data: null, showEarlier: new Set(), open: new Set(), connect: { url: null } });
     root.innerHTML = '';
@@ -433,6 +434,8 @@ async function loadProductAiAds(dropId, group) {
   if (aibpState.modal) aicRenderModal(true);
   aibpSchedule();
   if (data.dropbox.connected && data.dropbox.base_path) aicMakeFolders(dropId);
+  // v2.6.8: what the page knows of the drop's footage is more than a few minutes old: look in Dropbox (production.js)
+  if (typeof prodSync === 'function' && data.footage && !data.footage.fresh) prodSync(false);
 }
 
 // The drop's Dropbox folders (1. FOOTAGE IN and 2. ADS OUT › drop › style › concept), made by the app so the team
@@ -872,16 +875,21 @@ function aicClose() {
   aibpState.modal = null;
 }
 
-async function aicLoadFootage(refresh) {
+// v2.6.8: full: also search RAW FOOTAGE's recent weeks (the slow part). Without it, when the product page already knows the concept's own
+// folder has footage, only that folder is looked at, so the window is ready straight away; "Use a different folder" does the full search.
+async function aicLoadFootage(refresh, full) {
   const m = aibpState.modal;
   if (!m) return;
   const concept = aicConcept(m.assetId);
+  const known = aibpState.data && aibpState.data.footage && aibpState.data.footage.concepts && aibpState.data.footage.concepts[m.assetId];
+  const quick = !full && !refresh && known && known.videos > 0;
+  const before = m.footage; // the concept's own folder, kept if the wider search doesn't work
   m.footage = null;
   m.footageError = null;
   m.loading = true;
   aicRenderModal();
   try {
-    const q = `drop_id=${encodeURIComponent(aibpState.dropId)}&product_code=${encodeURIComponent(aibpState.product.product_code)}&product_name=${encodeURIComponent(aibpState.product.product_name || '')}&concept_name=${encodeURIComponent(concept.concept_name)}${refresh ? '&refresh=1' : ''}`;
+    const q = `drop_id=${encodeURIComponent(aibpState.dropId)}&product_code=${encodeURIComponent(aibpState.product.product_code)}&product_name=${encodeURIComponent(aibpState.product.product_name || '')}&concept_name=${encodeURIComponent(concept.concept_name)}${refresh ? '&refresh=1' : ''}${quick ? '&quick=1' : ''}`;
     const data = await api(`/ai-cloud/footage?${q}`);
     if (aibpState.modal !== m) return;
     m.footage = data;
@@ -892,7 +900,8 @@ async function aicLoadFootage(refresh) {
     if (!m.handPicked || !data.folders.some((f) => f.path === m.chosen)) m.chosen = (own && own.path) || last || data.suggested || null;
   } catch (err) {
     if (aibpState.modal !== m) return;
-    m.footageError = err.message;
+    if (full && before && before.quick) { m.footage = before; toast(err.message, true); } // v2.6.8: the concept's own folder still works
+    else m.footageError = err.message;
   }
   m.loading = false;
   aicRenderModal();
@@ -1032,6 +1041,11 @@ function aicFootageHtml(m) {
   const empty = cf && !cf.videos
     ? `<div class="aic-where">Put the footage${cf.songs.length ? '' : ' (and a song)'} in <b>AI ADS BUILDER › ${escapeHtml(cf.label)}</b> <button type="button" class="aib-link" onclick="aicCopyPath(this, ${aibAttr(JSON.stringify(cf.path))})">Copy path</button>, then press Look again.${chosen ? ' Or use this shoot from RAW FOOTAGE:' : ''}</div>`
     : '';
+  if (chosen && m.footage.quick) {
+    // v2.6.8: only the concept's own folder was looked at (it has footage); the rest of RAW FOOTAGE only when asked for
+    return `<div class="aic-found">📁 <b>${escapeHtml(chosen.label)}</b> <span class="aib-muted">· ${chosen.videos} video${chosen.videos === 1 ? '' : 's'}</span></div>
+      <div class="aic-inline"><button type="button" class="aib-link" onclick="aicLoadFootage(false, true)">Use a different folder…</button></div>`;
+  }
   if (chosen) {
     return `${empty}<div class="aic-found">📁 <b>${escapeHtml(chosen.label)}</b> <span class="aib-muted">· ${chosen.videos} video${chosen.videos === 1 ? '' : 's'}</span></div>
       ${chosen.concept_match === 'no' ? '<div class="aib-muted">This shoot looks like a different concept. Fine if it has the shots you need.</div>' : ''}
@@ -1192,6 +1206,8 @@ function aibpFillChips() {
       }),
     );
   });
+  // v2.6.8: a product's Creative Production rows: Footage, Ads, Meta and ⋯, the summary cards and the bulk actions (production.js)
+  if (typeof prodFillRows === 'function') prodFillRows();
   aicFillPanels();
 }
 
@@ -1300,8 +1316,9 @@ async function aimUnpickAll() {
   aibRedraw();
 }
 
-async function aimOpen() {
-  const ids = aimSendable(aibpState.data).map((v) => v.id);
+// v2.6.8: only: the picked ads to send (a concept's Upload, or the ticked concepts'); every picked ad on the product when it's left out.
+async function aimOpen(only) {
+  const ids = aimSendable(aibpState.data).map((v) => v.id).filter((id) => !Array.isArray(only) || only.includes(id));
   if (!ids.length) return;
   Object.assign(aimState, { mode: 'drop', items: [], data: null, loading: true, error: null, errorCode: null, adset: '', newName: '', sending: false, problems: {} });
   aimRender();

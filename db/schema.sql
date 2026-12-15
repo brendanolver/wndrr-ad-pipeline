@@ -4073,3 +4073,16 @@ ON CONFLICT (concept_key) DO NOTHING;
 UPDATE concept_templates SET backup_video = '/Brendan Olver/KOH Industries/WNDRR/META ADS/2026/10. OCTOBER/DEL. 2/VIDEOS/DOOMSDAY TEE - ITW V2.mov',
        backup_for = 'meta:120253701617550754'
  WHERE concept_key = 'in the wild x flatlay' AND backup_video IS NULL;
+
+-- v2.6.8 (WNDRR, 15 Dec 2026: "the app should already know whether the footage is available before the user initiates the editing
+-- process"): each drop's footage in Dropbox, looked at once and kept (lib/footageIndex.js), so a product's Creative Production shows every
+-- concept's footage straight away. files: [{ path, size, modified }] under the drop's FOOTAGE IN folder. error: the last look's problem
+-- (the last good listing stays).
+CREATE TABLE IF NOT EXISTS drop_footage_index (
+  drop_id INTEGER PRIMARY KEY REFERENCES drops(id) ON DELETE CASCADE,
+  root TEXT NOT NULL,
+  files JSONB NOT NULL DEFAULT '[]',
+  file_count INTEGER NOT NULL DEFAULT 0,
+  checked_at TIMESTAMPTZ,
+  error TEXT
+);

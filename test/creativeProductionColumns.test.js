@@ -26,10 +26,12 @@ const aibCtx = { DPV_CHEVRON: '<chev>', AIB_PLAY_SVG: '<play>', AIB_CHECK_SVG: '
 vm.createContext(aibCtx);
 vm.runInContext(`${aib.slice(aib.indexOf('function aibGenHtml('), aib.indexOf('function aibpFillChips('))}\nthis.api = { aibGenHtml, aibMakeHtml, AIB_NO_ADS };`, aibCtx);
 
-test('column order: # | Concept | Example | Generated Ads | Action | Assigned To | Filmed | Edited | Uploaded to Meta, on a product and on Overall Drop Creative', () => {
+test('column order: # | Concept | Example | Generated Ads | Action | Assigned To | Filmed | Edited | Uploaded to Meta on Overall Drop Creative; v2.6.8: Select | Concept | Example | Footage | Ads | Meta | Assigned To | ⋯ on a product', () => {
   const want = ['#', 'Concept', 'Example', 'Generated Ads', 'Action', 'Assigned To', 'Filmed', 'Edited', 'Uploaded to Meta'];
   const head = html.slice(html.indexOf('id="product-plan-slots-header"'), html.indexOf('id="product-plan-slots"'));
-  assert.deepStrictEqual([...head.matchAll(/<span[^>]*>([^<]*)<\/span>/g)].map((m) => m[1]), want);
+  assert.deepStrictEqual([...head.matchAll(/<span class="dpv-c-([a-z]+)"/g)].map((m) => m[1]), ['sel', 'concept', 'ref', 'foot', 'ads', 'meta', 'assign', 'more']);
+  assert.match(head, /<span class="dpv-c-foot">Footage <small>\(Dropbox\)<\/small><\/span>\s*<span class="dpv-c-ads">Ads<\/span>\s*<span class="dpv-c-meta">Meta<\/span>\s*<span class="dpv-c-assign">Assigned To<\/span>/);
+  assert.match(head, /<input type="checkbox" id="cpd-select-all"/);
   const dcHead = dc.slice(dc.indexOf('<div class="dpv-row dpv-row-head">'), dc.indexOf('<div class="dpv-list">'));
   assert.deepStrictEqual([...dcHead.matchAll(/<span[^>]*>([^<]*)<\/span>/g)].map((m) => m[1]), want);
   assert.match(css, /\.dpv-table \.dpv-row\{grid-template-columns:28px minmax\(200px,1\.7fr\) 64px minmax\(132px,1fr\) 136px minmax\(130px,170px\) 60px 60px 84px;\}/, 'nine columns, a narrow Example');

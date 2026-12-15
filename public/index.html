@@ -29,6 +29,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="aiBuilder.css">
+<link rel="stylesheet" href="production.css">
 <link rel="stylesheet" href="dropCreatives.css">
 <link rel="stylesheet" href="ugc.css">
 <!-- the Meta-native ad preview loads in an iframe from here: open the connection before it is needed -->
@@ -650,26 +651,41 @@
         <div id="aibp-root" class="aibp-root"></div>
         <!-- v2.1.9/v2.2.0: the AI ads toolbar, a card of its own above the table (aiBuilder.js): how many ads are made, picked and in Meta, the video maker's status,
              the drop's Dropbox folder, and Clear picks / Send to Meta for every picked ad (#aim-dock). Hidden for anyone without the AI Ads Builder page. -->
+        <!-- v2.6.8: four summary cards (Concepts Planned, Footage Ready, Edited, Uploaded to Meta), counted from real data; pressing one shows only those
+             concepts (production.js prodRenderCards) -->
+        <div id="cpd-cards" class="cpd-cards" aria-label="Creative production summary"></div>
+        <!-- v2.1.9/v2.2.0: the AI ads toolbar above the table (aiBuilder.js). v2.6.8: it's the bulk action bar: the filter, Select All Ready, Make Edits (X) and
+             Upload to Meta (X) for the ticked concepts (production.js), the video maker's status and the Dropbox sync line with Sync now. Hidden for anyone without AI ads. -->
         <section id="aibp-section" class="aibp" aria-label="AI ads">
-          <span class="aibp-stats" id="aibp-count"></span>
-          <span class="aib-mac" id="aibp-mac"></span>
-          <span class="aibp-folder" id="aibp-folder"></span>
+          <div id="cpd-bar" class="cpd-bar-actions">
+            <label class="cpd-filter-wrap"><span class="sr-only">Show</span><select id="cpd-filter" class="cpd-filter" onchange="prodSetFilter(this.value)" aria-label="Show"></select></label>
+            <button type="button" class="btn btn-ghost btn-sm" id="cpd-select-ready" onclick="prodSelectReady()" disabled>Select All Ready</button>
+            <button type="button" class="btn btn-primary btn-sm" id="cpd-make" onclick="prodMakeEdits()" disabled>Make Edits (0)</button>
+            <button type="button" class="btn btn-ghost btn-sm cpd-upload" id="cpd-upload" onclick="prodUploadSelected()" disabled>Upload to Meta (0)</button>
+            <button type="button" class="cpd-link-btn" id="cpd-clear" onclick="prodClearSelection()" hidden></button>
+          </div>
+          <span class="cpd-bar-side">
+            <span class="cpd-sync" id="cpd-sync"></span>
+            <span class="aib-mac" id="aibp-mac"></span>
+          </span>
+          <!-- kept for aiBuilder.js: the old counts, the folder line and Send to Meta dock (Upload to Meta does its job now) -->
+          <span class="aibp-stats" id="aibp-count" hidden></span>
+          <span class="aibp-folder" id="aibp-folder" hidden></span>
           <div id="aim-dock" class="aim-dock" hidden></div>
         </section>
-        <!-- The compact production table (v2.2.0: # | Concept | Example | Generated Ads | Action | Assigned To | Filmed | Edited | Uploaded to Meta). Its column template is shared by the header and
-             the rows (.dpv-row) so they always line up. Example: the concept's one example as a small picture that opens it (examplePreview.js). Generated Ads: N ads, which opens them in a
-             panel under the row. Action: + Make ads (another batch; earlier ones stay). -->
+        <!-- The compact production table (v2.6.8: Select | Concept | Example | Footage | Ads | Meta | Assigned To | ⋯). Its column template is shared by the header and
+             the rows (.dpv-row) so they always line up. Example: the concept's one example as a small picture that opens it (examplePreview.js). Footage: what's in the
+             concept's Dropbox folder. Ads: Make Ads, Queued, Editing, View Ads (X) with + for more, or Retry. Meta: Upload (the picked ads), Uploading, Uploaded, or Retry. -->
         <div class="dpv-table" id="product-plan-table">
           <div id="product-plan-slots-header" class="dpv-row dpv-row-head" style="display:none;">
-            <span class="dpv-c-rank">#</span>
+            <span class="dpv-c-sel"><input type="checkbox" id="cpd-select-all" aria-label="Select all concepts shown" onchange="prodToggleAll(this.checked)"></span>
             <span class="dpv-c-concept">Concept</span>
             <span class="dpv-c-ref">Example</span>
-            <span class="dpv-c-gen">Generated Ads</span>
-            <span class="dpv-c-make">Action</span>
+            <span class="dpv-c-foot">Footage <small>(Dropbox)</small></span>
+            <span class="dpv-c-ads">Ads</span>
+            <span class="dpv-c-meta">Meta</span>
             <span class="dpv-c-assign">Assigned To</span>
-            <span class="dpv-c-ms">Filmed</span>
-            <span class="dpv-c-ms">Edited</span>
-            <span class="dpv-c-ms">Uploaded to Meta</span>
+            <span class="dpv-c-more"></span>
           </div>
           <div id="product-plan-slots" class="dpv-list"></div>
         </div>
@@ -4575,6 +4591,7 @@
 <script src="planningExplain.js"></script>
 <script src="planning.js"></script>
 <script src="aiBuilder.js"></script>
+<script src="production.js"></script>
 <script src="metaUpload.js"></script>
 <script src="dropCreatives.js"></script>
 <script src="examplePreview.js"></script>

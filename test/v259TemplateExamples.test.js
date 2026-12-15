@@ -113,7 +113,7 @@ test('jobs carry their product type; Redo and Song & hook copy the same example'
   const routes = read('src', 'routes', 'aiCloud.js');
   assert.match(routes, /templateFor\(\{ concept_name: concept\.concept_name, playbook_concept: playbookConcept \}, null, typeOf\)/);
   assert.match(routes, /if \(typeOf\.found\) brief\.cloud\.product_type = typeOf\.found;/);
-  assert.equal((routes.match(/templateFor\(prev\.brief\.cloud, assetOf\(prev\), typeOfJob\(prev\)\)/g) || []).length, 2);
+  assert.equal((routes.match(/templateFor\(prev\.brief\.cloud, assetOf\(prev\), typeOfJob\(prev\)\)/g) || []).length, 3); // v2.6.8: + Retry
   const api = read('src', 'routes', 'conceptTemplates.js');
   assert.match(api, /router\.post\('\/:id\(\\\\d\+\)\/examples'/);
   assert.match(api, /router\.delete\('\/:id\(\\\\d\+\)\/examples\/:exampleId\(\\\\d\+\)'/);

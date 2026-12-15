@@ -6473,10 +6473,12 @@ function renderRequiredConcepts(data) {
   }
   header.style.display = 'grid';
 
+  // v2.6.8 (WNDRR, 15 Dec 2026): Select | Concept | Example | Footage | Ads | Meta | Assigned To | ⋯. Footage, Ads, Meta and ⋯ are filled from
+  // real data by production.js (prodFillRows), with the summary cards, the filter and the bulk actions above the table.
   list.innerHTML = data.slots.map((s) => {
     const fulfilled = !!s.asset_id;
-    // "Proven" (sourced from a Proven Winner) is the only sourcing badge shown (a manually added concept gets none); the underlying `source` column is untouched.
-    const sourceBadge = s.source === 'proven' ? '<span class="dpv-proven">PROVEN</span>' : '';
+    // v2.6.8: Proven (from a Proven Winner) or New (added for this drop); the underlying `source` column is untouched.
+    const sourceBadge = s.source === 'proven' ? '<span class="dpv-proven">PROVEN</span>' : '<span class="dpv-new">NEW</span>';
     const complete = fulfilled && s.asset_status === 'uploaded_live';
     // Only a fulfilled slot has an asset row to attach a person to. v2.1.6: the Action column (options menu, remove) is gone (WNDRR, 5 Dec 2026); a slot that
     // somehow has no asset shows "+ Create Asset" here instead. Assigned To is filled automatically (Shez for still images, Concrete Drop, Unboxing and UGC, Mark for the rest).
@@ -6491,29 +6493,26 @@ function renderRequiredConcepts(data) {
     // v2.4.8: Swap a concept for another Playbook concept or a new one (until it's filmed)
     const swapBtn = dropSlotSwappable(s) ? `<button type="button" class="dpv-swap" onclick="openSwap(${s.id})" title="Use a different concept here">Swap</button>` : '';
     return `
-    <div class="dpv-row${complete ? ' dpv-row-complete' : ''}">
-      <span class="dpv-c-rank">${s.slot_rank}</span>
+    <div class="dpv-row${complete ? ' dpv-row-complete' : ''}" data-slot-id="${s.id}">
+      <span class="dpv-c-sel"><input type="checkbox" class="cpd-sel" aria-label="Select ${escapeHtml(s.concept_name)}" onchange="prodToggle(${fulfilled ? s.asset_id : 0}, this.checked)"${fulfilled ? '' : ' disabled'}></span>
       <span class="dpv-c-concept"><button type="button" class="dpv-caret off" data-asset-id="${s.asset_id || ''}" tabindex="-1" aria-hidden="true">${DPV_CHEVRON}</button>${s.swapped_from ? `<span class="dpv-name-wrap"><span class="dpv-name" title="${escapeHtml(s.concept_name)} (instead of ${escapeHtml(s.swapped_from)})">${escapeHtml(s.concept_name)}</span><span class="dpv-was">instead of ${escapeHtml(s.swapped_from)}</span></span>` : `<span class="dpv-name" title="${escapeHtml(s.concept_name)}">${escapeHtml(s.concept_name)}</span>`}${sourceBadge}${swapBtn}</span>
       <span class="dpv-c-ref">${dropReferenceHtml(s)}</span>
-      <span class="dpv-c-gen"><span class="aib-gen-slot" data-asset-id="${s.asset_id || ''}"></span></span>
-      <span class="dpv-c-make"><span class="aib-make-slot" data-asset-id="${s.asset_id || ''}"></span></span>
+      <span class="dpv-c-foot"></span>
+      <span class="dpv-c-ads"></span>
+      <span class="dpv-c-meta"></span>
       <span class="dpv-c-assign">${assigneeControl}</span>
-      ${dropMilestonesHtml(s)}
+      <span class="dpv-c-more"></span>
     </div>${adsPanel}`;
   }).join('') + dropNeededRowsHtml(data);
   list.querySelectorAll('.dpv-needed-input').forEach((input) => {
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addNeededConcept(input); } });
   });
 
-  list.querySelectorAll('.dpv-ms input').forEach((cb) => {
-    cb.addEventListener('change', () => toggleDropMilestone(cb));
-  });
-
   list.querySelectorAll('.pw-slot-assignee-select').forEach((sel) => {
     sel.addEventListener('change', () => updateConceptAssignee(Number(sel.dataset.assetId), sel.value || null));
   });
 
-  // Generated Ads (N ads, opening the panel under the row) and Action (+ Make ads / Making ads…) on each video concept (aiBuilder.js)
+  // v2.6.8: Footage, Ads, Meta and ⋯ on each concept, the cards and the bulk actions (aiBuilder.js › production.js)
   if (typeof aibpFillChips === 'function') aibpFillChips();
   // v2.2.3: an example that is a Meta ad and has no stored picture yet shows the ad's cover
   if (typeof exFillAdCovers === 'function') exFillAdCovers(list);
@@ -6690,11 +6689,11 @@ function dropNeededRowsHtml(data) {
   if (!missing || !currentProductPlan || !currentProductPlan.plan) return '';
   return Array.from({ length: missing }, (_, i) => `
     <div class="dpv-row dpv-row-needed">
-      <span class="dpv-c-rank" title="Concept needed: this product's stock needs more concepts than the Creative Playbook has"><span class="dpv-needed-mark" aria-hidden="true">!</span></span>
+      <span class="dpv-c-sel" title="Concept needed: this product's stock needs more concepts than the Creative Playbook has"><span class="dpv-needed-mark" aria-hidden="true">!</span></span>
       <span class="dpv-c-concept dpv-c-needed-name"><input type="text" class="dpv-needed-input" maxlength="120" placeholder="Concept needed: type a name" aria-label="Concept needed: a new concept for this product"><select class="dpv-needed-format" aria-label="Video or still image"><option value="video">Video</option><option value="static">Static</option></select></span>
-      <span class="dpv-c-gen"></span><span class="dpv-c-make"></span>
+      <span class="dpv-c-foot"></span><span class="dpv-c-ads"></span><span class="dpv-c-meta"></span>
       <span class="dpv-c-assign"><button type="button" class="btn btn-ghost btn-sm dpv-needed-add" onclick="addNeededConcept(this)">Add concept</button></span>
-      <span class="dpv-c-ms"></span><span class="dpv-c-ms"></span><span class="dpv-c-ms"></span>
+      <span class="dpv-c-more"></span>
     </div>`).join('');
 }
 

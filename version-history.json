@@ -2,6 +2,18 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.6.8",
+      "date": "2026-12-15",
+      "title": "Creative Production works like a production dashboard",
+      "changes": [
+        "Footage (Dropbox) column: each concept's own folder shows Footage found, Incomplete, Footage missing or Not required, with its clip count, from a listing kept per drop (refreshed every 10 minutes, on Sync now and before Make Edits)",
+        "Four summary cards (Concepts Planned, Footage Ready, Edited, Uploaded to Meta) that filter the table, and a filter with Assigned to Me, Footage Missing, Ready to Edit, Editing, Ready to Review, Ready to Upload and Uploaded to Meta",
+        "Tick boxes with Select All Ready, Make Edits (queues every ticked concept for the video maker) and Upload to Meta (the usual Send to Meta window, picked ads only)",
+        "One Ads column (Make Ads, Queued, Editing, View Ads with +, Retry) and one Meta column (Upload, Uploading, Uploaded, Retry); Retry remakes only the set that failed and a concept never gets two sets at once",
+        "Filmed, Edited and Uploaded to Meta move on by themselves from footage found, ads made and ads sent to Meta; still images keep their manual tick"
+      ]
+    },
+    {
       "version": "2.6.7",
       "date": "2026-12-15",
       "title": "UGC gift orders work like Tuesday's ambassador gifts",

@@ -77,7 +77,8 @@ test('example (v2.2.0): one small picture that opens the example in a window (a 
 test('page markup: header + chips + progress, five-column table, collapsed Other Creative Concepts with a count', () => {
   for (const id of ['product-view-name', 'product-view-code', 'product-view-chips', 'product-view-colours', 'product-view-plan-btn', 'product-plan-slots-header', 'product-plan-slots', 'product-view-other-count', 'product-view-concepts']) assert.ok(html.includes(`id="${id}"`), id);
   const head = html.slice(html.indexOf('id="product-plan-slots-header"'), html.indexOf('id="product-plan-slots"'));
-  eq([...head.matchAll(/<span[^>]*>([^<]*)<\/span>/g)].map((m) => m[1]).filter((t) => t && t !== '#'), ['Concept', 'Example', 'Generated Ads', 'Action', 'Assigned To', 'Filmed', 'Edited', 'Uploaded to Meta'], 'v2.2.0: Example, Generated Ads, Action (+ Make ads)');
+  // v2.6.8: Select | Concept | Example | Footage (Dropbox) | Ads | Meta | Assigned To | ⋯ (Filmed, Edited and Uploaded are set from real data now)
+  eq([...head.matchAll(/<span class="dpv-c-[a-z]+">([^<]*)/g)].map((m) => m[1].trim()).filter(Boolean), ['Concept', 'Example', 'Footage', 'Ads', 'Meta', 'Assigned To']);
   assert.match(html, /<details id="product-view-other-concepts-section" class="dpv-other"[^>]*>/); assert.ok(!/<details id="product-view-other-concepts-section"[^>]*\bopen\b/.test(html), 'collapsed by default (no open attribute)');
   assert.match(html, /Other Creative Concepts/);
   const sum = app.slice(app.indexOf('function renderProductSummary()'), app.indexOf('function renderProductSummary()') + 2400);
@@ -93,7 +94,8 @@ test('no stage timeline, deliverables counter or status text; save goes through 
   assert.match(tog, /await api\([\s\S]*\} catch \(e\) \{[\s\S]*return;[\s\S]*loadProductView\(/, 'the page only refreshes as saved after the save succeeded');
   assert.match(tog, /disabled = true/, 'locked while saving');
   const rows = app.slice(app.indexOf('function renderRequiredConcepts('), app.indexOf('function openDropReferenceModal'));
-  for (const kept of ['updateConceptAssignee', 'dropMilestonesHtml', 'dropReferenceHtml']) assert.ok(rows.includes(kept), kept);
+  for (const kept of ['updateConceptAssignee', 'dropReferenceHtml', 'dpv-c-meta']) assert.ok(rows.includes(kept), kept);
+  assert.match(read('public', 'production.js'), /onchange="toggleDropMilestone\(this\)"/, 'v2.6.8: a still image keeps its hand tick for Uploaded, through the same save');
   const fnOnly = app.slice(app.indexOf('function renderRequiredConcepts('), app.indexOf("document.getElementById('product-plan-playbook-link')"));
   for (const gone of ['pw-slot-editing-select', 'dpv-menu', 'dpv-c-act', 'removeBtn', 'pw-slot-link-select']) assert.ok(!fnOnly.includes(gone), `${gone} is gone`);
   assert.match(rows, /PROVEN/); assert.ok(!rows.includes('dpv-thumb'), 'no repeated product thumbnail in each concept row');
@@ -110,7 +112,7 @@ test('reference is a link to the Reference Library record from the Creative Play
 test('no Edit button on a concept row; Assigned To, the milestones and the Playbook link remain (v2.1.6: no menu)', () => {
   const rows = app.slice(app.indexOf('function renderRequiredConcepts('), app.indexOf("document.getElementById('product-plan-playbook-link')"));
   assert.ok(!rows.includes('editConceptAsset') && !/>Edit</.test(rows), 'no Edit button');
-  for (const kept of ['dpv-assign', 'dropMilestonesHtml', 'Create Asset']) assert.ok(rows.includes(kept), kept);
+  for (const kept of ['dpv-assign', 'dpv-c-meta', 'Create Asset']) assert.ok(rows.includes(kept), kept);
   assert.ok(!rows.includes('dpv-menu'), 'v2.1.6: no options menu');
 });
 

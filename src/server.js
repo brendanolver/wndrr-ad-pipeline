@@ -278,6 +278,8 @@ async function start() {
     require('./lib/dropFolders').startScheduler();
     // v2.5.1: What the AI couldn't do: finished ads' limitations are recorded and their emails sent (and retried) in the background.
     require('./lib/aiLimitations').start();
+    // v2.6.8: every upcoming drop's footage in Dropbox, looked at every 10 minutes, for the product pages' Footage column (read only).
+    require('./routes/aiCloud').startFootageScheduler();
     // v2.2.5: a team example whose Meta ad isn't in the app yet (e.g. one that only starts running at a drop's launch) is tried again every 3 hours.
     setInterval(() => {
       require('./lib/exampleAds').applyTeamExamples(require('./db').pool)

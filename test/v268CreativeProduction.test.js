@@ -1,0 +1,265 @@
+// v2.6.8 (WNDRR, 15 Dec 2026: "Upcoming Drops – Product-Level Creative Production Improvements"). A product's Creative Production table
+// as a production dashboard: footage found in each concept's Dropbox folder (kept per drop, not searched each time), summary cards and
+// filters, tick boxes with Make Edits and Upload to Meta, one Ads column and one Meta column, a queue with Retry and no duplicate sets, and
+// Filmed / Edited / Uploaded to Meta moved on from what really happened.
+process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgres://unused:unused@localhost:5432/unused';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
+const footageIndex = require('../src/lib/footageIndex');
+const productionStatus = require('../src/lib/productionStatus');
+
+const ROOT = '/WNDRR/AI ADS BUILDER/1. FOOTAGE IN/JANUARY DROP 1';
+const FOLDER = `${ROOT}/MEMBERS BOX FIT TEE/POV IPHONE`;
+const file = (name, size = 5e6, folder = FOLDER) => ({ path: `${folder}/${name}`, size, modified: '2026-12-14T01:00:00Z' });
+
+// ---------- Footage, from the drop's kept listing ----------
+test('a concept\'s footage: found, incomplete (still uploading or a format the video maker can\'t read), missing; only its own folder', () => {
+  const { conceptFootage } = footageIndex;
+  const found = conceptFootage([file('A.MOV'), file('b.mp4'), file('song.mp3'), file('other.mov', 5e6, `${ROOT}/MEMBERS BOX FIT TEE/STYLING`)], FOLDER);
+  assert.equal(found.status, 'found');
+  assert.equal(found.videos, 2, 'the Styling clip is another concept\'s');
+  assert.deepEqual(found.songs, [`${FOLDER}/song.mp3`]);
+  const part = conceptFootage([file('A.MOV'), file('IMG_9001.MOV', 4096), file('CLIP0001.MTS')], FOLDER.toLowerCase());
+  assert.equal(part.status, 'incomplete', 'a tiny video is still uploading; an .MTS needs converting');
+  assert.equal(part.videos, 1);
+  assert.equal(part.unusable, 2);
+  assert.deepEqual(part.unusable_names, ['IMG_9001.MOV', 'CLIP0001.MTS']);
+  assert.equal(conceptFootage([file('IMG_9001.MOV', 4096)], FOLDER).status, 'missing', 'nothing usable yet');
+  assert.equal(conceptFootage([], FOLDER).status, 'missing');
+  assert.equal(conceptFootage([file('A.MOV', 5e6, `${FOLDER} 2`)], FOLDER).status, 'missing', 'a folder that only starts with the same name');
+});
+
+test('the kept listing: files only (no folders or hidden files), with size and date; fresh for five minutes', () => {
+  const kept = footageIndex.keepFiles([
+    { '.tag': 'folder', name: 'POV IPHONE', path_display: FOLDER },
+    { '.tag': 'file', name: '.DS_Store', path_display: `${FOLDER}/.DS_Store`, size: 10 },
+    { '.tag': 'file', name: 'A.MOV', path_display: `${FOLDER}/A.MOV`, size: 123, server_modified: '2026-12-14T01:00:00Z' },
+  ]);
+  assert.deepEqual(kept, [{ path: `${FOLDER}/A.MOV`, size: 123, modified: '2026-12-14T01:00:00Z' }]);
+  const now = Date.parse('2026-12-15T00:10:00Z');
+  assert.ok(footageIndex.isFresh({ checked_at: '2026-12-15T00:06:00Z' }, now));
+  assert.ok(!footageIndex.isFresh({ checked_at: '2026-12-15T00:04:00Z' }, now));
+  assert.ok(!footageIndex.isFresh({ checked_at: null }, now) && !footageIndex.isFresh(null, now));
+});
+
+function fakeDb() {
+  const calls = [];
+  return {
+    calls,
+    query: async (sql, params) => {
+      calls.push({ sql, params });
+      if (/^SELECT/.test(sql)) return { rows: [{ drop_id: params[0], files: [], checked_at: new Date().toISOString(), error: null }] };
+      return { rows: [] };
+    },
+  };
+}
+
+test('looking in Dropbox: a drop with no folder yet has no footage; a Dropbox problem is kept with the last good listing and passed on', async () => {
+  const db = fakeDb();
+  await footageIndex.sync(db, 1, { root: ROOT, client: { listFolder: async () => { throw Object.assign(new Error('not found'), { status: 409 }); } } });
+  const saved = db.calls.find((c) => /INSERT INTO drop_footage_index/.test(c.sql));
+  assert.deepEqual(saved.params, [1, ROOT, '[]', 0]);
+  const db2 = fakeDb();
+  await assert.rejects(footageIndex.sync(db2, 1, { root: ROOT, client: { listFolder: async () => { throw Object.assign(new Error('Dropbox is down'), { status: 500 }); } } }), /Dropbox is down/);
+  const kept = db2.calls.find((c) => /INSERT INTO drop_footage_index/.test(c.sql));
+  assert.match(kept.sql, /ON CONFLICT \(drop_id\) DO UPDATE SET error = EXCLUDED\.error$/, 'only the error changes: what was found before stays');
+  assert.equal(kept.params[2], 'Dropbox is down');
+});
+
+test('one look per drop at a time: a second ask waits for the first', async () => {
+  let lists = 0;
+  let finish;
+  const client = { listFolder: () => { lists += 1; return new Promise((r) => { finish = () => r([]); }); } };
+  const db = fakeDb();
+  const a = footageIndex.syncOnce(db, 7, { client, root: ROOT });
+  const b = footageIndex.syncOnce(db, 7, { client, root: ROOT });
+  assert.equal(a, b);
+  assert.ok(footageIndex.isSyncing(7));
+  finish();
+  await a;
+  assert.equal(lists, 1);
+  assert.ok(!footageIndex.isSyncing(7));
+});
+
+// ---------- Filmed, Edited and Uploaded to Meta, from what happened ----------
+test('statuses only move forward, to the furthest milestone reached; still images are left to their manual tick', () => {
+  const { nextStatus, targets, FILMED, EDITED, UPLOADED } = productionStatus;
+  assert.deepEqual([FILMED, EDITED, UPLOADED], ['filming', 'qc', 'uploaded_live'], 'the same statuses the product page\'s boxes set');
+  assert.equal(nextStatus('not_started', FILMED), FILMED);
+  assert.equal(nextStatus('editing', FILMED), null, 'never moved back');
+  assert.equal(nextStatus('qc', EDITED), null);
+  const concepts = [
+    { id: 1, status: 'not_started', format: 'video' },
+    { id: 2, status: 'not_started', format: 'static' },
+    { id: 3, status: 'filming', format: 'video' },
+    { id: 4, status: 'qc', format: 'video' },
+    { id: 5, status: 'uploaded_live', format: 'video' },
+    { id: 6, status: 'not_started', format: 'video' },
+  ];
+  const got = targets({ concepts, footage: new Map([[1, 3], [2, 4], [6, 0]]), madeIds: new Set([3]), uploadedIds: new Set([4, 5]) });
+  assert.deepEqual(got, [{ asset_id: 1, atLeast: FILMED }, { asset_id: 3, atLeast: EDITED }, { asset_id: 4, atLeast: UPLOADED }]);
+});
+
+function fakePool(asset) {
+  const calls = [];
+  const client = {
+    query: async (sql, params) => {
+      calls.push(sql.trim().split(/\s+/)[0] + (params ? ` ${JSON.stringify(params)}` : ''));
+      return /^\s*SELECT ca\.id/.test(sql) ? { rows: asset ? [asset] : [] } : { rows: [] };
+    },
+    release() {},
+  };
+  return { calls, connect: async () => client };
+}
+
+test('moving a concept on: one locked change with a status history line saying why; archived, killed, still and New Drop untested concepts stay', async () => {
+  const { advance, WHY } = productionStatus;
+  const base = { id: 9, status: 'not_started', format: 'video', archived_at: null, concept_dev_status: 'approved', concept_classification: 'tested_proven', is_deliberate_trial: false, style_tier: 'new_drop' };
+  const p = fakePool(base);
+  assert.equal(await advance(p, 9, 'filming'), 'filming');
+  assert.deepEqual(p.calls.map((c) => c.split(' ')[0]), ['BEGIN', 'SELECT', 'UPDATE', 'INSERT', 'COMMIT']);
+  assert.ok(p.calls[3].includes(JSON.stringify(WHY.filming)), 'the history says it was automatic, and why');
+  for (const stays of [{ format: 'static' }, { archived_at: '2026-12-01' }, { concept_dev_status: 'killed' }, { status: 'editing' }, { concept_classification: 'untested' }]) {
+    const q = fakePool({ ...base, ...stays });
+    assert.equal(await advance(q, 9, 'filming'), null, JSON.stringify(stays));
+    assert.ok(!q.calls.some((c) => c.startsWith('UPDATE')), JSON.stringify(stays));
+  }
+  assert.equal(await advance(fakePool({ ...base, concept_classification: 'untested', is_deliberate_trial: true }), 9, 'filming'), 'filming', 'a deliberate trial may');
+});
+
+test('wiring: a finished set → Edited, an ad in Meta → Uploaded to Meta, footage looked at → Filmed; never in the way of what called it', () => {
+  const builder = read('src', 'routes', 'aiBuilder.js');
+  assert.match(builder, /if \(status === 'done' && job\.runner === 'cloud'\) require\('\.\.\/lib\/productionStatus'\)\.jobDoneLater\(pool, job\.id\);/);
+  const meta = read('src', 'routes', 'aiMeta.js');
+  assert.match(meta, /if \(table === 'ai_builder_videos'\) require\('\.\.\/lib\/productionStatus'\)\.metaDoneLater\(pool, v\.id\);/);
+  const lib = read('src', 'lib', 'productionStatus.js');
+  assert.match(lib, /const quietly = \(what, fn\) => fn\(\)\.catch\(/);
+  assert.match(lib, /if \(!r \|\| r\.drop_creative_id \|\|/, 'whole-drop ads have no product concept to move');
+  assert.match(lib, /v\.meta_status = 'done'/, 'Uploaded to Meta is an ad Meta made; Live on Meta still comes from Meta\'s numbers');
+  const routes = read('src', 'routes', 'aiCloud.js');
+  assert.match(routes, /productionStatus\.reconcileDrop\(pool, dropId/);
+});
+
+// ---------- Routes ----------
+test('footage is kept per drop: the product page reads it, Sync now and a 10-minute check refresh it', () => {
+  const routes = read('src', 'routes', 'aiCloud.js');
+  assert.match(routes, /router\.post\('\/footage-sync'/);
+  assert.match(routes, /const FOOTAGE_EVERY_MS = 10 \* 60 \* 1000;/);
+  assert.match(routes, /if \(process\.env\.FOOTAGE_SYNC === 'off'\) return;/);
+  assert.match(routes, /if \(dropFootage\.isFresh\(await dropFootage\.load\(pool, dropId\)\)\) continue;/, 'only drops whose listing is old');
+  assert.match(read('src', 'server.js'), /require\('\.\/routes\/aiCloud'\)\.startFootageScheduler\(\);/);
+  assert.match(routes, /quick: true/, 'Make ads opens on the concept\'s own folder straight away when it has footage');
+});
+
+test('no duplicate sets: a concept\'s set is checked and added under one lock; Make edits only queues ready concepts; Retry only a failed one', () => {
+  const routes = read('src', 'routes', 'aiCloud.js');
+  const lock = routes.slice(routes.indexOf('async function insertUnlessBusy('), routes.indexOf('async function insertUnlessBusy(') + 1200);
+  assert.match(lock, /SELECT pg_advisory_xact_lock\(\$1, \$2\)', \[JOB_LOCK, Number\(assetId\)\]/);
+  assert.ok(lock.indexOf('pg_advisory_xact_lock') < lock.indexOf("status IN ('queued', 'working')") && lock.indexOf("status IN ('queued', 'working')") < lock.indexOf('await insert(client)'));
+  assert.equal((routes.match(/(return|await) insertUnlessBusy\(\{ dropId/g) || []).length, 2, 'Make ads / Make edits / Make my ads, and Retry');
+  const make = routes.slice(routes.indexOf("router.post('/product-make'"), routes.indexOf("router.post('/retry'"));
+  assert.match(make, /if \(status !== 'ready'\) \{ skipped\.push\(\{ \.\.\.row, status \}\); continue; \}/, 'busy, has ads or no footage: skipped and says why');
+  assert.match(make, /if \(ids\.size > 50\)/);
+  assert.match(make, /createProductJob\(\{/, 'the same set Make my ads queues');
+  const retry = routes.slice(routes.indexOf("router.post('/retry'"), routes.indexOf('// ---------- Connecting Dropbox'));
+  assert.match(retry, /if \(prev\.status !== 'failed'\)/);
+  assert.match(retry, /retry_of: prev\.id/);
+  assert.ok(!/DELETE|UPDATE ai_builder_videos|hidden_at/.test(make + retry), 'ads already made are never removed or replaced');
+});
+
+test('schema: one additive table for the kept listings', () => {
+  const schema = read('db', 'schema.sql');
+  const block = schema.slice(schema.indexOf('-- v2.6.8 (WNDRR, 15 Dec 2026'));
+  assert.ok(block.length > 100);
+  assert.match(block, /CREATE TABLE IF NOT EXISTS drop_footage_index \(\s*drop_id INTEGER PRIMARY KEY REFERENCES drops\(id\) ON DELETE CASCADE,/);
+  assert.doesNotMatch(block, /DELETE FROM|DROP (TABLE|COLUMN)|TRUNCATE|UPDATE creative_assets/);
+});
+
+// ---------- The table ----------
+const ctx = vm.createContext({ document: { addEventListener() {}, getElementById: () => null, querySelectorAll: () => [] }, console });
+vm.runInContext(`
+const STATUSES = ['not_started', 'awaiting_proven_concept', 'awaiting_concept_development', 'concept_script', 'filming', 'editing', 'qc', 'uploaded_live'];
+const AIB_PLUS_SVG = '<plus>';
+const AIB_CHECK_SVG = '<check>';
+const escapeHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const aibpState = { key: '1|W27TE002', data: null, open: new Set() };
+const state = { currentDropId: 1, currentProduct: { product_code: 'W27TE002' } };
+let JOBS = {};
+function aicJobsFor(id) { return JOBS[id] || []; }
+${read('public', 'production.js')}
+this.api = { prodRow, prodMatches, prodFootageHtml, prodAdsHtml, prodMetaHtml, prodMenuHtml, cpdBusyText, PROD_FILTERS,
+  setData: (d) => { aibpState.data = d; }, setJobs: (j) => { JOBS = j; } };
+`, ctx);
+const ui = ctx.api;
+const slot = (over = {}) => ({ asset_id: 5, concept_name: 'POV iPhone', asset_status: 'filming', asset_format: 'video', asset_concept_assignee: 'Mark', ...over });
+const footage = (f) => ({ footage: { concepts: { 5: { label: 'x', path: FOLDER, ...f } } }, me: { assignee: 'mark' } });
+const row = (jobs = [], f = { status: 'found', videos: 6 }, s = {}) => { ui.setData(footage(f)); ui.setJobs({ 5: jobs }); return ui.prodRow(slot(s)); };
+
+test('Footage column: green found with clips, amber incomplete, red missing, grey not required for a still, checking while it looks', () => {
+  assert.match(ui.prodFootageHtml(row()), /cpd-foot green[\s\S]*Footage found[\s\S]*6 clips/);
+  assert.match(ui.prodFootageHtml(row([], { status: 'incomplete', videos: 2, unusable: 2, unusable_names: ['IMG_9001.MOV'] })), /cpd-foot amber[\s\S]*Incomplete[\s\S]*2 clips · 2 not ready/);
+  assert.match(ui.prodFootageHtml(row([], { status: 'missing', videos: 0 })), /cpd-foot red[\s\S]*Footage missing[\s\S]*0 clips/);
+  assert.match(ui.prodFootageHtml(row([], {}, { asset_format: 'static' })), /cpd-foot grey[\s\S]*Not required[\s\S]*Static/);
+  ui.setData({ footage: { concepts: {} } });
+  assert.match(ui.prodFootageHtml(ui.prodRow(slot())), /Checking…/);
+});
+
+test('Ads column: Make Ads (off without footage), Queued, Editing with progress, View Ads (N) with +, Retry; Not applicable for a still', () => {
+  assert.match(ui.prodAdsHtml(row()), /onclick="aicOpen\(5\)"[^>]*>Make Ads</);
+  assert.match(ui.prodAdsHtml(row([], { status: 'missing', videos: 0 })), /disabled title="Add footage to the concept's Dropbox folder first">Make Ads/);
+  assert.match(ui.prodAdsHtml(row([{ id: 1, status: 'queued', videos: [] }])), />Queued</);
+  assert.match(ui.prodAdsHtml(row([{ id: 1, status: 'working', progress: 'Cutting the clips (2 of 4)', videos: [] }])), /Editing…<\/button><small class="cpd-sub"[^>]*>Cutting the clips \(2 of 4\)/);
+  const made = ui.prodAdsHtml(row([{ id: 2, status: 'done', videos: [{ id: 11 }, { id: 12 }, { id: 13, hidden_at: 'x' }] }]));
+  assert.match(made, /View Ads \(2\)/, 'hidden ads aren\'t counted');
+  assert.match(made, /class="cpd-more-btn" onclick="aicOpen\(5\)"/, '+ for more variations');
+  assert.match(ui.prodAdsHtml(row([{ id: 3, status: 'failed', error: 'No usable clips', videos: [] }])), /onclick="prodRetry\(3, this\)"[^>]*>Retry<[\s\S]*No usable clips/);
+  assert.match(ui.prodAdsHtml(row([{ id: 4, status: 'failed', videos: [] }, { id: 2, status: 'done', videos: [{ id: 11 }] }])), /View Ads \(1\)[\s\S]*Last try failed · Retry/, 'a failed newer set doesn\'t hide the ads made before');
+  assert.match(ui.prodAdsHtml(row([], {}, { asset_format: 'static' })), /Not applicable/);
+});
+
+test('Meta column: Upload (picked), Uploading, green Uploaded (N) to Ads Manager, Retry; off until ads are picked; a still keeps its tick', () => {
+  assert.match(ui.prodMetaHtml(row([{ id: 2, status: 'done', videos: [{ id: 11 }] }])), /disabled title="Pick the ads to upload first/);
+  assert.match(ui.prodMetaHtml(row()), /disabled title="Make ads first"/);
+  assert.match(ui.prodMetaHtml(row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true }, { id: 12 }] }])), /onclick="prodUpload\(\[5\]\)"[\s\S]*Upload \(1\)/);
+  assert.match(ui.prodMetaHtml(row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true, meta_status: 'working' }] }])), /Uploading 1…/);
+  assert.match(ui.prodMetaHtml(row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true, meta_status: 'done', meta_ad_id: '777' }] }])), /cpd-meta-state done" href="https:\/\/adsmanager\.facebook\.com\/[^"]*777"[\s\S]*Uploaded \(1\)/);
+  assert.match(ui.prodMetaHtml(row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true, meta_status: 'failed', meta_error: 'Token' }] }])), /cpd-meta-btn retry[\s\S]*Retry/);
+  assert.match(ui.prodMetaHtml(row([], {}, { asset_format: 'static', asset_status: 'uploaded_live' })), / checked onchange="toggleDropMilestone\(this\)"[\s\S]*>Uploaded</);
+});
+
+test('filters and Select All Ready: never a concept with ads already or one being made', () => {
+  const ready = row();
+  assert.ok(ready.readyToEdit && ui.prodMatches(ready, 'ready_edit') && ui.prodMatches(ready, 'footage_ready') && ui.prodMatches(ready, 'mine'));
+  assert.ok(!row([{ id: 1, status: 'queued', videos: [] }]).readyToEdit, 'being made');
+  const made = row([{ id: 2, status: 'done', videos: [{ id: 11 }] }]);
+  assert.ok(!made.readyToEdit && made.review && made.edited && ui.prodMatches(made, 'review'));
+  const picked = row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true }] }]);
+  assert.ok(picked.readyUpload && !picked.review);
+  assert.ok(row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true, meta_status: 'done' }] }]).uploaded);
+  assert.ok(ui.prodMatches(row([], { status: 'missing', videos: 0 }), 'footage_missing'));
+  assert.ok(!ui.prodMatches(row([], {}, { asset_concept_assignee: 'Shez' }), 'mine'));
+  assert.deepEqual(JSON.parse(JSON.stringify(ui.PROD_FILTERS.slice(0, 8).map((f) => f[1]))), ['All Concepts', 'Assigned to Me', 'Footage Missing', 'Ready to Edit', 'Editing', 'Ready to Review', 'Ready to Upload', 'Uploaded to Meta']);
+  assert.equal(ui.cpdBusyText([{ busy: { status: 'working' } }, { busy: { status: 'queued' } }, { busy: { status: 'queued' } }, { busy: null }]), '1 editing · 2 queued');
+});
+
+test('⋯ menu: Remake ads beside the ads made (nothing is ever deleted or replaced)', () => {
+  const menu = ui.prodMenuHtml(row([{ id: 2, status: 'done', videos: [{ id: 11 }] }]));
+  assert.match(menu, /onclick="aicOpen\(5\)" title="A new set from the footage\. The ads made already stay\.">Remake ads</);
+  assert.match(menu, /Copy footage folder path/);
+  assert.doesNotMatch(menu + read('public', 'production.js'), /aibHide|\/hide|method: 'DELETE'/);
+});
+
+test('page: four cards and the bulk bar above the table; columns Select | Concept | Example | Footage | Ads | Meta | Assigned To | ⋯', () => {
+  const html = read('public', 'index.html');
+  assert.ok(html.indexOf('id="cpd-cards"') < html.indexOf('id="aibp-section"') && html.indexOf('id="aibp-section"') < html.indexOf('id="product-plan-table"'));
+  for (const id of ['cpd-filter', 'cpd-select-ready', 'cpd-make', 'cpd-upload', 'cpd-sync']) assert.ok(html.includes(`id="${id}"`), id);
+  assert.ok(html.indexOf('<script src="aiBuilder.js"></script>') < html.indexOf('<script src="production.js"></script>'));
+  assert.ok(html.includes('id="product-view-plan-btn"') && html.includes('id="product-plan-add-new-btn"'), 'Plan Creative and Add New Concept stay');
+  const css = read('public', 'production.css');
+  assert.match(css, /#product-plan-table \.dpv-row\{grid-template-columns:30px minmax\(200px,1\.6fr\) 64px /);
+  assert.ok(!/\.prod-/.test(css), 'its own cpd- names, clear of the old progress bar\'s .prod-bar');
+});

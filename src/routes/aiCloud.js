@@ -16,6 +16,8 @@ const aiLessons = require('../lib/aiLessons');
 const conceptTemplates = require('../lib/conceptTemplates'); // v2.5.5: edit templates
 const zoomedDrops = require('../lib/zoomedDrops');
 const myAds = require('../lib/myAds');
+const dropFootage = require('../lib/footageIndex'); // v2.6.8: each drop's footage, looked at once and kept
+const productionStatus = require('../lib/productionStatus'); // v2.6.8: Filmed / Edited / Uploaded to Meta follow what really happened
 const { jobsWithVideos } = require('./aiBuilder');
 
 const router = express.Router();
@@ -113,6 +115,64 @@ function productKey(req, source) {
   return { dropId, productCode };
 }
 
+// ---------- v2.6.8: each concept's footage, from the drop's kept Dropbox listing (lib/footageIndex.js) ----------
+// The drop's FOOTAGE IN folder, as the folders the app makes are named (the same folder Make my ads looks in).
+async function footageRoot(dropId, base) {
+  return dbx.joinPath(cloud.paths(base).footageIn, cloud.upperName(await dropName(dropId)));
+}
+// concepts: [{ id, concept_name, format, product_code? }] -> { checked_at, error, syncing, fresh, concepts: { [asset id]: footage } }.
+// No Dropbox call: only the kept listing. A still image needs none ('not_required'); before the first look a video concept is 'checking'.
+async function footageOf(dropId, concepts, productCode = null) {
+  const st = await store.status();
+  const base = st.connected ? st.base_path : null;
+  const row = base ? await dropFootage.load(pool, dropId) : null;
+  const drop = base ? await dropName(dropId) : null;
+  const names = base ? await productNames(dropId) : new Map();
+  const out = {};
+  concepts.forEach((c) => {
+    if (c.format === 'static') { out[c.id] = { status: 'not_required' }; return; }
+    if (!base) { out[c.id] = { status: 'unknown' }; return; }
+    const code = c.product_code || productCode;
+    const folder = cloud.conceptFolders(base, drop, names.get(code) || code, c.concept_name).footage;
+    const label = cloud.shortLabel(base, folder);
+    if (!row || !row.checked_at) { out[c.id] = { status: 'checking', path: folder, label }; return; }
+    out[c.id] = { ...dropFootage.conceptFootage(row.files, folder), path: folder, label };
+  });
+  return {
+    checked_at: row ? row.checked_at : null,
+    error: row ? row.error : null,
+    syncing: dropFootage.isSyncing(dropId),
+    fresh: dropFootage.isFresh(row),
+    concepts: out,
+  };
+}
+
+// Every product concept on the drop with its usable videos (asset id -> videos), for the statuses (lib/productionStatus.js).
+async function dropFootageCounts(dropId) {
+  const all = (await pool.query(
+    `SELECT p.product_code, ca.id, ca.concept_name, ca.format
+       FROM drop_product_plans p
+       JOIN drop_product_plan_slots s ON s.plan_id = p.id
+       JOIN creative_assets ca ON ca.id = s.fulfilled_by_asset_id
+      WHERE p.drop_id = $1 AND ca.archived_at IS NULL AND ca.concept_dev_status <> 'killed'`, [dropId]
+  )).rows;
+  const f = await footageOf(dropId, all);
+  return new Map(all.map((c) => [Number(c.id), Number((f.concepts[c.id] || {}).videos) || 0]));
+}
+
+// Looks in Dropbox now (one listing of the drop's FOOTAGE IN folder), keeps it, and moves the drop's concepts on to what's really happened.
+async function syncFootage(dropId) {
+  const { client, base } = await store.connected();
+  const fresh = await dropFootage.syncOnce(pool, dropId, { client, root: await footageRoot(dropId, base) });
+  let moved = 0;
+  try {
+    moved = await productionStatus.reconcileDrop(pool, dropId, await dropFootageCounts(dropId));
+  } catch (err) {
+    console.error(`production status: drop ${dropId} couldn't be brought up to date:`, err.message);
+  }
+  return { checked_at: fresh.checked_at, files: fresh.file_count, moved };
+}
+
 // ---------- One product: its concepts, Dropbox, the video maker, and the ads made so far ----------
 router.get('/product', route(async (req, res) => {
   const { dropId, productCode } = productKey(req, req.query);
@@ -121,14 +181,26 @@ router.get('/product', route(async (req, res) => {
     proven: c.source === 'proven', hooks: ab.hooksOf(c), type: cloud.formatHint(c.concept_name),
   }));
   const jobs = await jobsWithVideos(`WHERE j.drop_id = $1 AND j.product_code = $2 AND j.runner = 'cloud'`, [dropId, productCode], 30);
+  const who = await myAds.whoOf(pool, req.user.id);
   res.json({
     dropbox: { ...(await store.status()), can_connect: isAdmin(req) },
     worker: await workerSummary(),
     concepts,
     jobs,
+    footage: await footageOf(dropId, concepts, productCode), // v2.6.8: each concept's footage, from the kept Dropbox listing
+    me: { assignee: who.assignee }, // v2.6.8: for "Assigned to me"
     max_songs: cloud.MAX_SONGS,
     max_song_mb: Math.floor(cloud.MAX_MUSIC_BYTES / 1024 / 1024),
   });
+}));
+
+// v2.6.8: look in Dropbox for the drop's footage. The product page asks when what it has is more than a few minutes old (force: Sync now).
+router.post('/footage-sync', route(async (req, res) => {
+  const dropId = ab.positiveId(req.body && req.body.drop_id);
+  if (!dropId) return res.status(400).json({ error: 'Pick a drop.' });
+  const row = await dropFootage.load(pool, dropId);
+  if (!(req.body && req.body.force) && dropFootage.isFresh(row)) return res.json({ checked_at: row.checked_at, files: row.file_count, fresh: true });
+  res.json(await syncFootage(dropId));
 }));
 
 // ---------- A drop's folders, made for the team ----------
@@ -247,6 +319,12 @@ router.get('/footage', route(async (req, res) => {
     productName = (await productNames(dropId)).get(productCode) || productName || productCode;
     folder = await conceptFolder(client, base, drop, productName, conceptName);
   }
+  // v2.6.8: quick: the concept's own folder only, when it has footage (the product page already knows it does). The search of RAW FOOTAGE's
+  // recent weeks, the slow part, only happens when someone asks to use a different folder.
+  if (req.query.quick === '1' && folder && folder.videos) {
+    const own = { path: folder.path, name: conceptName, label: folder.label, videos: folder.videos, product_match: true, concept_folder: true };
+    return res.json({ folders: [own], suggested: own.path, concept_folder: folder, weeks_searched: cloud.WEEKS_TO_SEARCH, quick: true });
+  }
   const list = await footageIndex(client, base, req.query.refresh === '1');
   const ranked = cloud.rankFootage(list, productName, conceptName);
   const videos = new Map(list.map((f) => [f.path, f.videos]));
@@ -335,11 +413,36 @@ async function createProductJob({ dropId, productCode, concept, productName, foo
     ...(batch ? { batch: true } : {}),
   };
   if (typeOf.found) brief.cloud.product_type = typeOf.found; // v2.5.9: so Redo and Song & hook copy the same example
-  return (await pool.query(
+  return insertUnlessBusy({ dropId, productCode, assetId: concept.id }, (db) => db.query(
     `INSERT INTO ai_builder_jobs (folder_name, brief, remake, requested_by_user_id, progress, drop_id, product_code, runner)
      VALUES ($1, $2, true, $3, 'Waiting for the cloud video maker', $4, $5, 'cloud') RETURNING id, status, progress, created_at`,
     [footage.name, JSON.stringify(brief), userId, dropId, productCode]
-  )).rows[0];
+  ));
+}
+
+// v2.6.8 (WNDRR: "prevent duplicate editing jobs from being created accidentally"): a product concept's job is added only while nothing for
+// it is being made, checked and added under one lock per concept, so two presses at once (Make edits and Make ads together, two people)
+// make one set, not two. insert(db) runs the INSERT on the locked connection and returns its result.
+const JOB_LOCK = 815268;
+async function insertUnlessBusy({ dropId, productCode, assetId }, insert) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock($1, $2)', [JOB_LOCK, Number(assetId)]);
+    const busy = await client.query(
+      `SELECT id FROM ai_builder_jobs WHERE runner = 'cloud' AND status IN ('queued', 'working') AND drop_id = $1 AND product_code = $2
+         AND brief->'team_concepts'->0->>'creative_asset_id' = $3`, [dropId, productCode, String(assetId)]
+    );
+    if (busy.rows.length) throw Object.assign(new Error('Ads for this concept are already being made.'), { status: 409 });
+    const row = (await insert(client)).rows[0];
+    await client.query('COMMIT');
+    return row;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 router.post('/jobs', route(async (req, res) => {
@@ -580,6 +683,8 @@ async function withFootage(dropId, items) {
   } catch (err) {
     if (err.status !== 409) throw err; // the drop's folder isn't made yet
   }
+  // v2.6.8: the product pages get this listing too (the Footage column), instead of looking again
+  await dropFootage.save(pool, dropId, root, entries).catch((err) => console.error('footage index: not kept:', err.message));
   const files = { videoFile: VIDEO_FILE, songFile: cloud.SONG_FILE };
   items.forEach((it) => {
     const folder = it.kind === 'product'
@@ -658,6 +763,74 @@ router.post('/mine', route(async (req, res) => {
   res.status(made.length ? 201 : 200).json({ assignee: who.assignee, all: who.all, made, skipped, worker: await workerSummary() });
 }));
 
+// ---------- v2.6.8: Make edits, for the concepts ticked on a product's Creative Production ----------
+// WNDRR (15 Dec 2026): "select multiple concepts and initiate editing for all selected concepts in one action". The same as Make my ads
+// (the drop's button stays), for the ticked concepts of one product: each one with footage in its own Dropbox folder, nothing being made and
+// no ads yet gets a set queued for the cloud video maker, with the footage and songs in its folder. The rest are skipped and say why.
+// Ads already made are never touched: more of them, or new ones, is the row's + or Remake ads.
+router.post('/product-make', route(async (req, res) => {
+  const b = req.body || {};
+  const { dropId, productCode } = productKey(req, b);
+  const ids = new Set((Array.isArray(b.asset_ids) ? b.asset_ids : []).map(ab.positiveId).filter(Boolean));
+  if (!ids.size) return res.status(400).json({ error: 'Tick the concepts to make edits for.' });
+  if (ids.size > 50) return res.status(400).json({ error: 'Up to 50 concepts at once.' });
+  const mine = (await myConcepts(dropId, null)).filter((it) => it.kind === 'product' && it.product_code === productCode && ids.has(Number(it.concept.id)));
+  const items = await withFootage(dropId, mine); // a fresh look in Dropbox, kept for the Footage column too
+  const { client } = await store.connected();
+  const made = [];
+  const skipped = [];
+  for (const it of items) {
+    const status = myAds.statusOf({ footageVideos: it.footage_videos, busy: it.busy, adsShown: it.adsShown });
+    const row = { asset_id: Number(it.concept.id), concept_name: it.concept_name };
+    if (status !== 'ready') { skipped.push({ ...row, status }); continue; }
+    try {
+      const footage = await client.getMetadata(it.footage_path);
+      const job = await createProductJob({
+        dropId, productCode, concept: it.concept, productName: it.product_name, footage,
+        musicPaths: it.songs.slice(0, cloud.MAX_SONGS), userId: req.user.id, videos: myAds.VIDEOS_EACH, batch: true,
+      });
+      made.push({ ...row, status: 'queued', job_id: job.id });
+    } catch (err) {
+      if (!(err.status >= 400 && err.status < 500)) throw err;
+      skipped.push({ ...row, status: 'error', error: err.message });
+    }
+  }
+  // ticked, but not a video concept on this product's list any more
+  ids.forEach((id) => { if (!mine.some((it) => Number(it.concept.id) === id)) skipped.push({ asset_id: id, status: 'not_on_list' }); });
+  res.status(made.length ? 201 : 200).json({ made, skipped, worker: await workerSummary() });
+  // the concepts with footage are Filmed now (in the background)
+  dropFootageCounts(dropId).then((counts) => productionStatus.reconcileDrop(pool, dropId, counts))
+    .catch((err) => console.error('production status:', err.message));
+}));
+
+// v2.6.8: a product concept's ads that didn't get made, made again exactly as asked (same footage, songs, hook and note), without touching
+// anything else that was queued with it. The edit template and lessons are the ones there are now.
+router.post('/retry', route(async (req, res) => {
+  const jobId = ab.positiveId(req.body && req.body.job_id);
+  if (!jobId) return res.status(400).json({ error: 'Pick the ads to try again.' });
+  const prev = (await jobsWithVideos(`WHERE j.id = $1 AND j.runner = 'cloud'`, [jobId], 1))[0];
+  if (!prev || !prev.brief || !prev.brief.cloud || !prev.brief.cloud.footage_path || prev.drop_creative_id) return res.status(404).json({ error: "Those ads aren't there any more." });
+  if (prev.status !== 'failed') return res.status(409).json({ error: prev.status === 'done' ? 'These ads were made.' : 'These ads are still being made.' });
+  const problem = await makeAgainProblem(prev);
+  if (problem) return res.status(problem.status).json({ error: problem.error });
+  const { template: _t, reference: _r, template_notes: _n, template_problem: _p, ...asked } = prev.brief.cloud;
+  const brief = {
+    ...prev.brief,
+    cloud: {
+      ...asked,
+      retry_of: prev.id,
+      lessons: await aiLessons.loadFor(pool, prev.brief.cloud.concept_name),
+      ...(await templateFor(prev.brief.cloud, assetOf(prev), typeOfJob(prev))),
+    },
+  };
+  const job = await insertUnlessBusy({ dropId: prev.drop_id, productCode: prev.product_code, assetId: assetOf(prev) }, (db) => db.query(
+    `INSERT INTO ai_builder_jobs (folder_name, brief, remake, requested_by_user_id, progress, drop_id, product_code, runner)
+     VALUES ($1, $2, true, $3, 'Waiting for the cloud video maker', $4, $5, 'cloud') RETURNING id, status, progress, created_at`,
+    [prev.folder_name, JSON.stringify(brief), req.user.id, prev.drop_id, prev.product_code]
+  ));
+  res.status(201).json({ job });
+}));
+
 // ---------- Connecting Dropbox (an admin, once) ----------
 function adminOnly(req) {
   if (!isAdmin(req)) throw Object.assign(new Error('Only an admin can connect Dropbox.'), { status: 403 });
@@ -692,4 +865,30 @@ router.delete('/dropbox', route(async (req, res) => {
   res.json({ ok: true });
 }));
 
-module.exports = { router, shootsInWeek, dropName, productNames };
+// v2.6.8: every upcoming drop's footage is looked at in the background (a little after start-up, then every 10 minutes), so a product page
+// already knows what's in Dropbox when it's opened. One listing per drop, only when what's kept is older than a few minutes. FOOTAGE_SYNC=off
+// turns it off.
+const FOOTAGE_EVERY_MS = 10 * 60 * 1000;
+async function syncUpcomingFootage() {
+  if (!(await store.status()).connected) return;
+  const drops = (await pool.query(
+    `SELECT DISTINCT d.id FROM drops d JOIN drop_product_plans p ON p.drop_id = d.id
+      WHERE d.launch_date IS NULL OR d.launch_date >= (now() AT TIME ZONE 'Australia/Sydney')::date - 14 ORDER BY d.id`
+  )).rows.map((r) => r.id);
+  for (const dropId of drops) {
+    if (dropFootage.isFresh(await dropFootage.load(pool, dropId))) continue;
+    try {
+      await syncFootage(dropId);
+    } catch (err) {
+      console.error(`Footage check for drop ${dropId} failed:`, err.message);
+    }
+  }
+}
+function startFootageScheduler() {
+  if (process.env.FOOTAGE_SYNC === 'off') return;
+  const run = () => syncUpcomingFootage().catch((err) => console.error('Footage check failed:', err.message));
+  setTimeout(run, 90 * 1000).unref();
+  setInterval(run, FOOTAGE_EVERY_MS).unref();
+}
+
+module.exports = { router, shootsInWeek, dropName, productNames, startFootageScheduler, syncUpcomingFootage };

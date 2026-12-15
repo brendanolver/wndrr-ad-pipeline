@@ -463,6 +463,8 @@ async function processFrom({ table, columns, dropboxPath }) {
       `UPDATE ${table} SET meta_status = 'done', meta_step = NULL, meta_ad_id = $2, meta_warnings = $3, meta_done_at = now() WHERE id = $1`,
       [v.id, adId, JSON.stringify(warnings)]
     );
+    // v2.6.8: the product concept is Uploaded to Meta on its product page (lib/productionStatus.js), in the background
+    if (table === 'ai_builder_videos') require('../lib/productionStatus').metaDoneLater(pool, v.id);
   } catch (err) {
     const known = err instanceof meta.MetaWriteError || err instanceof dbx.DropboxError || (err.status >= 400 && err.status < 500);
     if (!known) console.error('ai-meta: sending a video failed', err);

@@ -145,8 +145,8 @@ test('wiring: AI ads in the Creative Production card (v2.1.9: its top strip), pl
   assert.ok(player > html.lastIndexOf('</section>') && player < html.indexOf('<script src="aiBuilder.js"></script>'));
   const app = read('public/app.js');
   assert.match(app, /if \(typeof loadProductAiAds === 'function'\) loadProductAiAds\(dropId, group\);/);
-  assert.match(app, /<span class="dpv-c-gen"><span class="aib-gen-slot" data-asset-id="\$\{s\.asset_id \|\| ''\}"><\/span><\/span>/);
-  assert.match(app, /<span class="dpv-c-make"><span class="aib-make-slot" data-asset-id="\$\{s\.asset_id \|\| ''\}"><\/span><\/span>/);
+  // v2.6.8: Footage, Ads, Meta and ⋯ on each product row, filled by production.js (prodFillRows, from aibpFillChips)
+  for (const col of ['foot', 'ads', 'meta', 'more']) assert.match(app, new RegExp(`<span class="dpv-c-${col}"></span>`));
   assert.match(app, /if \(typeof aibpFillChips === 'function'\) aibpFillChips\(\);/);
   const schema = read('db/schema.sql');
   assert.match(schema, /ALTER TABLE ai_builder_jobs ADD COLUMN IF NOT EXISTS drop_id INTEGER REFERENCES drops\(id\) ON DELETE SET NULL;/);
