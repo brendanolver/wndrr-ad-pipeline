@@ -55,4 +55,43 @@ function defaultFor(example) {
   return { id, weight: weightFor(f, 'bold'), why };
 }
 
-module.exports = { FONTS, WEIGHTS, fontById, weightFor, cssWeight, forWindow, readFont, editorOf, defaultFor };
+// ---------- v2.7.9 (WNDRR, 15 Dec 2026: "can add an option for colour and font size?") ----------
+// The hook's colour and size. Sizes are the video maker's own (scripts/concept.mjs TEXT_SIZES: "text size:"), each times its text style's
+// usual size; Small is new. The styles' sizes and outlines are the video maker's (src/Variation.tsx TEXT_STYLES), for the window's preview.
+const SIZES = [
+  { id: 'small', label: 'S', name: 'Small', scale: 0.8 },
+  { id: 'normal', label: 'M', name: 'Medium', scale: 1 },
+  { id: 'large', label: 'L', name: 'Large', scale: 1.3 },
+  { id: 'xl', label: 'XL', name: 'Extra large', scale: 1.6 },
+];
+const STYLES = { classic: { size: 0.045, outline: 0.07 }, bold: { size: 0.037, outline: 0.14 }, tall: { size: 0.062, outline: 0.09 } };
+const COLOURS = [
+  { hex: '#FFFFFF', name: 'White' }, { hex: '#000000', name: 'Black' }, { hex: '#FFD60A', name: 'Yellow' },
+  { hex: '#FF8A1E', name: 'Orange' }, { hex: '#FF3B30', name: 'Red' }, { hex: '#FF6FB5', name: 'Pink' },
+];
+const WHITE = '#FFFFFF';
+const looksForWindow = () => ({ sizes: SIZES, styles: STYLES, colours: COLOURS });
+
+// A colour and size picked in the window: { color: '#RRGGBB' | null, size: id | null } (null: not sent, the video maker's own as before)
+function readLook(color, size) {
+  const bad = (message) => Object.assign(new Error(message), { status: 400 });
+  const c = color == null || color === '' ? null : String(color).trim().toUpperCase();
+  if (c !== null && !/^#[0-9A-F]{6}$/.test(c)) throw bad('Pick a colour for the hook text.');
+  const z = size == null || size === '' ? null : String(size).trim().toLowerCase();
+  if (z !== null && !SIZES.some((x) => x.id === z)) throw bad('Pick a size for the hook text: S, M, L or XL.');
+  return { color: c, size: z };
+}
+
+// The look a concept starts on: its edit template's (the example ad's text, when the template is on), else White at M. style is the
+// template's text style (its usual size), else classic: with a font picked the video maker uses classic's size for every video.
+// example: exampleTextOf's { style, size, color } of a concept whose template is on, or null.
+function lookFor(example) {
+  const e = example || {};
+  return {
+    color: typeof e.color === 'string' && /^#[0-9A-F]{6}$/i.test(e.color) ? e.color.toUpperCase() : WHITE,
+    size: SIZES.some((x) => x.id === e.size) ? e.size : 'normal',
+    style: STYLES[e.style] ? e.style : 'classic',
+  };
+}
+
+module.exports = { FONTS, WEIGHTS, fontById, weightFor, cssWeight, forWindow, readFont, editorOf, defaultFor, SIZES, STYLES, COLOURS, looksForWindow, readLook, lookFor };

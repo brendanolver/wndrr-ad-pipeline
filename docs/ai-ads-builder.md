@@ -97,6 +97,17 @@ to Meta, with each concept's status moving on by itself. The product overview at
     - **Music starts on "Upload your own song"**, first in each menu and in Bulk settings, with a **Choose song file** button and a drop area
       (a song file dropped on a card or on Bulk settings is uploaded as its song; one dropped anywhere else in the window is ignored). Until a
       file is added, the example ad's song is used, so nothing waits on it. A concept with a song in its footage folder still starts on that.
+  - **v2.7.9 (WNDRR, 15 Dec 2026: "can add an option for colour and font size?")**:
+    - **Colour and Size for each concept**, under Font and Weight: swatches (White, Black, Yellow, Orange, Red, Pink) and a rainbow one
+      for any colour; S / M / L / XL. **Bulk settings** has them too (Font, Weight, Size, Colour, then Music) and Apply to all sets them.
+      The preview shows the colour, the video's outline, and the size relative to the video's (S smaller, XL bigger).
+    - **Where a concept starts** (`lib/hookFonts.js lookFor`): its edit template's text colour and size when the template is on (read from
+      its product type's own example when it has one, so In the Wild x Flatlay starts orange), else White at M.
+    - **Sent to the video maker** as `brief.cloud.text_color` / `text_size` (checked: #RRGGBB; small, normal, large, xl). They win over the
+      template's and the plan's; White and M write no line, so the video maker draws as before. S is new (0.8 of the usual size; M 1, L
+      1.3, XL 1.6, each times the text style's usual size). With a font picked and no template, every video uses the classic text style,
+      so a size means the same on each. A Redo whose note asked for bigger or smaller text keeps that size; remakes keep the ad's.
+    - **Very dark text** (black, navy) gets a white outline on the video and in the preview, so it reads on dark tees.
   - **v2.7.8 (WNDRR, 15 Dec 2026, from their mockup: font customisation in the Make Edits window; "Mark uses Anton or Modern usually
     bolded by default and Shez uses Helvetica normally")**:
     - **Font and Regular / Bold for each concept**, and a **live preview** of its hook (black on light grey, its own capitals and line

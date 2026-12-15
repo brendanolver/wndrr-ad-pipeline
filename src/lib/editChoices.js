@@ -90,12 +90,13 @@ function readChoice(raw, { folderSongs = [], musicRoot = '', isInside = () => fa
   const c = raw && typeof raw === 'object' ? raw : {};
   const hook = cleanHookLines(c.hook);
   const font = hookFonts.readFont(c.font, c.weight); // v2.7.8: the font and weight picked (null: none sent)
+  const look = hookFonts.readLook(c.color, c.size); // v2.7.9: its colour and size (null each: not sent)
   let variations = 1;
   if (c.variations != null) {
     variations = Number(c.variations);
     if (!Number.isInteger(variations) || variations < 1 || variations > MAX_VARIATIONS) throw bad(`Pick 1 to ${MAX_VARIATIONS} variations.`);
   }
-  const out = (song, musicPaths, songSource = null) => ({ hook, variations, musicPaths, songSource, song, font });
+  const out = (song, musicPaths, songSource = null) => ({ hook, variations, musicPaths, songSource, song, font, look });
   const song = c.song && typeof c.song === 'object' ? c.song : { kind: 'auto' };
   const kind = String(song.kind || 'auto');
   if (kind === 'auto') return out('auto', folderSongs.slice(0, MAX_SONGS));

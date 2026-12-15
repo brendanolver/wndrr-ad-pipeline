@@ -28,7 +28,7 @@ test('variations: 1 when not given, else a whole number from 1 to 5; anything el
 });
 
 test('Use example ad song: no song is sent (not even a footage-folder one), so the video maker uses the example ad\'s own', () => {
-  assert.deepEqual(ec.readChoice({ hook: 'fit check ✅', song: { kind: 'example' }, variations: 2 }, checks), { hook: 'fit check ✅', variations: 2, musicPaths: [], songSource: null, song: 'example', font: null });
+  assert.deepEqual(ec.readChoice({ hook: 'fit check ✅', song: { kind: 'example' }, variations: 2 }, checks), { hook: 'fit check ✅', variations: 2, musicPaths: [], songSource: null, song: 'example', font: null, look: { color: null, size: null } });
   assert.deepEqual(ec.readChoice({ song: { kind: 'auto' } }, checks).musicPaths, [`${FOLDER}/track.mp3`], 'v2.7.4\'s Automatic still takes the folder song first');
 });
 
@@ -226,13 +226,14 @@ test('what\'s sent: each concept\'s hook, song (only kind, path or id) and varia
   ui.prodMake.lines.set(8, line({ song: { kind: 'folder', path: `${FOLDER}/track.mp3` } }));
   ui.prodMake.lines.set(9, line({ song: { kind: 'upload' } }));
   ui.prodMake.lines.set(10, line({ song: { kind: 'upload', name: 'big.wav', error: 'too big' } }));
+  const look = { color: '#FFFFFF', size: 'normal' }; // v2.7.9: White, M when the line has none
   assert.deepEqual(JSON.parse(JSON.stringify(ui.prodMakeChoices())), {
-    5: { hook: 'white or black?', song: { kind: 'example' }, variations: 3 },
-    6: { hook: 'white or black? 👀', song: { kind: 'library', id: 2 }, variations: 1 },
-    7: { hook: '', song: { kind: 'upload', path: `${MUSIC}/a.mp3` }, variations: 1 },
-    8: { hook: 'white or black? 👀', song: { kind: 'folder', path: `${FOLDER}/track.mp3` }, variations: 1 },
-    9: { hook: 'white or black? 👀', song: { kind: 'example' }, variations: 1 },
-    10: { hook: 'white or black? 👀', song: { kind: 'example' }, variations: 1 },
+    5: { hook: 'white or black?', song: { kind: 'example' }, variations: 3, ...look },
+    6: { hook: 'white or black? 👀', song: { kind: 'library', id: 2 }, variations: 1, ...look },
+    7: { hook: '', song: { kind: 'upload', path: `${MUSIC}/a.mp3` }, variations: 1, ...look },
+    8: { hook: 'white or black? 👀', song: { kind: 'folder', path: `${FOLDER}/track.mp3` }, variations: 1, ...look },
+    9: { hook: 'white or black? 👀', song: { kind: 'example' }, variations: 1, ...look },
+    10: { hook: 'white or black? 👀', song: { kind: 'example' }, variations: 1, ...look },
   });
   ui.prodMake.lines.clear();
   const split = ui.prodMakeSplit({ concepts: [concept(), concept({ asset_id: 6, status: 'busy' }), concept({ asset_id: 7, clips: 0 })] });

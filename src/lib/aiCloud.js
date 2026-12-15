@@ -257,7 +257,7 @@ const TEXT_STYLES = ['classic', 'bold', 'tall'];
 const PACES = ['steady', 'fast', 'relaxed'];
 // v2.5.1: also the video maker's new settings (drop end, zoom, clip windows, short clips), so a Song & hook remake keeps them
 const ENGINE_KEYS = /^(format|sizes|hook clips|product clips|ending clips|look groups|drop|landing clips|drop end|zoom|zoom clips|zoom pattern|clip windows|short clips|short length|takes):[^\n]*$/i;
-const TEXT_SIZES = ['large', 'xl']; // v2.5.1 (normal = not kept)
+const TEXT_SIZES = ['large', 'xl', 'small']; // v2.5.1 (normal = not kept); v2.7.9: small, from the Make Edits window
 // v2.5.1: 'first shot', or 'shot N' (the text goes when shot N+1 starts)
 const textUntilOf = (v) => {
   const s = String(v || '').trim().toLowerCase();

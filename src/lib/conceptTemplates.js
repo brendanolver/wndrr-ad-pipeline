@@ -211,12 +211,21 @@ async function studyOf(db, { conceptName, playbookName = null, productType = nul
 // v2.7.8: the concept's example ad and how its hook text looks, for the Make Edits window's starting font: { ad_name, style } (style: the
 // study's classic / bold / tall, or null when not studied), or null. The study first (Playbook concept, then its own name), else the
 // Creative Playbook example's ad name. Read from the app only.
-async function exampleTextOf(db, { conceptName, playbookName = null }) {
+// v2.7.9: productType, as studyOf: a product type with its own example (In the Wild x Flatlay's orange text) reads that example's study.
+async function exampleTextOf(db, { conceptName, playbookName = null, productType = null }) {
   const names = [...new Set([playbookName, conceptName].map(oneLine).filter(Boolean).map(conceptKey))];
   for (const name of names) {
     const row = await rowFor(db, name);
-    const t = row && row.template;
-    if (t && t.text && typeof t.text === 'object') return { ad_name: oneLine(t.name).slice(0, 200), style: ['classic', 'bold', 'tall'].includes(t.text.style) ? t.text.style : null };
+    const own = row ? await typeExampleOf(db, row.id, productType) : null;
+    const t = own && own.template ? own.template : row && row.template;
+    if (t && t.text && typeof t.text === 'object') {
+      return {
+        ad_name: oneLine(own && own.template ? own.ad_name : t.name).slice(0, 200),
+        style: ['classic', 'bold', 'tall'].includes(t.text.style) ? t.text.style : null,
+        size: ['normal', 'large', 'xl'].includes(t.text.size) ? t.text.size : null, // v2.7.9: its text size and colour
+        color: typeof t.text.color === 'string' && /^#[0-9A-F]{6}$/i.test(t.text.color) ? t.text.color.toUpperCase() : null,
+      };
+    }
   }
   for (const name of names) {
     const ex = await exampleOf(db, name);

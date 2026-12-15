@@ -60,7 +60,7 @@ test('the font a concept starts on: Shez\'s example ads Helvetica, tall text Ant
   assert.equal(hf.defaultFor({ ad_name: '#321_x_Video_Single_MARK_RUG DROP', style: 'bold' }).id, 'modern');
   assert.deepEqual(hf.defaultFor(null), { id: 'modern', weight: 'bold', why: 'Modern, the team\'s usual font' });
   const tpl = read('src', 'lib', 'conceptTemplates.js');
-  assert.match(tpl, /async function exampleTextOf\(db, \{ conceptName, playbookName = null \}\)/, 'the study\'s ad and text look, else the Playbook example\'s ad name');
+  assert.match(tpl, /async function exampleTextOf\(db, \{ conceptName, playbookName = null, productType = null \}\)/, 'the study\'s ad and text look (v2.7.9: its product type\'s own example first), else the Playbook example\'s ad name');
 });
 
 // ---------- What the window sends ----------
@@ -74,7 +74,7 @@ test('a choice: the font and weight, checked; a hook\'s line breaks kept (up to 
   const routes = read('src', 'routes', 'aiCloud.js');
   assert.match(routes, /\.\.\.\(font \? \{ text_font: font\.id, text_weight: font\.weight \} : \{\}\)/, 'in the brief for the video maker');
   assert.match(routes, /videos, usedHooks: fromWindow \? used\.get\(String\(it\.concept\.id\)\)\.hooks : null, font: choice\.font,/);
-  assert.match(routes, /const font = hookFonts\.defaultFor\(await conceptTemplates\.exampleTextOf\(pool, names\)\.catch\(\(\) => null\)\);/);
+  assert.match(routes, /const example = await conceptTemplates\.exampleTextOf\(pool, \{ \.\.\.names, productType: typeOf \}\)\.catch\(\(\) => null\);\n {4}const font = hookFonts\.defaultFor\(example\);/);
   assert.match(routes, /res\.json\(\{ concepts, fonts: hookFonts\.forWindow\(\),/);
   const cloud = require('../src/lib/aiCloud');
   const recipe = { shots: [1, 2], text_style: 'bold', text_font: 'anton', text_weight: 'regular' };
@@ -122,7 +122,7 @@ test('a card: example ad | hook, Generate, Font, Regular/Bold, Music, ▶, Varia
   assert.match(h, /<label for="cpd-mk-font-5" title="Starts on Helvetica, as Shez edited the example ad">Font<\/label>/);
   assert.match(h, /id="cpd-mk-font-5"[^>]*><span style="font-family:&quot;Hook anton&quot;, sans-serif;font-weight:700">Anton<\/span>/, 'the name in its own typeface');
   assert.match(h, /<div class="cpd-mk-seg" role="group" aria-label="Weight"><button type="button" class="" aria-pressed="false" onclick="prodMakeWeight\(5, 'regular'\)">Regular<\/button><button type="button" class="on" aria-pressed="true" onclick="prodMakeWeight\(5, 'bold'\)">Bold<\/button><\/div>/);
-  assert.match(h, /<div class="cpd-mk-pv-text" id="cpd-mk-pv-5" style="font-family:&quot;Hook anton&quot;, sans-serif;font-weight:700">DID WE COOK\nWITH THIS ONE\? 🫣<\/div>/, 'its capitals and line break');
+  assert.match(h, /<div class="cpd-mk-pv-text" id="cpd-mk-pv-5" data-size="\d+" style="font-family:&quot;Hook anton&quot;, sans-serif;font-weight:700;[^"]*">DID WE COOK\nWITH THIS ONE\? 🫣<\/div>/, 'its capitals and line break');
   assert.match(h, /<select id="cpd-mk-var-5" class="cpd-mk-var"/);
   assert.match(h, /cpd-mk-play/);
   const blank = ui.prodMakeCardHtml(concept(), line({ hook: '' }));
@@ -165,14 +165,14 @@ test('Bulk settings: Font, Weight, Music, Apply to all, Generate all hooks; Appl
   ui.prodMakeWeight(0, 'regular');
   ui.prodMakeApplyAll();
   assert.deepEqual([...ui.prodMake.lines.values()].map((l) => `${l.font} ${l.weight} ${l.song.kind}`), ['helvetica regular example', 'helvetica regular example'], 'no song file yet: each keeps its music');
-  assert.deepEqual(JSON.parse(JSON.stringify(ui.toasts().pop())), ['Font applied to all. Choose a song file to apply the music too.', false]);
+  assert.deepEqual(JSON.parse(JSON.stringify(ui.toasts().pop())), ['Text look applied to all. Choose a song file to apply the music too.', false]);
   ui.prodMake.bulk = { kind: 'example' };
   ui.prodMake.lines.get(5).song = { kind: 'library', id: 3 };
   ui.prodMakeApplyAll();
   assert.equal(ui.prodMake.lines.get(5).song.kind, 'example', 'Use example ad song: each concept its own');
   ui.prodMakeFont(6, 'modern');
   const sent = ui.prodMakeChoices();
-  assert.deepEqual(JSON.parse(JSON.stringify(sent[5])), { hook: 'DID WE COOK\nWITH THIS ONE? 🫣', song: { kind: 'example' }, variations: 1, font: 'helvetica', weight: 'regular' });
+  assert.deepEqual(JSON.parse(JSON.stringify(sent[5])), { hook: 'DID WE COOK\nWITH THIS ONE? 🫣', song: { kind: 'example' }, variations: 1, font: 'helvetica', weight: 'regular', color: '#FFFFFF', size: 'normal' });
   assert.equal(sent[6].font, 'modern');
   assert.equal(sent[6].weight, 'regular', 'Modern has Regular, so it stays');
   const js = read('public', 'production.js');
@@ -180,7 +180,7 @@ test('Bulk settings: Font, Weight, Music, Apply to all, Generate all hooks; Appl
   assert.match(opening, /prodMakeLoadFonts\(plan\.fonts \|\| \[\]\);/);
   assert.match(opening, /const font = c\.font \|\| \{ id: 'modern', weight: 'bold' \};/, 'its example ad\'s font, else Modern, bold');
   assert.match(opening, /variations: 1, writing: false, font: font\.id, weight: font\.weight/);
-  assert.match(opening, /bulkFont: \{ font: 'modern', weight: 'bold' \}/);
+  assert.match(opening, /bulkFont: \{ font: 'modern', weight: 'bold', color: '#FFFFFF', size: 'normal' \}/);
   assert.match(js, /new FontFace\(`Hook \$\{f\.id\}`, `url\(\/fonts\/hook\/\$\{encodeURIComponent\(face\.file\)\}\)`/, 'the video maker\'s own files');
   const css = read('public', 'production.css');
   assert.match(css, /\.cpd-mk-card\{display:grid;grid-template-columns:minmax\(260px,300px\) minmax\(0,1fr\) 210px;/);

@@ -422,7 +422,7 @@ function prodClearSelection() {
 // "Use example ad song (timed cuts)" sends no song, so the video maker uses the example ad's own (an edit template's cuts are timed to it).
 const prodMake = {
   open: false, ids: [], plan: null, lines: new Map(), loading: false, error: null, sending: false, audio: null, playing: null,
-  menu: null, bulk: { kind: 'upload' }, writingAll: false, fontMenu: null, bulkFont: { font: 'modern', weight: 'bold' },
+  menu: null, bulk: { kind: 'upload' }, writingAll: false, fontMenu: null, bulkFont: { font: 'modern', weight: 'bold', color: '#FFFFFF', size: 'normal' },
 };
 const PROD_MK_SPARK = '<svg class="cpd-mk-spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2.5l1.8 5.2 5.2 1.8-5.2 1.8L11 16.5l-1.8-5.2L4 9.5l5.2-1.8z"/><path d="M18.5 14l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/></svg>';
 const PROD_MK_INFO = '<svg class="cpd-mk-info" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/><path d="M12 11v5.5M12 7.6v.1"/></svg>';
@@ -440,7 +440,7 @@ const prodMakeNoFile = (song) => song.kind === 'upload' && !song.path && !song.u
 async function prodMakeEdits() {
   const rows = prodRows().filter((r) => r.id && prodState.selected.has(r.id) && r.canMake);
   if (!rows.length || prodState.making) return;
-  Object.assign(prodMake, { open: true, ids: rows.map((r) => r.id), plan: null, lines: new Map(), loading: true, error: null, sending: false, menu: null, bulk: { kind: 'upload' }, writingAll: false, fontMenu: null, bulkFont: { font: 'modern', weight: 'bold' } });
+  Object.assign(prodMake, { open: true, ids: rows.map((r) => r.id), plan: null, lines: new Map(), loading: true, error: null, sending: false, menu: null, bulk: { kind: 'upload' }, writingAll: false, fontMenu: null, bulkFont: { font: 'modern', weight: 'bold', color: '#FFFFFF', size: 'normal' } });
   prodMakeStop();
   if (typeof openModal === 'function') openModal('cpd-make-modal');
   prodMakeRender();
@@ -456,7 +456,8 @@ async function prodMakeEdits() {
       // a new window every time: Variations back to 1
       // v2.7.8: the font its example ad was edited in (Shez: Helvetica; tall text: Anton), else Modern; bold where the font has it
       const font = c.font || { id: 'modern', weight: 'bold' };
-      prodMake.lines.set(c.asset_id, { hook: c.suggested_hook || '', from: c.suggested_hook ? 'next' : '', song: prodMakeDefaultSong(c), variations: 1, writing: false, font: font.id, weight: font.weight });
+      const look = c.look || {}; // v2.7.9: its template's colour and size, else White, M
+      prodMake.lines.set(c.asset_id, { hook: c.suggested_hook || '', from: c.suggested_hook ? 'next' : '', song: prodMakeDefaultSong(c), variations: 1, writing: false, font: font.id, weight: font.weight, color: look.color || '#FFFFFF', size: look.size || 'normal' });
     });
   } catch (err) {
     prodMake.error = err.message;
@@ -605,12 +606,54 @@ function prodMakeWeightHtml(id, fontId, weight) {
   return `<div class="cpd-mk-seg" role="group" aria-label="Weight">${btn('regular', 'Regular')}${btn('bold', 'Bold')}</div>`;
 }
 
-// The live preview: the hook in its font and weight, black on light grey, shrunk to fit
-function prodMakePreviewHtml(id, line) {
+// ---------- v2.7.9 (WNDRR, 15 Dec 2026: "can add an option for colour and font size?") ----------
+// Colour: swatches and any colour. Size: S / M / L / XL, the video maker's sizes (each times its text style's usual size).
+const PROD_MK_LOOKS = {
+  sizes: [{ id: 'small', label: 'S', name: 'Small', scale: 0.8 }, { id: 'normal', label: 'M', name: 'Medium', scale: 1 }, { id: 'large', label: 'L', name: 'Large', scale: 1.3 }, { id: 'xl', label: 'XL', name: 'Extra large', scale: 1.6 }],
+  styles: { classic: { size: 0.045, outline: 0.07 }, bold: { size: 0.037, outline: 0.14 }, tall: { size: 0.062, outline: 0.09 } },
+  colours: [{ hex: '#FFFFFF', name: 'White' }, { hex: '#000000', name: 'Black' }],
+};
+const prodMkLooks = () => (prodMake.plan && prodMake.plan.looks) || PROD_MK_LOOKS;
+const prodMkHex = (v) => (/^#[0-9A-F]{6}$/i.test(String(v || '')) ? String(v).toUpperCase() : '#FFFFFF');
+
+function prodMakeColourHtml(id, colour) {
+  const hex = prodMkHex(colour);
+  const list = prodMkLooks().colours;
+  const custom = !list.some((c) => c.hex === hex);
+  const swatch = (c) => `<button type="button" role="radio" aria-checked="${c.hex === hex}" class="cpd-mk-swatch${c.hex === hex ? ' on' : ''}" style="--sw:${c.hex}" title="${prodAttr(c.name)}" aria-label="${prodAttr(c.name)}" onclick="prodMakeColour(${id}, '${c.hex}')"></button>`;
+  return `<div class="cpd-mk-swatches" role="radiogroup" aria-label="Text colour">${list.map(swatch).join('')}<label class="cpd-mk-swatch cpd-mk-swatch-pick${custom ? ' on' : ''}"${custom ? ` style="--sw:${hex}"` : ''} title="${custom ? `Your colour: ${hex}` : 'Any colour'}"><input type="color" value="${hex.toLowerCase()}" aria-label="Any colour" oninput="prodMakeColour(${id}, this.value, true)" onchange="prodMakeColour(${id}, this.value)"></label></div>`;
+}
+
+function prodMakeSizeHtml(id, size) {
+  const sizes = prodMkLooks().sizes;
+  const on = sizes.some((z) => z.id === size) ? size : 'normal';
+  return `<div class="cpd-mk-seg cpd-mk-size" role="group" aria-label="Text size">${sizes.map((z) => `<button type="button" class="${z.id === on ? 'on' : ''}" aria-pressed="${z.id === on}" title="${prodAttr(z.name)}" onclick="prodMakeSize(${id}, '${z.id}')">${z.label}</button>`).join('')}</div>`;
+}
+
+// The preview's look: the colour and the video's black outline (its text style's thickness); the size relative to the video's, so
+// L is bigger than M as on the video (a long hook is still made smaller to fit).
+function prodMkPreviewStyle(c, line) {
+  const looks = prodMkLooks();
+  const st = looks.styles[(c && c.look && c.look.style) || 'classic'] || looks.styles.classic;
+  const z = looks.sizes.find((x) => x.id === line.size) || looks.sizes.find((x) => x.id === 'normal') || { scale: 1 };
+  const px = Math.round(24 * (st.size / 0.045) * z.scale);
+  const hex = prodMkHex(line.color);
+  const dark = prodMkDark(hex); // a white outline on very dark text, as on the video
+  return { css: `${prodMkFontStyle(line.font, line.weight)};color:${hex};-webkit-text-stroke:${st.outline}em ${dark ? 'rgba(255,255,255,.9)' : 'rgba(0,0,0,.9)'}${dark ? ';text-shadow:0 .04em .2em rgba(255,255,255,.25)' : ''}`, px };
+}
+// The video maker's rule (src/Variation.tsx isDarkText)
+function prodMkDark(hex) {
+  const lin = (i) => { const c = parseInt(hex.slice(i, i + 2), 16) / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * lin(1) + 0.7152 * lin(3) + 0.0722 * lin(5) < 0.15;
+}
+
+// The live preview: the hook in its font, weight, colour and size, on light grey, shrunk to fit if it's long
+function prodMakePreviewHtml(id, line, c) {
   const text = prodMakeHookShown(line.hook);
+  const look = prodMkPreviewStyle(c, line);
   return `<div class="cpd-mk-pv">
       <div class="cpd-mk-lab"><span class="cpd-mk-pv-label">Preview</span></div>
-      <div class="cpd-mk-pv-box" title="The hook as it will look on the video, in the font and weight picked"><div class="cpd-mk-pv-text${text ? '' : ' empty'}" id="cpd-mk-pv-${id}" style="${prodMkFontStyle(line.font, line.weight)}">${prodAttr(text || PROD_MK_PV_EMPTY)}</div></div>
+      <div class="cpd-mk-pv-box" title="The hook as it will look on the video, in the font, weight, colour and size picked"><div class="cpd-mk-pv-text${text ? '' : ' empty'}" id="cpd-mk-pv-${id}" data-size="${look.px}" style="${look.css}">${prodAttr(text || PROD_MK_PV_EMPTY)}</div></div>
     </div>`;
 }
 // Largest size the whole hook fits at (long hooks get smaller, never cut off)
@@ -619,7 +662,7 @@ function prodMakeFit(el) {
   if (!box || !box.clientHeight) return;
   const cs = typeof getComputedStyle === 'function' ? getComputedStyle(box) : null;
   const room = box.clientHeight - (cs ? parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) : 24);
-  let size = el.classList.contains('empty') ? 17 : 30; // the grey "Your hook shows here" stays small
+  let size = el.classList.contains('empty') ? 17 : Number(el.dataset && el.dataset.size) || 24; // the grey "Your hook shows here" stays small
   el.style.fontSize = `${size}px`;
   while (size > 10 && (el.scrollHeight > room || el.scrollWidth > el.clientWidth + 1)) {
     size -= 1;
@@ -647,6 +690,29 @@ function prodMakeFont(id, fontId) {
   prodMakeRender();
   const btn = typeof document !== 'undefined' && document.getElementById(`cpd-mk-font-${id}`);
   if (btn) btn.focus();
+}
+// v2.7.9: the colour (live: while dragging in the colour picker, just the preview) and the size
+function prodMakeColour(id, value, live) {
+  const target = prodMakeFontTarget(id);
+  if (!target || !/^#[0-9A-F]{6}$/i.test(String(value || ''))) return;
+  target.color = String(value).toUpperCase();
+  if (live) {
+    const pv = id && typeof document !== 'undefined' && document.getElementById(`cpd-mk-pv-${id}`);
+    if (pv) {
+      const c = prodMakeConcept(id);
+      const look = prodMkPreviewStyle(c, target);
+      pv.setAttribute('style', look.css);
+      prodMakeFit(pv);
+    }
+    return;
+  }
+  prodMakeRender();
+}
+function prodMakeSize(id, size) {
+  const target = prodMakeFontTarget(id);
+  if (!target || !prodMkLooks().sizes.some((z) => z.id === size)) return;
+  target.size = size;
+  prodMakeRender();
 }
 function prodMakeWeight(id, weight) {
   const target = prodMakeFontTarget(id);
@@ -702,6 +768,10 @@ function prodMakeCardHtml(c, line) {
       <div class="cpd-mk-lab cpd-mk-gap"><span class="cpd-mk-lab-text">Weight</span></div>
       ${prodMakeFontHtml(id, line.font, line.weight)}
       ${prodMakeWeightHtml(id, line.font, line.weight)}
+      <div class="cpd-mk-lab cpd-mk-gap"><span class="cpd-mk-lab-text">Colour</span></div>
+      <div class="cpd-mk-lab cpd-mk-gap"><span class="cpd-mk-lab-text">Size</span></div>
+      ${prodMakeColourHtml(id, line.color)}
+      ${prodMakeSizeHtml(id, line.size)}
       <div class="cpd-mk-lab cpd-mk-gap"><label for="cpd-mk-song-${id}">Music</label>${songFlag}</div>
       <div class="cpd-mk-lab cpd-mk-gap"><label for="cpd-mk-var-${id}" title="How many different edits to make of this concept. Each one gets its own hook.">Variations</label></div>
       <div class="cpd-mk-songbox">
@@ -711,7 +781,7 @@ function prodMakeCardHtml(c, line) {
       <select id="cpd-mk-var-${id}" class="cpd-mk-var" onchange="prodMakeVariations(${id}, this.value)">${counts.map((n) => `<option value="${n}"${n === line.variations ? ' selected' : ''}>${n}</option>`).join('')}</select>
       ${song.kind === 'upload' ? prodMakeUploadRow(song, id) : ''}
     </div>
-    ${prodMakePreviewHtml(id, line)}
+    ${prodMakePreviewHtml(id, line, c)}
   </div>`;
 }
 // The hook box grows with the lines typed (up to 3)
@@ -721,17 +791,23 @@ function prodMakeBulkHtml() {
   const b = prodMake.bulk;
   const bf = prodMake.bulkFont;
   return `<div class="cpd-mk-bulk-title"><b>Bulk settings</b><span>Apply to all selected concepts</span></div>
-    <div class="cpd-mk-bulk-field cpd-mk-bulk-fontcol"><label for="cpd-mk-font-0">Font</label>${prodMakeFontHtml(0, bf.font, bf.weight)}</div>
-    <div class="cpd-mk-bulk-field"><span class="cpd-mk-lab-text">Weight</span>${prodMakeWeightHtml(0, bf.font, bf.weight)}</div>
-    <div class="cpd-mk-bulk-music" ondragover="prodMakeDragOver(event)" ondragleave="prodMakeDragLeave(event)" ondrop="prodMakeDrop(event, 0)">
-      <label for="cpd-mk-bulk-song">Music</label>
-      <div class="cpd-mk-bulk-row">
-        <select id="cpd-mk-bulk-song" title="Upload one song for every concept, or use each concept's own example ad song" onchange="prodMakeBulkSong(this.value)">${prodMakeBulkOptions()}</select>
+    <div class="cpd-mk-bulk-grid">
+      <div class="cpd-mk-bulk-field"><label for="cpd-mk-font-0">Font</label>${prodMakeFontHtml(0, bf.font, bf.weight)}</div>
+      <div class="cpd-mk-bulk-field"><span class="cpd-mk-lab-text">Weight</span>${prodMakeWeightHtml(0, bf.font, bf.weight)}</div>
+      <div class="cpd-mk-bulk-field"><span class="cpd-mk-lab-text">Size</span>${prodMakeSizeHtml(0, bf.size)}</div>
+      <div class="cpd-mk-bulk-field"><span class="cpd-mk-lab-text">Colour</span>${prodMakeColourHtml(0, bf.color)}</div>
+      <div class="cpd-mk-bulk-music" ondragover="prodMakeDragOver(event)" ondragleave="prodMakeDragLeave(event)" ondrop="prodMakeDrop(event, 0)">
+        <label for="cpd-mk-bulk-song">Music</label>
+        <div class="cpd-mk-bulk-row">
+          <select id="cpd-mk-bulk-song" title="Upload one song for every concept, or use each concept's own example ad song" onchange="prodMakeBulkSong(this.value)">${prodMakeBulkOptions()}</select>
+        </div>
+        ${b.kind === 'upload' ? prodMakeUploadRow(b, 0) : ''}
       </div>
-      ${b.kind === 'upload' ? prodMakeUploadRow(b, 0) : ''}
     </div>
-    <button type="button" class="btn cpd-mk-apply" onclick="prodMakeApplyAll()" title="The font, weight and music above for every concept. Each can still be changed after.">Apply to all</button>
-    <button type="button" class="btn cpd-mk-genall" onclick="prodMakeWriteAll()" title="Claude writes a new hook for each concept"${prodMake.writingAll || prodMake.sending ? ' disabled' : ''}>${PROD_MK_SPARK}${prodMake.writingAll ? 'Generating…' : 'Generate all hooks'}</button>`;
+    <div class="cpd-mk-bulk-actions">
+    <button type="button" class="btn cpd-mk-apply" onclick="prodMakeApplyAll()" title="The font, weight, size, colour and music above for every concept. Each can still be changed after.">Apply to all</button>
+    <button type="button" class="btn cpd-mk-genall" onclick="prodMakeWriteAll()" title="Claude writes a new hook for each concept"${prodMake.writingAll || prodMake.sending ? ' disabled' : ''}>${PROD_MK_SPARK}${prodMake.writingAll ? 'Generating…' : 'Generate all hooks'}</button>
+    </div>`;
 }
 
 // The edits asked for: each concept's variations added up
@@ -936,7 +1012,7 @@ function prodMakeBulkSong(value) {
   if (value === 'upload' && !prodMake.bulk.path && !prodMake.bulk.uploading) prodMakePick(0);
 }
 
-// Apply to all: the bulk font, weight and song for every concept (the example ad song is each concept's own). Each can still be changed
+// Apply to all: the bulk font, weight, size, colour and song for every concept (the example ad song is each concept's own). Each can still be changed
 // after. v2.7.8: "Upload your own song" with no file yet: the font and weight go on, and each concept keeps its music.
 function prodMakeApplyAll() {
   const b = prodMake.bulk;
@@ -947,11 +1023,13 @@ function prodMakeApplyAll() {
     const l = prodMake.lines.get(c.asset_id);
     if (!l) return;
     if (f) { l.font = f.id; l.weight = prodMkWeightFor(f, prodMake.bulkFont.weight); }
+    l.color = prodMkHex(prodMake.bulkFont.color); // v2.7.9
+    l.size = prodMake.bulkFont.size || 'normal';
     if (songReady) l.song = b.kind === 'upload' ? { kind: 'upload', path: b.path, name: b.name, url: b.url } : b.kind === 'library' ? { kind: 'library', id: b.id } : { kind: 'example' };
   });
   prodMake.fontMenu = null;
   prodMakeRender();
-  if (!songReady) toast(b.uploading ? 'Font applied to all. The song is still uploading: press Apply to all again when it\'s done.' : 'Font applied to all. Choose a song file to apply the music too.');
+  if (!songReady) toast(b.uploading ? 'Text look applied to all. The song is still uploading: press Apply to all again when it\'s done.' : 'Text look applied to all. Choose a song file to apply the music too.');
 }
 
 // A song of their own, saved in Dropbox's songs folder. id 0 is Bulk settings' song.
@@ -1036,7 +1114,7 @@ function prodMakeChoices() {
   prodMake.lines.forEach((line, id) => {
     const s = line.song;
     const song = s.kind === 'folder' ? { kind: 'folder', path: s.path } : s.kind === 'library' ? { kind: 'library', id: s.id } : s.kind === 'upload' && s.path ? { kind: 'upload', path: s.path } : { kind: 'example' };
-    out[id] = { hook: prodMakeHookShown(line.hook), song, variations: line.variations || 1, font: line.font, weight: line.weight }; // v2.7.8
+    out[id] = { hook: prodMakeHookShown(line.hook), song, variations: line.variations || 1, font: line.font, weight: line.weight, color: prodMkHex(line.color), size: line.size || 'normal' }; // v2.7.8, v2.7.9
   });
   return out;
 }

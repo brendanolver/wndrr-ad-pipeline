@@ -379,7 +379,7 @@ async function productCategory(dropId, productCode) {
 // v2.4.1: one product concept's ads, queued for the cloud video maker. Shared by Generate (below) and Make my ads (/mine).
 // footage: the Dropbox folder (path_display, name). videos: how many (v2.5.0: always 1).
 // Every set carries the lessons that fit its concept, and a Concrete Drop how many of its videos are zoomed in.
-async function createProductJob({ dropId, productCode, concept, productName, footage, musicPaths = [], hook = '', notes = '', userId, videos = null, batch = false, songSource = null, usedHooks = null, font = null }) {
+async function createProductJob({ dropId, productCode, concept, productName, footage, musicPaths = [], hook = '', notes = '', userId, videos = null, batch = false, songSource = null, usedHooks = null, font = null, look = null }) {
   const busy = await pool.query(
     `SELECT id FROM ai_builder_jobs WHERE runner = 'cloud' AND status IN ('queued', 'working') AND drop_id = $1 AND product_code = $2
        AND brief->'team_concepts'->0->>'creative_asset_id' = $3`, [dropId, productCode, String(concept.id)]
@@ -414,6 +414,8 @@ async function createProductJob({ dropId, productCode, concept, productName, foo
     videos: count,
     hook: hook || null,
     ...(font ? { text_font: font.id, text_weight: font.weight } : {}), // v2.7.8: the font picked in the Make Edits window (lib/hookFonts.js)
+    ...(look && look.color ? { text_color: look.color } : {}), // v2.7.9: and the hook's colour and size
+    ...(look && look.size ? { text_size: look.size } : {}),
     lessons: await aiLessons.loadFor(pool, concept.concept_name), // v2.4.1: what the AI has learnt from the team's feedback
     ...(playbookConcept ? { playbook_concept: playbookConcept } : {}), // v2.5.7: the Creative Playbook concept it was planned from
     ...(await templateFor({ concept_name: concept.concept_name, playbook_concept: playbookConcept }, null, typeOf)), // v2.5.5: edited like the team's reference ad (lib/conceptTemplates.js); v2.5.9: its product type's own example when it has one
@@ -816,7 +818,7 @@ router.post('/product-make', route(async (req, res) => {
       const job = await createProductJob({
         dropId, productCode, concept: it.concept, productName: it.product_name, footage,
         musicPaths: choice.musicPaths, songSource: choice.songSource, hook: choice.hook, userId: req.user.id, batch: true,
-        videos, usedHooks: fromWindow ? used.get(String(it.concept.id)).hooks : null, font: choice.font,
+        videos, usedHooks: fromWindow ? used.get(String(it.concept.id)).hooks : null, font: choice.font, look: choice.look,
       });
       made.push({ ...row, status: 'queued', job_id: job.id, videos });
     } catch (err) {
@@ -875,6 +877,7 @@ router.get('/make-plan', route(async (req, res) => {
   const used = await usedOf(dropId, productCode, items.map((it) => it.concept.id));
   const concepts = [];
   const toRead = [];
+  const typeOf = productTypeLater(dropId, productCode); // v2.7.9: a product type's own example (its text colour)
   for (const it of items) {
     const u = used.get(String(it.concept.id));
     const hooks = ab.hooksOf(it.concept).map(cloud.cleanHook).filter(Boolean);
@@ -884,7 +887,9 @@ router.get('/make-plan', route(async (req, res) => {
     // v2.7.7: the hooks of the concept's best-selling past ads read so far (for the ▾ list); the others are read in the background
     const names = { conceptName: it.concept_name, playbookName: await conceptTemplates.playbookNameOf(pool, it.concept.id) };
     // v2.7.8: the font it starts on, from its example ad (lib/hookFonts.js defaultFor)
-    const font = hookFonts.defaultFor(await conceptTemplates.exampleTextOf(pool, names).catch(() => null));
+    const example = await conceptTemplates.exampleTextOf(pool, { ...names, productType: typeOf }).catch(() => null);
+    const font = hookFonts.defaultFor(example);
+    const look = hookFonts.lookFor(template ? example : null); // v2.7.9: the colour and size it starts on (its template's, else White, M)
     const proven = await provenHooks.forConcept(pool, names).catch(() => ({ label: '', hooks: [] }));
     toRead.push(names);
     concepts.push({
@@ -905,10 +910,11 @@ router.get('/make-plan', route(async (req, res) => {
       proven_hooks: proven.hooks,
       proven_label: proven.label,
       font,
+      look,
     });
   }
   provenHooks.warm(pool, toRead);
-  res.json({ concepts, fonts: hookFonts.forWindow(), max_upload_mb: Math.round(cloud.MAX_MUSIC_BYTES / 1024 / 1024), song_files: cloud.MUSIC_EXTENSIONS, max_variations: editChoices.MAX_VARIATIONS });
+  res.json({ concepts, fonts: hookFonts.forWindow(), looks: hookFonts.looksForWindow(), max_upload_mb: Math.round(cloud.MAX_MUSIC_BYTES / 1024 / 1024), song_files: cloud.MUSIC_EXTENSIONS, max_variations: editChoices.MAX_VARIATIONS });
 }));
 
 // ✨ Write one: Claude writes one on-screen hook for a concept, in the voice of its Concept Dev hooks, unlike the ones used already
