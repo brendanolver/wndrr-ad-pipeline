@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS ugc_creators (
   state VARCHAR(60),
   postcode VARCHAR(12),
   country VARCHAR(60) NOT NULL DEFAULT 'Australia',
-  -- What one video usually costs with this creator (AUD). A brief keeps its own fee.
+  -- What one UGC video (made for us to use) usually costs with this creator (AUD). A brief's fee starts from it and keeps its own.
   rate_per_video NUMERIC(10, 2) CHECK (rate_per_video IS NULL OR rate_per_video >= 0),
   notes TEXT,
   content_creator_id INTEGER REFERENCES content_creators(id) ON DELETE SET NULL,
@@ -113,6 +113,10 @@ CREATE INDEX IF NOT EXISTS idx_ugc_shipments_brief ON ugc_shipments (brief_id);
 -- v2.6.7, as Tuesday's ambassador gifts: how soon the warehouse picks it, and the handwritten card. Both go in the ApparelMagic order's Notes.
 ALTER TABLE ugc_shipments ADD COLUMN IF NOT EXISTS pick_priority VARCHAR(10) CHECK (pick_priority IN ('urgent', 'no_rush'));
 ALTER TABLE ugc_shipments ADD COLUMN IF NOT EXISTS card_message TEXT;
+-- v2.7.0: a creator's rates. rate_per_video is the UGC video rate; reel_rate is what a Reel or post on their own account costs; rate_notes is
+-- anything else about their rates (bundles, how long we can use the content in ads). All optional.
+ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS reel_rate NUMERIC(10, 2) CHECK (reel_rate IS NULL OR reel_rate >= 0);
+ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS rate_notes TEXT;
 
 -- The content a creator sends back (a Dropbox / Drive / WeTransfer link) and what the team decided about it.
 CREATE TABLE IF NOT EXISTS ugc_content (

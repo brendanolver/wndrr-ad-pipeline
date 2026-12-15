@@ -28,7 +28,9 @@ const HEADINGS = {
   top_size: ['topsize', 'top', 'tops', 'shirtsize', 'teesize'],
   bottom_size: ['bottomsize', 'bottom', 'bottoms', 'pantsize', 'pantssize'],
   bottom_waist_size: ['waist', 'waistsize'],
-  rate_per_video: ['rate', 'ratepervideo', 'ratevideo', 'fee'],
+  rate_per_video: ['rate', 'rates', 'ratepervideo', 'ratevideo', 'fee', 'ugcrate', 'ugcvideorate', 'videorate', 'ugcfee'],
+  reel_rate: ['reelrate', 'reelrates', 'postrate', 'rateperreel', 'rateperpost', 'reelfee', 'instagramrate', 'igrate'],
+  rate_notes: ['ratenotes', 'ratesnotes', 'ratenote', 'rateinfo', 'usage', 'usagerights'],
   status: ['status'],
   notes: ['notes', 'note'],
 };
@@ -36,7 +38,8 @@ const FIELD_LABEL = {
   name: 'Name', instagram_handle: 'Instagram', tiktok_handle: 'TikTok', email: 'Email', phone: 'Phone',
   address: 'Address (split into street, suburb, state and postcode)', address_line1: 'Address', address_line2: 'Address line 2',
   suburb: 'Suburb', state: 'State', postcode: 'Postcode', country: 'Country', top_size: 'Top size',
-  bottom_size: 'Bottom size (letters) and waist (numbers)', bottom_waist_size: 'Waist', rate_per_video: 'Rate per video',
+  bottom_size: 'Bottom size (letters) and waist (numbers)', bottom_waist_size: 'Waist',
+  rate_per_video: 'UGC video rate (a "$500/Reel" goes to the Reel rate)', reel_rate: 'Reel / post rate', rate_notes: 'Rate notes',
   status: 'Status', notes: 'Notes',
 };
 const BY_KEY = new Map(Object.entries(HEADINGS).flatMap(([field, keys]) => keys.map((k) => [k, field])));
@@ -135,6 +138,20 @@ function rateFrom(text) {
   return m ? Number(m[1].replace(/,/g, '')) : null;
 }
 
+// Each amount in a cell and what it is for: a (UGC) video is content made for us, so the UGC video rate; a Reel, post, story or TikTok goes
+// on their own account, so the Reel / post rate. "$300/UGC video, $500/Reel" gives both. The first amount of each kind wins.
+const RATE_RE = /\$\s*(\d[\d,]*(?:\.\d{1,2})?)\s*(?:\/|per|a|each)?\s*(ugc\s*)?(video|vid|reel|post|story|tiktok)s?\b/gi;
+// A cell that is only one such rate, with nothing else worth keeping.
+const ONLY_A_RATE = /^\s*\$\s*[\d,.]+\s*(?:\/|per|a|each)?\s*(?:ugc\s*)?(?:video|vid|reel|post|story|tiktok)s?\s*$/i;
+function ratesFrom(text) {
+  const out = { ugc: null, reel: null };
+  for (const m of String(text || '').matchAll(RATE_RE)) {
+    const kind = (m[2] || /^vid/i.test(m[3])) ? 'ugc' : 'reel';
+    if (out[kind] == null) out[kind] = Number(m[1].replace(/,/g, ''));
+  }
+  return out;
+}
+
 // ---------- addresses ----------
 const STATE_PATTERN = `(${[...AU_STATES, 'New South Wales', 'Victoria', 'Queensland', 'South Australia', 'Western Australia', 'Tasmania',
   'Northern Territory', 'Australian Capital Territory'].join('|')})`;
@@ -199,7 +216,8 @@ function rowToCreator(cells, columns, { defaultStatus }) {
   const input = {};
   const notes = [];
   const extra = [];
-  let rateHint = null;
+  const hint = { ugc: null, reel: null };
+  const hintFrom = (text) => { const r = ratesFrom(text); if (hint.ugc == null) hint.ugc = r.ugc; if (hint.reel == null) hint.reel = r.reel; };
   for (const col of columns) {
     const value = clean(cells[col.index]);
     if (!value) continue;
@@ -212,24 +230,39 @@ function rowToCreator(cells, columns, { defaultStatus }) {
       case 'state': input.state = auStateCode(value) || value; break;
       case 'top_size': input.top_size = cleanSize(value); break;
       case 'bottom_size': Object.assign(input, splitBottom(value)); break;
-      case 'rate_per_video': input.rate_per_video = rateFrom(value) ?? value; break;
+      case 'rate_per_video': case 'reel_rate': {
+        // A rate column: "$500/Reel" goes to the Reel rate whatever the column is called; a plain amount goes to the column's own rate.
+        const r = ratesFrom(value);
+        if (r.ugc == null && r.reel == null) input[col.field] = value;
+        else {
+          if (r.ugc != null) input.rate_per_video = r.ugc;
+          if (r.reel != null) input.reel_rate = r.reel;
+          if (!ONLY_A_RATE.test(value)) extra.push(`${col.heading}: ${value}`);
+        }
+        break;
+      }
+      case 'rate_notes': input.rate_notes = value; break;
       case 'status': {
         const s = value.toLowerCase();
         if (store.CREATOR_STATUSES.includes(s)) input.status = s; else extra.push(`${col.heading}: ${value}`);
         break;
       }
-      case 'notes': extra.unshift(value); break;
+      case 'notes': extra.unshift(value); hintFrom(value); break;
       case null: {
         extra.push(`${col.heading}: ${value}`);
-        if (rateHint == null && /comment|note|rate|fee/i.test(col.heading)) rateHint = rateFrom(value);
+        if (/comment|note|rate|fee/i.test(col.heading)) hintFrom(value);
         break;
       }
       default: input[col.field] = value;
     }
   }
-  if (input.rate_per_video == null && rateHint != null) {
-    input.rate_per_video = rateHint;
-    notes.push(`Rate per video: $${rateHint}, read from the notes.`);
+  if (input.rate_per_video == null && hint.ugc != null) {
+    input.rate_per_video = hint.ugc;
+    notes.push(`UGC video rate: $${hint.ugc}, read from the notes.`);
+  }
+  if (input.reel_rate == null && hint.reel != null) {
+    input.reel_rate = hint.reel;
+    notes.push(`Reel / post rate: $${hint.reel}, read from the notes.`);
   }
   if (extra.length) input.notes = extra.join('\n').slice(0, 4000);
   if (!input.status) input.status = defaultStatus;
@@ -334,6 +367,6 @@ async function importCreators(pool, source, { defaultStatus, expectAdd, userId }
 }
 
 module.exports = {
-  MAX_ROWS, delimiterOf, findHeading, mapColumns, splitAddress, cleanSize, splitBottom, cleanPhone, cleanHandle, rateFrom,
+  MAX_ROWS, delimiterOf, findHeading, mapColumns, splitAddress, cleanSize, splitBottom, cleanPhone, cleanHandle, rateFrom, ratesFrom,
   rowToCreator, readSheet, preview, importCreators,
 };

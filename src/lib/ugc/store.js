@@ -89,7 +89,9 @@ const CREATOR_FIELDS = {
   state: (v) => str(v, 60, 'State'),
   postcode: (v) => str(v, 12, 'Postcode'),
   country: (v) => str(v, 60, 'Country') || 'Australia',
-  rate_per_video: (v) => money(v, 'Rate per video'),
+  rate_per_video: (v) => money(v, 'UGC video rate'),
+  reel_rate: (v) => money(v, 'Reel / post rate'),
+  rate_notes: (v) => str(v, 1000, 'Rate notes'),
   notes: (v) => str(v, 4000, 'Notes'),
   content_creator_id: (v) => (v == null || v === '' ? null : int(v, 1, 2147483647, 'Linked filming person')),
 };

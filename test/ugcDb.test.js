@@ -98,7 +98,13 @@ test('creators: validated, unique email, and archived rather than deleted once t
   assert.equal(c.name, 'Jess Lee');
   assert.equal(c.instagram_handle, 'jessfilms');
   assert.equal(Number(c.rate_per_video), 250);
+  assert.equal(c.reel_rate, null, 'every rate is optional');
   assert.equal(c.bogus, undefined);
+  const rated = await store.updateCreator(pool, c.id, { reel_rate: '$500', rate_notes: '  3 videos for $800 ' }, fx.admin);
+  assert.deepEqual([Number(rated.rate_per_video), Number(rated.reel_rate), rated.rate_notes], [250, 500, '3 videos for $800']);
+  await assert.rejects(() => store.updateCreator(pool, c.id, { reel_rate: '-5' }), (e) => e.status === 400 && /Reel \/ post rate/.test(e.message));
+  const cleared = await store.updateCreator(pool, c.id, { reel_rate: '', rate_notes: '' }, fx.admin);
+  assert.deepEqual([cleared.reel_rate, cleared.rate_notes, Number(cleared.rate_per_video)], [null, null, 250]);
   fx.creator = c;
   await assert.rejects(() => store.createCreator(pool, { name: 'Copy', email: 'jess@example.com ' }), (e) => e.status === 409);
   await assert.rejects(() => store.createCreator(pool, { name: '' }), (e) => e.status === 400);
@@ -370,8 +376,8 @@ test('importing creators from a spreadsheet: the preview adds no one, then only 
   assert.equal(await count(), before + 2);
   const kim = await store.getCreator(pool, res.added[0]);
   assert.deepEqual(
-    [kim.name, kim.instagram_handle, kim.phone, kim.address_line1, kim.suburb, kim.state, kim.postcode, kim.top_size, kim.bottom_alpha_size, kim.bottom_waist_size, Number(kim.rate_per_video), kim.status, kim.created_by_user_id],
-    ['Kim Demo', 'kimdemo', '0412000111', '3 Demo Street', 'Footscray', 'VIC', '3011', 'S', 'M', '30', 400, 'active', fx.admin]);
+    [kim.name, kim.instagram_handle, kim.phone, kim.address_line1, kim.suburb, kim.state, kim.postcode, kim.top_size, kim.bottom_alpha_size, kim.bottom_waist_size, kim.rate_per_video, Number(kim.reel_rate), kim.status, kim.created_by_user_id],
+    ['Kim Demo', 'kimdemo', '0412000111', '3 Demo Street', 'Footscray', 'VIC', '3011', 'S', 'M', '30', null, 400, 'active', fx.admin]);
   assert.equal(kim.notes, 'COMMENTS: $400/Reel');
   const [event] = await store.creatorEvents(pool, kim.id);
   assert.equal(event.message, 'Kim Demo added as a UGC creator (imported from a spreadsheet).');

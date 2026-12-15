@@ -2,6 +2,16 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.7.0",
+      "date": "2026-12-15",
+      "title": "UGC creators: a UGC video rate, a Reel rate and rate notes",
+      "changes": [
+        "Creators have three optional rate boxes: UGC video rate (what a brief's fee starts from), Reel / post rate, and rate notes",
+        "The spreadsheet import puts $300/UGC video in the UGC video rate and $500/Reel in the Reel rate",
+        "New brief: '+ Add a new creator…' in the creator list adds someone and brings you back to the brief with them picked, keeping what you typed"
+      ]
+    },
+    {
       "version": "2.6.9",
       "date": "2026-12-15",
       "title": "UGC gift orders go under WNDRR UGC (2421)",

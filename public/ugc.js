@@ -140,6 +140,14 @@
       ${briefs.length ? `<div class="ugc-board">${columns}</div>` : `<div class="aib-card ugc-empty">No briefs yet. Add a creator, then start a brief for them.</div>`}`;
   }
 
+  // A creator's rates as short lines, for the lists.
+  function ratesHtml(c) {
+    const has = (v) => v != null && v !== '';
+    return [has(c.rate_per_video) ? `${money(c.rate_per_video)} <span class="ugc-muted">UGC video</span>` : '',
+      has(c.reel_rate) ? `${money(c.reel_rate)} <span class="ugc-muted">Reel / post</span>` : '']
+      .filter(Boolean).map((l) => `<div class="ugc-rate">${l}</div>`).join('');
+  }
+
   function renderCreators() {
     const list = S.creators || [];
     const rows = list.map((c) => `
@@ -149,13 +157,13 @@
         <td>${chip(CREATOR_LABEL[c.status], c.status === 'active' ? 'green' : c.status === 'archived' ? 'neutral' : 'blue')}</td>
         <td>${esc([c.top_size, c.bottom_alpha_size, c.bottom_waist_size].filter(Boolean).join(' / '))}</td>
         <td>${esc([c.suburb, c.state].filter(Boolean).join(', '))}</td>
-        <td>${c.rate_per_video != null ? money(c.rate_per_video) : ''}</td>
+        <td>${ratesHtml(c)}${c.rate_notes ? `<div class="ugc-muted ugc-rate-notes" title="${esc(c.rate_notes)}">${esc(c.rate_notes.length > 40 ? `${c.rate_notes.slice(0, 40)}…` : c.rate_notes)}</div>` : ''}</td>
         <td>${c.open_briefs ? `${c.open_briefs} open` : ''}${c.briefs > c.open_briefs ? `<div class="ugc-muted">${c.briefs} in all</div>` : ''}</td>
       </tr>`).join('');
     return `
       <div class="ugc-toolbar"><button type="button" class="btn btn-primary btn-sm" data-act="new-creator">+ Add creator</button><button type="button" class="btn btn-ghost btn-sm" data-act="import-creators">Import from a spreadsheet</button></div>
       ${list.length ? `<div class="aib-card ugc-table-wrap"><table class="ugc-table">
-        <thead><tr><th>Creator</th><th>Socials</th><th>Status</th><th>Sizes</th><th>Location</th><th>Rate / video</th><th>Briefs</th></tr></thead>
+        <thead><tr><th>Creator</th><th>Socials</th><th>Status</th><th>Sizes</th><th>Location</th><th>Rates</th><th>Briefs</th></tr></thead>
         <tbody>${rows}</tbody></table></div>` : '<div class="aib-card ugc-empty">No UGC creators yet.</div>'}`;
   }
 
@@ -450,6 +458,7 @@
       document.body.appendChild(el);
       el.addEventListener('click', onModalClick);
       el.addEventListener('submit', onModalSubmit);
+      el.addEventListener('change', onModalChange);
     }
     return el;
   }
@@ -471,10 +480,13 @@
       <label class="ux-field">Status<select name="status">${options(['prospect', 'active', 'paused', 'archived'], c ? c.status : 'prospect', CREATOR_LABEL)}</select></label>
       <label class="ux-field">Email<input type="email" name="email" value="${v('email')}" maxlength="255"></label>
       <label class="ux-field">Phone<input type="text" name="phone" value="${v('phone')}" maxlength="50"></label>
-      <label class="ux-field">Rate per video (AUD)<input type="text" name="rate_per_video" value="${v('rate_per_video')}" inputmode="decimal"></label>
+      <label class="ux-field">Also films for us as<select name="content_creator_id"><option value="">No one</option>${people}</select></label>
       <label class="ux-field">Instagram<input type="text" name="instagram_handle" value="${v('instagram_handle')}" maxlength="100" placeholder="@handle"></label>
       <label class="ux-field">TikTok<input type="text" name="tiktok_handle" value="${v('tiktok_handle')}" maxlength="100" placeholder="@handle"></label>
-      <label class="ux-field">Also films for us as<select name="content_creator_id"><option value="">No one</option>${people}</select></label>
+      <div class="ugc-form-gap" aria-hidden="true"></div>
+      <label class="ux-field">UGC video rate (AUD)<input type="text" name="rate_per_video" value="${v('rate_per_video')}" inputmode="decimal" placeholder="Optional: per video made for us"></label>
+      <label class="ux-field">Reel / post rate (AUD)<input type="text" name="reel_rate" value="${v('reel_rate')}" inputmode="decimal" placeholder="Optional: per post on their account"></label>
+      <label class="ux-field">Rate notes<input type="text" name="rate_notes" value="${v('rate_notes')}" maxlength="1000" placeholder="Optional: e.g. 3 videos for $800"></label>
       <label class="ux-field">Top size<select name="top_size"><option value=""></option>${options(sizesWith(c && c.top_size), c ? c.top_size : '')}</select></label>
       <label class="ux-field">Bottom size<select name="bottom_alpha_size"><option value=""></option>${options(sizesWith(c && c.bottom_alpha_size), c ? c.bottom_alpha_size : '')}</select></label>
       <label class="ux-field">Waist<input type="text" name="bottom_waist_size" value="${v('bottom_waist_size')}" maxlength="20" inputmode="numeric" placeholder="e.g. 30"></label>
@@ -507,8 +519,9 @@
     showModal(`
       <div class="modal-header"><h3>${c ? esc(c.name) : 'Add a UGC creator'}</h3><button type="button" class="modal-close" data-act="modal-close" aria-label="Close">&times;</button></div>
       <div class="modal-body">
+        ${m.thenBrief ? '<div class="ugc-muted ugc-then-brief">Once they\'re added, you\'re back on your new brief with them picked.</div>' : ''}
         ${perfHtml}
-        ${creatorForm(c)}
+        ${creatorForm(c || (m.thenBrief ? { status: 'active' } : null))}
         ${c ? `<div class="ux-section-head"><h4 class="ux-section-title">Briefs</h4><button type="button" class="btn btn-ghost btn-sm" data-act="new-brief" data-creator="${c.id}">+ New brief</button></div>
           ${briefs ? `<ul class="ugc-list">${briefs}</ul>` : '<div class="ugc-muted">No briefs yet.</div>'}` : ''}
         ${c && (m.events || []).length ? `<details><summary>History</summary><ul class="ugc-history">${m.events.map((e) => `<li><span class="ugc-muted">${esc(when(e.created_at))}${e.user_name ? ` · ${esc(e.user_name)}` : ''}</span> ${esc(e.message)}</li>`).join('')}</ul></details>` : ''}
@@ -550,7 +563,7 @@
           <td>${esc(c.email || '')}${c.phone ? `<div class="ugc-muted">${esc(c.phone)}</div>` : ''}</td>
           <td>${esc([c.top_size, c.bottom_alpha_size, c.bottom_waist_size].filter(Boolean).join(' / '))}</td>
           <td>${esc(c.address_line1 || '')}<div class="ugc-muted">${esc([c.suburb, c.state, c.postcode].filter(Boolean).join(' '))}</div></td>
-          <td>${c.rate_per_video != null && c.rate_per_video !== '' ? money(c.rate_per_video) : ''}</td>
+          <td>${ratesHtml(c)}</td>
           <td>${esc(CREATOR_LABEL[c.status] || '')}</td>
         </tr>${notes ? `<tr class="ugc-import-notes"><td></td><td colspan="7">${notes}</td></tr>` : ''}`;
     }).join('');
@@ -627,22 +640,42 @@
     });
   }
 
-  async function openNewBrief(creatorId) {
+  // The new-brief form's values, kept while a new creator is added from it.
+  const BRIEF_DRAFT_FIELDS = ['title', 'concept', 'videos_requested', 'due_date', 'fee', 'direction'];
+  function briefDraft(form) {
+    const d = formData(form);
+    const out = { creator_id: S.modal && S.modal.creatorId };
+    for (const k of BRIEF_DRAFT_FIELDS) out[k] = d[k] || '';
+    return out;
+  }
+  async function addCreatorFromBrief(form) {
+    const draft = form ? briefDraft(form) : {};
+    if (!S.filming) { try { S.filming = (await call('/filming-people')).people; } catch (_) { S.filming = []; } }
+    S.modal = { kind: 'creator', creator: null, thenBrief: draft };
+    renderCreatorModal();
+    const first = document.querySelector('#ugc-modal input[name="name"]');
+    if (first) first.focus();
+  }
+
+  async function openNewBrief(creatorId, draft) {
     await Promise.all([S.creators ? null : loadCreators(), loadConcepts()]);
     const list = (S.creators || []).filter((c) => c.status !== 'archived');
-    if (!list.length) { toast('Add a creator first.', true); return; }
-    S.modal = { kind: 'new-brief' };
+    if (!list.length) { await addCreatorFromBrief(null); return; }
+    const d = draft || {};
+    const picked = Number(creatorId || d.creator_id) || list[0].id;
+    const dv = (k, dflt = '') => esc(d[k] != null && d[k] !== '' ? d[k] : dflt);
+    S.modal = { kind: 'new-brief', creatorId: picked };
     showModal(`
       <div class="modal-header"><h3>New UGC brief</h3><button type="button" class="modal-close" data-act="modal-close" aria-label="Close">&times;</button></div>
       <div class="modal-body"><form data-form="new-brief" class="ugc-grid">
-        <label class="ux-field ugc-span3">Creator<select name="creator_id" required>${list.map((c) => `<option value="${c.id}"${Number(creatorId) === c.id ? ' selected' : ''}>${esc(c.name)}${c.instagram_handle ? ` (@${esc(c.instagram_handle)})` : ''}</option>`).join('')}</select></label>
-        <label class="ux-field ugc-span3">Title<input type="text" name="title" required maxlength="255" placeholder="e.g. Summer drop try-on"></label>
-        <label class="ux-field ugc-span2">Concept<input type="text" name="concept" list="ugc-concepts-new" maxlength="255"></label>
+        <label class="ux-field ugc-span3">Creator<select name="creator_id" required data-brief-creator>${list.map((c) => `<option value="${c.id}"${picked === c.id ? ' selected' : ''}>${esc(c.name)}${c.instagram_handle ? ` (@${esc(c.instagram_handle)})` : ''}</option>`).join('')}<option disabled>──────────</option><option value="new">+ Add a new creator…</option></select></label>
+        <label class="ux-field ugc-span3">Title<input type="text" name="title" required maxlength="255" placeholder="e.g. Summer drop try-on" value="${dv('title')}"></label>
+        <label class="ux-field ugc-span2">Concept<input type="text" name="concept" list="ugc-concepts-new" maxlength="255" value="${dv('concept')}"></label>
         <datalist id="ugc-concepts-new">${(S.concepts || []).map((c) => `<option value="${esc(c.name)}"></option>`).join('')}</datalist>
-        <label class="ux-field">Videos<input type="number" name="videos_requested" min="1" max="20" value="1"></label>
-        <label class="ux-field">Due<input type="date" name="due_date"></label>
-        <label class="ux-field">Fee (AUD)<input type="text" name="fee" inputmode="decimal" placeholder="From their rate"></label>
-        <label class="ux-field ugc-span3">What we want<textarea name="direction" rows="3" maxlength="4000"></textarea></label>
+        <label class="ux-field">Videos<input type="number" name="videos_requested" min="1" max="20" value="${dv('videos_requested', '1')}"></label>
+        <label class="ux-field">Due<input type="date" name="due_date" value="${dv('due_date')}"></label>
+        <label class="ux-field">Fee (AUD)<input type="text" name="fee" inputmode="decimal" placeholder="From their UGC video rate" value="${dv('fee')}"></label>
+        <label class="ux-field ugc-span3">What we want<textarea name="direction" rows="3" maxlength="4000">${dv('direction')}</textarea></label>
         <div class="ugc-actions ugc-span3"><button type="button" class="btn btn-ghost btn-sm" data-act="modal-close">Cancel</button><button type="submit" class="btn btn-primary btn-sm">Create brief</button></div>
       </form></div>`);
   }
@@ -827,13 +860,27 @@
     }
   }
 
+  // Closing a creator form that was opened from a new brief goes back to that brief, as it was.
+  function closeModalOrBack() {
+    const draft = S.modal && S.modal.kind === 'creator' && S.modal.thenBrief;
+    if (draft) run(() => openNewBrief(draft.creator_id, draft));
+    else hideModal();
+  }
+
+  function onModalChange(e) {
+    const sel = e.target.closest('select[data-brief-creator]');
+    if (!sel || !S.modal || S.modal.kind !== 'new-brief') return;
+    if (sel.value === 'new') { run(() => addCreatorFromBrief(sel.form)); return; }
+    S.modal.creatorId = Number(sel.value);
+  }
+
   function onModalClick(e) {
-    if (e.target.id === 'ugc-modal') { hideModal(); return; }
+    if (e.target.id === 'ugc-modal') { closeModalOrBack(); return; }
     const t = e.target.closest('[data-act]');
     if (!t) return;
     if (t.tagName === 'A') e.preventDefault();
     const act = t.dataset.act;
-    if (act === 'modal-close') hideModal();
+    if (act === 'modal-close') closeModalOrBack();
     if (act === 'import-back' && S.modal && S.modal.kind === 'import') { S.modal.step = 'input'; renderImportModal(); }
     if (act === 'import-go' && S.modal && S.modal.kind === 'import') run(runImport);
     if (act === 'open-brief') { hideModal(); run(() => openBrief(Number(t.dataset.id))); }
@@ -860,8 +907,17 @@
     const data = formData(form);
     if (form.dataset.form === 'creator') {
       const c = S.modal && S.modal.creator;
+      const draft = !c && S.modal && S.modal.thenBrief;
       run(async () => {
         const res = c ? await call(`/creators/${c.id}`, 'PATCH', data) : await call('/creators', 'POST', data);
+        if (draft) {
+          // Back to the new brief, with the new creator picked and what was typed there kept.
+          await Promise.all([loadCreators(), loadStatus()]);
+          if (res.creator.status === 'archived') toast(`${res.creator.name} was added as archived, so can't be briefed.`, true);
+          else toast(`${res.creator.name} added.`);
+          await openNewBrief(res.creator.id, { ...draft, creator_id: res.creator.id });
+          return;
+        }
         hideModal();
         await Promise.all([loadCreators(), loadStatus()]);
         if (S.view === 'brief' && S.brief) await openBrief(S.brief.id, true);
@@ -869,6 +925,7 @@
         toast(c ? 'Creator saved.' : `${res.creator.name} added.`);
       });
     } else if (form.dataset.form === 'new-brief') {
+      if (data.creator_id === 'new') { run(() => addCreatorFromBrief(form)); return; }
       run(async () => {
         const { brief } = await call('/briefs', 'POST', data);
         hideModal();

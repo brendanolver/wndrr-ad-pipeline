@@ -33,17 +33,18 @@ test('a Google Sheets CSV of the UGC Hub tab: headings found, columns read, blan
   assert.deepEqual(body.map((r) => r.line), [3, 4, 5], 'row numbers match the sheet; empty rows are left out');
 });
 
-test('one row becomes a creator: name, handle, phone, address, sizes, rate, and the other columns kept as notes', () => {
+test('one row becomes a creator: name, handle, phone, address, sizes, rates, and the other columns kept as notes', () => {
   const { columns, body } = ci.readSheet(HUB);
   const [sam, alex, robin] = body.map((r) => ci.rowToCreator(r.cells, columns, { defaultStatus: 'active' }));
   assert.deepEqual(sam.input, {
     name: 'Sam Example', instagram_handle: 'samexample', email: 'sam@example.com', phone: '0412345678',
     address_line1: '12 Example Street', suburb: 'Fitzroy', state: 'VIC', postcode: '3065',
-    top_size: 'S', bottom_alpha_size: 'XL', bottom_waist_size: '38', rate_per_video: 500,
+    top_size: 'S', bottom_alpha_size: 'XL', bottom_waist_size: '38', reel_rate: 500,
     notes: 'GENRE: Fashion\nCOMMENTS: $500/Reel', status: 'active',
   });
   assert.ok(sam.notes.some((n) => /leading 0/.test(n)));
-  assert.ok(sam.notes.some((n) => /Rate per video: \$500/.test(n)));
+  assert.ok(sam.notes.some((n) => /^Reel \/ post rate: \$500, read from the notes\.$/.test(n)), 'a Reel rate is not a UGC video rate');
+  assert.equal(sam.input.rate_per_video, undefined);
   assert.equal(alex.input.name, 'Alex Sample');
   assert.equal(alex.input.instagram_handle, 'alex.sample');
   assert.equal(alex.input.phone, '(+64) 21 000 0000', 'a phone that is not an Australian mobile missing its 0 is kept as typed');
@@ -58,6 +59,8 @@ test('one row becomes a creator: name, handle, phone, address, sizes, rate, and 
   assert.equal(robin.input.top_size, 'S-M');
   assert.equal(robin.input.bottom_alpha_size, 'M');
   assert.equal(robin.input.rate_per_video, 200);
+  assert.equal(robin.input.reel_rate, undefined);
+  assert.ok(robin.notes.some((n) => /^UGC video rate: \$200, read from the notes\.$/.test(n)));
 });
 
 test('pasted cells (tab-separated) read the same, even under a one-cell title row', () => {
@@ -114,6 +117,30 @@ test('sizes, phones, handles and rates', () => {
   assert.equal(ci.rateFrom('$1,200 per UGC video'), 1200);
   assert.equal(ci.rateFrom('$300/UGC video, usage 3 months'), 300);
   assert.equal(ci.rateFrom('loves dogs, $20 coffee'), null);
+  // What each amount is for: content made for us, or a post on their own account.
+  assert.deepEqual(ci.ratesFrom('$500/Reel'), { ugc: null, reel: 500 });
+  assert.deepEqual(ci.ratesFrom('$300/UGC video'), { ugc: 300, reel: null });
+  assert.deepEqual(ci.ratesFrom('$1,200 per video'), { ugc: 1200, reel: null });
+  assert.deepEqual(ci.ratesFrom('$300 UGC video, $500 reel, $600 reel'), { ugc: 300, reel: 500 }, 'both, the first of each');
+  assert.deepEqual(ci.ratesFrom('$250/TikTok or $400 per post'), { ugc: null, reel: 250 });
+  assert.deepEqual(ci.ratesFrom('loves dogs, $20 coffee'), { ugc: null, reel: null });
+});
+
+test('rate columns: a plain amount is that column\'s rate, and "$500/Reel" is a Reel rate whatever the column is called', () => {
+  const sheet = ['Name,Rate,Reel rate,Rate notes,Comments',
+    'Pat Demo,450,,,',
+    'Lee Demo,$500/Reel,,,',
+    'Max Demo,,$350,3 for $900; ads use 3 months,$200/UGC video',
+    'Ash Demo,"$300/UGC video, $500/Reel, usage 6 months",,,',
+  ].join('\n');
+  const { columns, body } = ci.readSheet(sheet);
+  assert.deepEqual(columns.map((c) => c.field), ['name', 'rate_per_video', 'reel_rate', 'rate_notes', null]);
+  const [pat, lee, max, ash] = body.map((r) => ci.rowToCreator(r.cells, columns, { defaultStatus: 'active' }));
+  assert.equal(pat.input.rate_per_video, '450', 'checked like an amount typed in');
+  assert.deepEqual([lee.input.rate_per_video, lee.input.reel_rate, lee.input.notes], [undefined, 500, undefined], 'nothing else in the cell, so nothing kept');
+  assert.deepEqual([max.input.rate_per_video, max.input.reel_rate, max.input.rate_notes], [200, '$350', '3 for $900; ads use 3 months']);
+  assert.deepEqual([ash.input.rate_per_video, ash.input.reel_rate], [300, 500]);
+  assert.equal(ash.input.notes, 'Rate: $300/UGC video, $500/Reel, usage 6 months', 'more than a rate in the cell: kept in the notes');
 });
 
 test('a sheet it cannot read says why, before anything is added', () => {
