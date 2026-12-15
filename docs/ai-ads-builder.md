@@ -51,6 +51,22 @@ to Meta, with each concept's status moving on by itself. The product overview at
     it can't use and why, the songs, Refresh Footage, Copy path and **Open in Dropbox** (dropbox.com/home + the folder's path). From the
     kept listing (`clip_list`, `unusable_list`, `song_names` from `conceptFootage`, up to 60 names each).
   - **Spacing**: a narrower Concept column so the example sits by the name; more room for Ads and Meta.
+- **Make Edits window (v2.7.4, WNDRR 15 Dec 2026: "Should it pop up with each concept and you add a text or can generate one and then add
+  music?")**: Make Edits (N) opens a window with one line per ticked concept before anything is queued.
+  - **Text on screen**: filled with the next Concept Dev hook the concept hasn't had on an ad yet (its ads' hooks, hidden ones too, and any
+    typed for a set still being made). Type over it, click one of the Concept Dev hooks under it, or press **✨ Write one**: Claude
+    (`POST /api/ai-cloud/write-hook`, the app's own Claude key and model through `copyAi.callModel`) writes one in the voice of the
+    concept's hooks and the video maker's hook rules, different from the ones used and the ones typed for the other concepts. The text goes
+    to the video maker as the typed hook (first, word for word). Left empty it's as before: the first Concept Dev hook, or the video maker writes one.
+  - **Song**: **Automatic** (as before, and it says what it will be: the song in the footage folder, the example ad's song for a concept
+    edited like its example, else an example ad's song or a proven song for the type), a song in the concept's **footage folder**, a song
+    from the **library** of past WNDRR ads (the most-used for the concept's type first; "used for this concept before" marked), or
+    **Upload a song…** (saved in 3. MUSIC, as the + window does). **▶ Play** listens to it; **Same song for all** copies a library or
+    uploaded song to every line. A concept edited like its example ad warns that another song may not line up with its cuts.
+  - The server checks every choice against what it found (a folder song must be in that concept's folder, an upload in 3. MUSIC, a library
+    song in the library) before queueing any of them. A library song goes to the video maker as `brief.cloud.song_source = { library: id }`,
+    which it already reads, so the video maker didn't change. The library is a copy of the video maker's (`assets/music-library`, same
+    ids, studied 2 Dec 2026), played through `GET /api/ai-cloud/library-song/:id`; copy it again when the video maker's library is studied again.
 - **⋯ menu**: Retry the last set, **Remake ads** (a new set beside the ones made), Copy footage folder path, Mark as uploaded to Meta
   (for ads that went in another way). Ads are never deleted or replaced from here.
 - **Statuses move on by themselves** (`src/lib/productionStatus.js`): footage found → **Filmed**, a set made with ads to watch → **Edited**,

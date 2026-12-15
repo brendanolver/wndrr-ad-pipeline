@@ -168,6 +168,18 @@ async function forConcept(db, { conceptName, playbookName = null, assetId = null
   return forJob(db, conceptName, deps, productType);
 }
 
+// v2.7.4: whether a concept is edited like a reference ad (its template is on), without looking the ad up in Meta: { name } or null.
+// The Make Edits window uses it to say the song is the example ad's, and to warn that another song won't match its cuts.
+async function templateOn(db, { conceptName, assetId = null }) {
+  const playbook = assetId ? await playbookNameOf(db, assetId) : '';
+  for (const name of [playbook, conceptName]) {
+    if (!oneLine(name)) continue;
+    const row = await rowFor(db, name);
+    if (row && row.is_on) return { name: oneLine(row.concept_name) || oneLine(name) };
+  }
+  return null;
+}
+
 // The template the video maker sends back (worker scripts/template.mjs), checked: null when it isn't one.
 function cleanTemplate(t) {
   if (!t || typeof t !== 'object' || t.version !== TEMPLATE_VERSION || typeof t.key !== 'string' || !/^meta:\d{6,30}$|^dropbox:\//.test(t.key)) return null;
@@ -369,4 +381,5 @@ async function restudy(db, id, userId) {
 module.exports = {
   conceptKey, forJob, forConcept, playbookNameOf, videoOfAd, cleanTemplate, saveBuilt, list, turnOn, update, restudy, TEMPLATE_VERSION,
   typeExampleOf, adIdFrom, addTypeExample, removeTypeExample, restudyTypeExample, // v2.5.9
+  templateOn, // v2.7.4
 };

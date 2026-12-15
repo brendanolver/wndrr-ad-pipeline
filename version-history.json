@@ -2,6 +2,18 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.7.4",
+      "date": "2026-12-15",
+      "title": "Make Edits window: pick the text and song for each concept",
+      "changes": [
+        "Make Edits opens a window with one line per ticked concept before anything is queued",
+        "Text on screen is filled with the next Concept Dev hook not used yet; type over it, click another hook, or press Write one for Claude to write one",
+        "Song: Automatic (says what it will use), a song in the footage folder, a proven song from the library of past ads (most used for the type first), or upload your own; Play to listen; Same song for all",
+        "Warns when a concept edited like its example ad will get a song other than that ad's",
+        "Every choice is checked before anything is queued"
+      ]
+    },
+    {
       "version": "2.7.3",
       "date": "2026-12-15",
       "title": "Creative Production refinements",

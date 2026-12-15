@@ -173,3 +173,24 @@ a.cpd-meta-state.done:hover{text-decoration:underline;}
 @media (max-width:1100px){
   #product-plan-table > *{min-width:900px;}
 }
+
+/* v2.7.4: the Make Edits window: one line per concept with its text on screen and its song */
+.modal.cpd-make-modal{width:640px;max-width:calc(100vw - 32px);}
+.cpd-mk-line{border:1px solid var(--border);border-radius:var(--r);padding:12px;display:flex;flex-direction:column;gap:6px;}
+.cpd-mk-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;}
+.cpd-mk-head b{font-size:13px;}
+.cpd-mk-tag{font-size:10px;font-weight:600;color:var(--accent-text);background:var(--accent-softer);border:1px solid var(--accent-border);border-radius:999px;padding:1px 7px;}
+.modal-body .cpd-mk-label{font-size:11px;font-weight:600;color:var(--text-secondary);margin-top:4px;}
+.cpd-mk-row{display:flex;gap:6px;align-items:center;}
+.cpd-mk-row input,.cpd-mk-row select{flex:1;min-width:0;}
+.cpd-mk-row .btn{white-space:nowrap;}
+.cpd-mk-play{min-width:72px;}
+.cpd-mk-hint{font-size:11px;color:var(--text-muted);margin:0;}
+.cpd-mk-warn{font-size:11px;color:#92400e;margin:0;}
+p.cpd-mk-warn{background:var(--amber-light);border-radius:var(--r);padding:6px 8px;}
+.cpd-mk-chips{display:flex;flex-wrap:wrap;gap:4px;}
+.cpd-mk-chip{font:inherit;font-size:11px;border:1px solid var(--border);background:var(--surface);border-radius:999px;padding:2px 8px;cursor:pointer;color:var(--text-secondary);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.cpd-mk-chip:hover{border-color:var(--accent-border);color:var(--accent-text);}
+.cpd-mk-chip.used{color:var(--text-muted);text-decoration:line-through;}
+.cpd-mk-upload{display:flex;gap:8px;align-items:center;}
+.cpd-mk-foot{display:flex;justify-content:flex-end;gap:8px;padding-top:4px;}

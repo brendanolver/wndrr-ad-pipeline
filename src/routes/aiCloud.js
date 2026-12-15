@@ -18,6 +18,8 @@ const zoomedDrops = require('../lib/zoomedDrops');
 const myAds = require('../lib/myAds');
 const dropFootage = require('../lib/footageIndex'); // v2.6.8: each drop's footage, looked at once and kept
 const productionStatus = require('../lib/productionStatus'); // v2.6.8: Filmed / Edited / Uploaded to Meta follow what really happened
+const editChoices = require('../lib/editChoices'); // v2.7.4: the Make Edits window's text and song for each concept
+const copyAi = require('../lib/copyAi');
 const { jobsWithVideos } = require('./aiBuilder');
 
 const router = express.Router();
@@ -375,7 +377,7 @@ async function productCategory(dropId, productCode) {
 // v2.4.1: one product concept's ads, queued for the cloud video maker. Shared by Generate (below) and Make my ads (/mine).
 // footage: the Dropbox folder (path_display, name). videos: how many (v2.5.0: always 1).
 // Every set carries the lessons that fit its concept, and a Concrete Drop how many of its videos are zoomed in.
-async function createProductJob({ dropId, productCode, concept, productName, footage, musicPaths = [], hook = '', notes = '', userId, videos = null, batch = false }) {
+async function createProductJob({ dropId, productCode, concept, productName, footage, musicPaths = [], hook = '', notes = '', userId, videos = null, batch = false, songSource = null }) {
   const busy = await pool.query(
     `SELECT id FROM ai_builder_jobs WHERE runner = 'cloud' AND status IN ('queued', 'working') AND drop_id = $1 AND product_code = $2
        AND brief->'team_concepts'->0->>'creative_asset_id' = $3`, [dropId, productCode, String(concept.id)]
@@ -402,6 +404,7 @@ async function createProductJob({ dropId, productCode, concept, productName, foo
     format_hint: cloud.formatHint(concept.concept_name),
     footage_path: footage.path_display,
     music_paths: musicPaths,
+    ...(songSource ? { song_source: songSource } : {}), // v2.7.4: a library song picked in the Make Edits window ({ library: id }), which the video maker uses as a Redo's own song
     examples_root: where.examples,
     output_root: cloud.outputRoot(base, productName, concept.concept_name, drop),
     videos: count,
@@ -777,7 +780,21 @@ router.post('/product-make', route(async (req, res) => {
   if (ids.size > 50) return res.status(400).json({ error: 'Up to 50 concepts at once.' });
   const mine = (await myConcepts(dropId, null)).filter((it) => it.kind === 'product' && it.product_code === productCode && ids.has(Number(it.concept.id)));
   const items = await withFootage(dropId, mine); // a fresh look in Dropbox, kept for the Footage column too
-  const { client } = await store.connected();
+  const { client, base } = await store.connected();
+  // v2.7.4: the text and song chosen for each concept in the Make Edits window (none: as before, the Concept Dev hooks and Automatic).
+  // All are checked before anything is queued, so a song that went missing stops the whole press instead of half of it.
+  const choices = b.choices && typeof b.choices === 'object' ? b.choices : {};
+  const chosen = new Map();
+  const problems = [];
+  for (const it of items) {
+    try {
+      chosen.set(it, editChoices.readChoice(choices[String(it.concept.id)], { folderSongs: it.songs, musicRoot: cloud.paths(base).music, isInside: dbx.isInside }));
+    } catch (err) {
+      if (err.status !== 400) throw err;
+      problems.push(`${it.concept_name}: ${err.message}`);
+    }
+  }
+  if (problems.length) return res.status(400).json({ error: problems.join(' ') });
   const made = [];
   const skipped = [];
   for (const it of items) {
@@ -785,11 +802,12 @@ router.post('/product-make', route(async (req, res) => {
     const row = { asset_id: Number(it.concept.id), concept_name: it.concept_name };
     if (status === 'busy' || !it.footage_videos) { skipped.push({ ...row, status: status === 'busy' ? 'busy' : 'no_footage' }); continue; }
     if (status === 'has_ads') row.more = true; // new versions beside the ones made already
+    const choice = chosen.get(it);
     try {
       const footage = await client.getMetadata(it.footage_path);
       const job = await createProductJob({
         dropId, productCode, concept: it.concept, productName: it.product_name, footage,
-        musicPaths: it.songs.slice(0, cloud.MAX_SONGS), userId: req.user.id, videos: myAds.VIDEOS_EACH, batch: true,
+        musicPaths: choice.musicPaths, songSource: choice.songSource, hook: choice.hook, userId: req.user.id, videos: myAds.VIDEOS_EACH, batch: true,
       });
       made.push({ ...row, status: 'queued', job_id: job.id });
     } catch (err) {
@@ -803,6 +821,116 @@ router.post('/product-make', route(async (req, res) => {
   // the concepts with footage are Filmed now (in the background)
   dropFootageCounts(dropId).then((counts) => productionStatus.reconcileDrop(pool, dropId, counts))
     .catch((err) => console.error('production status:', err.message));
+}));
+
+// ---------- v2.7.4: the Make Edits window ----------
+// WNDRR (15 Dec 2026): "Should it pop up with each concept and you add a text or can generate one and then add music?" Before Make Edits
+// queues anything, a window shows one line per ticked concept: its on-screen text (the next Concept Dev hook not used yet, or one Claude
+// writes) and its song (Automatic, a song in its footage folder, a proven library song, or one uploaded). These routes fill and serve it.
+
+// The hooks and library songs a product's concepts have had already: on their ads (hidden ones too), and typed for sets still being made.
+// Map of asset id (text) -> { hooks, library }.
+async function usedOf(dropId, productCode, assetIds) {
+  const out = new Map(assetIds.map((id) => [String(id), { hooks: [], library: [] }]));
+  if (!assetIds.length) return out;
+  const rows = (await pool.query(
+    `SELECT j.brief->'team_concepts'->0->>'creative_asset_id' AS asset_id, j.status,
+            j.brief->'cloud'->>'hook' AS typed, j.brief->'cloud'->'song_source'->>'library' AS chosen_song,
+            coalesce((SELECT json_agg(json_build_object('hook', v.hook, 'song', v.recipe->'song'->>'library')) FROM ai_builder_videos v WHERE v.job_id = j.id), '[]'::json) AS videos
+       FROM ai_builder_jobs j
+      WHERE j.drop_id = $1 AND j.product_code = $2 AND j.runner = 'cloud' AND j.drop_creative_id IS NULL
+        AND j.brief->'team_concepts'->0->>'creative_asset_id' = ANY($3::text[])
+      ORDER BY j.id`, [dropId, productCode, assetIds.map(String)]
+  )).rows;
+  rows.forEach((r) => {
+    const u = out.get(String(r.asset_id));
+    if (!u) return;
+    const busy = r.status === 'queued' || r.status === 'working';
+    if (busy && r.typed) u.hooks.push(r.typed);
+    if (busy && Number(r.chosen_song)) u.library.push(Number(r.chosen_song));
+    (r.videos || []).forEach((v) => {
+      if (v.hook) u.hooks.push(v.hook);
+      if (Number(v.song)) u.library.push(Number(v.song));
+    });
+  });
+  return out;
+}
+
+router.get('/make-plan', route(async (req, res) => {
+  const { dropId, productCode } = productKey(req, req.query);
+  const ids = new Set(String(req.query.asset_ids || '').split(',').map(ab.positiveId).filter(Boolean));
+  if (!ids.size) return res.status(400).json({ error: 'Tick the concepts to make edits for.' });
+  if (ids.size > 50) return res.status(400).json({ error: 'Up to 50 concepts at once.' });
+  const mine = (await myConcepts(dropId, null)).filter((it) => it.kind === 'product' && it.product_code === productCode && ids.has(Number(it.concept.id)));
+  const items = await withFootage(dropId, mine); // a fresh look, so the songs listed are the ones there now
+  const used = await usedOf(dropId, productCode, items.map((it) => it.concept.id));
+  const concepts = [];
+  for (const it of items) {
+    const u = used.get(String(it.concept.id));
+    const hooks = ab.hooksOf(it.concept).map(cloud.cleanHook).filter(Boolean);
+    const next = editChoices.nextHook(hooks, u.hooks);
+    const format = cloud.formatHint(it.concept_name);
+    const template = await conceptTemplates.templateOn(pool, { conceptName: it.concept_name, assetId: it.concept.id });
+    concepts.push({
+      asset_id: Number(it.concept.id),
+      concept_name: it.concept_name,
+      status: myAds.statusOf({ footageVideos: it.footage_videos, busy: it.busy, adsShown: it.adsShown }),
+      clips: it.footage_videos || 0,
+      ads: it.adsShown || 0,
+      hooks,
+      used_hooks: next.used,
+      suggested_hook: next.hook,
+      all_hooks_used: next.all_used,
+      folder_songs: it.songs.map((p) => ({ path: p, name: p.split('/').pop() })),
+      template,
+      format,
+      format_label: editChoices.FORMAT_LABELS[format] || null,
+      songs: editChoices.songsFor(format, u.library),
+    });
+  }
+  res.json({ concepts, max_upload_mb: Math.round(cloud.MAX_MUSIC_BYTES / 1024 / 1024), song_files: cloud.MUSIC_EXTENSIONS });
+}));
+
+// ✨ Write one: Claude writes one on-screen hook for a concept, in the voice of its Concept Dev hooks, unlike the ones used already
+// (and unlike any typed for the other concepts in the window: avoid).
+router.post('/write-hook', route(async (req, res) => {
+  const b = req.body || {};
+  const { dropId, productCode } = productKey(req, b);
+  const assetId = ab.positiveId(b.asset_id);
+  const concept = assetId ? (await productConcepts(dropId, productCode, assetId))[0] : null;
+  if (!concept) return res.status(404).json({ error: "That concept isn't on this product's Creative Production list any more." });
+  const productName = (await productNames(dropId)).get(productCode) || productCode;
+  const used = (await usedOf(dropId, productCode, [assetId])).get(String(assetId));
+  const avoid = (Array.isArray(b.avoid) ? b.avoid : []).map(cloud.cleanHook).filter(Boolean).slice(0, 20);
+  let answer;
+  try {
+    answer = await copyAi.callModel(editChoices.hookRequest({
+      productName, concept, teamHooks: ab.hooksOf(concept), usedHooks: [...used.hooks, ...avoid], current: cloud.cleanHook(b.current),
+    }));
+  } catch (err) {
+    if (err instanceof copyAi.AiError) return res.status(err.code === 'not_configured' ? 503 : 502).json({ error: `Couldn't write one: ${err.message}` });
+    throw err;
+  }
+  const hook = editChoices.parseHook(answer.text);
+  if (!hook) return res.status(502).json({ error: "Claude didn't write a hook. Try again." });
+  res.json({ hook });
+}));
+
+// ▶ A library song, to listen to in the window (the app's copy of the video maker's library).
+router.get('/library-song/:id', route(async (req, res) => {
+  const file = editChoices.libraryFile(req.params.id);
+  if (!file) return res.status(404).json({ error: "That song isn't in the library." });
+  res.set('Cache-Control', 'private, max-age=86400');
+  res.type('audio/mp4');
+  res.sendFile(file);
+}));
+
+// ▶ A song in a concept's footage folder (or one uploaded to the songs folder): Dropbox's 4-hour link to it.
+router.get('/song-preview', route(async (req, res) => {
+  const p = String(req.query.path || '');
+  const { client, base } = await store.connected();
+  if (!dbx.isInside(p, base) || !cloud.validMusicName(p.split('/').pop())) return res.status(400).json({ error: 'Pick a song.' });
+  res.redirect(await client.playLink(p));
 }));
 
 // v2.6.8: a product concept's ads that didn't get made, made again exactly as asked (same footage, songs, hook and note), without touching

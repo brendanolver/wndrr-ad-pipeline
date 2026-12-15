@@ -1,0 +1,671 @@
+{
+ "studiedAt": "2026-12-02T05:31:21.841Z",
+ "note": "A copy of the cloud video maker's song library (worker music-library/library.json, same ids), so the Make Edits window can list and play the songs. Copy it again when the video maker's library is studied again.",
+ "songs": [
+  {
+   "id": 1,
+   "file": "from-your-ads/song-01.m4a",
+   "duration": 18.57,
+   "bpm": 119,
+   "beats": 36,
+   "usedIn": [
+    "grwm - cargo shorts.mov",
+    "grwm - genesis tee.mov",
+    "ITW - stream panel box fit tee.mov",
+    "itw- street market box fit tee WHT.mov",
+    "raider tee oyster - styled UPDATED.mov",
+    "reaper check shirt COR - STYLED.mov",
+    "styled lounge video - genesis tee.mov",
+    "tees we dropped this week.mov"
+   ],
+   "formats": {
+    "grwm": 2,
+    "itw": 2,
+    "styled": 3,
+    "other": 1
+   }
+  },
+  {
+   "id": 2,
+   "file": "from-your-ads/song-02.m4a",
+   "duration": 9.63,
+   "bpm": 143,
+   "beats": 22,
+   "usedIn": [
+    "chopchop_muscle_fl.mov",
+    "lighter_tank_fl_updated.mov",
+    "lighter_tank_fl.mov",
+    "revolt_panel_tee_fl_updated.mov",
+    "revolt_panel_tee_fl.mov",
+    "sidepocket_tee_fl_updated.mov",
+    "sidepocket_tee_fl.mov"
+   ],
+   "formats": {
+    "flat lay": 7
+   }
+  },
+  {
+   "id": 3,
+   "file": "from-your-ads/song-03.m4a",
+   "duration": 14.3,
+   "bpm": 168,
+   "beats": 39,
+   "usedIn": [
+    "dooms day tee - lounge video.mov",
+    "doomsday ITW - V1.mov",
+    "DOOMSDAY TEE - ITW V2.mov",
+    "doomsday tram video.mov"
+   ],
+   "formats": {
+    "styled": 1,
+    "itw": 2,
+    "other": 1
+   }
+  },
+  {
+   "id": 4,
+   "file": "from-your-ads/song-04.m4a",
+   "duration": 13.93,
+   "bpm": 163,
+   "beats": 38,
+   "usedIn": [
+    "genesis tee - ITW.mov",
+    "im sure box fit tee - lounge styled area.mov",
+    "REAPER CHECK SS SHIRT TEA - STYLED.mov",
+    "rug drop - genesis tees.mov"
+   ],
+   "formats": {
+    "itw": 1,
+    "styled": 2,
+    "rug drop": 1
+   }
+  },
+  {
+   "id": 5,
+   "file": "from-your-ads/song-05.m4a",
+   "duration": 16.56,
+   "bpm": 137,
+   "beats": 37,
+   "usedIn": [
+    "ITW - chop chop muscle tee.mov",
+    "ITW - REVOLT PANEL TANK.mov",
+    "rug drop - street market box fit tee.mov",
+    "updated - chop chop rug drop.mov"
+   ],
+   "formats": {
+    "itw": 2,
+    "rug drop": 2
+   }
+  },
+  {
+   "id": 6,
+   "file": "from-your-ads/song-06.m4a",
+   "duration": 10.03,
+   "bpm": 130,
+   "beats": 22,
+   "usedIn": [
+    "members_tee_fl.mov",
+    "racingclub_tee_fl.mov",
+    "shodo_stripe_tee_fl_updated.mov",
+    "shodo_stripe_tee_fl.mov"
+   ],
+   "formats": {
+    "flat lay": 4
+   }
+  },
+  {
+   "id": 7,
+   "file": "from-your-ads/song-07.m4a",
+   "duration": 17.4,
+   "bpm": 162,
+   "beats": 46,
+   "usedIn": [
+    "im sure box fit tee - ITW.mov",
+    "rug drop - dooms day tees.mov",
+    "street market tee styled - updated.mov"
+   ],
+   "formats": {
+    "itw": 1,
+    "rug drop": 1,
+    "styled": 1
+   }
+  },
+  {
+   "id": 8,
+   "file": "from-your-ads/song-08.m4a",
+   "duration": 10.03,
+   "bpm": 123,
+   "beats": 21,
+   "usedIn": [
+    "lighter_tee_fl.mov",
+    "stream_panel_tee_fl_updated.mov",
+    "stream_panel_tee_fl.mov"
+   ],
+   "formats": {
+    "flat lay": 3
+   }
+  },
+  {
+   "id": 9,
+   "file": "from-your-ads/song-09.m4a",
+   "duration": 8,
+   "bpm": 141,
+   "beats": 18,
+   "usedIn": [
+    "ambassador_panel_tee_fl.mov",
+    "kingswood_check_shirt_fl.mov"
+   ],
+   "formats": {
+    "flat lay": 2
+   }
+  },
+  {
+   "id": 10,
+   "file": "from-your-ads/song-10.m4a",
+   "duration": 10.05,
+   "bpm": 127,
+   "beats": 20,
+   "usedIn": [
+    "chopchop_tee_fl.mov",
+    "theme_panel_tee_fl.mov"
+   ],
+   "formats": {
+    "flat lay": 2
+   }
+  },
+  {
+   "id": 11,
+   "file": "from-your-ads/song-11.m4a",
+   "duration": 8.8,
+   "bpm": 158,
+   "beats": 23,
+   "usedIn": [
+    "drift_tee_fl.mov",
+    "genesis_tee_fl.mov"
+   ],
+   "formats": {
+    "flat lay": 2
+   }
+  },
+  {
+   "id": 12,
+   "file": "from-your-ads/song-12.m4a",
+   "duration": 13.4,
+   "bpm": 151,
+   "beats": 34,
+   "usedIn": [
+    "ITW - chop chop box fit tee.mov",
+    "rug drop - revolt panel heavy weight te.mov"
+   ],
+   "formats": {
+    "itw": 1,
+    "rug drop": 1
+   }
+  },
+  {
+   "id": 13,
+   "file": "from-your-ads/song-13.m4a",
+   "duration": 13.97,
+   "bpm": 145,
+   "beats": 34,
+   "usedIn": [
+    "ITW - chop chop tee.mov",
+    "rug drop - im sure box fit tee.mov"
+   ],
+   "formats": {
+    "itw": 1,
+    "rug drop": 1
+   }
+  },
+  {
+   "id": 14,
+   "file": "from-your-ads/song-14.m4a",
+   "duration": 12.87,
+   "bpm": 96,
+   "beats": 21,
+   "usedIn": [
+    "itw - racing club base fit tee.mov",
+    "itw - reaper sheck ss shirt (cor).mov"
+   ],
+   "formats": {
+    "itw": 2
+   }
+  },
+  {
+   "id": 15,
+   "file": "from-your-ads/song-15.m4a",
+   "duration": 12.4,
+   "bpm": 164,
+   "beats": 33,
+   "usedIn": [
+    "itw - raider heavy weight tee oyster.mov",
+    "model - lighter heavy weight tee.mov"
+   ],
+   "formats": {
+    "itw": 1,
+    "model": 1
+   }
+  },
+  {
+   "id": 16,
+   "file": "from-your-ads/song-16.m4a",
+   "duration": 8.77,
+   "bpm": 130,
+   "beats": 19,
+   "usedIn": [
+    "ITW - street market box fit tee WHT.mov",
+    "model - lighter muscle tee.mov"
+   ],
+   "formats": {
+    "itw": 1,
+    "model": 1
+   }
+  },
+  {
+   "id": 17,
+   "file": "from-your-ads/song-17.m4a",
+   "duration": 15.8,
+   "bpm": 118,
+   "beats": 31,
+   "usedIn": [
+    "model - chop chop muscle tank.mov",
+    "rug drop - drift tees.mov"
+   ],
+   "formats": {
+    "model": 1,
+    "rug drop": 1
+   }
+  },
+  {
+   "id": 18,
+   "file": "from-your-ads/song-18.m4a",
+   "duration": 8.9,
+   "bpm": 132,
+   "beats": 18,
+   "usedIn": [
+    "nimbus_tee_fl.mov",
+    "script_stripe_polo_fl.mov"
+   ],
+   "formats": {
+    "flat lay": 2
+   }
+  },
+  {
+   "id": 19,
+   "file": "from-your-ads/song-19.m4a",
+   "duration": 39.4,
+   "bpm": 139,
+   "beats": 87,
+   "usedIn": [
+    "10 second outfit challenge.mov"
+   ],
+   "formats": {
+    "other": 1
+   }
+  },
+  {
+   "id": 20,
+   "file": "from-your-ads/song-20.m4a",
+   "duration": 9,
+   "bpm": 123,
+   "beats": 18,
+   "usedIn": [
+    "cadence_tee_fl.mov"
+   ],
+   "formats": {
+    "flat lay": 1
+   }
+  },
+  {
+   "id": 21,
+   "file": "from-your-ads/song-21.m4a",
+   "duration": 8.8,
+   "bpm": 127,
+   "beats": 19,
+   "usedIn": [
+    "channel_panel_tee_fl.mov"
+   ],
+   "formats": {
+    "flat lay": 1
+   }
+  },
+  {
+   "id": 22,
+   "file": "from-your-ads/song-22.m4a",
+   "duration": 9.27,
+   "bpm": 195,
+   "beats": 28,
+   "usedIn": [
+    "doomsday_tee_fl.mov"
+   ],
+   "formats": {
+    "flat lay": 1
+   }
+  },
+  {
+   "id": 23,
+   "file": "from-your-ads/song-23.m4a",
+   "duration": 8.97,
+   "bpm": 132,
+   "beats": 19,
+   "usedIn": [
+    "i'm_sure_tee_fl.mov"
+   ],
+   "formats": {
+    "flat lay": 1
+   }
+  },
+  {
+   "id": 24,
+   "file": "from-your-ads/song-24.m4a",
+   "duration": 11.83,
+   "bpm": 153,
+   "beats": 29,
+   "usedIn": [
+    "ITW - cadence heavy weight tee.mov"
+   ],
+   "formats": {
+    "itw": 1
+   }
+  },
+  {
+   "id": 25,
+   "file": "from-your-ads/song-25.m4a",
+   "duration": 9.93,
+   "bpm": 123,
+   "beats": 18,
+   "usedIn": [
+    "itw - drift box fit tee charcoal.mov"
+   ],
+   "formats": {
+    "itw": 1
+   }
+  },
+  {
+   "id": 26,
+   "file": "from-your-ads/song-26.m4a",
+   "duration": 9.37,
+   "bpm": 144,
+   "beats": 22,
+   "usedIn": [
+    "itw - drift tee black.mov"
+   ],
+   "formats": {
+    "itw": 1
+   }
+  },
+  {
+   "id": 27,
+   "file": "from-your-ads/song-27.m4a",
+   "duration": 11.4,
+   "bpm": 122,
+   "beats": 23,
+   "usedIn": [
+    "ITW - lighter muscle tee.mov"
+   ],
+   "formats": {
+    "itw": 1
+   }
+  },
+  {
+   "id": 28,
+   "file": "from-your-ads/song-28.m4a",
+   "duration": 9.73,
+   "bpm": 132,
+   "beats": 20,
+   "usedIn": [
+    "ITW - midnight spec heavy weight tee.mov"
+   ],
+   "formats": {
+    "itw": 1
+   }
+  },
+  {
+   "id": 29,
+   "file": "from-your-ads/song-29.m4a",
+   "duration": 13.83,
+   "bpm": 136,
+   "beats": 30,
+   "usedIn": [
+    "ITW - RAIDER HEAVY WEIGHT TEE BLK.mov"
+   ],
+   "formats": {
+    "itw": 1
+   }
+  },
+  {
+   "id": 30,
+   "file": "from-your-ads/song-30.m4a",
+   "duration": 9.9,
+   "bpm": 158,
+   "beats": 25,
+   "usedIn": [
+    "itw - reaper ss shirt blue.mov"
+   ],
+   "formats": {
+    "itw": 1
+   }
+  },
+  {
+   "id": 31,
+   "file": "from-your-ads/song-31.m4a",
+   "duration": 12,
+   "bpm": 120,
+   "beats": 23,
+   "usedIn": [
+    "ITW - revolt panel heavy weight tee.mov"
+   ],
+   "formats": {
+    "itw": 1
+   }
+  },
+  {
+   "id": 32,
+   "file": "from-your-ads/song-32.m4a",
+   "duration": 11.17,
+   "bpm": 126,
+   "beats": 23,
+   "usedIn": [
+    "itw - shodo stripe box fit tee.mov"
+   ],
+   "formats": {
+    "itw": 1
+   }
+  },
+  {
+   "id": 33,
+   "file": "from-your-ads/song-33.m4a",
+   "duration": 13.33,
+   "bpm": 135,
+   "beats": 29,
+   "usedIn": [
+    "itw - side pocket tee.mov"
+   ],
+   "formats": {
+    "itw": 1
+   }
+  },
+  {
+   "id": 34,
+   "file": "from-your-ads/song-34.m4a",
+   "duration": 12.2,
+   "bpm": 150,
+   "beats": 31,
+   "usedIn": [
+    "ITW - theme panel box fit tee.mov"
+   ],
+   "formats": {
+    "itw": 1
+   }
+  },
+  {
+   "id": 35,
+   "file": "from-your-ads/song-35.m4a",
+   "duration": 6.7,
+   "bpm": 130,
+   "beats": 14,
+   "usedIn": [
+    "midnightspec_tee_fl.mov"
+   ],
+   "formats": {
+    "flat lay": 1
+   }
+  },
+  {
+   "id": 36,
+   "file": "from-your-ads/song-36.m4a",
+   "duration": 12.5,
+   "bpm": 127,
+   "beats": 26,
+   "usedIn": [
+    "model - cadence heavy weight tee.mov"
+   ],
+   "formats": {
+    "model": 1
+   }
+  },
+  {
+   "id": 37,
+   "file": "from-your-ads/song-37.m4a",
+   "duration": 9.23,
+   "bpm": 130,
+   "beats": 20,
+   "usedIn": [
+    "model - midnight spec heavy weight tee.mov"
+   ],
+   "formats": {
+    "model": 1
+   }
+  },
+  {
+   "id": 38,
+   "file": "from-your-ads/song-38.m4a",
+   "duration": 12.1,
+   "bpm": 118,
+   "beats": 24,
+   "usedIn": [
+    "model - nimbus heavy weight tee.mov"
+   ],
+   "formats": {
+    "model": 1
+   }
+  },
+  {
+   "id": 39,
+   "file": "from-your-ads/song-39.m4a",
+   "duration": 11.07,
+   "bpm": 123,
+   "beats": 22,
+   "usedIn": [
+    "model - racing club base fit tee.mov"
+   ],
+   "formats": {
+    "model": 1
+   }
+  },
+  {
+   "id": 40,
+   "file": "from-your-ads/song-40.m4a",
+   "duration": 8.83,
+   "bpm": 103,
+   "beats": 14,
+   "usedIn": [
+    "quick flat lay edit.mov"
+   ],
+   "formats": {
+    "flat lay": 1
+   }
+  },
+  {
+   "id": 41,
+   "file": "from-your-ads/song-41.m4a",
+   "duration": 9.13,
+   "bpm": 102,
+   "beats": 16,
+   "usedIn": [
+    "raider_tee_fl.mov"
+   ],
+   "formats": {
+    "flat lay": 1
+   }
+  },
+  {
+   "id": 42,
+   "file": "from-your-ads/song-42.m4a",
+   "duration": 9.03,
+   "bpm": 124,
+   "beats": 18,
+   "usedIn": [
+    "reaper_check_shirt_fl.mov"
+   ],
+   "formats": {
+    "flat lay": 1
+   }
+  },
+  {
+   "id": 43,
+   "file": "from-your-ads/song-43.m4a",
+   "duration": 12.33,
+   "bpm": 131,
+   "beats": 25,
+   "usedIn": [
+    "rug drop - raider heavy weight tees.mov"
+   ],
+   "formats": {
+    "rug drop": 1
+   }
+  },
+  {
+   "id": 44,
+   "file": "from-your-ads/song-44.m4a",
+   "duration": 14.17,
+   "bpm": 101,
+   "beats": 23,
+   "usedIn": [
+    "rug drop - theme box fit tee.mov"
+   ],
+   "formats": {
+    "rug drop": 1
+   }
+  },
+  {
+   "id": 45,
+   "file": "from-your-ads/song-45.m4a",
+   "duration": 8.9,
+   "bpm": 140,
+   "beats": 21,
+   "usedIn": [
+    "street_market_tee_fl.mov"
+   ],
+   "formats": {
+    "flat lay": 1
+   }
+  },
+  {
+   "id": 46,
+   "file": "from-your-ads/song-46.m4a",
+   "duration": 38.17,
+   "bpm": 132,
+   "beats": 80,
+   "usedIn": [
+    "top picks talk through.mov"
+   ],
+   "formats": {
+    "other": 1
+   }
+  },
+  {
+   "id": 47,
+   "file": "from-your-ads/song-47.m4a",
+   "duration": 8.83,
+   "bpm": 137,
+   "beats": 20,
+   "usedIn": [
+    "updated script polo.mov"
+   ],
+   "formats": {
+    "other": 1
+   }
+  }
+ ]
+}
