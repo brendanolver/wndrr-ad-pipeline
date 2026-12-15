@@ -10,6 +10,10 @@
 // Ads already made are never removed or replaced: + and Remake ads make another set beside them.
 // v2.7.2 (WNDRR, 15 Dec 2026: "I should be able to make new versions?"): Make Edits also makes a new set for a ticked concept that has ads
 // already, beside them. Select All Ready still ticks only the ones with no ads yet.
+// v2.7.3 (WNDRR, 15 Dec 2026, refinements): Ads shows "N picked · N generated" under View Ads; Meta says why there's nothing to upload (No ads
+// generated / No ads picked) and counts only picked ads not in Meta yet, with Partially uploaded (X of Y); Select Ready to Edit and Select Ready
+// to Upload; the cards show X / Y with a thin bar; the footage status opens a small panel (folder, clips, what's missing, Open in Dropbox,
+// Refresh Footage); a row is green only once every picked ad is in Meta.
 
 const prodState = { key: null, selected: new Set(), filter: 'all', syncAt: 0, syncing: false, making: false };
 
@@ -72,6 +76,10 @@ function prodRow(s) {
   r.review = !isStatic && r.ads > 0 && !busy && !picked.length && !metaFailed.length && !sending.length && !inMeta.length;
   r.readyUpload = !isStatic && (picked.length > 0 || metaFailed.length > 0);
   r.uploaded = inMeta.length > 0 || r.uploadedByHand;
+  // v2.7.3: every ad picked so far (sent or not), and the picked ads Meta knows about or will (for Partially uploaded X of Y)
+  r.pickedCount = shown.filter((v) => v.picked).length;
+  r.metaTotal = new Set([...picked, ...metaFailed, ...sending, ...inMeta].map((v) => v.id)).size;
+  r.fullyUploaded = isStatic ? r.uploadedByHand : r.uploaded && !picked.length && !metaFailed.length && !sending.length;
   return r;
 }
 
@@ -95,13 +103,17 @@ function prodMatches(r, filter) {
 function prodFootageHtml(r) {
   const f = r.footage;
   const where = f.label ? `Dropbox: AI ADS BUILDER › ${f.label}` : '';
-  const cell = (cls, label, sub, title) => `<span class="cpd-foot ${cls}" title="${prodAttr(title || where)}"><span class="cpd-dot" aria-hidden="true"></span><span class="cpd-foot-text"><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</span></span>`;
+  // v2.7.3: found / incomplete / missing open the footage panel (prodFootagePop): the folder, the clips, what's missing, Open in Dropbox
+  const cell = (cls, label, sub, title) => (r.id && f.path
+    ? `<button type="button" class="cpd-foot cpd-foot-btn ${cls}" onclick="prodFootagePop(${r.id}, this)" aria-haspopup="dialog" title="${prodAttr(`${title || where}${title ? '' : '. '}Click for the clips and the folder.`)}">`
+    : `<span class="cpd-foot ${cls}" title="${prodAttr(title || where)}">`)
+    + `<span class="cpd-dot" aria-hidden="true"></span><span class="cpd-foot-text"><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</span>${r.id && f.path ? '</button>' : '</span>'}`;
   switch (f.status) {
-    case 'not_required': return cell('grey', 'Not required', 'Static', 'A still image: no footage needed');
+    case 'not_required': return `<span class="cpd-foot grey" title="A still image: no footage needed"><span class="cpd-dot" aria-hidden="true"></span><span class="cpd-foot-text"><b>Not required</b><small>Static</small></span></span>`;
     case 'found': return cell('green', 'Footage found', prodPlural(r.clips, 'clip'));
     case 'incomplete': return cell('amber', 'Incomplete', `${prodPlural(r.clips, 'clip')} · ${f.unusable} not ready`,
-      `${f.unusable} file${f.unusable === 1 ? " isn't" : "s aren't"} ready to use yet (still uploading, or a format the video maker can't read): ${(f.unusable_names || []).join(', ')}. ${where}`);
-    case 'missing': return cell('red', 'Footage missing', '0 clips', `Nothing in the concept's folder yet. ${where}`);
+      `${f.unusable} file${f.unusable === 1 ? " isn't" : "s aren't"} ready to use yet (still uploading, or a format the video maker can't read): ${(f.unusable_names || []).join(', ')}. ${where}. `);
+    case 'missing': return cell('red', 'Footage missing', '0 clips', `Nothing in the concept's folder yet. ${where}. `);
     case 'checking': return `<span class="cpd-foot checking" title="Looking in Dropbox"><span class="aibp-spin" aria-hidden="true"></span><span class="cpd-foot-text"><b>Checking…</b></span></span>`;
     default: return '<span class="pw-slot-control-empty" title="Dropbox isn\'t connected">&mdash;</span>';
   }
@@ -113,23 +125,25 @@ function prodAdsHtml(r) {
   const more = `<button type="button" class="cpd-more-btn" onclick="aicOpen(${r.id})" title="Make more variations (the ones made already stay)" aria-label="Make more variations">${AIB_PLUS_SVG}</button>`;
   const view = () => {
     const open = aibpState.open.has(r.id);
-    const picked = r.picked.length;
-    return `<button type="button" class="cpd-ads-btn view${open ? ' open' : ''}" onclick="aicToggleAds(${r.id})" aria-expanded="${open}" title="${open ? 'Hide' : 'Watch, pick and send'} the ads">View Ads (${r.ads})${picked ? `<span class="aibp-n-picked" title="${picked} picked">${AIB_CHECK_SVG}${picked}</span>` : ''}</button>`;
+    return `<button type="button" class="cpd-ads-btn view${open ? ' open' : ''}" onclick="aicToggleAds(${r.id})" aria-expanded="${open}" title="${open ? 'Hide' : 'Watch, pick and send'} the ads">View Ads (${r.ads})</button>`;
   };
+  // v2.7.3: "N picked · N generated" under View Ads (green once one is picked), from the same ads the panel shows: a new set, a pick, an
+  // unpick or a hidden ad changes it straight away
+  const counts = () => `<small class="cpd-sub cpd-counts" title="${prodAttr(`${prodPlural(r.pickedCount, 'ad')} picked of the ${prodPlural(r.ads, 'ad')} made (hidden ones not counted)`)}"><b class="${r.pickedCount ? 'yes' : 'none'}">${r.pickedCount} picked</b> · ${r.ads} generated</small>`;
   if (r.busy) {
     const queued = r.busy.status === 'queued';
-    const state = `<button type="button" class="cpd-ads-btn ${queued ? 'queued' : 'editing'}" onclick="aicOpen(${r.id})" title="${prodAttr(r.busy.progress || (queued ? 'Waiting for the video maker' : 'Editing'))}">${queued ? '' : '<span class="aibp-spin" aria-hidden="true"></span>'}${queued ? 'Queued' : 'Editing…'}</button>`;
-    const progress = !queued && r.busy.progress ? `<small class="cpd-sub" title="${prodAttr(r.busy.progress)}">${escapeHtml(r.busy.progress)}</small>` : '';
-    // v2.7.2: new versions being made for a concept with ads already: its ads stay in view beside them
+    const tip = r.busy.progress || (queued ? 'Waiting for the video maker' : 'Editing');
+    // v2.7.2/2.7.3: new versions being made for a concept with ads already: its ads and counts stay in view, the + is the set's state while it's made
     if (r.hasVideos) {
-      const now = queued ? 'New versions queued' : `Making new versions${r.busy.progress ? ` · ${r.busy.progress}` : '…'}`;
-      return `<span class="cpd-ads-line">${view()}</span><small class="cpd-sub cpd-new ${queued ? 'queued' : 'editing'}" title="${prodAttr(`${now}. The ${prodPlural(r.ads, 'ad')} made already stay.`)}">${escapeHtml(now)}</small>`;
+      const chip = `<span class="cpd-busy-chip ${queued ? 'queued' : 'editing'}" title="${prodAttr(`New versions ${queued ? 'queued' : 'being made'}: ${tip}. The ${prodPlural(r.ads, 'ad')} made already stay.`)}">${queued ? 'Queued' : '<span class="aibp-spin" aria-hidden="true"></span>Editing…'}</span>`;
+      return `<span class="cpd-ads-line">${view()}${chip}</span>${counts()}`;
     }
-    return state + progress;
+    const state = `<button type="button" class="cpd-ads-btn ${queued ? 'queued' : 'editing'}" onclick="aicOpen(${r.id})" title="${prodAttr(tip)}">${queued ? '' : '<span class="aibp-spin" aria-hidden="true"></span>'}${queued ? 'Queued' : 'Editing…'}</button>`;
+    return state + (!queued && r.busy.progress ? `<small class="cpd-sub" title="${prodAttr(r.busy.progress)}">${escapeHtml(r.busy.progress)}</small>` : '');
   }
   if (r.hasVideos) {
     const retry = r.failed ? `<button type="button" class="cpd-link-btn fail" onclick="prodRetry(${r.failed.id}, this)" title="${prodAttr(`The last set didn't work: ${r.failed.error || ''}`)}">Last try failed · Retry</button>` : '';
-    return `<span class="cpd-ads-line">${view()}${more}</span>${retry}`;
+    return `<span class="cpd-ads-line">${view()}${more}</span>${counts()}${retry}`;
   }
   if (r.failed) {
     return `<button type="button" class="cpd-ads-btn retry" onclick="prodRetry(${r.failed.id}, this)" title="${prodAttr(r.failed.error || '')}">Retry</button><small class="cpd-sub fail" title="${prodAttr(r.failed.error || '')}">Didn't work: ${escapeHtml(r.failed.error || 'unknown problem')}</small>`;
@@ -150,14 +164,19 @@ function prodMetaHtml(r) {
   }
   if (!r.id || !prodData()) return '';
   const inMeta = r.inMeta.length;
+  // v2.7.3: X of Y: the picked ads in Meta, of every picked ad that's in Meta, going, failed or waiting
+  const partly = inMeta && r.metaTotal > inMeta ? `<small class="cpd-sub cpd-partial" title="Some picked ads are in Meta; the rest aren't yet">Partially uploaded (${inMeta} of ${r.metaTotal})</small>` : '';
   if (r.sending.length) {
-    return `<span class="cpd-meta-state sending"><span class="aibp-spin" aria-hidden="true"></span>Uploading ${r.sending.length}…</span>${inMeta ? `<small class="cpd-sub">${inMeta} uploaded</small>` : ''}`;
+    return `<span class="cpd-meta-state sending" title="${prodAttr(`Sending ${prodPlural(r.sending.length, 'ad')} to Meta as paused drafts`)}"><span class="aibp-spin" aria-hidden="true"></span>Uploading…</span>${partly || `<small class="cpd-sub">${prodPlural(r.sending.length, 'ad')}</small>`}`;
   }
-  const ready = r.picked.length + r.metaFailed.length;
-  if (ready) {
-    const retry = !r.picked.length;
-    const title = retry ? `Didn't reach Meta: ${r.metaFailed.map((v) => v.meta_error).filter(Boolean)[0] || 'try again'}` : 'Upload the picked ads to Meta as paused drafts (you check everything first)';
-    return `<button type="button" class="cpd-meta-btn${retry ? ' retry' : ''}" onclick="prodUpload([${r.id}])" title="${prodAttr(title)}">${PROD_META_SVG}${retry ? 'Retry' : `Upload (${ready})`}</button>${inMeta ? `<small class="cpd-sub">${inMeta} uploaded</small>` : ''}`;
+  if (r.metaFailed.length) {
+    const why = r.metaFailed.map((v) => v.meta_error).filter(Boolean)[0] || 'try again';
+    const n = r.picked.length + r.metaFailed.length;
+    return `<button type="button" class="cpd-meta-btn retry" onclick="prodUpload([${r.id}])" title="${prodAttr(`Didn't reach Meta: ${why}. Retry opens Send to Meta with ${prodPlural(n, 'ad')} not in Meta yet.`)}">${PROD_META_SVG}Upload failed – Retry</button>${partly || `<small class="cpd-sub fail" title="${prodAttr(why)}">${escapeHtml(why)}</small>`}`;
+  }
+  if (r.picked.length) {
+    // only picked ads that aren't in Meta yet: the ones already there are never sent twice
+    return `<button type="button" class="cpd-meta-btn" onclick="prodUpload([${r.id}])" title="Upload the picked ads that aren't in Meta yet, as paused drafts (you check everything first)">${PROD_META_SVG}Upload to Meta (${r.picked.length})</button>${partly}`;
   }
   if (inMeta || r.uploadedByHand) {
     const first = r.inMeta.find((v) => v.meta_ad_id);
@@ -167,8 +186,9 @@ function prodMetaHtml(r) {
       ? `<a class="cpd-meta-state done" href="${prodAttr(link)}" target="_blank" rel="noopener" title="In Meta as paused drafts. Opens Ads Manager.">${label}</a>`
       : `<span class="cpd-meta-state done" title="Marked as uploaded to Meta">${label}</span>`;
   }
-  const why = r.ads ? 'Pick the ads to upload first (open View Ads and tick Pick)' : 'Make ads first';
-  return `<button type="button" class="cpd-meta-btn" disabled title="${prodAttr(why)}">${PROD_META_SVG}Upload</button>`;
+  // v2.7.3: says why there's nothing to upload yet
+  if (r.ads) return `<span class="cpd-meta-none" title="Open View Ads and press Pick on the ads to upload">${PROD_META_SVG}No ads picked</span><small class="cpd-sub">Pick in View Ads</small>`;
+  return `<span class="cpd-meta-none" title="Make the ads first">${PROD_META_SVG}No ads generated</span>`;
 }
 
 function prodMenuHtml(r) {
@@ -220,6 +240,8 @@ function prodFillRows() {
       box.title = r.isStatic ? 'A still image keeps its own workflow' : 'Select';
     }
     row.classList.toggle('cpd-selected', !!r.id && prodState.selected.has(r.id));
+    // v2.7.3: the green row is a concept fully in Meta (every picked ad uploaded; a still image ticked)
+    if (r.id) row.classList.toggle('dpv-row-complete', r.fullyUploaded);
     // the arrow before the name opens the ads under the row (aiBuilder.js), once there are some
     if (typeof aicSetCaret === 'function') aicSetCaret(row, !r.isStatic && r.hasVideos ? `aicToggleAds(${r.id})` : null, aibpState.open.has(r.id));
     const hide = !prodMatches(r, prodState.filter);
@@ -231,6 +253,7 @@ function prodFillRows() {
   list.querySelectorAll('.dpv-row-needed').forEach((row) => row.classList.toggle('cpd-hidden', prodState.filter !== 'all'));
   prodRenderCards(rows);
   prodRenderBar(rows);
+  prodFootageRedraw();
 }
 
 // "1 editing · 2 queued", or "None editing" when the video maker has nothing of this product's
@@ -240,23 +263,38 @@ function cpdBusyText(rows) {
   return [editing ? `${editing} editing` : '', queued ? `${queued} queued` : ''].filter(Boolean).join(' · ') || 'None editing now';
 }
 
+// v2.7.3: X / Y with a thin bar. Footage Ready and Edited are of the video concepts; Uploaded to Meta of every concept (videos and stills).
+function cpdCardFigures(rows, hasData) {
+  const planned = rows.filter((r) => r.id);
+  const video = planned.filter((r) => !r.isStatic);
+  const busy = cpdBusyText(planned);
+  const part = (done, of) => ({ done, of, left: of - done });
+  return [
+    { key: 'all', label: 'Concepts Planned', n: prodPlural(planned.length, 'concept'), sub: `${video.length} video · ${planned.length - video.length} static` },
+    { key: 'footage_ready', label: 'Footage Ready', tone: 'green', wait: !hasData, ...part(video.filter((r) => r.footageReady).length, video.length) },
+    { key: 'edited', label: 'Edited', tone: 'purple', ...part(video.filter((r) => r.edited).length, video.length), busy: hasData && busy !== 'None editing now' ? busy : '' },
+    { key: 'uploaded', label: 'Uploaded to Meta', tone: 'blue', ...part(planned.filter((r) => r.uploaded).length, planned.length) },
+  ];
+}
+
 function prodRenderCards(rows) {
   const el = document.getElementById('cpd-cards');
   if (!el) return;
-  const planned = rows.filter((r) => r.id);
-  const video = planned.filter((r) => !r.isStatic);
-  const has = !!prodData();
-  const cards = [
-    { key: 'all', label: 'Concepts Planned', n: planned.length, sub: `${prodPlural(video.length, 'video')} · ${planned.length - video.length} static` },
-    { key: 'footage_ready', label: 'Footage Ready', n: has ? video.filter((r) => r.footageReady).length : '–', sub: `of ${prodPlural(video.length, 'video concept')}`, tone: 'green' },
-    { key: 'edited', label: 'Edited', n: planned.filter((r) => r.edited).length, sub: has ? cpdBusyText(planned) : '', tone: 'purple' },
-    { key: 'uploaded', label: 'Uploaded to Meta', n: planned.filter((r) => r.uploaded).length, sub: `of ${prodPlural(planned.length, 'concept')}`, tone: 'blue' },
-  ];
-  el.innerHTML = cards.map((c) => {
+  const html = cpdCardFigures(rows, !!prodData()).map((c) => {
     const on = prodState.filter === c.key && c.key !== 'all';
-    return `<button type="button" class="cpd-card${on ? ' on' : ''}${c.tone ? ` ${c.tone}` : ''}" onclick="prodSetFilter('${c.key}', true)" aria-pressed="${on}" title="${c.key === 'all' ? 'Show every concept' : `Show only: ${c.label}`}">
-      <span class="cpd-card-label">${c.label}</span><span class="cpd-card-n">${c.n}</span><span class="cpd-card-sub">${c.sub}</span></button>`;
+    let n = c.n;
+    let sub = c.sub;
+    let bar = '';
+    if (c.of !== undefined) {
+      n = c.wait ? '–' : `${c.done} <span class="cpd-card-of">/ ${c.of}</span>`;
+      sub = c.wait ? 'Checking Dropbox…' : [c.of && !c.left ? 'All done' : `${c.left} outstanding`, c.busy].filter(Boolean).join(' · ');
+      const pct = c.wait || !c.of ? 0 : Math.round((c.done / c.of) * 100);
+      bar = `<span class="cpd-card-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${c.of}" aria-valuenow="${c.wait ? 0 : c.done}" aria-label="${c.label}"><span style="width:${pct}%"></span></span>`;
+    }
+    return `<button type="button" class="cpd-card${on ? ' on' : ''}${c.tone ? ` ${c.tone}` : ''}" onclick="prodSetFilter('${c.key}', true)" aria-pressed="${on}" title="${c.key === 'all' ? 'Show every concept' : on ? 'Show every concept again' : `Show only: ${c.label}`}">
+      <span class="cpd-card-label">${c.label}</span><span class="cpd-card-n">${n}</span><span class="cpd-card-sub">${sub}</span>${bar}</button>`;
   }).join('');
+  if (el._prodHtml !== html) { el.innerHTML = html; el._prodHtml = html; }
 }
 
 function prodRenderBar(rows) {
@@ -271,10 +309,10 @@ function prodRenderBar(rows) {
   }
   const selected = rows.filter((r) => r.id && prodState.selected.has(r.id));
   const ready = rows.filter((r) => r.readyToEdit);
+  const readyUp = rows.filter((r) => r.id && r.readyUpload);
   const toMake = selected.filter((r) => r.canMake);
-  // Upload to Meta: the ticked concepts' picked ads, or every picked ad on the product when none are ticked
-  const uploadFrom = selected.length ? selected : rows.filter((r) => r.id);
-  const toUpload = uploadFrom.reduce((n, r) => n + r.picked.length + r.metaFailed.length, 0);
+  // v2.7.3: Upload to Meta counts the ticked concepts' picked ads that aren't in Meta yet (and ones that failed), nothing else
+  const toUpload = selected.reduce((n, r) => n + r.picked.length + r.metaFailed.length, 0);
   const allBox = document.getElementById('cpd-select-all');
   const tickable = rows.filter((r) => r.id && !r.isStatic && prodMatches(r, prodState.filter));
   if (allBox) {
@@ -285,8 +323,14 @@ function prodRenderBar(rows) {
   const readyBtn = document.getElementById('cpd-select-ready');
   if (readyBtn) {
     readyBtn.disabled = !ready.length;
-    readyBtn.textContent = `Select All Ready${ready.length ? ` (${ready.length})` : ''}`;
-    readyBtn.title = ready.length ? 'Ticks every concept with footage and no ads yet' : 'No concept has footage and no ads yet';
+    readyBtn.textContent = `Select Ready to Edit${ready.length ? ` (${ready.length})` : ''}`;
+    readyBtn.title = ready.length ? 'Ticks every concept with footage and no edits yet' : 'No concept has footage and no edits yet';
+  }
+  const upBtn = document.getElementById('cpd-select-upload');
+  if (upBtn) {
+    upBtn.disabled = !readyUp.length;
+    upBtn.textContent = `Select Ready to Upload${readyUp.length ? ` (${readyUp.length})` : ''}`;
+    upBtn.title = readyUp.length ? 'Ticks every concept with picked ads not in Meta yet' : 'No concept has picked ads waiting for Meta';
   }
   const make = document.getElementById('cpd-make');
   if (make) {
@@ -294,14 +338,14 @@ function prodRenderBar(rows) {
     make.textContent = prodState.making ? 'Queuing…' : `Make Edits (${toMake.length})`;
     const more = toMake.filter((r) => r.ads).length;
     make.title = toMake.length ? `Queues ${prodPlural(toMake.length, 'concept')} for the video maker${more ? ` (${more === toMake.length ? 'all' : more} with ads already: they get new versions, and the ads made already stay)` : ''}. You can leave this page.`
-      : selected.length ? "None of the ticked concepts can be made now (no footage in Dropbox, or being made)" : 'Tick the concepts to edit, or press Select All Ready';
+      : selected.length ? "None of the ticked concepts can be made now (no footage in Dropbox, or being made)" : 'Tick the concepts to edit, or press Select Ready to Edit';
   }
   const up = document.getElementById('cpd-upload');
   if (up) {
     up.disabled = !toUpload || !d;
     up.innerHTML = `${PROD_META_SVG}Upload to Meta (${toUpload})`;
-    up.title = toUpload ? `Opens Send to Meta with ${prodPlural(toUpload, 'picked ad')}${selected.length ? ' from the ticked concepts' : ''}. Paused drafts; you check everything first.`
-      : 'Pick ads first (View Ads › Pick)';
+    up.title = toUpload ? `Opens Send to Meta with ${prodPlural(toUpload, 'picked ad')} from the ticked concepts (none already in Meta). Paused drafts; you check everything first.`
+      : selected.length ? 'The ticked concepts have no picked ads waiting for Meta' : 'Tick the concepts to upload, or press Select Ready to Upload';
   }
   const clear = document.getElementById('cpd-clear');
   if (clear) { clear.hidden = !selected.length; clear.textContent = `Clear ${selected.length} selected`; }
@@ -349,9 +393,16 @@ function prodToggleAll(on) {
   prodFillRows();
 }
 
-// Select All Ready: only concepts with footage and no ads yet (never one that has finished edits or is being made)
+// Select Ready to Edit: only concepts with footage and no ads yet (never one that has finished edits or is being made). Concepts with ads can
+// still be ticked by hand for new versions.
 function prodSelectReady() {
   prodState.selected = new Set(prodRows().filter((r) => r.readyToEdit).map((r) => r.id));
+  prodFillRows();
+}
+
+// v2.7.3: Select Ready to Upload: concepts with picked ads that aren't in Meta yet (or didn't get there)
+function prodSelectUpload() {
+  prodState.selected = new Set(prodRows().filter((r) => r.id && r.readyUpload).map((r) => r.id));
   prodFillRows();
 }
 
@@ -407,7 +458,7 @@ function prodUpload(assetIds) {
   aimOpen(videoIds);
 }
 function prodUploadSelected() {
-  prodUpload(prodState.selected.size ? [...prodState.selected] : null);
+  if (prodState.selected.size) prodUpload([...prodState.selected]);
 }
 
 // A concept whose ads went into Meta another way (Meta Upload, or by hand): moves it on to Uploaded to Meta, as the old tick box did.
@@ -425,6 +476,94 @@ async function prodMarkUploaded(assetId) {
 
 function prodCopyPath(path) {
   navigator.clipboard.writeText(path).then(() => toast('Footage folder path copied. Paste it in Dropbox › Go to folder.')).catch(() => toast(path));
+}
+
+// ---------- v2.7.3: the footage panel ----------
+// WNDRR: "make it easier to troubleshoot whether the app is detecting the correct footage without having to manually search through Dropbox".
+// From the kept listing (nothing new is asked of Dropbox until Refresh Footage): the folder, the clips it counts, the files it can't use and
+// why, the songs, Open in Dropbox and Refresh Footage.
+const prodFootState = { id: null };
+
+// The folder on dropbox.com (the app's paths start at the team's root, as the website's do)
+const prodDropboxUrl = (path) => `https://www.dropbox.com/home${String(path || '').split('/').map(encodeURIComponent).join('/')}`;
+const prodSize = (bytes) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${Math.round(bytes / 1e6)} MB` : `${Math.max(1, Math.round((bytes || 0) / 1e3))} KB`);
+
+function prodFootagePopHtml(r) {
+  const f = r.footage;
+  const d = prodData();
+  const ff = (d && d.footage) || {};
+  const list = (items, cls) => `<ul class="cpd-fp-list${cls ? ` ${cls}` : ''}">${items.join('')}</ul>`;
+  const clips = (f.clip_list || []).map((c) => `<li><span class="cpd-fp-name" title="${prodAttr(c.name)}">${escapeHtml(c.name)}</span><span class="cpd-fp-size">${prodSize(c.size)}</span></li>`);
+  const unusable = (f.unusable_list || []).map((c) => `<li><span class="cpd-fp-name" title="${prodAttr(c.name)}">${escapeHtml(c.name)}</span><span class="cpd-fp-why">${escapeHtml(c.why)}</span></li>`);
+  const songs = (f.song_names || []).map((n) => `<li><span class="cpd-fp-name" title="${prodAttr(n)}">${escapeHtml(n)}</span></li>`);
+  const more = (shown, all) => (all > shown ? `<p class="cpd-fp-more">and ${all - shown} more</p>` : '');
+  const status = { found: ['green', 'Footage found'], incomplete: ['amber', 'Incomplete'], missing: ['red', 'Footage missing'], checking: ['', 'Checking…'] }[f.status] || ['', 'Not known'];
+  const needs = [];
+  if (f.status === 'missing') needs.push("No usable videos in this folder yet. Add the concept's clips here (MP4, MOV or M4V, over 200 KB each).");
+  if (f.unusable) needs.push(`${prodPlural(f.unusable, 'file')} in the folder can't be used yet (listed under Not used, with why).`);
+  if (ff.error) needs.push(`Dropbox had a problem on the last look (${ff.error}), so this is what it found before.`);
+  return `<div class="cpd-fp-head"><span class="cpd-foot ${status[0]}"><span class="cpd-dot" aria-hidden="true"></span></span><b>${escapeHtml(r.s.concept_name)}</b><span class="cpd-fp-state ${status[0]}">${status[1]}</span>
+      <button type="button" class="cpd-fp-x" onclick="prodFootageClose()" aria-label="Close">&times;</button></div>
+    <div class="cpd-fp-sec"><span class="cpd-fp-label">Dropbox folder</span><span class="cpd-fp-path" title="${prodAttr(f.path)}">AI ADS BUILDER › ${escapeHtml(f.label || '')}</span></div>
+    ${needs.length ? `<div class="cpd-fp-sec cpd-fp-needs">${needs.map((n) => `<p>${escapeHtml(n)}</p>`).join('')}</div>` : ''}
+    <div class="cpd-fp-sec"><span class="cpd-fp-label">${prodPlural(f.videos || 0, 'clip')} detected</span>${clips.length ? list(clips) + more(clips.length, f.videos || 0) : '<p class="cpd-fp-empty">None</p>'}</div>
+    ${unusable.length ? `<div class="cpd-fp-sec"><span class="cpd-fp-label">Not used (${f.unusable})</span>${list(unusable, 'warn')}${more(unusable.length, f.unusable)}</div>` : ''}
+    ${songs.length ? `<div class="cpd-fp-sec"><span class="cpd-fp-label">${prodPlural(songs.length, 'song')} for the edits</span>${list(songs)}</div>` : ''}
+    <div class="cpd-fp-foot"><span class="cpd-fp-when">${prodState.syncing || ff.syncing ? 'Checking Dropbox…' : ff.checked_at ? `Checked ${escapeHtml(aibAgo(ff.checked_at))}` : ''}</span>
+      <button type="button" class="cpd-sync-btn" onclick="prodFootageRefresh()"${prodState.syncing ? ' disabled' : ''}>${PROD_SYNC_SVG}<span>Refresh Footage</span></button>
+      <button type="button" class="cpd-sync-btn" onclick="prodCopyPath(${prodAttr(JSON.stringify(f.path))})" title="Copy the folder path">Copy path</button>
+      <a class="btn btn-primary btn-sm cpd-fp-open" href="${prodAttr(prodDropboxUrl(f.path))}" target="_blank" rel="noopener">Open in Dropbox</a></div>`;
+}
+
+function prodFootagePop(assetId, btn) {
+  const pop = document.getElementById('cpd-foot-pop') || Object.assign(document.body.appendChild(document.createElement('div')), { id: 'cpd-foot-pop' });
+  if (prodFootState.id === assetId && !pop.hidden) { prodFootageClose(); return; }
+  const r = prodRows().find((x) => x.id === assetId);
+  if (!r || !r.footage.path) return;
+  prodFootState.id = assetId;
+  pop.className = 'cpd-foot-pop';
+  pop.setAttribute('role', 'dialog');
+  pop.setAttribute('aria-label', `Footage for ${r.s.concept_name}`);
+  pop.innerHTML = prodFootagePopHtml(r);
+  pop.hidden = false;
+  prodFootagePlace(btn);
+}
+
+// under the status (above it when there's no room below), kept on screen
+function prodFootagePlace(btn) {
+  const pop = document.getElementById('cpd-foot-pop');
+  if (!pop || pop.hidden || !btn) return;
+  const b = btn.getBoundingClientRect();
+  const w = pop.offsetWidth;
+  const h = pop.offsetHeight;
+  const left = Math.max(8, Math.min(b.left, window.innerWidth - w - 8));
+  const below = b.bottom + 6 + h <= window.innerHeight - 8 || b.top - 6 - h < 8;
+  pop.style.left = `${left + window.scrollX}px`;
+  pop.style.top = `${(below ? b.bottom + 6 : b.top - 6 - h) + window.scrollY}px`;
+}
+
+function prodFootageClose() {
+  const pop = document.getElementById('cpd-foot-pop');
+  if (pop) pop.hidden = true;
+  prodFootState.id = null;
+}
+
+// redrawn with the newest listing (after Refresh Footage, or the page's own refresh), where it is
+function prodFootageRedraw() {
+  const pop = document.getElementById('cpd-foot-pop');
+  if (!pop || pop.hidden || !prodFootState.id) return;
+  const r = prodRows().find((x) => x.id === prodFootState.id);
+  if (!r) { prodFootageClose(); return; } // the concept isn't on the list any more
+  if (!r.footage.path) return; // the page is fetching again: what's shown stays until it's back
+  const html = prodFootagePopHtml(r);
+  if (pop._prodHtml !== html) { pop.innerHTML = html; pop._prodHtml = html; }
+}
+
+async function prodFootageRefresh() {
+  const p = prodSync(true);
+  prodFootageRedraw();
+  await p;
+  prodFootageRedraw();
 }
 
 // Looks in Dropbox for the drop's footage when what the page has is more than a few minutes old (force: Sync now).
@@ -450,11 +589,17 @@ async function prodSync(force) {
 function prodReset(key) {
   if (prodState.key === key) return;
   Object.assign(prodState, { key, selected: new Set(), filter: 'all', syncAt: 0, syncing: false, making: false });
+  prodFootageClose();
   const sel = document.getElementById('cpd-filter');
   if (sel) sel._prodHtml = '';
 }
 
 document.addEventListener('click', (e) => {
+  // the footage panel closes on a click outside it (its own status button toggles it)
+  const pop = document.getElementById('cpd-foot-pop');
+  // (the path as it was clicked: a button inside the panel may have been redrawn by then, e.g. Refresh Footage)
+  const path = e.composedPath ? e.composedPath() : [e.target];
+  if (pop && !pop.hidden && !path.includes(pop) && !path.some((el) => el.classList && el.classList.contains('cpd-foot-btn'))) prodFootageClose();
   // one ⋯ menu open at a time; a click elsewhere closes it
   document.querySelectorAll('#product-plan-slots .cpd-menu[open]').forEach((m) => { if (!m.contains(e.target)) m.removeAttribute('open'); });
   if (e.target.closest && e.target.closest('#product-plan-slots .cpd-menu .dpv-menu-item')) {
@@ -462,3 +607,6 @@ document.addEventListener('click', (e) => {
     if (m) m.removeAttribute('open');
   }
 });
+
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') prodFootageClose(); });
+if (typeof window !== 'undefined') window.addEventListener('hashchange', prodFootageClose);

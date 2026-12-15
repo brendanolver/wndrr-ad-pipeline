@@ -36,6 +36,21 @@ to Meta, with each concept's status moving on by itself. The product overview at
   (two people, or Make Edits and Make Ads together) make one set.
 - **Meta**: **Upload (N)** with Meta's mark (the concept's picked ads), **Uploading N…**, green **✓ Uploaded (N)** (opens those ads in
   Ads Manager), **Retry** when an ad didn't reach Meta, or a greyed Upload until ads are picked. A still image keeps its own tick box.
+- **Refinements (v2.7.3, WNDRR 15 Dec 2026)**, same layout and functions:
+  - **Ads**: under View Ads (N) and its +, "**N picked · N generated**" (picked in green, grey when none; hidden ads not counted). While
+    new versions are made for a concept with ads, a small Queued / Editing… sits in the + place and the counts stay.
+  - **Meta**: **No ads generated**, **No ads picked** (Pick in View Ads), **Upload to Meta (X)** (X = picked ads not in Meta yet), **Uploading…**,
+    **Partially uploaded (X of Y)** under the button when some picked ads are in Meta and more were picked since, green **Uploaded (X)**,
+    **Upload failed – Retry**. Ads already in Meta are never sent again (Send to Meta refuses them too). The green row is a concept with
+    every picked ad in Meta (or a still ticked).
+  - **Bulk**: **Select Ready to Edit** (footage, no edits yet) and **Select Ready to Upload** (picked ads not in Meta yet). Concepts with ads
+    can still be ticked by hand for new versions. Upload to Meta (X) counts only the ticked concepts' picked ads that aren't in Meta.
+  - **Cards**: Footage Ready and Edited as X / Y of the video concepts, Uploaded to Meta as X / Y of every concept (videos and stills),
+    "N outstanding" and a thin bar; clicking filters, clicking again shows all.
+  - **Footage panel**: clicking the footage status opens a small panel with the Dropbox folder, the clips it counts (name and size), files
+    it can't use and why, the songs, Refresh Footage, Copy path and **Open in Dropbox** (dropbox.com/home + the folder's path). From the
+    kept listing (`clip_list`, `unusable_list`, `song_names` from `conceptFootage`, up to 60 names each).
+  - **Spacing**: a narrower Concept column so the example sits by the name; more room for Ads and Meta.
 - **⋯ menu**: Retry the last set, **Remake ads** (a new set beside the ones made), Copy footage folder path, Mark as uploaded to Meta
   (for ads that went in another way). Ads are never deleted or replaced from here.
 - **Statuses move on by themselves** (`src/lib/productionStatus.js`): footage found → **Filmed**, a set made with ads to watch → **Edited**,

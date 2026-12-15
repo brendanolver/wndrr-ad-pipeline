@@ -187,12 +187,13 @@ const STATUSES = ['not_started', 'awaiting_proven_concept', 'awaiting_concept_de
 const AIB_PLUS_SVG = '<plus>';
 const AIB_CHECK_SVG = '<check>';
 const escapeHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const aibAgo = () => '2 min ago';
 const aibpState = { key: '1|W27TE002', data: null, open: new Set() };
 const state = { currentDropId: 1, currentProduct: { product_code: 'W27TE002' } };
 let JOBS = {};
 function aicJobsFor(id) { return JOBS[id] || []; }
 ${read('public', 'production.js')}
-this.api = { prodRow, prodMatches, prodFootageHtml, prodAdsHtml, prodMetaHtml, prodMenuHtml, cpdBusyText, PROD_FILTERS,
+this.api = { prodRow, prodMatches, prodFootageHtml, prodAdsHtml, prodMetaHtml, prodMenuHtml, cpdBusyText, PROD_FILTERS, cpdCardFigures, prodFootagePopHtml, prodDropboxUrl,
   setData: (d) => { aibpState.data = d; }, setJobs: (j) => { JOBS = j; } };
 `, ctx);
 const ui = ctx.api;
@@ -201,9 +202,9 @@ const footage = (f) => ({ footage: { concepts: { 5: { label: 'x', path: FOLDER, 
 const row = (jobs = [], f = { status: 'found', videos: 6 }, s = {}) => { ui.setData(footage(f)); ui.setJobs({ 5: jobs }); return ui.prodRow(slot(s)); };
 
 test('Footage column: green found with clips, amber incomplete, red missing, grey not required for a still, checking while it looks', () => {
-  assert.match(ui.prodFootageHtml(row()), /cpd-foot green[\s\S]*Footage found[\s\S]*6 clips/);
-  assert.match(ui.prodFootageHtml(row([], { status: 'incomplete', videos: 2, unusable: 2, unusable_names: ['IMG_9001.MOV'] })), /cpd-foot amber[\s\S]*Incomplete[\s\S]*2 clips · 2 not ready/);
-  assert.match(ui.prodFootageHtml(row([], { status: 'missing', videos: 0 })), /cpd-foot red[\s\S]*Footage missing[\s\S]*0 clips/);
+  assert.match(ui.prodFootageHtml(row()), /cpd-foot cpd-foot-btn green" onclick="prodFootagePop\(5, this\)"[\s\S]*Footage found[\s\S]*6 clips/);
+  assert.match(ui.prodFootageHtml(row([], { status: 'incomplete', videos: 2, unusable: 2, unusable_names: ['IMG_9001.MOV'] })), /cpd-foot cpd-foot-btn amber[\s\S]*Incomplete[\s\S]*2 clips · 2 not ready/);
+  assert.match(ui.prodFootageHtml(row([], { status: 'missing', videos: 0 })), /cpd-foot cpd-foot-btn red[\s\S]*Footage missing[\s\S]*0 clips/);
   assert.match(ui.prodFootageHtml(row([], {}, { asset_format: 'static' })), /cpd-foot grey[\s\S]*Not required[\s\S]*Static/);
   ui.setData({ footage: { concepts: {} } });
   assert.match(ui.prodFootageHtml(ui.prodRow(slot())), /Checking…/);
@@ -222,13 +223,20 @@ test('Ads column: Make Ads (off without footage), Queued, Editing with progress,
   assert.match(ui.prodAdsHtml(row([], {}, { asset_format: 'static' })), /Not applicable/);
 });
 
-test('Meta column: Upload (picked), Uploading, green Uploaded (N) to Ads Manager, Retry; off until ads are picked; a still keeps its tick', () => {
-  assert.match(ui.prodMetaHtml(row([{ id: 2, status: 'done', videos: [{ id: 11 }] }])), /disabled title="Pick the ads to upload first/);
-  assert.match(ui.prodMetaHtml(row()), /disabled title="Make ads first"/);
-  assert.match(ui.prodMetaHtml(row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true }, { id: 12 }] }])), /onclick="prodUpload\(\[5\]\)"[\s\S]*Upload \(1\)/);
-  assert.match(ui.prodMetaHtml(row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true, meta_status: 'working' }] }])), /Uploading 1…/);
+test('Meta column (v2.7.3): No ads generated, No ads picked, Upload to Meta (X), Uploading…, Partially uploaded (X of Y), Uploaded (X), Upload failed – Retry; a still keeps its tick', () => {
+  assert.match(ui.prodMetaHtml(row()), /cpd-meta-none[^>]*>[\s\S]*No ads generated</);
+  assert.match(ui.prodMetaHtml(row([{ id: 2, status: 'done', videos: [{ id: 11 }] }])), /cpd-meta-none" title="Open View Ads and press Pick[^>]*>[\s\S]*No ads picked</);
+  const up = ui.prodMetaHtml(row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true }, { id: 12 }] }]));
+  assert.match(up, /onclick="prodUpload\(\[5\]\)"[^>]*><svg class="cpd-meta-ic"[\s\S]*Upload to Meta \(1\)<\/button>$/, 'the Meta logo, and no Partially line when none are in Meta');
+  assert.match(ui.prodMetaHtml(row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true, meta_status: 'working' }] }])), /Uploading…/);
   assert.match(ui.prodMetaHtml(row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true, meta_status: 'done', meta_ad_id: '777' }] }])), /cpd-meta-state done" href="https:\/\/adsmanager\.facebook\.com\/[^"]*777"[\s\S]*Uploaded \(1\)/);
-  assert.match(ui.prodMetaHtml(row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true, meta_status: 'failed', meta_error: 'Token' }] }])), /cpd-meta-btn retry[\s\S]*Retry/);
+  assert.match(ui.prodMetaHtml(row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true, meta_status: 'failed', meta_error: 'Token' }] }])), /cpd-meta-btn retry[\s\S]*Upload failed – Retry/);
+  // picked after the first upload: only the new ones count, the ones in Meta are never sent again
+  const more = row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true, meta_status: 'done', meta_ad_id: '7' }, { id: 12, picked: true }, { id: 13, picked: true }, { id: 14 }] }]);
+  assert.match(ui.prodMetaHtml(more), /Upload to Meta \(2\)[\s\S]*Partially uploaded \(1 of 3\)/);
+  assert.ok(!more.fullyUploaded && more.uploaded, 'not green until every picked ad is in Meta');
+  assert.ok(row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true, meta_status: 'done' }, { id: 12 }] }]).fullyUploaded, 'unpicked ads don\'t stop it being done');
+  assert.match(ui.prodMetaHtml(row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true, meta_status: 'done' }, { id: 12, picked: true, meta_status: 'queued' }] }])), /Uploading…[\s\S]*Partially uploaded \(1 of 2\)/);
   assert.match(ui.prodMetaHtml(row([], {}, { asset_format: 'static', asset_status: 'uploaded_live' })), / checked onchange="toggleDropMilestone\(this\)"[\s\S]*>Uploaded</);
 });
 
@@ -247,9 +255,10 @@ test('filters and Select All Ready: never a concept with ads already or one bein
   assert.match(page, /prodState\.selected\.has\(r\.id\) && r\.canMake\)/);
   assert.match(page, /new versions; \$\{r\.ads === 1 \? 'the ad made already stays' : `the \$\{r\.ads\} ads made already stay`\}/);
   const more = row([{ id: 7, status: 'queued', videos: [] }, { id: 2, status: 'done', videos: [{ id: 11 }, { id: 12 }] }]);
-  assert.match(ui.prodAdsHtml(more), /View Ads \(2\)<\/button><\/span><small class="cpd-sub cpd-new queued"[^>]*>New versions queued</, 'the ads made stay in view while new versions are made');
+  assert.match(ui.prodAdsHtml(more), /View Ads \(2\)<\/button><span class="cpd-busy-chip queued" title="New versions queued[^"]*">Queued<\/span><\/span><small class="cpd-sub cpd-counts"[^>]*><b class="none">0 picked<\/b> · 2 generated/, 'the ads made stay in view while new versions are made');
   const making = row([{ id: 7, status: 'working', progress: 'Cutting video 1 of 3', videos: [] }, { id: 2, status: 'done', videos: [{ id: 11 }] }]);
-  assert.match(ui.prodAdsHtml(making), /View Ads \(1\)[\s\S]*>Making new versions · Cutting video 1 of 3</);
+  assert.match(ui.prodAdsHtml(making), /View Ads \(1\)<\/button><span class="cpd-busy-chip editing" title="New versions being made: Cutting video 1 of 3\.[^"]*">[\s\S]*Editing…/);
+  assert.doesNotMatch(ui.prodAdsHtml(making), /cpd-more-btn/, 'no + while a set is being made (it would be refused)');
   const picked = row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true }] }]);
   assert.ok(picked.readyUpload && !picked.review);
   assert.ok(row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true, meta_status: 'done' }] }]).uploaded);
@@ -269,10 +278,97 @@ test('⋯ menu: Remake ads beside the ads made (nothing is ever deleted or repla
 test('page: four cards and the bulk bar above the table; columns Select | Concept | Example | Footage | Ads | Meta | Assigned To | ⋯', () => {
   const html = read('public', 'index.html');
   assert.ok(html.indexOf('id="cpd-cards"') < html.indexOf('id="aibp-section"') && html.indexOf('id="aibp-section"') < html.indexOf('id="product-plan-table"'));
-  for (const id of ['cpd-filter', 'cpd-select-ready', 'cpd-make', 'cpd-upload', 'cpd-sync']) assert.ok(html.includes(`id="${id}"`), id);
+  for (const id of ['cpd-filter', 'cpd-select-ready', 'cpd-select-upload', 'cpd-make', 'cpd-upload', 'cpd-sync']) assert.ok(html.includes(`id="${id}"`), id);
+  assert.match(html, />Select Ready to Edit<\/button>/);
+  assert.match(html, /onclick="prodSelectUpload\(\)" disabled>Select Ready to Upload<\/button>/);
   assert.ok(html.indexOf('<script src="aiBuilder.js"></script>') < html.indexOf('<script src="production.js"></script>'));
   assert.ok(html.includes('id="product-view-plan-btn"') && html.includes('id="product-plan-add-new-btn"'), 'Plan Creative and Add New Concept stay');
   const css = read('public', 'production.css');
-  assert.match(css, /#product-plan-table \.dpv-row\{grid-template-columns:30px minmax\(200px,1\.6fr\) 64px /);
+  assert.match(css, /#product-plan-table \.dpv-row\{grid-template-columns:30px minmax\(240px,1fr\) 56px minmax\(140px,\.75fr\) minmax\(200px,1\.2fr\) minmax\(170px,1fr\) /, 'v2.7.3: a narrower Concept, more for Ads and Meta');
   assert.ok(!/\.prod-/.test(css), 'its own cpd- names, clear of the old progress bar\'s .prod-bar');
+});
+
+// ---------- v2.7.3 refinements ----------
+test('Ads column: N picked · N generated under View Ads, green once one is picked; hidden ads not counted; the + stays', () => {
+  const none = ui.prodAdsHtml(row([{ id: 2, status: 'done', videos: [{ id: 11 }, { id: 12 }, { id: 13, hidden_at: 'x', picked: true }] }]));
+  assert.match(none, /View Ads \(2\)<\/button><button type="button" class="cpd-more-btn"[\s\S]*<small class="cpd-sub cpd-counts"[^>]*><b class="none">0 picked<\/b> · 2 generated<\/small>/);
+  const some = ui.prodAdsHtml(row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true }, { id: 12, picked: true, meta_status: 'done' }, { id: 13 }] }]));
+  assert.match(some, /<b class="yes">2 picked<\/b> · 3 generated/, 'picked counts the ones already in Meta too');
+  assert.doesNotMatch(some, /aibp-n-picked/, 'the count moved under the button');
+  const css = read('public', 'production.css');
+  assert.match(css, /\.cpd-counts b\.yes\{color:#15803d;\}/);
+  assert.match(css, /\.cpd-counts b\.none\{color:var\(--text-muted\)/);
+});
+
+test('cards: X / Y of the video concepts (Footage Ready, Edited) and of every concept (Uploaded to Meta), with the outstanding count', () => {
+  ui.setData({ footage: { concepts: { 1: { status: 'found', videos: 3, path: '/a' }, 2: { status: 'missing', videos: 0, path: '/b' } } } });
+  ui.setJobs({ 1: [{ id: 9, status: 'done', videos: [{ id: 1, picked: true, meta_status: 'done' }] }], 2: [{ id: 8, status: 'queued', videos: [] }] });
+  const rows = [
+    ui.prodRow(slot({ asset_id: 1 })),
+    ui.prodRow(slot({ asset_id: 2 })),
+    ui.prodRow(slot({ asset_id: 3, asset_format: 'static', asset_status: 'uploaded_live' })),
+    ui.prodRow(slot({ asset_id: null })),
+  ];
+  const cards = JSON.parse(JSON.stringify(ui.cpdCardFigures(rows, true)));
+  assert.deepEqual(cards.map((c) => c.label), ['Concepts Planned', 'Footage Ready', 'Edited', 'Uploaded to Meta']);
+  assert.equal(cards[0].n, '3 concepts');
+  assert.equal(cards[0].sub, '2 video · 1 static');
+  assert.deepEqual([cards[1].done, cards[1].of, cards[1].left], [1, 2, 1]);
+  assert.deepEqual([cards[2].done, cards[2].of, cards[2].left, cards[2].busy], [1, 2, 1, '1 queued']);
+  assert.deepEqual([cards[3].done, cards[3].of, cards[3].left], [2, 3, 1], 'a still ticked by hand counts as uploaded');
+  const page = read('public', 'production.js');
+  assert.match(page, /c\.of && !c\.left \? 'All done' : `\$\{c\.left\} outstanding`/);
+  assert.match(page, /<span class="cpd-card-bar" role="progressbar"/);
+  assert.match(page, /prodSetFilter\('\$\{c\.key\}', true\)/, 'a card filters the table; pressed again shows everything');
+});
+
+test('bulk: Select Ready to Edit (footage, no edits) and Select Ready to Upload (picked, not in Meta); Upload to Meta counts only the ticked concepts', () => {
+  const page = read('public', 'production.js');
+  assert.match(page, /function prodSelectUpload\(\) \{\n  prodState\.selected = new Set\(prodRows\(\)\.filter\(\(r\) => r\.id && r\.readyUpload\)/);
+  assert.match(page, /const toUpload = selected\.reduce\(\(n, r\) => n \+ r\.picked\.length \+ r\.metaFailed\.length, 0\);/);
+  assert.match(page, /function prodUploadSelected\(\) \{\n  if \(prodState\.selected\.size\) prodUpload\(\[\.\.\.prodState\.selected\]\);/);
+  assert.match(page, /`Select Ready to Edit\$\{/);
+  assert.match(page, /`Select Ready to Upload\$\{/);
+  const sent = row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true, meta_status: 'done' }] }]);
+  assert.ok(!sent.readyUpload, 'nothing left to upload');
+  const failed = row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true, meta_status: 'failed' }] }]);
+  assert.ok(failed.readyUpload, 'a failed upload can be tried again');
+  // Meta itself refuses an ad that's in Meta or on its way (src/routes/aiMeta.js)
+  assert.match(read('src', 'routes', 'aiMeta.js'), /WHERE id = \$1 AND \(meta_status IS NULL OR meta_status = 'failed'\)/);
+});
+
+test('green row: only a concept with every picked ad in Meta (or a still ticked)', () => {
+  const page = read('public', 'production.js');
+  assert.match(page, /if \(r\.id\) row\.classList\.toggle\('dpv-row-complete', r\.fullyUploaded\);/);
+  assert.ok(row([], {}, { asset_format: 'static', asset_status: 'uploaded_live' }).fullyUploaded);
+  assert.ok(!row([], {}, { asset_format: 'static' }).fullyUploaded);
+});
+
+test('footage panel: folder, clips with sizes, what can\'t be used and why, songs, Open in Dropbox and Refresh Footage', () => {
+  const f = { status: 'incomplete', videos: 2, unusable: 1, label: 'JANUARY DROP 1 › TEE › RUG DROP', path: '/Team/WNDRR/AI ADS BUILDER/1. FOOTAGE IN/JANUARY DROP 1/TEE/RUG DROP',
+    clip_list: [{ name: 'IMG_1.MOV', size: 52e6 }, { name: 'sub/IMG_2.mp4', size: 900e3 }], unusable_list: [{ name: 'A.MTS', size: 9e6, why: "A format the video maker can't read (save it as MP4 or MOV)" }], song_names: ['beat.mp3'] };
+  ui.setData({ footage: { checked_at: '2026-12-15T00:00:00Z', concepts: { 5: f } } });
+  ui.setJobs({});
+  const html = ui.prodFootagePopHtml(ui.prodRow(slot()));
+  assert.match(html, /AI ADS BUILDER › JANUARY DROP 1 › TEE › RUG DROP/);
+  assert.match(html, /2 clips detected[\s\S]*IMG_1\.MOV[\s\S]*52 MB[\s\S]*sub\/IMG_2\.mp4[\s\S]*900 KB/);
+  assert.match(html, /Not used \(1\)[\s\S]*A\.MTS[\s\S]*save it as MP4 or MOV/);
+  assert.match(html, /1 song for the edits[\s\S]*beat\.mp3/);
+  assert.match(html, /onclick="prodFootageRefresh\(\)"[^>]*>[\s\S]*Refresh Footage/);
+  assert.match(html, /href="https:\/\/www\.dropbox\.com\/home\/Team\/WNDRR\/AI%20ADS%20BUILDER\/1\.%20FOOTAGE%20IN\/JANUARY%20DROP%201\/TEE\/RUG%20DROP" target="_blank" rel="noopener">Open in Dropbox/);
+  assert.match(html, /Checked 2 min ago/);
+  ui.setData({ footage: { concepts: { 5: { status: 'missing', videos: 0, path: '/x', label: 'x', clip_list: [] } } } });
+  assert.match(ui.prodFootagePopHtml(ui.prodRow(slot())), /No usable videos in this folder yet[\s\S]*0 clips detected[\s\S]*None/);
+});
+
+test('footage listing: file names inside the concept folder and why a file can\'t be used', () => {
+  const fi = require('../src/lib/footageIndex');
+  const out = fi.conceptFootage([
+    { path: '/W/A/Clip 1.MOV', size: 5e6 }, { path: '/W/A/sub/c2.mp4', size: 3e6 }, { path: '/W/A/up.mov', size: 100 },
+    { path: '/W/A/x.MTS', size: 9e6 }, { path: '/W/A/song.mp3', size: 4e6 }, { path: '/W/B/z.mov', size: 5e6 },
+  ], '/w/a');
+  assert.deepEqual(out.clip_list.map((c) => c.name), ['Clip 1.MOV', 'sub/c2.mp4']);
+  assert.deepEqual(out.unusable_list.map((c) => [c.name, c.why]), [['up.mov', 'Still uploading, or too small to be a clip'], ['x.MTS', "A format the video maker can't read (save it as MP4 or MOV)"]]);
+  assert.deepEqual(out.song_names, ['song.mp3']);
+  assert.equal(out.videos, 2, 'counts unchanged');
 });

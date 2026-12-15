@@ -12,6 +12,7 @@ const OTHER_VIDEO = /\.(mts|m2ts|3gp|wmv|mpg|mpeg|hevc|flv|mxf|braw|r3d)$/i;
 const MIN_VIDEO_BYTES = 200 * 1024;
 const FRESH_MS = 5 * 60 * 1000;
 const MAX_FILES = 5000;
+const MAX_LISTED = 60; // v2.7.3: the most file names the footage panel lists per concept (the counts are always all of them)
 
 // The files under the drop's folder, as kept: { path, size, modified }. Folders and hidden files are left out.
 function keepFiles(entries) {
@@ -32,6 +33,9 @@ function conceptFootage(files, folderPath) {
   const unusable = mine.filter((f) => (VIDEO_FILE.test(name(f)) && f.size < MIN_VIDEO_BYTES) || OTHER_VIDEO.test(name(f)));
   const songs = mine.filter((f) => SONG_FILE.test(name(f)));
   const status = !videos.length ? 'missing' : unusable.length ? 'incomplete' : 'found';
+  // v2.7.3: for the footage panel: the file names inside the concept's folder (a sub-folder kept in the name), and why one can't be used
+  const inner = (f) => String(f.path).slice(inside.length);
+  const why = (f) => (OTHER_VIDEO.test(name(f)) ? "A format the video maker can't read (save it as MP4 or MOV)" : 'Still uploading, or too small to be a clip');
   return {
     status,
     videos: videos.length,
@@ -39,6 +43,9 @@ function conceptFootage(files, folderPath) {
     unusable_names: unusable.slice(0, 5).map(name),
     songs: songs.map((f) => f.path),
     newest: mine.reduce((max, f) => (f.modified && (!max || f.modified > max) ? f.modified : max), null),
+    clip_list: videos.slice(0, MAX_LISTED).map((f) => ({ name: inner(f), size: f.size, modified: f.modified || null })),
+    unusable_list: unusable.slice(0, MAX_LISTED).map((f) => ({ name: inner(f), size: f.size, why: why(f) })),
+    song_names: songs.slice(0, MAX_LISTED).map(inner),
   };
 }
 

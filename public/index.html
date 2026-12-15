@@ -654,12 +654,13 @@
         <!-- v2.6.8: four summary cards (Concepts Planned, Footage Ready, Edited, Uploaded to Meta), counted from real data; pressing one shows only those
              concepts (production.js prodRenderCards) -->
         <div id="cpd-cards" class="cpd-cards" aria-label="Creative production summary"></div>
-        <!-- v2.1.9/v2.2.0: the AI ads toolbar above the table (aiBuilder.js). v2.6.8: it's the bulk action bar: the filter, Select All Ready, Make Edits (X) and
+        <!-- v2.1.9/v2.2.0: the AI ads toolbar above the table (aiBuilder.js). v2.6.8: it's the bulk action bar: the filter, Select Ready to Edit / Ready to Upload (v2.7.3), Make Edits (X) and
              Upload to Meta (X) for the ticked concepts (production.js), the video maker's status and the Dropbox sync line with Sync now. Hidden for anyone without AI ads. -->
         <section id="aibp-section" class="aibp" aria-label="AI ads">
           <div id="cpd-bar" class="cpd-bar-actions">
             <label class="cpd-filter-wrap"><span class="sr-only">Show</span><select id="cpd-filter" class="cpd-filter" onchange="prodSetFilter(this.value)" aria-label="Show"></select></label>
-            <button type="button" class="btn btn-ghost btn-sm" id="cpd-select-ready" onclick="prodSelectReady()" disabled>Select All Ready</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="cpd-select-ready" onclick="prodSelectReady()" disabled>Select Ready to Edit</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="cpd-select-upload" onclick="prodSelectUpload()" disabled>Select Ready to Upload</button>
             <button type="button" class="btn btn-primary btn-sm" id="cpd-make" onclick="prodMakeEdits()" disabled>Make Edits (0)</button>
             <button type="button" class="btn btn-ghost btn-sm cpd-upload" id="cpd-upload" onclick="prodUploadSelected()" disabled>Upload to Meta (0)</button>
             <button type="button" class="cpd-link-btn" id="cpd-clear" onclick="prodClearSelection()" hidden></button>

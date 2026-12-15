@@ -2,6 +2,19 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.7.3",
+      "date": "2026-12-15",
+      "title": "Creative Production refinements",
+      "changes": [
+        "Ads: N picked · N generated under View Ads (picked in green).",
+        "Meta: No ads generated, No ads picked, Upload to Meta (X) for picked ads not in Meta yet, Uploading, Partially uploaded (X of Y), Uploaded (X), Upload failed – Retry. A row is green once every picked ad is in Meta.",
+        "Select Ready to Edit and Select Ready to Upload; Upload to Meta counts only the ticked concepts.",
+        "Summary cards show X / Y with a thin progress bar and what's outstanding.",
+        "Click a footage status for the Dropbox folder, the clips found, what's missing, Open in Dropbox and Refresh Footage.",
+        "Narrower Concept column, more room for Ads and Meta."
+      ]
+    },
+    {
       "version": "2.7.2",
       "date": "2026-12-15",
       "title": "Make Edits makes new versions too",
