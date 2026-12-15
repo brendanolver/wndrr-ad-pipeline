@@ -62,16 +62,17 @@ test('ApparelMagic orders stay off unless every setting is there AND the live sw
   assert.equal(amLive().mode, 'live');
   const pub = JSON.stringify(am.publicStatus(amLive()));
   assert.doesNotMatch(pub, /secret-token|wndrr\b/, 'the public status never carries the token or subdomain');
-  // Until WNDRR UGC's customer number is in the code, the live switch can't turn orders on, and says why.
-  const noCustomer = amLive({}, am.ORDER_CUSTOMER);
-  assert.equal(noCustomer.mode, am.ORDER_CUSTOMER.customerId ? 'live' : 'preview');
-  if (!am.ORDER_CUSTOMER.customerId) assert.match(am.publicStatus(noCustomer).blockers.join(' '), /WNDRR UGC/);
+  // Without a customer number in the code, the live switch can't turn orders on, and says why.
+  const noCustomer = amLive({}, { name: 'WNDRR UGC', customerId: null });
+  assert.equal(noCustomer.mode, 'preview');
+  assert.match(am.publicStatus(noCustomer).blockers.join(' '), /WNDRR UGC/);
+  assert.equal(amLive({}, am.ORDER_CUSTOMER).mode, 'live', "WNDRR UGC's number is in the code, so the live switch alone turns orders on");
   assert.equal(amLive({}, { name: 'WNDRR UGC', customerId: 'abc' }).mode, 'preview', 'a customer id is digits');
 });
 
 test("the order settings are Tuesday's ambassador-gift constants, with the WNDRR UGC customer", () => {
   assert.equal(am.ORDER_CUSTOMER.name, 'WNDRR UGC');
-  assert.ok(am.ORDER_CUSTOMER.customerId === null || /^\d+$/.test(am.ORDER_CUSTOMER.customerId));
+  assert.equal(am.ORDER_CUSTOMER.customerId, '2421', 'WNDRR UGC, created 15 Dec 2026 with the settings of WNDRR AMBASSADORS (2417)');
   assert.equal(am.WAREHOUSE_ID, '1002', 'the warehouse gifts are picked from');
   assert.equal(am.CURRENCY_ID, '1001', 'AUD');
   const s = amLive({ UGC_AM_CUSTOMER_ID: '9', UGC_AM_WAREHOUSE_ID: '1', UGC_AM_CURRENCY_ID: '2', UGC_AM_DUE_DAYS: '30' });
@@ -198,6 +199,27 @@ test('Shippit stays off unless key, environment AND the live switch are all set;
   assert.equal(shLive().mode, 'live');
   assert.equal(shLive({ UGC_SHIPPIT_MODE: '' }).canTrack, true, 'tracking (a read) needs only the key and environment');
   assert.doesNotMatch(JSON.stringify(shippit.publicStatus(shLive())), /shippit-key/);
+});
+
+test('before an order, the customer number must be WNDRR UGC in ApparelMagic: active and Approved, read-only', async () => {
+  const s = amLive();
+  const asked = [];
+  const answer = (rec, status = 200) => async (endpoint, params) => { asked.push([endpoint, params]); return { status, data: { response: rec ? [rec] : [] } }; };
+  const good = { customer_id: '77', customer_name: 'WNDRR UGC', is_active: '1', status: 'Approved', currency_id: '1001' };
+  assert.deepEqual(await am.checkOrderCustomer(s, { get: answer(good) }), { ok: true });
+  assert.deepEqual(asked[0], ['customers/77', {}], 'one GET of that customer');
+  assert.equal((await am.checkOrderCustomer(s, { get: answer({ customer_id: '77', customer_name: 'wndrr ugc ' }) })).ok, true, 'case and spaces, and fields it does not send');
+  const why = async (rec, status) => (await am.checkOrderCustomer(s, { get: answer(rec, status) })).why || '';
+  assert.match(await why({ ...good, customer_name: 'BOARDWORX' }), /customer 77 is "BOARDWORX", not WNDRR UGC/, 'a wrong number never orders under someone else');
+  assert.match(await why({ ...good, customer_name: '' }), /unnamed/);
+  assert.match(await why({ ...good, is_active: '0' }), /inactive/);
+  assert.match(await why({ ...good, status: '' }), /credit status "none".*Pending.*Approved/);
+  assert.match(await why({ ...good, status: 'Pending' }), /"Pending"/);
+  assert.match(await why({ ...good, customer_id: '78' }), /didn't return customer 77/, 'only the record for that number counts');
+  assert.match(await why(null, 404), /didn't return customer 77 \(404\)/);
+  assert.match((await am.checkOrderCustomer(s, { get: async () => { throw new Error('ECONNRESET secret-token'); } })).why, /couldn't be reached/);
+  assert.doesNotMatch(JSON.stringify(await am.checkOrderCustomer(s, { get: async () => { throw new Error('secret-token'); } })), /secret-token/);
+  assert.match((await am.checkOrderCustomer({ ...s, customerId: '' }, { get: answer(good) })).why, /hasn't been put in/);
 });
 
 test('the Shippit order: Express, validated, a prefixed invoice (never a bare number), AU only, metres and kg', () => {

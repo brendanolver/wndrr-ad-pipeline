@@ -29,12 +29,13 @@ const TEST_CUSTOMER = { name: 'WNDRR UGC', customerId: '77' }; // the real numbe
 const TODAY = '2026-12-15';
 const PO = (seq = 1) => `JESS LEE 15/12/26${seq > 1 ? ` #${seq}` : ''}`;
 
-// A fake ApparelMagic for the reads (stock, orders by PO, read-back). `orders` maps an order id to what ApparelMagic holds; byPo lists
+// A fake ApparelMagic for the reads (the customer record, stock, orders by PO, read-back). `orders` maps an order id to what ApparelMagic holds; byPo lists
 // orders already raised by hand. Every read is recorded.
-function fakeAm({ stock = '10', byPo = [], orders = {} } = {}) {
+function fakeAm({ stock = '10', byPo = [], orders = {}, customer = { customer_id: '77', customer_name: 'WNDRR UGC', is_active: '1', status: 'Approved' } } = {}) {
   const reads = [];
   const get = async (endpoint, params) => {
     reads.push(endpoint);
+    if (endpoint === 'customers/77') return { status: 200, data: { response: [customer] } };
     if (endpoint === 'sku_warehouse') return { status: 200, data: { response: [{ sku_id: params.sku_id, warehouse_id: '1002', qty_avail_sell: stock, qty_inventory: stock, qty_open_sales: '0' }] } };
     if (endpoint === 'customers/77/orders') return { status: 200, data: { response: byPo, meta: { pagination: { last_id: null } } } };
     const m = /^orders\/(\d+)$/.exec(endpoint);
@@ -190,7 +191,7 @@ test('gifting live (fakes): stock, PO search, order, read-back, then Shippit; an
   assert.equal(posts[0].body.header.customer_po, p.customer_po);
   assert.equal(posts[0].body.header.date_due, TODAY, 'due the day it is ordered');
   assert.equal(posts[0].body.header.notes, 'URGENT: PICK TODAY\n\nCard message:\nHi Jess');
-  assert.deepEqual(amGet.reads.slice(-3), ['sku_warehouse', 'customers/77/orders', 'orders/7001'], 'fresh stock, then the PO search, then the read-back');
+  assert.deepEqual(amGet.reads.slice(-4), ['customers/77', 'sku_warehouse', 'customers/77/orders', 'orders/7001'], 'the customer, fresh stock, then the PO search, then the read-back');
   const s = out.brief.shipments[0];
   assert.equal(s.am_order_id, '7001');
   assert.equal(s.tracking_number, 'PPX123');
@@ -239,6 +240,19 @@ test("gifting live (fakes): Tuesday's guards stop an order before it is sent, an
   assert.equal(s1.status, 'draft');
   assert.match(s1.last_error, /^Nothing was ordered: .*only 1 in stock, and the gift needs 2/);
   assert.equal(s1.pick_priority, 'urgent', 'the choice is kept on the parcel');
+
+  // 1b. The customer number doesn't read back as WNDRR UGC (or isn't Approved): nothing is sent, not even a stock check.
+  const wrongCustomer = countingFetch(() => { throw new Error('must not be called'); });
+  const notUgc = fakeAm({ customer: { customer_id: '77', customer_name: 'BOARDWORX', status: 'Approved' } });
+  const s1b = await recordByHandThenPlace(await newGift('Wrong customer'), notUgc, wrongCustomer);
+  assert.equal(wrongCustomer.calls.length, 0);
+  assert.equal(s1b.status, 'draft');
+  assert.match(s1b.last_error, /^Nothing was ordered: ApparelMagic customer 77 is "BOARDWORX", not WNDRR UGC/);
+  assert.ok(!notUgc.reads.includes('sku_warehouse'), 'it stops at the customer check');
+  const pending = countingFetch(() => { throw new Error('must not be called'); });
+  const s1c = await recordByHandThenPlace(await newGift('Pending customer'), fakeAm({ customer: { customer_id: '77', customer_name: 'WNDRR UGC', status: '' } }), pending);
+  assert.equal(pending.calls.length, 0);
+  assert.match(s1c.last_error, /credit status "none"/);
 
   // 2. ApparelMagic already has an order with this PO (raised by hand): nothing new is ordered.
   const dup = countingFetch(() => { throw new Error('must not be called'); });

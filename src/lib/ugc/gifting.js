@@ -7,7 +7,8 @@
 //   send     only for that same fingerprint: records the parcel with its pick priority and card, then (each only when its live switch is on)
 //            places the ApparelMagic order and the Shippit order. When a switch is off, the parcel is recorded and the page says what to do by hand.
 //
-// Placing the ApparelMagic order (placeAmOrder), in Tuesday's order: 1. a fresh stock check; 2. ApparelMagic is searched for an order that already
+// Placing the ApparelMagic order (placeAmOrder), in Tuesday's order, after 0. a read of the customer record (it must be WNDRR UGC, active and
+// Approved): 1. a fresh stock check; 2. ApparelMagic is searched for an order that already
 // has this Customer PO under the UGC customer; 3. the parcel is claimed; 4. the one POST; 5. the order is read back and must show the UGC customer,
 // warehouse 1002, AUD, the PO, the lines and prices, the 100% discount, a $0 total and Approved; 6. only then the Shippit order, carrying its number.
 // Everything before 4 only reads, so a problem there means "nothing was ordered, try again".
@@ -188,6 +189,9 @@ async function placeAmOrder(db, briefId, shipmentId, { userId, amSettings, shipp
   const po = s.customer_po;
   const notOrdered = (why) => store.updateShipment(db, briefId, shipmentId, { last_error: `Nothing was ordered: ${why}` }, userId, { event: `ApparelMagic order for ${po} not placed: ${why}` });
 
+  // 0. The customer number really is WNDRR UGC, active and Approved, in ApparelMagic right now.
+  const customer = await am.checkOrderCustomer(amS, reads);
+  if (!customer.ok) return notOrdered(customer.why);
   // 1. A fresh look at stock in the warehouse it is picked from.
   const stock = await am.checkStock(lines, reads);
   if (!stock.ok) return notOrdered(stock.problems.join(' '));

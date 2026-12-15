@@ -59,12 +59,12 @@ A UGC gift is ordered exactly the way Tuesday's Ambassador Portal orders an amba
 
 | | Ambassador gift (Tuesday) | UGC gift (here) |
 |---|---|---|
-| ApparelMagic customer | WNDRR AMBASSADORS (2417) | **WNDRR UGC** (`ORDER_CUSTOMER` in `amOrders.js`) |
+| ApparelMagic customer | WNDRR AMBASSADORS (2417) | **WNDRR UGC (2421)**, `ORDER_CUSTOMER` in `amOrders.js`, set up with 2417's settings |
 | Warehouse, currency, due | 1002, AUD (1001), the day it's ordered | the same |
 | Pricing | each line at the SKU's own price, taxable, 100% order discount (WNDRR PROMO's) | the same |
 | Customer PO | the name and date, `JESS LEE 15/12/26`, then ` #2` | the same (Melbourne date) |
 | Notes | `URGENT: PICK TODAY` or `No rush`, then the card message | the same |
-| Before the order | fresh stock check in 1002, then a search for an order with that PO | the same |
+| Before the order | fresh stock check in 1002, then a search for an order with that PO | first a read of customer 2421 (must be WNDRR UGC, active, Approved), then the same |
 | After the order | read back: customer, warehouse, AUD, PO, lines, prices, 100%, $0, Approved | the same |
 | Shippit order | `WNDRR AMBASSADORS <AM order>`, Express, validated, Australia only | `WNDRR UGC <AM order>`, the rest the same |
 | Label | the team confirms it in Shippit's New Orders and prints it | the same |
@@ -75,9 +75,9 @@ The customer, warehouse, currency and due date are constants in code, as Tuesday
 
 - **Preview never writes.** It reads the creator's address and the brief's products, looks up each SKU's id, price and weight (GET `inventory?sku_alt=`) and its stock in warehouse 1002 (GET `sku_warehouse`), and shows the address, satchel, lines, stock and exactly what would be sent.
 - **Send** only goes ahead if the fingerprint of what was reviewed still matches, so a changed address or product means reviewing again. A live order needs **Urgent: pick today** or **No rush** chosen; a handwritten card is optional. It records the parcel first (the Customer PO is unique), then:
-  - the ApparelMagic order, only if `UGC_AM_ORDERS_MODE=live`, ApparelMagic is connected and WNDRR UGC's customer number is in the code. Otherwise the history says to raise it by hand with that PO.
+  - the ApparelMagic order, only if `UGC_AM_ORDERS_MODE=live` and ApparelMagic is connected (WNDRR UGC's number, 2421, is in the code). Otherwise the history says to raise it by hand with that PO.
   - the Shippit order, only if `UGC_SHIPPIT_MODE=live` and the ApparelMagic order checked out. Otherwise the history says to create it by hand.
-- **Placing the ApparelMagic order** (`gifting.placeAmOrder`): a fresh stock check, then a search of WNDRR UGC's orders for the same PO (any found: nothing new is ordered), then the parcel is **claimed** (so a double click or a second person can't order twice), then the one POST, then the read-back. Everything before the POST only reads: a problem there means nothing was ordered and the parcel can be tried again.
+- **Placing the ApparelMagic order** (`gifting.placeAmOrder`): a read of customer 2421, which must come back as WNDRR UGC, not inactive, with credit status Approved (so a wrong number can never order under someone else, and an order can't come out Pending), then a fresh stock check, then a search of WNDRR UGC's orders for the same PO (any found: nothing new is ordered), then the parcel is **claimed** (so a double click or a second person can't order twice), then the one POST, then the read-back. Everything before the POST only reads: a problem there means nothing was ordered and the parcel can be tried again.
 - **No automatic retries.** A timeout, network error or unclear answer marks the parcel **Needs attention**. After an unclear ApparelMagic answer the PO is looked up again and the parcel says what was found. An order that was created but didn't read back right is Needs attention with its number, and no Shippit order is made until a person checks it. A clear refusal (nothing created) leaves the parcel free to try again.
 - **Names that can't be mixed up**: the order is under WNDRR UGC, and the Shippit invoice is `WNDRR UGC <AM order>`, never a bare number, because the WMS reads a bare number as a Shopify order. Parcels recorded before v2.6.7 keep their `UGC-<brief>-<n>` PO.
 - **What isn't automated**: Shippit's "Confirm order" (the label) stays in Shippit, as for ambassadors. Nothing here books a courier, cancels, or edits an order.
@@ -89,7 +89,7 @@ The customer, warehouse, currency and due date are constants in code, as Tuesday
 
 None of this has been run against the real ApparelMagic or Shippit; the tests use fakes.
 
-1. ApparelMagic: the WNDRR UGC customer, set up like WNDRR AMBASSADORS (AUD, 100% discount). Put its customer number in `ORDER_CUSTOMER` (`src/lib/ugc/amOrders.js`) and release.
+1. ~~ApparelMagic: the WNDRR UGC customer.~~ Done 15 Dec 2026: customer and account number 2421, with WNDRR AMBASSADORS' settings (AUD, division 1001, 100% discount, credit status Approved, active, AR 1100 and credits 2200 House, no default warehouse, terms or price group), and in `ORDER_CUSTOMER` since v2.6.9.
 2. Railway: `UGC_AM_ORDERS_MODE=live`; `SHIPPIT_API_KEY` (the same Shippit account as Tuesday), `SHIPPIT_ENVIRONMENT=production` and `UGC_SHIPPIT_MODE=live`. `AM_SUBDOMAIN` / `AM_TOKEN` are already there for Planning.
 3. Gift one product to a staff member and check it: in ApparelMagic the customer, PO, Notes, 100% discount, $0 and Approved; in Shippit's New Orders `WNDRR UGC <order>` with the right address.
 

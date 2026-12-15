@@ -16,8 +16,10 @@ const apparelmagic = require('../apparelmagic');
 const { gramsFromAmWeight } = require('./address');
 
 // The ApparelMagic customer UGC gifts are raised under, as Tuesday's ambassador gifts are raised under WNDRR AMBASSADORS (2417) and shoot
-// clothing under WNDRR SHOOT STOCK (2418). customerId is ApparelMagic's customer_id: null until it is confirmed, which keeps orders off.
-const ORDER_CUSTOMER = Object.freeze({ name: 'WNDRR UGC', customerId: null });
+// clothing under WNDRR SHOOT STOCK (2418). WNDRR UGC was created on 15 Dec 2026 with 2417's settings, read back from ApparelMagic's customer
+// screen: AUD (1001), division 1001, 100% discount, credit status Approved, active, AR 1100 and credits 2200 (House), no default warehouse,
+// terms or price group. 2421 is both its customer_id and its account number. checkOrderCustomer reads the record again before every order.
+const ORDER_CUSTOMER = Object.freeze({ name: 'WNDRR UGC', customerId: '2421' });
 // Tuesday's constants for gifts (AM_AMBASSADOR_ORDER_CONFIG): warehouse 1002 ("Shopify Online Store"), the one gifts are picked from, every
 // WNDRR PROMO order is raised against and stock is checked in; currency 1001 (AUD); due the day it is ordered.
 const WAREHOUSE_ID = '1002';
@@ -199,6 +201,33 @@ async function findOrdersByPo(customerId, customerPo, { get = apparelmagic.rawRe
   return { ok: false, why: "ApparelMagic's order list for the UGC customer couldn't be read to the end, so it isn't certain an order doesn't already exist." };
 }
 
+// Before every order, ApparelMagic's own record for ORDER_CUSTOMER's number: it must be WNDRR UGC, not marked inactive, and credit status
+// Approved (an order under a customer with no status comes out Pending: Tuesday's #185664). So a wrong number can never put a gift on someone
+// else's account. Read-only. A field ApparelMagic doesn't send is not held against it, except the name, which must be there and match.
+const isOff = (v) => v === false || /^(0|false|no|n|inactive)$/i.test(trim(v));
+async function checkOrderCustomer(s, { get = apparelmagic.rawRequest } = {}) {
+  const id = trim(s && s.customerId);
+  const want = trim(s && s.customerName);
+  if (!/^\d+$/.test(id)) return { ok: false, why: `The ApparelMagic customer number for ${want} hasn't been put in yet.` };
+  let res;
+  try {
+    res = await get(`customers/${id}`, {});
+  } catch (_) {
+    return { ok: false, why: `ApparelMagic couldn't be reached to check customer ${id}.` };
+  }
+  const body = res && res.data && typeof res.data === 'object' ? res.data : null;
+  const rows = body && Array.isArray(body.response) ? body.response.filter((r) => r && typeof r === 'object') : [];
+  const c = rows.find((r) => trim(r.customer_id) === id);
+  if (!res || res.status !== 200 || !c) return { ok: false, why: `ApparelMagic didn't return customer ${id} (${res ? res.status : 'no answer'}).` };
+  const name = trim(c.customer_name || c.company_name);
+  if (name.toUpperCase() !== want.toUpperCase()) return { ok: false, why: `ApparelMagic customer ${id} is "${name || 'unnamed'}", not ${want}.` };
+  if ('is_active' in c && isOff(c.is_active)) return { ok: false, why: `${want} (${id}) is marked inactive in ApparelMagic.` };
+  if ('status' in c && trim(c.status) !== REQUIRED_CREDIT_STATUS) {
+    return { ok: false, why: `${want} (${id}) has credit status "${trim(c.status) || 'none'}" in ApparelMagic, so its orders would come out Pending. Set it to ${REQUIRED_CREDIT_STATUS}.` };
+  }
+  return { ok: true };
+}
+
 // The order as ApparelMagic holds it, right after it said it created it. 'not_found' (a clean answer with no such order) and 'unreachable'
 // are never confused: only the first says anything about whether an order exists.
 async function readBackOrder(orderId, { get = apparelmagic.rawRequest } = {}) {
@@ -330,7 +359,7 @@ async function createOrder(s, payload, { fetchImpl = fetch } = {}) {
 }
 
 module.exports = {
-  settings, publicStatus, skuAlt, lookupSku, checkStock, availableFrom, findOrdersByPo, readBackOrder, compareCreatedOrder,
+  settings, publicStatus, skuAlt, lookupSku, checkStock, availableFrom, checkOrderCustomer, findOrdersByPo, readBackOrder, compareCreatedOrder,
   buildOrderPayload, createdOrderId, createOrder, addDaysIso,
   customerPoFor, poDate, warehouseNotes, normaliseCardMessage, readPickPriority,
   PICK_PRIORITIES, PICK_PRIORITY_LABELS, PICK_PRIORITY_REQUIRED, MAX_CARD_NOTE_LENGTH,

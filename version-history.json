@@ -2,6 +2,16 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.6.9",
+      "date": "2026-12-15",
+      "title": "UGC gift orders go under WNDRR UGC (2421)",
+      "changes": [
+        "WNDRR UGC is set up in ApparelMagic as customer 2421, with the same settings as WNDRR AMBASSADORS: AUD, 100% discount, credit status Approved",
+        "Before every UGC gift order, the app checks in ApparelMagic that customer 2421 is still WNDRR UGC, active and Approved; if not, nothing is ordered",
+        "Gift orders still only go to ApparelMagic once UGC_AM_ORDERS_MODE=live is set in Railway"
+      ]
+    },
+    {
       "version": "2.6.8",
       "date": "2026-12-15",
       "title": "Creative Production works like a production dashboard",
