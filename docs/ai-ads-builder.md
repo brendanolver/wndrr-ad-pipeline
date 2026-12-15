@@ -1,5 +1,23 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## Latest Edits in View Ads (v2.8.3)
+
+WNDRR, 16 Dec 2026: "make the latest generated ads the primary focus of the review process, while still providing easy access to all
+historical versions whenever required" (with a mockup of a Rug Drop with 49 ads).
+
+- **Opens on Latest Edits.** The library on the left starts on the newest finished set of the concept only: 1 ad, or the 3 variations made
+  together. Its newest ad is on screen and in the edit panel. Filters: Latest Edits (X) · All Edits (X) · Picked (X) · Uploaded (X).
+- **View Previous Edits (X)** under it, collapsed: every other ad (X leaves out the ones in Latest Edits), newest first, in the same
+  column, 10 at a time (Load more), and it closes again. A previous edit works the same as a latest one (preview, pick, download, Edit &
+  Regenerate, Edit Details, Upload to Meta). The arrows over the preview step through the list on screen.
+- **A set finishing while it's open** becomes Latest Edits (the one before moves to Previous Edits, every count follows) and its newest ad
+  goes on screen, unless someone is looking at or changing another ad: the video playing, a change in the edit panel, a list open, typing,
+  an older ad they clicked, or the Picked / Uploaded list. While a set is being made, the last finished one stays in Latest Edits under
+  its "Editing…" row; one that failed shows with Retry.
+- Picks and uploads don't depend on the list: the bar counts and uploads picked ads that aren't in Latest Edits too. Nothing is deleted.
+- How: `public/adsWorkspace.js` only (`awPrevious`, `awNavList`, `awPrevToggle`, `awFollowLatest`), from the sets (jobs) the page already
+  loads; no server change.
+
 ## Styling edit template (v2.8.2, worker styling-template)
 
 WNDRR, 15 Dec 2026: "can we work on styling. Now this is a bit different has there are sometimes a few different versions but would still be

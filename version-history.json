@@ -2,6 +2,15 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.8.3",
+      "date": "2026-12-16",
+      "title": "View Ads opens on Latest Edits, with View Previous Edits under it",
+      "changes": [
+        "View Ads now opens on the newest set of ads only (1 ad, or the variations made together), already on screen. Every earlier ad is under View Previous Edits, newest first, and All Edits, Picked and Uploaded are still there.",
+        "When a new set finishes while View Ads is open, it shows straight away, unless you're watching or changing another ad."
+      ]
+    },
+    {
       "version": "2.8.2",
       "date": "2026-12-15",
       "title": "Styling is edited like its Playbook example, when the footage was filmed that way",

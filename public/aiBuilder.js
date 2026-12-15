@@ -630,6 +630,8 @@ function aicFillPanels() {
     const open = aibpState.open.has(id) && jobs.length > 0;
     if (!open) {
       if (typeof awState !== 'undefined' && awState.playing === id) awStopSong();
+      // v2.8.3: closed, so it opens on Latest Edits again (the newest ad, Previous Edits collapsed)
+      if (typeof awState !== 'undefined') awState.ws.delete(id);
       panel.hidden = true; panel.innerHTML = ''; return;
     }
     // v2.8.1: the View Ads workspace (adsWorkspace.js): library, preview, Edit & Regenerate, Upload to Meta. It keeps the player and any

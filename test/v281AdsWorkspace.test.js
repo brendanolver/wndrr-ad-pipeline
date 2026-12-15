@@ -214,7 +214,7 @@ function workspace(jobs) {
     console,
   };
   vm.createContext(ctx);
-  vm.runInContext(`${ws}\nthis.t = { awAds, awFiltered, awChanges, awFormFor, awLatestJob, awBarHtml, awLibHtml, awSelected, awWs, awKind, awEditHtml, awDetailsHtml };`, ctx);
+  vm.runInContext(`${ws}\nthis.t = { awAds, awFiltered, awChanges, awFormFor, awLatestJob, awBarHtml, awLibHtml, awSelected, awWs, awKind, awEditHtml, awDetailsHtml, awFilter };`, ctx);
   // arrays and objects made in the page's context, compared by their contents
   const plain = (x) => (x && typeof x === 'object' ? JSON.parse(JSON.stringify(x)) : x);
   return Object.fromEntries(Object.entries(ctx.t).map(([k, fn]) => [k, (...args) => { const out = fn(...args); return Array.isArray(out) && out.some((o) => o && o.v) ? out : plain(out); }]));
@@ -236,9 +236,10 @@ test('the library: newest first, the filters and their counts, the latest batch'
   assert.deepStrictEqual(ids(t.awFiltered(9, 'uploaded')), [21]);
   assert.strictEqual(t.awSelected(9).v.id, 32, 'the newest is shown first');
   assert.strictEqual(t.awKind(jobs[0]), 'New hook + New song');
+  t.awFilter(9, 'all'); // v2.8.3: it opens on Latest Edits; the hidden ads' Bring back is at the end of All Edits
   const lib = t.awLibHtml(9, t.awSelected(9));
-  assert.match(lib, /All \(4\)/);
-  assert.match(lib, /Latest Batch \(2\)/);
+  assert.match(lib, /All Edits \(4\)/);
+  assert.match(lib, /Latest Edits \(2\)/);
   assert.match(lib, /Picked \(3\)/);
   assert.match(lib, /Uploaded \(1\)/);
   assert.match(lib, /1 hidden ad · Bring back/);

@@ -6,6 +6,10 @@
 // Selecting an ad never picks it. Only the selected ad's video is loaded. A refresh every few seconds (aiBuilder.js) updates the list, the
 // counts and the bar without touching the player or a box being typed in.
 // Uses aibpState, aicJobsFor, aibPick, aimOpen, aicBusy (aiBuilder.js), prodRetry, prodMakeLoadFonts, prodDropboxUrl (production.js).
+// v2.8.3 (WNDRR, 16 Dec 2026: "make the latest generated ads the primary focus of the review process, while still providing easy access to
+// all historical versions"): the library opens on Latest Edits, the newest finished set only (1 ad, or the 3 variations made together),
+// with View Previous Edits (every other ad, newest first, collapsed, 10 at a time) under it. All Edits / Picked / Uploaded as before. A set
+// that finishes while it's open becomes Latest Edits and its newest ad is shown, unless another ad is being watched or changed.
 
 const AW_PAGE = 10;
 const AW_NOTE_MAX = 300;
@@ -29,6 +33,7 @@ const AW_SVG = {
   left: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
   right: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
   caret: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
   spark: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2.5l1.8 5.2 5.2 1.8-5.2 1.8L11 16.5l-1.8-5.2L4 9.5l5.2-1.8z"/><path d="M18.5 14l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/></svg>',
   wand: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20L15 9M13 7l2-2 4 4-2 2zM6 3v3M4.5 4.5h3M19 14v3M17.5 15.5h3M10 2.5v2M9 3.5h2"/></svg>',
   doc: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 12h6M10 16h6"/></svg>',
@@ -56,22 +61,39 @@ function awAds(assetId) {
 }
 
 function awWs(assetId) {
-  if (!awState.ws.has(assetId)) awState.ws.set(assetId, { selected: null, filter: 'all', limit: AW_PAGE, tab: 'edit', form: null, sending: false, menu: false, fontMenu: false });
+  if (!awState.ws.has(assetId)) {
+    const latest = awLatestJob(assetId);
+    // prevOpen / prevLimit: View Previous Edits (collapsed, 10 at a time). auto: the ad on screen wasn't clicked (it was the newest). latestId:
+    // the set Latest Edits shows, so a newer one finishing can be noticed (awFollowLatest).
+    awState.ws.set(assetId, { selected: null, filter: 'latest', limit: AW_PAGE, prevOpen: false, prevLimit: AW_PAGE, auto: true, latestId: latest ? latest.id : null, tab: 'edit', form: null, sending: false, menu: false, fontMenu: false });
+  }
   return awState.ws.get(assetId);
 }
 
-// The newest set that has ads: "Latest Batch"
+// The newest set that has ads: "Latest Edits" (a set being made, or one that failed, has none, so the one before stays)
 function awLatestJob(assetId) {
   return aicJobsFor(assetId).find((j) => (j.videos || []).some(awShown)) || null;
 }
 
-const AW_FILTERS = [['all', 'All'], ['latest', 'Latest Batch'], ['picked', 'Picked'], ['uploaded', 'Uploaded']];
+const AW_FILTERS = [['latest', 'Latest Edits'], ['all', 'All Edits'], ['picked', 'Picked'], ['uploaded', 'Uploaded']];
+const awFilterLabel = (k, n) => (k === 'latest' && n === 1 ? 'Latest Edit' : Object.fromEntries(AW_FILTERS)[k]);
 function awFiltered(assetId, filter) {
   const shown = awAds(assetId).filter((a) => awShown(a.v));
   if (filter === 'latest') { const j = awLatestJob(assetId); return shown.filter((a) => j && a.job.id === j.id); }
   if (filter === 'picked') return shown.filter((a) => a.v.picked);
   if (filter === 'uploaded') return shown.filter((a) => awInMeta(a.v));
   return shown;
+}
+// View Previous Edits: every ad that isn't in Latest Edits, newest first
+function awPrevious(assetId) {
+  const j = awLatestJob(assetId);
+  return awAds(assetId).filter((a) => awShown(a.v) && !(j && a.job.id === j.id));
+}
+// The ads in the list on screen, in order (< > step through them): Latest Edits, then Previous Edits when they're open
+function awNavList(assetId) {
+  const ws = awWs(assetId);
+  if (ws.filter !== 'latest') return awFiltered(assetId, ws.filter);
+  return ws.prevOpen ? [...awFiltered(assetId, 'latest'), ...awPrevious(assetId)] : awFiltered(assetId, 'latest');
 }
 
 // What the ad is, in the library: "AI edit", or what was changed to make it
@@ -171,10 +193,39 @@ function awFill(panel, assetId) {
   awRedraw(assetId);
 }
 
+// v2.8.3: a set that's just finished becomes Latest Edits (the one before goes to Previous Edits) and its newest ad goes on screen, unless
+// someone is looking at or changing another ad: the video playing, a change in the edit panel, a list open, a box being typed in, an ad
+// they clicked that isn't in the set before, or the Picked / Uploaded list. Picks and uploads aren't touched.
+function awFollowLatest(assetId, root) {
+  const ws = awWs(assetId);
+  const latest = awLatestJob(assetId);
+  const id = latest ? latest.id : null;
+  if (id === ws.latestId) return false;
+  const was = ws.latestId;
+  ws.latestId = id;
+  if (id === null || (was !== null && id < was)) return false; // the newest set's ads hidden: the one before is Latest Edits again
+  const sel = awAds(assetId).find((x) => x.v.id === ws.selected);
+  const video = root && root.querySelector('[data-part="player"] video');
+  const playing = Boolean(video && !video.paused && !video.ended);
+  const typing = Boolean(root && root.contains(document.activeElement) && typeof aicTyping === 'function' && aicTyping(document.activeElement));
+  const changing = Boolean(ws.sending || ws.menu || ws.fontMenu || (sel && ws.form && ws.form.videoId === sel.v.id && awChanges(sel, ws.form).length) || (ws.form && ws.form.writing));
+  const elsewhere = ws.filter === 'picked' || ws.filter === 'uploaded';
+  const onOld = !sel || ws.auto || sel.job.id === was;
+  if (playing || typing || changing || elsewhere || !onOld) return false;
+  const top = awFiltered(assetId, 'latest')[0];
+  if (!top) return false;
+  ws.selected = top.v.id;
+  ws.form = null;
+  ws.auto = true;
+  ws.limit = AW_PAGE;
+  return true;
+}
+
 // Redraws the parts whose HTML changed. The player only when the ad changes; the edit panel not while someone types in it (force: body).
 function awRedraw(assetId, { body = false } = {}) {
   const root = document.querySelector(`#product-plan-slots .aw[data-asset="${assetId}"]`);
   if (!root) return;
+  if (awFollowLatest(assetId, root)) body = true;
   const a = awSelected(assetId);
   const set = (part, html, { keepScroll = null, guardTyping = false, key = null } = {}) => {
     const el = root.querySelector(`[data-part="${part}"]`);
@@ -211,7 +262,8 @@ function awHeadHtml(assetId) {
     <span class="aw-head-counts">${awPlural(shown.length, 'generated ad')}<span class="aw-dot" aria-hidden="true">·</span>${picked} picked</span>`;
 }
 
-// The library: filters with counts, the ads (newest first, 10 at a time), what's being made, a set that failed, Load more
+// The library: filters with counts, then the ads (newest first, 10 at a time), what's being made, a set that failed, Load more. Latest Edits:
+// the newest finished set, and View Previous Edits (the rest) under it, collapsed until it's clicked.
 function awLibHtml(assetId, sel) {
   const ws = awWs(assetId);
   const counts = Object.fromEntries(AW_FILTERS.map(([k]) => [k, awFiltered(assetId, k).length]));
@@ -221,19 +273,36 @@ function awLibHtml(assetId, sel) {
   const busy = jobs.find(aicBusy);
   const top = Math.max(0, ...awAds(assetId).map((x) => x.v.version || 0));
   const pending = busy && ws.filter !== 'uploaded' && ws.filter !== 'picked' ? awPendingHtml(busy, top) : '';
-  const failed = jobs[0] && jobs[0].status === 'failed' && ws.filter === 'all' ? awFailedHtml(jobs[0]) : '';
+  const failed = jobs[0] && jobs[0].status === 'failed' && (ws.filter === 'all' || ws.filter === 'latest') ? awFailedHtml(jobs[0]) : '';
   const shown = list.slice(0, ws.limit);
   const more = list.length - shown.length;
   const hidden = awAds(assetId).filter((x) => !awShown(x.v)).length;
   const empty = !list.length && !pending && !failed
     ? `<div class="aw-empty">${ws.filter === 'picked' ? 'No ads picked yet. Tick the ones you want to upload.' : ws.filter === 'uploaded' ? 'Nothing uploaded to Meta yet.' : 'No ads yet.'}</div>` : '';
-  return `<div class="aw-lib-head"><h3>Generated Ads</h3><span>${awPlural(counts.all, 'ad')}</span></div>
-    <div class="aw-filters" role="tablist" aria-label="Show">${AW_FILTERS.map(([k, label]) => `<button type="button" role="tab" aria-selected="${ws.filter === k}" class="aw-filter${ws.filter === k ? ' on' : ''}" onclick="awFilter(${assetId}, '${k}')">${label} (${counts[k]})</button>`).join('')}</div>
+  const filters = `<div class="aw-filters" role="tablist" aria-label="Show">${AW_FILTERS.map(([k]) => `<button type="button" role="tab" aria-selected="${ws.filter === k}" class="aw-filter${ws.filter === k ? ' on' : ''}" onclick="awFilter(${assetId}, '${k}')">${awFilterLabel(k, counts[k])} (${counts[k]})</button>`).join('')}</div>`;
+  const items = (xs) => xs.map((x) => awItemHtml(assetId, x, sel, latest)).join('');
+  const moreBtn = (n, fn) => (n > 0 ? `<button type="button" class="aw-more" onclick="${fn}(${assetId})">Load more (${n}) ${AW_SVG.down}</button>` : '');
+  if (ws.filter === 'latest') {
+    const prev = awPrevious(assetId);
+    const prevShown = ws.prevOpen ? prev.slice(0, ws.prevLimit) : [];
+    const made = latest ? [awKind(latest), awDay(latest.finished_at || latest.created_at)].filter(Boolean).join(', ') : '';
+    return `${filters}
     <div class="aw-list">
       ${pending}${failed}
-      ${shown.map((x) => awItemHtml(assetId, x, sel, latest)).join('')}
+      ${list.length ? `<div class="aw-sec"><h4>${awFilterLabel('latest', list.length)}</h4><span class="aw-sec-ic" title="The newest set of ads made for this concept${made ? ` (${awEsc(made)})` : ''}" aria-hidden="true">${AW_SVG.clock}</span></div>` : ''}
+      ${items(shown)}
       ${empty}
-      ${more > 0 ? `<button type="button" class="aw-more" onclick="awMore(${assetId})">Load more (${more}) ${AW_SVG.down}</button>` : ''}
+      ${moreBtn(more, 'awMore')}
+      ${prev.length ? `<button type="button" class="aw-prev${ws.prevOpen ? ' open' : ''}" aria-expanded="${ws.prevOpen}" onclick="awPrevToggle(${assetId})" title="${ws.prevOpen ? 'Hide the earlier ads' : 'Show every earlier ad of this concept, newest first'}">${AW_SVG.caret}View Previous Edits (${prev.length})</button>` : ''}
+      ${ws.prevOpen && prev.length ? `<div class="aw-prevlist">${items(prevShown)}${moreBtn(prev.length - prevShown.length, 'awPrevMore')}</div>` : ''}
+    </div>`;
+  }
+  return `${filters}
+    <div class="aw-list">
+      ${pending}${failed}
+      ${items(shown)}
+      ${empty}
+      ${moreBtn(more, 'awMore')}
       ${hidden && ws.filter === 'all' && !more ? `<button type="button" class="aw-unhide" onclick="awUnhide(${assetId})" title="Ads hidden with ✕ before. They're still in Dropbox.">${awPlural(hidden, 'hidden ad')} · Bring back</button>` : ''}
     </div>`;
 }
@@ -285,7 +354,7 @@ function awFailedHtml(job) {
 }
 
 function awPvHeadHtml(assetId, a) {
-  const list = awFiltered(assetId, awWs(assetId).filter);
+  const list = awNavList(assetId);
   const i = a ? list.findIndex((x) => x.v.id === a.v.id) : -1;
   const prev = i > 0;
   const next = i >= 0 && i < list.length - 1;
@@ -553,8 +622,12 @@ function awBarHtml(assetId) {
 function awSelect(assetId, videoId) {
   const ws = awWs(assetId);
   if (ws.selected === videoId) return;
+  ws.auto = false;
   awStopSong();
   ws.selected = videoId;
+  // a previous edit on screen is in the list too (View Previous Edits open, far enough down)
+  const k = ws.filter === 'latest' ? awPrevious(assetId).findIndex((x) => x.v.id === videoId) : -1;
+  if (k >= 0) { ws.prevOpen = true; if (k >= ws.prevLimit) ws.prevLimit = Math.ceil((k + 1) / AW_PAGE) * AW_PAGE; }
   ws.form = null; // the edit panel takes that ad's own settings
   ws.menu = false;
   ws.fontMenu = false;
@@ -573,7 +646,7 @@ function awFilter(assetId, key) {
   const ws = awWs(assetId);
   ws.filter = key;
   ws.limit = AW_PAGE;
-  const list = awFiltered(assetId, key);
+  const list = awNavList(assetId);
   if (list.length && !list.some((x) => x.v.id === ws.selected)) { ws.selected = list[0].v.id; ws.form = null; }
   awRedraw(assetId, { body: true });
 }
@@ -581,14 +654,26 @@ function awMore(assetId) {
   awWs(assetId).limit += AW_PAGE;
   awRedraw(assetId);
 }
-// < > : newer and older ads in the list shown
+// View Previous Edits: open (10 at a time) and closed again. The ad on screen stays.
+function awPrevToggle(assetId) {
+  const ws = awWs(assetId);
+  ws.prevOpen = !ws.prevOpen;
+  ws.prevLimit = AW_PAGE;
+  awRedraw(assetId);
+}
+function awPrevMore(assetId) {
+  awWs(assetId).prevLimit += AW_PAGE;
+  awRedraw(assetId);
+}
+// < > : newer and older ads in the list shown (shows more of it when it steps past what's shown)
 function awStep(assetId, dir) {
   const ws = awWs(assetId);
-  const list = awFiltered(assetId, ws.filter);
+  const list = awNavList(assetId);
   const i = list.findIndex((x) => x.v.id === ws.selected);
   const next = list[i + dir];
   if (!next) return;
-  if (i + dir >= ws.limit) ws.limit = i + dir + 1;
+  const latestCount = ws.filter === 'latest' ? awFiltered(assetId, 'latest').length : list.length;
+  if (i + dir < latestCount) { if (i + dir >= ws.limit) ws.limit = i + dir + 1; } else if (i + dir - latestCount >= ws.prevLimit) ws.prevLimit = i + dir - latestCount + 1;
   awSelect(assetId, next.v.id);
   const el = document.querySelector(`#product-plan-slots .aw[data-asset="${assetId}"] .aw-item.on`);
   if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' });
@@ -630,7 +715,7 @@ async function awHide(assetId, videoId) {
   try {
     await api(`/ai-builder/videos/${videoId}`, { method: 'PATCH', body: JSON.stringify({ hidden: true }) });
     aibAllVideos().forEach((v) => { if (v.id === videoId) { v.hidden_at = new Date().toISOString(); v.picked = false; } });
-    toast('Hidden. It\'s still in Dropbox; "Bring back" at the end of the list shows it again.');
+    toast('Hidden. It\'s still in Dropbox; "Bring back" at the end of All Edits shows it again.');
   } catch (err) {
     toast(err.message, true);
   }
@@ -875,7 +960,8 @@ async function awGo(assetId, btn) {
     const n = out.versions || f.variations;
     toast(`${n > 1 ? `${n} new versions` : 'A new version'} of version ${a.v.version || ''} ${n > 1 ? 'are' : 'is'} queued. ${out.mode === 'same_clips' ? 'Same clips, so usually a few minutes.' : 'Usually about 10 minutes.'} You can leave this page: ${n > 1 ? 'they show' : 'it shows'} at the top of the list when ready.`);
     ws.form = awFormFor(a); // back to the ad's own settings
-    ws.filter = ws.filter === 'uploaded' || ws.filter === 'picked' ? 'all' : ws.filter;
+    ws.filter = ws.filter === 'uploaded' || ws.filter === 'picked' ? 'latest' : ws.filter;
+    ws.auto = true; // the new set is shown when it's done (awFollowLatest)
   } catch (err) {
     toast(err.message, true);
   }
