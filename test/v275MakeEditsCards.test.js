@@ -28,7 +28,7 @@ test('variations: 1 when not given, else a whole number from 1 to 5; anything el
 });
 
 test('Use example ad song: no song is sent (not even a footage-folder one), so the video maker uses the example ad\'s own', () => {
-  assert.deepEqual(ec.readChoice({ hook: 'fit check ✅', song: { kind: 'example' }, variations: 2 }, checks), { hook: 'fit check ✅', variations: 2, musicPaths: [], songSource: null, song: 'example' });
+  assert.deepEqual(ec.readChoice({ hook: 'fit check ✅', song: { kind: 'example' }, variations: 2 }, checks), { hook: 'fit check ✅', variations: 2, musicPaths: [], songSource: null, song: 'example', font: null });
   assert.deepEqual(ec.readChoice({ song: { kind: 'auto' } }, checks).musicPaths, [`${FOLDER}/track.mp3`], 'v2.7.4\'s Automatic still takes the folder song first');
 });
 
@@ -89,7 +89,7 @@ test('a card: example ad, Proven, clips found (as the table counts), ads made, F
   assert.match(h, /2 existing ads/);
   assert.match(h, /Footage ready/);
   assert.match(h, /<label for="cpd-mk-hook-5">On-screen hook<\/label>/);
-  assert.match(h, /value="white or black\? 👀" placeholder="Enter a hook or leave blank to auto-generate"/);
+  assert.match(h, /placeholder="Enter a hook or leave blank to auto-generate"[^>]*>white or black\? 👀<\/textarea>/, 'v2.7.8: a box that takes line breaks');
   assert.match(h, /maxlength="150"/);
   assert.match(h, /class="cpd-mk-list-btn"[^>]*title="Pick one of this concept's Concept Dev hooks"/);
   assert.match(h, /Generate<\/button>/);
@@ -263,7 +263,7 @@ test('page: the window\'s parts; Variations back to 1 each time; Generate all as
   assert.match(page, /class="modal cpd-make-modal" role="dialog" aria-modal="true" aria-labelledby="cpd-make-title" onclick="prodMakeOutside\(event\)"/);
   const css = read('public', 'production.css');
   assert.match(css, /#cpd-make-modal\.modal-backdrop\{z-index:99;\}/, 'under the example ad and question windows it opens');
-  assert.match(css, /\.modal\.cpd-make-modal\{width:1080px;/);
+  assert.match(css, /\.modal\.cpd-make-modal\{width:1160px;/, 'v2.7.8: wider for the preview column');
   assert.match(css, /\.cpd-mk-body\{flex:1;min-height:0;overflow-y:auto;/, 'the cards scroll');
   assert.match(css, /\.cpd-mk-footer\{flex:none;/, 'the footer stays');
   assert.match(css, /\.cpd-make-modal \.btn\.cpd-mk-go\{background:var\(--accent\);/, 'purple');

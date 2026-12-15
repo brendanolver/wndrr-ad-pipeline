@@ -208,6 +208,23 @@ async function studyOf(db, { conceptName, playbookName = null, productType = nul
   return null;
 }
 
+// v2.7.8: the concept's example ad and how its hook text looks, for the Make Edits window's starting font: { ad_name, style } (style: the
+// study's classic / bold / tall, or null when not studied), or null. The study first (Playbook concept, then its own name), else the
+// Creative Playbook example's ad name. Read from the app only.
+async function exampleTextOf(db, { conceptName, playbookName = null }) {
+  const names = [...new Set([playbookName, conceptName].map(oneLine).filter(Boolean).map(conceptKey))];
+  for (const name of names) {
+    const row = await rowFor(db, name);
+    const t = row && row.template;
+    if (t && t.text && typeof t.text === 'object') return { ad_name: oneLine(t.name).slice(0, 200), style: ['classic', 'bold', 'tall'].includes(t.text.style) ? t.text.style : null };
+  }
+  for (const name of names) {
+    const ex = await exampleOf(db, name);
+    if (ex && ex.ad_name) return { ad_name: oneLine(ex.ad_name).slice(0, 200), style: null };
+  }
+  return null;
+}
+
 // The template the video maker sends back (worker scripts/template.mjs), checked: null when it isn't one.
 function cleanTemplate(t) {
   if (!t || typeof t !== 'object' || t.version !== TEMPLATE_VERSION || typeof t.key !== 'string' || !/^meta:\d{6,30}$|^dropbox:\//.test(t.key)) return null;
@@ -407,7 +424,7 @@ async function restudy(db, id, userId) {
 }
 
 module.exports = {
-  conceptKey, forJob, forConcept, playbookNameOf, videoOfAd, cleanTemplate, saveBuilt, list, turnOn, update, restudy, TEMPLATE_VERSION,
+  conceptKey, forJob, forConcept, playbookNameOf, exampleTextOf, videoOfAd, cleanTemplate, saveBuilt, list, turnOn, update, restudy, TEMPLATE_VERSION,
   typeExampleOf, adIdFrom, addTypeExample, removeTypeExample, restudyTypeExample, // v2.5.9
   templateOn, // v2.7.4
   studyOf, // v2.7.6

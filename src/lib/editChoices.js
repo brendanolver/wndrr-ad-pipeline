@@ -11,6 +11,7 @@
 const fs = require('fs');
 const path = require('path');
 const { cleanHook, MAX_SONGS, MUSIC_EXTENSIONS } = require('./aiCloud');
+const hookFonts = require('./hookFonts');
 
 const LIBRARY_DIR = path.join(__dirname, '..', '..', 'assets', 'music-library');
 const FORMAT_LABELS = { 'flat lay': 'Flat Lay', 'rug drop': 'Rug Drop', itw: 'In the Wild', styled: 'Styled', model: 'Model', grwm: 'GRWM', other: 'other' };
@@ -79,15 +80,22 @@ const MAX_VARIATIONS = 5;
 // Songs: example (v2.7.5, "Use example ad song (timed cuts)"): no song sent, so the video maker uses the edit template's song, else an example
 // ad's, else a proven one for the type. auto (v2.7.4): the footage folder's songs first, then the same.
 const bad = (message) => Object.assign(new Error(message), { status: 400 });
+// v2.7.8: a hook typed over more than one line keeps its line breaks (up to 3 lines), so the video shows it as the preview does
+function cleanHookLines(text) {
+  const lines = String(text == null ? '' : text).split(/\r?\n/).map(cleanHook).filter(Boolean).slice(0, 3);
+  return lines.join('\n').slice(0, 150);
+}
+
 function readChoice(raw, { folderSongs = [], musicRoot = '', isInside = () => false } = {}) {
   const c = raw && typeof raw === 'object' ? raw : {};
-  const hook = cleanHook(c.hook);
+  const hook = cleanHookLines(c.hook);
+  const font = hookFonts.readFont(c.font, c.weight); // v2.7.8: the font and weight picked (null: none sent)
   let variations = 1;
   if (c.variations != null) {
     variations = Number(c.variations);
     if (!Number.isInteger(variations) || variations < 1 || variations > MAX_VARIATIONS) throw bad(`Pick 1 to ${MAX_VARIATIONS} variations.`);
   }
-  const out = (song, musicPaths, songSource = null) => ({ hook, variations, musicPaths, songSource, song });
+  const out = (song, musicPaths, songSource = null) => ({ hook, variations, musicPaths, songSource, song, font });
   const song = c.song && typeof c.song === 'object' ? c.song : { kind: 'auto' };
   const kind = String(song.kind || 'auto');
   if (kind === 'auto') return out('auto', folderSongs.slice(0, MAX_SONGS));
@@ -249,4 +257,4 @@ function parseHook(text) {
   return cleanHook(h);
 }
 
-module.exports = { library, librarySong, libraryFile, songLabel, songsFor, nextHook, sameHook, readChoice, setHooks, MAX_VARIATIONS, hookRequest, parseHook, HOOK_SYSTEM, HOOK_MAX, exampleFor, photoFrom, FORMAT_LABELS, LIBRARY_DIR };
+module.exports = { library, librarySong, libraryFile, songLabel, songsFor, nextHook, sameHook, readChoice, cleanHookLines, setHooks, MAX_VARIATIONS, hookRequest, parseHook, HOOK_SYSTEM, HOOK_MAX, exampleFor, photoFrom, FORMAT_LABELS, LIBRARY_DIR };

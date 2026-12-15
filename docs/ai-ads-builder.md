@@ -97,6 +97,27 @@ to Meta, with each concept's status moving on by itself. The product overview at
     - **Music starts on "Upload your own song"**, first in each menu and in Bulk settings, with a **Choose song file** button and a drop area
       (a song file dropped on a card or on Bulk settings is uploaded as its song; one dropped anywhere else in the window is ignored). Until a
       file is added, the example ad's song is used, so nothing waits on it. A concept with a song in its footage folder still starts on that.
+  - **v2.7.8 (WNDRR, 15 Dec 2026, from their mockup: font customisation in the Make Edits window; "Mark uses Anton or Modern usually
+    bolded by default and Shez uses Helvetica normally")**:
+    - **Font and Regular / Bold for each concept**, and a **live preview** of its hook (black on light grey, its own capitals and line
+      breaks, shrunk to fit). The card is three columns: example ad | hook, Generate, Font, Weight, Music, ▶, Variations | preview. The Font
+      list has Preferred Fonts (Modern, Anton, Helvetica) then Additional Fonts (Montserrat, Bebas Neue, Oswald, Archivo Black, Inter, Nunito
+      Sans, Roboto Condensed), each name in its own typeface. A font with one weight uses it (Bebas Neue: Regular; Archivo Black: Bold).
+    - **The video maker's own font files** (`public/fonts/hook`, `src/lib/hookFonts.json`: the same list and files as wndrr-video-worker's
+      `public/fonts/hook` and `src/hookFonts.json`), so the preview is drawn exactly as the video. Modern is CapCut's Modern (Poppins);
+      Helvetica is its free twin TeX Gyre Heros, as Helvetica can't go on the cloud video maker without a licence (swap the files in both
+      repos to change it); Anton's Bold is the browser thickening Anton, as CapCut's Bold button does. All OFL, TeX Gyre Heros GUST
+      (`LICENSES.txt`).
+    - **Where a concept starts** (`lib/hookFonts.js defaultFor`): its example ad's editor, from the ad's name (`_Single_SHEZ_`: Helvetica), or
+      the video maker's study of the example (tall, condensed text: Anton), else Modern; Bold where the font has it. The Font label's tip says
+      why. Variations still start at 1; music still starts on "Upload your own song" (the example ad's song until a file is added).
+    - **Bulk settings**: Font, Weight, Music, Apply to all, Generate all hooks. Apply to all sets every concept's font, weight and song (each
+      can still be changed); with no song file chosen yet, the font goes on and each concept keeps its music.
+    - **To the video**: the job's brief gets `text_font` / `text_weight`; the video maker writes them under each hook in its run file and
+      draws the hook in that font and weight, in the template's size, place, outline and timing; a font picked keeps the hook's own capitals.
+      A hook typed over two or three lines (Return) stays on those lines in the video. Redos and Song & hook remakes keep the font (it's in
+      the ad's recipe). A job with no font (ads made before, the drop-wide Make) looks as before. The ad's name and ad text use the hook as
+      one line.
   - **v2.7.7 (WNDRR, 15 Dec 2026: "the hooks aren't much better? Can it look through our ad account or ad library and look at the same
     video types e.g. Rug Drop and then source ideas for text there?")**:
     - **The hooks of the concept's best-selling past ads** (`lib/provenHooks.js`). The ads in the account labelled with the concept's kind of

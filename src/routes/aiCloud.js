@@ -20,6 +20,7 @@ const dropFootage = require('../lib/footageIndex'); // v2.6.8: each drop's foota
 const productionStatus = require('../lib/productionStatus'); // v2.6.8: Filmed / Edited / Uploaded to Meta follow what really happened
 const editChoices = require('../lib/editChoices'); // v2.7.4: the Make Edits window's text and song for each concept
 const provenHooks = require('../lib/provenHooks'); // v2.7.7: the hooks of the concept's best-selling past ads
+const hookFonts = require('../lib/hookFonts'); // v2.7.8: the hook text fonts the Make Edits window offers
 const copyAi = require('../lib/copyAi');
 const { jobsWithVideos } = require('./aiBuilder');
 
@@ -378,7 +379,7 @@ async function productCategory(dropId, productCode) {
 // v2.4.1: one product concept's ads, queued for the cloud video maker. Shared by Generate (below) and Make my ads (/mine).
 // footage: the Dropbox folder (path_display, name). videos: how many (v2.5.0: always 1).
 // Every set carries the lessons that fit its concept, and a Concrete Drop how many of its videos are zoomed in.
-async function createProductJob({ dropId, productCode, concept, productName, footage, musicPaths = [], hook = '', notes = '', userId, videos = null, batch = false, songSource = null, usedHooks = null }) {
+async function createProductJob({ dropId, productCode, concept, productName, footage, musicPaths = [], hook = '', notes = '', userId, videos = null, batch = false, songSource = null, usedHooks = null, font = null }) {
   const busy = await pool.query(
     `SELECT id FROM ai_builder_jobs WHERE runner = 'cloud' AND status IN ('queued', 'working') AND drop_id = $1 AND product_code = $2
        AND brief->'team_concepts'->0->>'creative_asset_id' = $3`, [dropId, productCode, String(concept.id)]
@@ -412,6 +413,7 @@ async function createProductJob({ dropId, productCode, concept, productName, foo
     output_root: cloud.outputRoot(base, productName, concept.concept_name, drop),
     videos: count,
     hook: hook || null,
+    ...(font ? { text_font: font.id, text_weight: font.weight } : {}), // v2.7.8: the font picked in the Make Edits window (lib/hookFonts.js)
     lessons: await aiLessons.loadFor(pool, concept.concept_name), // v2.4.1: what the AI has learnt from the team's feedback
     ...(playbookConcept ? { playbook_concept: playbookConcept } : {}), // v2.5.7: the Creative Playbook concept it was planned from
     ...(await templateFor({ concept_name: concept.concept_name, playbook_concept: playbookConcept }, null, typeOf)), // v2.5.5: edited like the team's reference ad (lib/conceptTemplates.js); v2.5.9: its product type's own example when it has one
@@ -814,7 +816,7 @@ router.post('/product-make', route(async (req, res) => {
       const job = await createProductJob({
         dropId, productCode, concept: it.concept, productName: it.product_name, footage,
         musicPaths: choice.musicPaths, songSource: choice.songSource, hook: choice.hook, userId: req.user.id, batch: true,
-        videos, usedHooks: fromWindow ? used.get(String(it.concept.id)).hooks : null,
+        videos, usedHooks: fromWindow ? used.get(String(it.concept.id)).hooks : null, font: choice.font,
       });
       made.push({ ...row, status: 'queued', job_id: job.id, videos });
     } catch (err) {
@@ -881,6 +883,8 @@ router.get('/make-plan', route(async (req, res) => {
     const template = await conceptTemplates.templateOn(pool, { conceptName: it.concept_name, assetId: it.concept.id });
     // v2.7.7: the hooks of the concept's best-selling past ads read so far (for the ▾ list); the others are read in the background
     const names = { conceptName: it.concept_name, playbookName: await conceptTemplates.playbookNameOf(pool, it.concept.id) };
+    // v2.7.8: the font it starts on, from its example ad (lib/hookFonts.js defaultFor)
+    const font = hookFonts.defaultFor(await conceptTemplates.exampleTextOf(pool, names).catch(() => null));
     const proven = await provenHooks.forConcept(pool, names).catch(() => ({ label: '', hooks: [] }));
     toRead.push(names);
     concepts.push({
@@ -900,10 +904,11 @@ router.get('/make-plan', route(async (req, res) => {
       songs: editChoices.songsFor(format, u.library),
       proven_hooks: proven.hooks,
       proven_label: proven.label,
+      font,
     });
   }
   provenHooks.warm(pool, toRead);
-  res.json({ concepts, max_upload_mb: Math.round(cloud.MAX_MUSIC_BYTES / 1024 / 1024), song_files: cloud.MUSIC_EXTENSIONS, max_variations: editChoices.MAX_VARIATIONS });
+  res.json({ concepts, fonts: hookFonts.forWindow(), max_upload_mb: Math.round(cloud.MAX_MUSIC_BYTES / 1024 / 1024), song_files: cloud.MUSIC_EXTENSIONS, max_variations: editChoices.MAX_VARIATIONS });
 }));
 
 // ✨ Write one: Claude writes one on-screen hook for a concept, in the voice of its Concept Dev hooks, unlike the ones used already

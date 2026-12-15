@@ -1,0 +1,26 @@
+{
+  "about": "Hook text fonts the Make Edits window offers (app v2.7.8). The video maker (wndrr-video-worker) has the same list (src/hookFonts.json) and the same files (public/fonts/hook), so the window's preview matches the video. A weight with synthetic: true has no file of its own: the browser thickens the regular one, as CapCut's Bold button does.",
+  "version": 1,
+  "fonts": [
+    { "id": "modern", "name": "Modern", "group": "preferred", "credit": "Poppins, the font CapCut calls Modern",
+      "regular": { "file": "poppins-600.woff2", "weight": 600 }, "bold": { "file": "poppins-800.woff2", "weight": 800 } },
+    { "id": "anton", "name": "Anton", "group": "preferred", "credit": "Anton",
+      "regular": { "file": "anton-400.woff2", "weight": 400 }, "bold": { "file": "anton-400.woff2", "weight": 400, "synthetic": true } },
+    { "id": "helvetica", "name": "Helvetica", "group": "preferred", "credit": "TeX Gyre Heros, a free Helvetica twin",
+      "regular": { "file": "texgyreheros-regular.otf", "weight": 400 }, "bold": { "file": "texgyreheros-bold.otf", "weight": 700 } },
+    { "id": "montserrat", "name": "Montserrat", "group": "additional", "credit": "Montserrat",
+      "regular": { "file": "montserrat-500.woff2", "weight": 500 }, "bold": { "file": "montserrat-800.woff2", "weight": 800 } },
+    { "id": "bebas-neue", "name": "Bebas Neue", "group": "additional", "credit": "Bebas Neue (one weight)",
+      "regular": { "file": "bebas-neue-400.woff2", "weight": 400 } },
+    { "id": "oswald", "name": "Oswald", "group": "additional", "credit": "Oswald",
+      "regular": { "file": "oswald-500.woff2", "weight": 500 }, "bold": { "file": "oswald-700.woff2", "weight": 700 } },
+    { "id": "archivo-black", "name": "Archivo Black", "group": "additional", "credit": "Archivo Black (one weight)",
+      "bold": { "file": "archivo-black-400.woff2", "weight": 400 } },
+    { "id": "inter", "name": "Inter", "group": "additional", "credit": "Inter",
+      "regular": { "file": "inter-500.woff2", "weight": 500 }, "bold": { "file": "inter-800.woff2", "weight": 800 } },
+    { "id": "nunito-sans", "name": "Nunito Sans", "group": "additional", "credit": "Nunito Sans",
+      "regular": { "file": "nunito-sans-600.woff2", "weight": 600 }, "bold": { "file": "nunito-sans-800.woff2", "weight": 800 } },
+    { "id": "roboto-condensed", "name": "Roboto Condensed", "group": "additional", "credit": "Roboto Condensed",
+      "regular": { "file": "roboto-condensed-500.woff2", "weight": 500 }, "bold": { "file": "roboto-condensed-700.woff2", "weight": 700 } }
+  ]
+}

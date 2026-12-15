@@ -67,7 +67,7 @@ test('✨ Write one: the video maker\'s hook rules, the concept, its hooks, the 
 // ---------- What the window chose, checked ----------
 test('choices are checked: a folder song must be the concept\'s own, an upload in 3. MUSIC, a library song in the library; else 400', () => {
   const ctx = { folderSongs: [`${FOLDER}/track.mp3`, `${FOLDER}/b.m4a`], musicRoot: MUSIC, isInside };
-  assert.deepEqual(ec.readChoice(undefined, ctx), { hook: '', variations: 1, musicPaths: [`${FOLDER}/track.mp3`, `${FOLDER}/b.m4a`], songSource: null, song: 'auto' }, 'nothing chosen: as before');
+  assert.deepEqual(ec.readChoice(undefined, ctx), { hook: '', variations: 1, musicPaths: [`${FOLDER}/track.mp3`, `${FOLDER}/b.m4a`], songSource: null, song: 'auto', font: null }, 'nothing chosen: as before (v2.7.8: no font, the video maker\'s own look)');
   assert.deepEqual(ec.readChoice({ hook: '  white   or black? ', song: { kind: 'auto' } }, ctx).hook, 'white or black?');
   assert.deepEqual(ec.readChoice({ song: { kind: 'folder', path: `${FOLDER}/B.M4A` } }, ctx).musicPaths, [`${FOLDER}/b.m4a`], 'just that one');
   assert.deepEqual(ec.readChoice({ song: { kind: 'upload', path: `${MUSIC}/2026-12-15 song.mp3` } }, ctx).musicPaths, [`${MUSIC}/2026-12-15 song.mp3`]);

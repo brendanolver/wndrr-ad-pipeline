@@ -422,7 +422,7 @@ function prodClearSelection() {
 // "Use example ad song (timed cuts)" sends no song, so the video maker uses the example ad's own (an edit template's cuts are timed to it).
 const prodMake = {
   open: false, ids: [], plan: null, lines: new Map(), loading: false, error: null, sending: false, audio: null, playing: null,
-  menu: null, bulk: { kind: 'upload' }, writingAll: false,
+  menu: null, bulk: { kind: 'upload' }, writingAll: false, fontMenu: null, bulkFont: { font: 'modern', weight: 'bold' },
 };
 const PROD_MK_SPARK = '<svg class="cpd-mk-spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2.5l1.8 5.2 5.2 1.8-5.2 1.8L11 16.5l-1.8-5.2L4 9.5l5.2-1.8z"/><path d="M18.5 14l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/></svg>';
 const PROD_MK_INFO = '<svg class="cpd-mk-info" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/><path d="M12 11v5.5M12 7.6v.1"/></svg>';
@@ -440,7 +440,7 @@ const prodMakeNoFile = (song) => song.kind === 'upload' && !song.path && !song.u
 async function prodMakeEdits() {
   const rows = prodRows().filter((r) => r.id && prodState.selected.has(r.id) && r.canMake);
   if (!rows.length || prodState.making) return;
-  Object.assign(prodMake, { open: true, ids: rows.map((r) => r.id), plan: null, lines: new Map(), loading: true, error: null, sending: false, menu: null, bulk: { kind: 'upload' }, writingAll: false });
+  Object.assign(prodMake, { open: true, ids: rows.map((r) => r.id), plan: null, lines: new Map(), loading: true, error: null, sending: false, menu: null, bulk: { kind: 'upload' }, writingAll: false, fontMenu: null, bulkFont: { font: 'modern', weight: 'bold' } });
   prodMakeStop();
   if (typeof openModal === 'function') openModal('cpd-make-modal');
   prodMakeRender();
@@ -449,11 +449,14 @@ async function prodMakeEdits() {
     const plan = await api(`/ai-cloud/make-plan?${q}`);
     if (!prodMake.open) return;
     prodMake.plan = plan;
+    prodMakeLoadFonts(plan.fonts || []);
     plan.concepts.forEach((c) => {
       const r = rows.find((x) => x.id === c.asset_id);
       if (r) Object.assign(c, { row_clips: r.clips, slot: r.s }); // the count the table shows; the example ad and Proven/New
       // a new window every time: Variations back to 1
-      prodMake.lines.set(c.asset_id, { hook: c.suggested_hook || '', from: c.suggested_hook ? 'next' : '', song: prodMakeDefaultSong(c), variations: 1, writing: false });
+      // v2.7.8: the font its example ad was edited in (Shez: Helvetica; tall text: Anton), else Modern; bold where the font has it
+      const font = c.font || { id: 'modern', weight: 'bold' };
+      prodMake.lines.set(c.asset_id, { hook: c.suggested_hook || '', from: c.suggested_hook ? 'next' : '', song: prodMakeDefaultSong(c), variations: 1, writing: false, font: font.id, weight: font.weight });
     });
   } catch (err) {
     prodMake.error = err.message;
@@ -466,6 +469,7 @@ function prodMakeClose() {
   prodMakeStop();
   prodMake.open = false;
   prodMake.menu = null;
+  prodMake.fontMenu = null;
   if (typeof closeModal === 'function') closeModal('cpd-make-modal');
 }
 
@@ -533,6 +537,7 @@ function prodMakeHookFlags(c, line) {
   return [
     c.used_hooks.some(same) ? '<span class="cpd-mk-flag warn" title="This hook is on one of this concept\'s ads already">Used before</span>' : '',
     typed.length > 45 ? '<span class="cpd-mk-flag warn" title="Under 45 characters reads best on screen">Long</span>' : '',
+    line.hook.split('\n').filter((l) => l.trim()).length > 3 ? '<span class="cpd-mk-flag warn" title="The video shows the first 3 lines">3 lines max</span>' : '',
   ].join('');
 }
 
@@ -542,6 +547,113 @@ function prodMakeUploadRow(song, id) {
   if (song.path) return `<div class="cpd-mk-upl"><span title="${prodAttr(song.name)}">✓ ${prodAttr(song.name)}</span><label class="cpd-mk-link">Change${input}</label></div>`;
   const note = song.error ? `<span class="cpd-mk-err" title="${prodAttr(song.error)}">${prodAttr(song.error)}</span>` : `<span class="cpd-mk-upnote">or drop it here · until then, the example ad's song</span>`;
   return `<div class="cpd-mk-upl cpd-mk-drop"><label class="btn cpd-mk-upbtn">${prodMkIcon('music')}Choose song file${input}</label>${note}</div>`;
+}
+
+// ---------- v2.7.8 (WNDRR, 15 Dec 2026): the hook's font and weight, with a live preview ----------
+// The fonts are the video maker's own files (public/fonts/hook, the same list as wndrr-video-worker), so the preview is the video's text.
+// Preferred: the team's (Mark: "Anton or Modern usually bolded"; Shez: Helvetica). Modern is CapCut's Modern (Poppins); Helvetica is its
+// free twin TeX Gyre Heros. A bold the font has no file for is thickened by the browser, as CapCut's Bold does (Anton), in both.
+const prodMkFonts = () => (prodMake.plan && prodMake.plan.fonts) || [];
+const prodMkFont = (id) => prodMkFonts().find((f) => f.id === id) || prodMkFonts().find((f) => f.id === 'modern') || prodMkFonts()[0] || null;
+// the weight a font is drawn in: the one picked when the font has it, else the one it has
+const prodMkWeightFor = (f, weight) => (f && f.weights.includes(weight) ? weight : f && f.weights.includes('bold') ? 'bold' : 'regular');
+function prodMkFontStyle(id, weight) {
+  const f = prodMkFont(id);
+  return f ? `font-family:${prodAttr(`"Hook ${f.id}", sans-serif`)};font-weight:${f.css[prodMkWeightFor(f, weight)]}` : '';
+}
+// The hook as the video shows it: its own capitals and line breaks, up to 3 lines
+const prodMakeHookShown = (hook) => String(hook || '').split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 3).join('\n');
+const PROD_MK_PV_EMPTY = 'Your hook shows here';
+
+// The font files, loaded once (the menu shows each font in its own typeface; the previews are drawn in them)
+const prodMkLoaded = new Set();
+function prodMakeLoadFonts(fonts) {
+  if (typeof FontFace !== 'function' || typeof document === 'undefined' || !document.fonts) return;
+  const waits = [];
+  fonts.forEach((f) => f.faces.forEach((face) => {
+    const key = `${f.id}/${face.file}/${face.weight}`;
+    if (prodMkLoaded.has(key)) return;
+    prodMkLoaded.add(key);
+    const ff = new FontFace(`Hook ${f.id}`, `url(/fonts/hook/${encodeURIComponent(face.file)})`, { weight: String(face.weight), display: 'block' });
+    document.fonts.add(ff);
+    waits.push(ff.load().catch(() => null));
+  }));
+  if (waits.length) Promise.all(waits).then(() => { if (prodMake.open) prodMakeFitAll(); });
+}
+
+// Font: a list with each name in its own typeface (Preferred Fonts, then Additional Fonts). id 0 is Bulk settings'.
+function prodMakeFontHtml(id, fontId, weight, tip) {
+  const f = prodMkFont(fontId);
+  if (!f) return '';
+  const open = prodMake.fontMenu === id;
+  const group = (g, title) => {
+    const list = prodMkFonts().filter((x) => x.group === g);
+    return list.length ? `<div class="cpd-mk-menu-head">${title}</div>${list.map((x) => `<button type="button" role="option" aria-selected="${x.id === f.id}" class="cpd-mk-menu-item cpd-mk-font-item${x.id === f.id ? ' on' : ''}" onclick="prodMakeFont(${id}, '${prodAttr(x.id)}')"><span style="${prodMkFontStyle(x.id, weight)}">${prodAttr(x.name)}</span>${x.id === f.id ? '<span class="cpd-mk-tick" aria-hidden="true">✓</span>' : ''}</button>`).join('')}` : '';
+  };
+  return `<div class="cpd-mk-fontbox">
+        <button type="button" class="cpd-mk-fontbtn" id="cpd-mk-font-${id}" onclick="prodMakeFontMenu(${id})" aria-haspopup="listbox" aria-expanded="${open}" title="${prodAttr(tip || `${f.name}${f.credit && f.credit !== f.name ? ` (${f.credit})` : ''}`)}"><span style="${prodMkFontStyle(f.id, weight)}">${prodAttr(f.name)}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        ${open ? `<div class="cpd-mk-menu cpd-mk-fontmenu" role="listbox" aria-label="Fonts">${group('preferred', 'Preferred Fonts')}${group('additional', 'Additional Fonts')}</div>` : ''}
+      </div>`;
+}
+
+// Regular / Bold. A font with one weight has only that one.
+function prodMakeWeightHtml(id, fontId, weight) {
+  const f = prodMkFont(fontId);
+  if (!f) return '';
+  const w = prodMkWeightFor(f, weight);
+  const btn = (value, label) => `<button type="button" class="${w === value ? 'on' : ''}" aria-pressed="${w === value}" onclick="prodMakeWeight(${id}, '${value}')"${f.weights.includes(value) ? '' : ` disabled title="${prodAttr(f.name)} only comes in ${w === 'bold' ? 'Bold' : 'Regular'}"`}>${label}</button>`;
+  return `<div class="cpd-mk-seg" role="group" aria-label="Weight">${btn('regular', 'Regular')}${btn('bold', 'Bold')}</div>`;
+}
+
+// The live preview: the hook in its font and weight, black on light grey, shrunk to fit
+function prodMakePreviewHtml(id, line) {
+  const text = prodMakeHookShown(line.hook);
+  return `<div class="cpd-mk-pv">
+      <div class="cpd-mk-lab"><span class="cpd-mk-pv-label">Preview</span></div>
+      <div class="cpd-mk-pv-box" title="The hook as it will look on the video, in the font and weight picked"><div class="cpd-mk-pv-text${text ? '' : ' empty'}" id="cpd-mk-pv-${id}" style="${prodMkFontStyle(line.font, line.weight)}">${prodAttr(text || PROD_MK_PV_EMPTY)}</div></div>
+    </div>`;
+}
+// Largest size the whole hook fits at (long hooks get smaller, never cut off)
+function prodMakeFit(el) {
+  const box = el && el.parentElement;
+  if (!box || !box.clientHeight) return;
+  const cs = typeof getComputedStyle === 'function' ? getComputedStyle(box) : null;
+  const room = box.clientHeight - (cs ? parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) : 24);
+  let size = el.classList.contains('empty') ? 17 : 30; // the grey "Your hook shows here" stays small
+  el.style.fontSize = `${size}px`;
+  while (size > 10 && (el.scrollHeight > room || el.scrollWidth > el.clientWidth + 1)) {
+    size -= 1;
+    el.style.fontSize = `${size}px`;
+  }
+}
+function prodMakeFitAll() {
+  if (typeof document === 'undefined') return;
+  document.querySelectorAll('#cpd-make-body .cpd-mk-pv-text').forEach(prodMakeFit);
+}
+
+function prodMakeFontMenu(id) {
+  prodMake.fontMenu = prodMake.fontMenu === id ? null : id;
+  prodMake.menu = null;
+  prodMakeRender();
+}
+const prodMakeFontTarget = (id) => (id ? prodMake.lines.get(id) : prodMake.bulkFont);
+function prodMakeFont(id, fontId) {
+  const target = prodMakeFontTarget(id);
+  const f = prodMkFonts().find((x) => x.id === fontId);
+  if (!target || !f) return;
+  target.font = f.id;
+  target.weight = prodMkWeightFor(f, target.weight); // Bold stays Bold where the new font has it
+  prodMake.fontMenu = null;
+  prodMakeRender();
+  const btn = typeof document !== 'undefined' && document.getElementById(`cpd-mk-font-${id}`);
+  if (btn) btn.focus();
+}
+function prodMakeWeight(id, weight) {
+  const target = prodMakeFontTarget(id);
+  const f = target && prodMkFont(target.font);
+  if (!f || !f.weights.includes(weight)) return;
+  target.weight = weight;
+  prodMakeRender();
 }
 
 function prodMakeCardHtml(c, line) {
@@ -578,16 +690,20 @@ function prodMakeCardHtml(c, line) {
         <span class="cpd-mk-ready">${prodMkIcon('check-circle')}Footage ready</span>
       </div>
     </div>
-    <div class="cpd-mk-right">
+    <div class="cpd-mk-mid">
       <div class="cpd-mk-lab cpd-mk-wide"><label for="cpd-mk-hook-${id}">On-screen hook</label><span class="cpd-mk-flags" id="cpd-mk-flags-${id}">${prodMakeHookFlags(c, line)}</span></div>
       <div class="cpd-mk-hookbox${listed ? ' has-list' : ''}">
-        <input id="cpd-mk-hook-${id}" type="text" maxlength="150" value="${prodAttr(line.hook)}" placeholder="Enter a hook or leave blank to auto-generate" oninput="prodMakeTyped(${id}, this.value)"${line.writing ? ' disabled' : ''}>
+        <textarea id="cpd-mk-hook-${id}" rows="${prodMakeRows(line.hook)}" maxlength="150" placeholder="Enter a hook or leave blank to auto-generate" title="Press Return for a new line on the video" oninput="prodMakeTyped(${id}, this.value, this)"${line.writing ? ' disabled' : ''}>${prodAttr(line.hook)}</textarea>
         ${listed ? `<button type="button" class="cpd-mk-list-btn" onclick="prodMakeHookMenu(${id})" title="${proven.length ? 'Pick a hook: this concept\'s best-selling past hooks' : 'Pick one of this concept\'s Concept Dev hooks'}${proven.length && c.hooks.length ? ' and its Concept Dev hooks' : ''}" aria-label="Hooks to pick from" aria-expanded="${prodMake.menu === id}"${line.writing ? ' disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>` : ''}
         ${menu}
       </div>
       <button type="button" class="btn cpd-mk-gen" onclick="prodMakeWrite(${id})" title="Claude writes a new hook for this concept"${line.writing ? ' disabled' : ''}>${PROD_MK_SPARK}${line.writing ? 'Writing…' : 'Generate'}</button>
-      <div class="cpd-mk-lab"><label for="cpd-mk-song-${id}">Music</label>${songFlag}</div>
-      <div class="cpd-mk-lab"><label for="cpd-mk-var-${id}" title="How many different edits to make of this concept. Each one gets its own hook.">Variations</label></div>
+      <div class="cpd-mk-lab cpd-mk-gap"><label for="cpd-mk-font-${id}"${c.font && c.font.why ? ` title="${prodAttr(`Starts on ${c.font.why}`)}"` : ''}>Font</label></div>
+      <div class="cpd-mk-lab cpd-mk-gap"><span class="cpd-mk-lab-text">Weight</span></div>
+      ${prodMakeFontHtml(id, line.font, line.weight)}
+      ${prodMakeWeightHtml(id, line.font, line.weight)}
+      <div class="cpd-mk-lab cpd-mk-gap"><label for="cpd-mk-song-${id}">Music</label>${songFlag}</div>
+      <div class="cpd-mk-lab cpd-mk-gap"><label for="cpd-mk-var-${id}" title="How many different edits to make of this concept. Each one gets its own hook.">Variations</label></div>
       <div class="cpd-mk-songbox">
         <select id="cpd-mk-song-${id}" title="${prodAttr(prodMakeSongTip(c, song))}" onchange="prodMakeSong(${id}, this.value)">${prodMakeSongOptions(c, line)}</select>
         <button type="button" class="cpd-mk-play${playing ? ' on' : ''}" onclick="prodMakePlay(${id})"${prodMakePlayable(c, song) ? ` title="${playing ? 'Stop' : 'Listen'}"` : ` disabled title="${song.kind === 'upload' ? 'Add a song file to listen to it' : 'The video maker adds this song when it makes the edit'}"`} aria-label="${playing ? 'Stop' : 'Play'}">${playing ? '■' : '▶'}</button>
@@ -595,20 +711,26 @@ function prodMakeCardHtml(c, line) {
       <select id="cpd-mk-var-${id}" class="cpd-mk-var" onchange="prodMakeVariations(${id}, this.value)">${counts.map((n) => `<option value="${n}"${n === line.variations ? ' selected' : ''}>${n}</option>`).join('')}</select>
       ${song.kind === 'upload' ? prodMakeUploadRow(song, id) : ''}
     </div>
+    ${prodMakePreviewHtml(id, line)}
   </div>`;
 }
+// The hook box grows with the lines typed (up to 3)
+const prodMakeRows = (hook) => Math.min(3, Math.max(1, String(hook || '').split('\n').length));
 
 function prodMakeBulkHtml() {
   const b = prodMake.bulk;
+  const bf = prodMake.bulkFont;
   return `<div class="cpd-mk-bulk-title"><b>Bulk settings</b><span>Apply to all selected concepts</span></div>
+    <div class="cpd-mk-bulk-field cpd-mk-bulk-fontcol"><label for="cpd-mk-font-0">Font</label>${prodMakeFontHtml(0, bf.font, bf.weight)}</div>
+    <div class="cpd-mk-bulk-field"><span class="cpd-mk-lab-text">Weight</span>${prodMakeWeightHtml(0, bf.font, bf.weight)}</div>
     <div class="cpd-mk-bulk-music" ondragover="prodMakeDragOver(event)" ondragleave="prodMakeDragLeave(event)" ondrop="prodMakeDrop(event, 0)">
       <label for="cpd-mk-bulk-song">Music</label>
       <div class="cpd-mk-bulk-row">
         <select id="cpd-mk-bulk-song" title="Upload one song for every concept, or use each concept's own example ad song" onchange="prodMakeBulkSong(this.value)">${prodMakeBulkOptions()}</select>
-        <button type="button" class="btn cpd-mk-apply" onclick="prodMakeApplyAll()">Apply to all</button>
       </div>
       ${b.kind === 'upload' ? prodMakeUploadRow(b, 0) : ''}
     </div>
+    <button type="button" class="btn cpd-mk-apply" onclick="prodMakeApplyAll()" title="The font, weight and music above for every concept. Each can still be changed after.">Apply to all</button>
     <button type="button" class="btn cpd-mk-genall" onclick="prodMakeWriteAll()" title="Claude writes a new hook for each concept"${prodMake.writingAll || prodMake.sending ? ' disabled' : ''}>${PROD_MK_SPARK}${prodMake.writingAll ? 'Generating…' : 'Generate all hooks'}</button>`;
 }
 
@@ -650,6 +772,7 @@ function prodMakeRender() {
     if (typeof exFillAdCovers === 'function') exFillAdCovers(body); // an example that's a Meta ad shows the ad's cover
   }
   if (foot) foot.innerHTML = prodMakeFootHtml(ready ? go : []);
+  if (ready) prodMakeFitAll();
   if (keep) {
     const el = document.getElementById(keep.id);
     if (el && !el.disabled && el !== document.activeElement) {
@@ -661,27 +784,39 @@ function prodMakeRender() {
 
 const prodMakeConcept = (id) => ((prodMake.plan && prodMake.plan.concepts) || []).find((c) => c.asset_id === id);
 
-function prodMakeTyped(id, value) {
+function prodMakeTyped(id, value, box) {
   const line = prodMake.lines.get(id);
   if (!line) return;
   line.hook = value;
   line.from = 'typed';
   const flags = document.getElementById(`cpd-mk-flags-${id}`);
   if (flags) flags.innerHTML = prodMakeHookFlags(prodMakeConcept(id), line); // just the flags, so typing keeps its place
+  if (box) box.rows = prodMakeRows(value);
+  // v2.7.8: the preview follows each key
+  const pv = document.getElementById(`cpd-mk-pv-${id}`);
+  if (pv) {
+    const text = prodMakeHookShown(value);
+    pv.textContent = text || PROD_MK_PV_EMPTY;
+    pv.classList.toggle('empty', !text);
+    prodMakeFit(pv);
+  }
 }
 
 // ▾ in the hook box: the concept's Concept Dev hooks to pick from (closed by a click anywhere else in the window, or Escape)
 function prodMakeHookMenu(id) {
   prodMake.menu = prodMake.menu === id ? null : id;
+  prodMake.fontMenu = null;
   prodMakeRender();
 }
 function prodMakeOutside(e) {
-  if (prodMake.menu == null) return;
+  if (prodMake.menu == null && prodMake.fontMenu == null) return;
   // the path as it was clicked: the ▾ that opened the list has been redrawn by now
   const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
-  if (path.some((el) => el && el.classList && el.classList.contains('cpd-mk-hookbox'))) return;
-  prodMake.menu = null;
-  prodMakeRender();
+  const inside = (cls) => path.some((el) => el && el.classList && el.classList.contains(cls));
+  let changed = false;
+  if (prodMake.menu != null && !inside('cpd-mk-hookbox')) { prodMake.menu = null; changed = true; }
+  if (prodMake.fontMenu != null && !inside('cpd-mk-fontbox')) { prodMake.fontMenu = null; changed = true; } // v2.7.8: the font list
+  if (changed) prodMakeRender();
 }
 function prodMakeUseHook(id, i) {
   const c = prodMakeConcept(id);
@@ -801,16 +936,22 @@ function prodMakeBulkSong(value) {
   if (value === 'upload' && !prodMake.bulk.path && !prodMake.bulk.uploading) prodMakePick(0);
 }
 
-// Apply to all: the bulk song for every concept (the example ad song is each concept's own). Each can still be changed after.
+// Apply to all: the bulk font, weight and song for every concept (the example ad song is each concept's own). Each can still be changed
+// after. v2.7.8: "Upload your own song" with no file yet: the font and weight go on, and each concept keeps its music.
 function prodMakeApplyAll() {
   const b = prodMake.bulk;
-  if (b.kind === 'upload' && !b.path) { toast(b.uploading ? 'Wait for the song to finish uploading.' : 'Choose the song to upload first.', true); return; }
+  const f = prodMkFont(prodMake.bulkFont.font);
+  const songReady = !(b.kind === 'upload' && !b.path);
   prodMakeStop();
   prodMakeSplit(prodMake.plan).go.forEach((c) => {
     const l = prodMake.lines.get(c.asset_id);
-    if (l) l.song = b.kind === 'upload' ? { kind: 'upload', path: b.path, name: b.name, url: b.url } : b.kind === 'library' ? { kind: 'library', id: b.id } : { kind: 'example' };
+    if (!l) return;
+    if (f) { l.font = f.id; l.weight = prodMkWeightFor(f, prodMake.bulkFont.weight); }
+    if (songReady) l.song = b.kind === 'upload' ? { kind: 'upload', path: b.path, name: b.name, url: b.url } : b.kind === 'library' ? { kind: 'library', id: b.id } : { kind: 'example' };
   });
+  prodMake.fontMenu = null;
   prodMakeRender();
+  if (!songReady) toast(b.uploading ? 'Font applied to all. The song is still uploading: press Apply to all again when it\'s done.' : 'Font applied to all. Choose a song file to apply the music too.');
 }
 
 // A song of their own, saved in Dropbox's songs folder. id 0 is Bulk settings' song.
@@ -895,7 +1036,7 @@ function prodMakeChoices() {
   prodMake.lines.forEach((line, id) => {
     const s = line.song;
     const song = s.kind === 'folder' ? { kind: 'folder', path: s.path } : s.kind === 'library' ? { kind: 'library', id: s.id } : s.kind === 'upload' && s.path ? { kind: 'upload', path: s.path } : { kind: 'example' };
-    out[id] = { hook: line.hook.replace(/\s+/g, ' ').trim(), song, variations: line.variations || 1 };
+    out[id] = { hook: prodMakeHookShown(line.hook), song, variations: line.variations || 1, font: line.font, weight: line.weight }; // v2.7.8
   });
   return out;
 }
@@ -1107,7 +1248,7 @@ document.addEventListener('keydown', (e) => {
   if (!prodMake.open || prodMake.sending) return;
   // a window opened over Make Edits (the example ad, an ad preview, a question) closes first
   if (['confirm-modal', 'ex-modal', 'ad-preview-modal'].some((m) => { const el = document.getElementById(m); return el && el.classList.contains('show'); })) return;
-  if (prodMake.menu != null) { prodMake.menu = null; prodMakeRender(); return; }
+  if (prodMake.menu != null || prodMake.fontMenu != null) { prodMake.menu = null; prodMake.fontMenu = null; prodMakeRender(); return; }
   prodMakeClose();
 });
 if (typeof window !== 'undefined') window.addEventListener('hashchange', prodFootageClose);

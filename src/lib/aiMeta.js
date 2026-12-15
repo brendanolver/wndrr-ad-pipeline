@@ -78,7 +78,7 @@ function aiAdName({ batchNumber = null, date, productName, productCategory, prod
     adDate: d,
     productName,
     productCategory,
-    hookShort: naming.shortenHook(hook, productName, productCategory),
+    hookShort: naming.shortenHook(oneLine(hook), productName, productCategory), // v2.7.8: a hook on two lines is named as one line
     mediaType: 'video',
     adType: 'single',
     creatorName: NO_CREATOR,

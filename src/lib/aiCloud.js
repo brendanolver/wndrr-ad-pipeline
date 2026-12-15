@@ -4,6 +4,7 @@
 // Each drop gets ready-made folders: 1. FOOTAGE IN/<DROP>/<STYLE>/<CONCEPT> (the team drops footage and a
 // song in) and the same path under 2. ADS OUT (where the ads land).
 const dbx = require('./dropbox');
+const hookFonts = require('./hookFonts'); // v2.7.8
 
 // Inside the WNDRR folder in Dropbox.
 const FOLDERS = {
@@ -290,6 +291,9 @@ function cleanRecipe(r) {
     // v2.6.3: an edit template's hook text colour (In the Wild x Flatlay's example has orange text), so Song & hook keeps it. Only when
     // the ad has one: every other recipe keeps its shape.
     ...(typeof r.text_color === 'string' && /^#[0-9A-F]{6}$/i.test(r.text_color) ? { text_color: r.text_color.toUpperCase() } : {}),
+    // v2.7.8: the font picked in the Make Edits window, so Song & hook keeps it. Only when the ad has one.
+    ...(typeof r.text_font === 'string' && hookFonts.fontById(r.text_font) && hookFonts.fontById(r.text_font).id === r.text_font
+      ? { text_font: r.text_font, text_weight: hookFonts.weightFor(hookFonts.fontById(r.text_font), r.text_weight === 'regular' ? 'regular' : 'bold') } : {}),
     // v2.5.4: each shot's seconds on screen (ads made from v2.5.4), so a Redo can show the AI the ad as it was
     lengths: Array.isArray(r.lengths) && r.lengths.length === shots.length && r.lengths.every((n) => Number(n) > 0 && Number(n) < 60)
       ? r.lengths.map((n) => Math.round(Number(n) * 100) / 100) : null,
