@@ -2,6 +2,16 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.7.8",
+      "date": "2026-12-15",
+      "title": "Make Edits: choose the hook's font",
+      "changes": [
+        "Each concept in the Make Edits window has a Font (Modern, Anton, Helvetica first, then more) and Regular / Bold, with a live preview of its hook in that font.",
+        "The video maker draws the hook in the font picked. Each concept starts on its example ad's font (Shez: Helvetica), else Modern, in Bold.",
+        "Bulk settings has Font and Weight too, and Apply to all sets them on every concept. A hook typed over two lines stays on two lines."
+      ]
+    },
+    {
       "version": "2.7.7",
       "date": "2026-12-15",
       "title": "Make Edits: hooks from your best-selling past ads",
