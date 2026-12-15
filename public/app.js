@@ -6882,6 +6882,7 @@ function openModal(id) {
 }
 
 // In-app replacement for the browser's native confirm() -- resolves true/false.
+// opts.cancelLabel (v2.7.5): another word for Cancel, for a choice between two ways on (Make Edits' "Keep them").
 function confirmDialog(message, opts) {
   const okLabel = (opts && opts.okLabel) || 'Delete';
   return new Promise((resolve) => {
@@ -6889,7 +6890,9 @@ function confirmDialog(message, opts) {
     const okBtn = document.getElementById('confirm-ok-btn');
     const cancelBtn = document.getElementById('confirm-cancel-btn');
     okBtn.textContent = okLabel;
+    cancelBtn.textContent = (opts && opts.cancelLabel) || 'Cancel';
     const cleanup = (result) => {
+      cancelBtn.textContent = 'Cancel';
       okBtn.removeEventListener('click', onOk);
       cancelBtn.removeEventListener('click', onCancel);
       closeModal('confirm-modal');

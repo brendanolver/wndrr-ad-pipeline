@@ -377,7 +377,7 @@ async function productCategory(dropId, productCode) {
 // v2.4.1: one product concept's ads, queued for the cloud video maker. Shared by Generate (below) and Make my ads (/mine).
 // footage: the Dropbox folder (path_display, name). videos: how many (v2.5.0: always 1).
 // Every set carries the lessons that fit its concept, and a Concrete Drop how many of its videos are zoomed in.
-async function createProductJob({ dropId, productCode, concept, productName, footage, musicPaths = [], hook = '', notes = '', userId, videos = null, batch = false, songSource = null }) {
+async function createProductJob({ dropId, productCode, concept, productName, footage, musicPaths = [], hook = '', notes = '', userId, videos = null, batch = false, songSource = null, usedHooks = null }) {
   const busy = await pool.query(
     `SELECT id FROM ai_builder_jobs WHERE runner = 'cloud' AND status IN ('queued', 'working') AND drop_id = $1 AND product_code = $2
        AND brief->'team_concepts'->0->>'creative_asset_id' = $3`, [dropId, productCode, String(concept.id)]
@@ -391,8 +391,10 @@ async function createProductJob({ dropId, productCode, concept, productName, foo
     allowNewIdeas: false,
     notes,
   });
+  // v2.7.5: from the Make Edits window (usedHooks given): the hook entered, then Concept Dev hooks not used yet; blank, the video maker writes them
+  if (usedHooks) brief.team_concepts[0].hooks = editChoices.setHooks(brief.team_concepts[0].hooks, hook, usedHooks);
   cloud.withHook(brief.team_concepts[0], hook);
-  const count = videos || cloud.videosFor({ musicPaths, hook }); // v2.5.0: always 1
+  const count = videos || cloud.videosFor({ musicPaths, hook }); // v2.5.0: always 1; v2.7.5: the window's Variations
   const playbookConcept = String(concept.playbook_name || '').replace(/\s+/g, ' ').trim() || null;
   const typeOf = productTypeLater(dropId, productCode); // v2.5.9
   const zoom = zoomedDrops.ZOOM_CONCEPT.test(concept.concept_name)
@@ -795,6 +797,7 @@ router.post('/product-make', route(async (req, res) => {
     }
   }
   if (problems.length) return res.status(400).json({ error: problems.join(' ') });
+  const used = await usedOf(dropId, productCode, items.map((it) => it.concept.id)); // v2.7.5: so extra variations skip hooks on ads already
   const made = [];
   const skipped = [];
   for (const it of items) {
@@ -803,13 +806,16 @@ router.post('/product-make', route(async (req, res) => {
     if (status === 'busy' || !it.footage_videos) { skipped.push({ ...row, status: status === 'busy' ? 'busy' : 'no_footage' }); continue; }
     if (status === 'has_ads') row.more = true; // new versions beside the ones made already
     const choice = chosen.get(it);
+    const fromWindow = Boolean(choices[String(it.concept.id)]);
+    const videos = fromWindow ? choice.variations : myAds.VIDEOS_EACH; // v2.7.5: the window's Variations (1 to 5)
     try {
       const footage = await client.getMetadata(it.footage_path);
       const job = await createProductJob({
         dropId, productCode, concept: it.concept, productName: it.product_name, footage,
-        musicPaths: choice.musicPaths, songSource: choice.songSource, hook: choice.hook, userId: req.user.id, videos: myAds.VIDEOS_EACH, batch: true,
+        musicPaths: choice.musicPaths, songSource: choice.songSource, hook: choice.hook, userId: req.user.id, batch: true,
+        videos, usedHooks: fromWindow ? used.get(String(it.concept.id)).hooks : null,
       });
-      made.push({ ...row, status: 'queued', job_id: job.id });
+      made.push({ ...row, status: 'queued', job_id: job.id, videos });
     } catch (err) {
       if (!(err.status >= 400 && err.status < 500)) throw err;
       skipped.push({ ...row, status: 'error', error: err.message });
@@ -888,7 +894,7 @@ router.get('/make-plan', route(async (req, res) => {
       songs: editChoices.songsFor(format, u.library),
     });
   }
-  res.json({ concepts, max_upload_mb: Math.round(cloud.MAX_MUSIC_BYTES / 1024 / 1024), song_files: cloud.MUSIC_EXTENSIONS });
+  res.json({ concepts, max_upload_mb: Math.round(cloud.MAX_MUSIC_BYTES / 1024 / 1024), song_files: cloud.MUSIC_EXTENSIONS, max_variations: editChoices.MAX_VARIATIONS });
 }));
 
 // ✨ Write one: Claude writes one on-screen hook for a concept, in the voice of its Concept Dev hooks, unlike the ones used already

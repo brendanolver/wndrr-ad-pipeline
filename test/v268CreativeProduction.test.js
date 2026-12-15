@@ -253,7 +253,8 @@ test('filters and Select All Ready: never a concept with ads already or one bein
   const page = read('public', 'production.js');
   assert.match(page, /const toMake = selected\.filter\(\(r\) => r\.canMake\)/);
   assert.match(page, /prodState\.selected\.has\(r\.id\) && r\.canMake\)/);
-  assert.match(page, /new versions; \$\{c\.ads === 1 \? 'the ad made already stays' : `the \$\{c\.ads\} ads made already stay`\}/, 'v2.7.4: said in the Make Edits window');
+  assert.match(page, /\$\{c\.ads \? prodPlural\(c\.ads, 'existing ad'\) : 'No ads yet'\}/, 'v2.7.5: the Make Edits window shows the ads made already');
+  assert.match(page, /Existing ads will be retained\. Edits will run in the background and you can leave this page\./, 'v2.7.5: and says they stay');
   const more = row([{ id: 7, status: 'queued', videos: [] }, { id: 2, status: 'done', videos: [{ id: 11 }, { id: 12 }] }]);
   assert.match(ui.prodAdsHtml(more), /View Ads \(2\)<\/button><span class="cpd-busy-chip queued" title="New versions queued[^"]*">Queued<\/span><\/span><small class="cpd-sub cpd-counts"[^>]*><b class="none">0 picked<\/b> · 2 generated/, 'the ads made stay in view while new versions are made');
   const making = row([{ id: 7, status: 'working', progress: 'Cutting video 1 of 3', videos: [] }, { id: 2, status: 'done', videos: [{ id: 11 }] }]);

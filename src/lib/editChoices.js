@@ -69,34 +69,57 @@ function nextHook(hooks, usedHooks) {
   return { hook: index >= 0 ? list[index] : '', index, all_used: list.length > 0 && index < 0, used: list.filter((h) => used.has(sameHook(h))) };
 }
 
+// v2.7.5: Variations, how many edits of a concept are made in its set. The video maker makes up to 5 videos in a set (worker VIDEOS),
+// each with its own hook. The window always starts at 1.
+const MAX_VARIATIONS = 5;
+
 // What the window chose for one concept, checked against what the server found for it. Never trusts a path or id from the browser:
 // a folder song must be one of this concept's own folder songs, an upload must be in the songs folder, a library song must be in the library.
-// Returns { hook, musicPaths, songSource } for createProductJob, or throws a 400.
+// Returns { hook, variations, musicPaths, songSource } for createProductJob, or throws a 400.
+// Songs: example (v2.7.5, "Use example ad song (timed cuts)"): no song sent, so the video maker uses the edit template's song, else an example
+// ad's, else a proven one for the type. auto (v2.7.4): the footage folder's songs first, then the same.
 const bad = (message) => Object.assign(new Error(message), { status: 400 });
 function readChoice(raw, { folderSongs = [], musicRoot = '', isInside = () => false } = {}) {
   const c = raw && typeof raw === 'object' ? raw : {};
   const hook = cleanHook(c.hook);
+  let variations = 1;
+  if (c.variations != null) {
+    variations = Number(c.variations);
+    if (!Number.isInteger(variations) || variations < 1 || variations > MAX_VARIATIONS) throw bad(`Pick 1 to ${MAX_VARIATIONS} variations.`);
+  }
+  const out = (song, musicPaths, songSource = null) => ({ hook, variations, musicPaths, songSource, song });
   const song = c.song && typeof c.song === 'object' ? c.song : { kind: 'auto' };
   const kind = String(song.kind || 'auto');
-  if (kind === 'auto') return { hook, musicPaths: folderSongs.slice(0, MAX_SONGS), songSource: null, song: 'auto' };
+  if (kind === 'auto') return out('auto', folderSongs.slice(0, MAX_SONGS));
+  if (kind === 'example') return out('example', []);
   if (kind === 'folder') {
     const p = String(song.path || '');
     const found = folderSongs.find((x) => x.toLowerCase() === p.toLowerCase());
     if (!found) throw bad("That song isn't in the concept's footage folder any more. Pick it again.");
-    return { hook, musicPaths: [found], songSource: null, song: 'folder' };
+    return out('folder', [found]);
   }
   if (kind === 'upload') {
     const p = String(song.path || '');
     const ext = (p.match(/\.[^./]+$/) || [''])[0].toLowerCase();
     if (!p || !MUSIC_EXTENSIONS.includes(ext) || !isInside(p, musicRoot)) throw bad('Upload the song again.');
-    return { hook, musicPaths: [p], songSource: null, song: 'upload' };
+    return out('upload', [p]);
   }
   if (kind === 'library') {
     const s = librarySong(song.id);
     if (!s) throw bad("That library song isn't there any more. Pick another.");
-    return { hook, musicPaths: [], songSource: { library: s.id }, song: 'library' };
+    return out('library', [], { library: s.id });
   }
   throw bad('Pick a song.');
+}
+
+// v2.7.5: the hooks a set from the window is given (the video maker uses them first, in order, word for word, and writes the rest).
+// A hook entered: it, then the Concept Dev hooks not on an ad yet, so extra variations don't repeat one. Left blank: none, so the video
+// maker writes them all ("Enter a hook or leave blank to auto-generate").
+function setHooks(teamHooks, chosen, usedHooks) {
+  const first = cleanHook(chosen);
+  if (!first) return [];
+  const skip = new Set([first, ...(usedHooks || [])].map(sameHook));
+  return [first, ...(teamHooks || []).map(cleanHook).filter((h) => h && !skip.has(sameHook(h)))];
 }
 
 // ---------- ✨ Write one: Claude writes one on-screen hook in the voice of WNDRR's ads ----------
@@ -136,4 +159,4 @@ function parseHook(text) {
   return cleanHook(h);
 }
 
-module.exports = { library, librarySong, libraryFile, songLabel, songsFor, nextHook, sameHook, readChoice, hookRequest, parseHook, HOOK_SYSTEM, FORMAT_LABELS, LIBRARY_DIR };
+module.exports = { library, librarySong, libraryFile, songLabel, songsFor, nextHook, sameHook, readChoice, setHooks, MAX_VARIATIONS, hookRequest, parseHook, HOOK_SYSTEM, FORMAT_LABELS, LIBRARY_DIR };

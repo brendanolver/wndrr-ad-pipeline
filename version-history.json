@@ -2,6 +2,19 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.7.5",
+      "date": "2026-12-15",
+      "title": "Make Edits window redesigned: Bulk settings, a card per concept, Variations",
+      "changes": [
+        "Bulk settings: one music choice with Apply to all (each concept can still be changed), and Generate all hooks (asks before replacing a hook you entered)",
+        "Each concept is a card: example ad, Proven/New, clips found, existing ads, Footage ready | On-screen hook with the Concept Dev hooks list and Generate, Music with Play, Variations",
+        "Variations: 1 to 5 edits of a concept, always 1 to start; each gets its own hook",
+        "Music starts on Use example ad song (timed cuts); a song in the footage folder still starts selected",
+        "A blank hook is now written by the video maker",
+        "The footer stays in view with the number of new edits and Make N Edits"
+      ]
+    },
+    {
       "version": "2.7.4",
       "date": "2026-12-15",
       "title": "Make Edits window: pick the text and song for each concept",

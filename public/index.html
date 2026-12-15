@@ -4551,14 +4551,21 @@
     <div class="modal-body" id="aic-modal-body"></div>
   </div>
 </div>
-<!-- v2.7.4: Make Edits: the text and song for each ticked concept before they're queued (filled by production.js's prodMakeRender) -->
+<!-- v2.7.4: Make Edits: the hook and song for each ticked concept before they're queued. v2.7.5: Bulk settings, a card per concept and
+     a footer that stays in view (all filled by production.js's prodMakeRender) -->
 <div id="cpd-make-modal" class="modal-backdrop">
-  <div class="modal cpd-make-modal" role="dialog" aria-modal="true" aria-labelledby="cpd-make-title">
-    <div class="modal-header">
-      <h3 id="cpd-make-title">Make Edits</h3>
+  <div class="modal cpd-make-modal" role="dialog" aria-modal="true" aria-labelledby="cpd-make-title" onclick="prodMakeOutside(event)">
+    <div class="cpd-mk-top">
+      <span class="cpd-mk-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20L15 9"/><path d="M13.5 7.5l3 3"/><path d="M17 2.8l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/><path d="M8 3.5l.5 1.3 1.3.5-1.3.5L8 7.1l-.5-1.3-1.3-.5 1.3-.5z"/><path d="M19.5 12.5l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5z"/></svg></span>
+      <div class="cpd-mk-heading">
+        <div class="cpd-mk-title-row"><h3 id="cpd-make-title">Make Edits</h3><span class="cpd-mk-count" id="cpd-make-count" hidden></span></div>
+        <div class="cpd-mk-product" id="cpd-make-product"></div>
+      </div>
       <button type="button" class="modal-close" onclick="prodMakeClose()" aria-label="Close">&times;</button>
     </div>
-    <div class="modal-body" id="cpd-make-body"></div>
+    <div class="cpd-mk-bulk" id="cpd-make-bulk" hidden></div>
+    <div class="cpd-mk-body" id="cpd-make-body"></div>
+    <div class="cpd-mk-footer" id="cpd-make-foot"></div>
   </div>
 </div>
 <!-- v2.0.9: Send picked AI ads to Meta as paused drafts (filled by aiBuilder.js's aimRender) -->

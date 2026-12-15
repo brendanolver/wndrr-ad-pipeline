@@ -67,6 +67,22 @@ to Meta, with each concept's status moving on by itself. The product overview at
     song in the library) before queueing any of them. A library song goes to the video maker as `brief.cloud.song_source = { library: id }`,
     which it already reads, so the video maker didn't change. The library is a copy of the video maker's (`assets/music-library`, same
     ids, studied 2 Dec 2026), played through `GET /api/ai-cloud/library-song/:id`; copy it again when the video maker's library is studied again.
+  - **v2.7.5 (WNDRR's mockup, 15 Dec 2026)**: the window is 1,080px wide with three parts.
+    - **Bulk settings** on top: a Music menu with **Apply to all** (each concept's song can still be changed after; "Use example ad song"
+      gives every concept its own example ad's song) and **Generate all hooks** (Claude writes one for each concept, three at a time; a hook
+      someone typed or picked from the list is replaced only if they say so).
+    - **A card per concept**: left, its example ad (plays as in the table), Proven/New, clips found, existing ads and Footage ready; right,
+      **On-screen hook** (▾ lists the Concept Dev hooks, used ones marked; **Generate**; "Used before" and "Long" flags), **Music** with ▶
+      and **Variations**. Same song for all and the hints under each box are gone (tooltips instead).
+    - **A footer that stays in view**: "Existing ads will be retained…", the number of new edits across the concepts, Cancel and
+      **Make N Edits** (off from the press until the server answers; the server adds one set per concept under a lock anyway).
+    - **Music** starts on **Use example ad song (timed cuts)**: no song is sent, so the video maker uses the edit template's song, else an
+      example ad's, else a proven one for the type. A concept with a song in its footage folder starts on that song, as before. An edit
+      template concept given another song shows "⚠ Cuts may not match".
+    - **Variations** (1 to 5, always 1 when the window opens) is the set's number of videos (`brief.cloud.videos`; the video maker makes up
+      to 5). Each video has its own hook: the one entered first, then the concept's Concept Dev hooks not on an ad yet, then ones the video
+      maker writes. With an edit template the cuts follow the template, so its variations differ by hook (and song, when several are in play).
+    - **A blank hook** now means the video maker writes it ("Enter a hook or leave blank to auto-generate"): the set is sent with no team hooks.
 - **⋯ menu**: Retry the last set, **Remake ads** (a new set beside the ones made), Copy footage folder path, Mark as uploaded to Meta
   (for ads that went in another way). Ads are never deleted or replaced from here.
 - **Statuses move on by themselves** (`src/lib/productionStatus.js`): footage found → **Filmed**, a set made with ads to watch → **Edited**,
