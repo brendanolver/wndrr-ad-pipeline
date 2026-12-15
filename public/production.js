@@ -422,7 +422,7 @@ function prodClearSelection() {
 // "Use example ad song (timed cuts)" sends no song, so the video maker uses the example ad's own (an edit template's cuts are timed to it).
 const prodMake = {
   open: false, ids: [], plan: null, lines: new Map(), loading: false, error: null, sending: false, audio: null, playing: null,
-  menu: null, bulk: { kind: 'example' }, writingAll: false,
+  menu: null, bulk: { kind: 'upload' }, writingAll: false,
 };
 const PROD_MK_SPARK = '<svg class="cpd-mk-spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2.5l1.8 5.2 5.2 1.8-5.2 1.8L11 16.5l-1.8-5.2L4 9.5l5.2-1.8z"/><path d="M18.5 14l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/></svg>';
 const PROD_MK_INFO = '<svg class="cpd-mk-info" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/><path d="M12 11v5.5M12 7.6v.1"/></svg>';
@@ -430,13 +430,17 @@ const PROD_MK_ACCEPT = 'audio/*,video/mp4,video/quicktime,.mp3,.m4a,.wav,.aac';
 const prodMkIcon = (name) => `<svg class="ic" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
 const prodMkMax = () => (prodMake.plan && prodMake.plan.max_variations) || 5;
 
-// A song in the concept's footage folder was put there for it, so it's picked to start with (as before); else the example ad's song.
-const prodMakeDefaultSong = (c) => (c.folder_songs.length ? { kind: 'folder', path: c.folder_songs[0].path } : { kind: 'example' });
+// A song in the concept's footage folder was put there for it, so it's picked to start with (as before). v2.7.6 (WNDRR, 15 Dec 2026: "with
+// the music I would prefer if by default you could upload your own music file"): else "Upload your own song", ready for a file. Until one
+// is added the example ad's song is used, so nothing waits on it.
+const prodMakeDefaultSong = (c) => (c.folder_songs.length ? { kind: 'folder', path: c.folder_songs[0].path } : { kind: 'upload' });
+// "Upload your own song" with no file (yet, or it failed): the example ad's song is used
+const prodMakeNoFile = (song) => song.kind === 'upload' && !song.path && !song.uploading;
 
 async function prodMakeEdits() {
   const rows = prodRows().filter((r) => r.id && prodState.selected.has(r.id) && r.canMake);
   if (!rows.length || prodState.making) return;
-  Object.assign(prodMake, { open: true, ids: rows.map((r) => r.id), plan: null, lines: new Map(), loading: true, error: null, sending: false, menu: null, bulk: { kind: 'example' }, writingAll: false });
+  Object.assign(prodMake, { open: true, ids: rows.map((r) => r.id), plan: null, lines: new Map(), loading: true, error: null, sending: false, menu: null, bulk: { kind: 'upload' }, writingAll: false });
   prodMakeStop();
   if (typeof openModal === 'function') openModal('cpd-make-modal');
   prodMakeRender();
@@ -480,7 +484,7 @@ const prodMkOpt = (value) => (v, label) => `<option value="${prodAttr(v)}"${v ==
 // The tooltip on a concept's music menu: what the choice is
 function prodMakeSongTip(c, song) {
   if (song.kind === 'folder') return 'A song in this concept\'s footage folder.';
-  if (song.kind === 'upload') return 'Your own song, kept in Dropbox (AI ADS BUILDER › 3. MUSIC).';
+  if (song.kind === 'upload') return song.path || song.uploading ? 'Your own song, kept in Dropbox (AI ADS BUILDER › 3. MUSIC).' : 'Choose or drop a song file. Until you add one, the example ad\'s song is used.';
   if (song.kind === 'library') { const s = c.songs.find((x) => x.id === song.id); return s ? `${s.label}. A song from WNDRR's past ads.` : ''; }
   return c.template ? 'The example ad\'s own song. The cuts are timed to it.' : `A song from this concept's example ads, else a proven${c.format_label ? ` ${c.format_label}` : ''} song. The cuts are timed to its beat.`;
 }
@@ -491,13 +495,15 @@ function prodMakeSongOptions(c, line) {
   const rest = c.songs.filter((s) => !(s.for_format > 0));
   const songOpt = (s) => opt(`library:${s.id}`, `${s.label}${s.used_before ? ' · used for this concept before' : ''}`);
   return [
+    opt('upload', prodMakeOwnLabel(line.song)),
     opt('example', 'Use example ad song (timed cuts)'),
     c.folder_songs.length ? `<optgroup label="In the footage folder">${c.folder_songs.map((f) => opt(`folder:${f.path}`, f.name)).join('')}</optgroup>` : '',
     proven.length ? `<optgroup label="Proven for ${prodAttr(c.format_label || 'this type')} (most used first)">${proven.map(songOpt).join('')}</optgroup>` : '',
     rest.length ? `<optgroup label="${proven.length ? 'Other songs from past ads' : 'Songs from past ads (most used first)'}">${rest.map(songOpt).join('')}</optgroup>` : '',
-    `<optgroup label="Your own">${opt('upload', line.song.kind === 'upload' && line.song.name ? `Uploaded: ${line.song.name}` : 'Upload a song…')}</optgroup>`,
   ].join('');
 }
+
+const prodMakeOwnLabel = (song) => (song.kind === 'upload' && song.name && !song.error ? `Your song: ${song.name}` : 'Upload your own song');
 
 // Bulk settings' music: the example ad song (each concept its own), a library song (most used overall first), or one uploaded
 function prodMakeBulkOptions() {
@@ -506,9 +512,9 @@ function prodMakeBulkOptions() {
   const first = ((prodMake.plan && prodMake.plan.concepts) || [])[0];
   const songs = first ? [...first.songs].sort((a, z) => (z.uses || 0) - (a.uses || 0) || a.id - z.id) : [];
   return [
+    opt('upload', prodMakeOwnLabel(b)),
     opt('example', 'Use example ad song (timed cuts)'),
     songs.length ? `<optgroup label="Songs from past ads (most used first)">${songs.map((s) => opt(`library:${s.id}`, s.label)).join('')}</optgroup>` : '',
-    `<optgroup label="Your own">${opt('upload', b.kind === 'upload' && b.name ? `Uploaded: ${b.name}` : 'Upload a song…')}</optgroup>`,
   ].join('');
 }
 
@@ -531,10 +537,11 @@ function prodMakeHookFlags(c, line) {
 }
 
 function prodMakeUploadRow(song, id) {
-  const status = song.uploading ? `<span>Uploading ${prodAttr(song.name)}…</span>`
-    : song.error ? `<span class="cpd-mk-err">${prodAttr(song.error)}</span>`
-      : song.path ? `<span>✓ ${prodAttr(song.name)}</span>` : '<span class="cpd-mk-err">No song chosen yet.</span>';
-  return `<div class="cpd-mk-upl">${status}<label class="cpd-mk-link">${song.path ? 'Change' : 'Choose a song'}<input id="cpd-mk-file-${id}" type="file" accept="${PROD_MK_ACCEPT}" hidden onchange="prodMakeUpload(${id}, this.files[0]); this.value = ''"></label></div>`;
+  const input = `<input id="cpd-mk-file-${id}" type="file" accept="${PROD_MK_ACCEPT}" hidden onchange="prodMakeUpload(${id}, this.files[0]); this.value = ''">`;
+  if (song.uploading) return `<div class="cpd-mk-upl"><span>Uploading ${prodAttr(song.name)}…</span></div>`;
+  if (song.path) return `<div class="cpd-mk-upl"><span title="${prodAttr(song.name)}">✓ ${prodAttr(song.name)}</span><label class="cpd-mk-link">Change${input}</label></div>`;
+  const note = song.error ? `<span class="cpd-mk-err" title="${prodAttr(song.error)}">${prodAttr(song.error)}</span>` : `<span class="cpd-mk-upnote">or drop it here · until then, the example ad's song</span>`;
+  return `<div class="cpd-mk-upl cpd-mk-drop"><label class="btn cpd-mk-upbtn">${prodMkIcon('music')}Choose song file${input}</label>${note}</div>`;
 }
 
 function prodMakeCardHtml(c, line) {
@@ -550,11 +557,11 @@ function prodMakeCardHtml(c, line) {
     ? `<div class="cpd-mk-menu" role="listbox" aria-label="Concept Dev hooks">${c.hooks.map((h, i) => `<button type="button" role="option" class="cpd-mk-menu-item" onclick="prodMakeUseHook(${id}, ${i})"><span>${prodAttr(h)}</span>${used.has(h.toLowerCase()) ? '<span class="cpd-mk-flag warn">Used before</span>' : ''}</button>`).join('')}</div>`
     : '';
   // an edit template's cuts are timed to its example ad's song; another song may not fit them
-  const songFlag = c.template && song.kind !== 'example'
+  const songFlag = c.template && song.kind !== 'example' && !prodMakeNoFile(song)
     ? `<span class="cpd-mk-flag warn" title="${prodAttr(c.concept_name)} is edited like its example ad, and the cuts are timed to that ad's song. Another song may not line up as well.">⚠ Cuts may not match</span>`
     : '';
   const counts = Array.from({ length: prodMkMax() }, (_, i) => i + 1);
-  return `<div class="cpd-mk-card" data-asset="${id}">
+  return `<div class="cpd-mk-card" data-asset="${id}" ondragover="prodMakeDragOver(event)" ondragleave="prodMakeDragLeave(event)" ondrop="prodMakeDrop(event, ${id})">
     <div class="cpd-mk-left">
       <div class="cpd-mk-thumb">${thumb}</div>
       <div class="cpd-mk-about">
@@ -576,7 +583,7 @@ function prodMakeCardHtml(c, line) {
       <div class="cpd-mk-lab"><label for="cpd-mk-var-${id}" title="How many different edits to make of this concept. Each one gets its own hook.">Variations</label></div>
       <div class="cpd-mk-songbox">
         <select id="cpd-mk-song-${id}" title="${prodAttr(prodMakeSongTip(c, song))}" onchange="prodMakeSong(${id}, this.value)">${prodMakeSongOptions(c, line)}</select>
-        <button type="button" class="cpd-mk-play${playing ? ' on' : ''}" onclick="prodMakePlay(${id})"${prodMakePlayable(c, song) ? ` title="${playing ? 'Stop' : 'Listen'}"` : ' disabled title="The video maker adds this song when it makes the edit"'} aria-label="${playing ? 'Stop' : 'Play'}">${playing ? '■' : '▶'}</button>
+        <button type="button" class="cpd-mk-play${playing ? ' on' : ''}" onclick="prodMakePlay(${id})"${prodMakePlayable(c, song) ? ` title="${playing ? 'Stop' : 'Listen'}"` : ` disabled title="${song.kind === 'upload' ? 'Add a song file to listen to it' : 'The video maker adds this song when it makes the edit'}"`} aria-label="${playing ? 'Stop' : 'Play'}">${playing ? '■' : '▶'}</button>
       </div>
       <select id="cpd-mk-var-${id}" class="cpd-mk-var" onchange="prodMakeVariations(${id}, this.value)">${counts.map((n) => `<option value="${n}"${n === line.variations ? ' selected' : ''}>${n}</option>`).join('')}</select>
       ${song.kind === 'upload' ? prodMakeUploadRow(song, id) : ''}
@@ -587,10 +594,10 @@ function prodMakeCardHtml(c, line) {
 function prodMakeBulkHtml() {
   const b = prodMake.bulk;
   return `<div class="cpd-mk-bulk-title"><b>Bulk settings</b><span>Apply to all selected concepts</span></div>
-    <div class="cpd-mk-bulk-music">
+    <div class="cpd-mk-bulk-music" ondragover="prodMakeDragOver(event)" ondragleave="prodMakeDragLeave(event)" ondrop="prodMakeDrop(event, 0)">
       <label for="cpd-mk-bulk-song">Music</label>
       <div class="cpd-mk-bulk-row">
-        <select id="cpd-mk-bulk-song" title="Use example ad song: each concept gets its own example ad's song" onchange="prodMakeBulkSong(this.value)">${prodMakeBulkOptions()}</select>
+        <select id="cpd-mk-bulk-song" title="Upload one song for every concept, or use each concept's own example ad song" onchange="prodMakeBulkSong(this.value)">${prodMakeBulkOptions()}</select>
         <button type="button" class="btn cpd-mk-apply" onclick="prodMakeApplyAll()">Apply to all</button>
       </div>
       ${b.kind === 'upload' ? prodMakeUploadRow(b, 0) : ''}
@@ -603,7 +610,7 @@ const prodMakeEditCount = (go) => go.reduce((n, c) => n + (((prodMake.lines.get(
 
 function prodMakeFootHtml(go) {
   const edits = prodMakeEditCount(go);
-  const waiting = go.some((c) => { const l = prodMake.lines.get(c.asset_id); return l && (l.writing || (l.song.kind === 'upload' && (l.song.uploading || !l.song.path))); });
+  const waiting = go.some((c) => { const l = prodMake.lines.get(c.asset_id); return l && (l.writing || (l.song.kind === 'upload' && l.song.uploading)); });
   const off = !go.length || waiting || prodMake.sending;
   return `<p class="cpd-mk-foot-note">${PROD_MK_INFO}<span>Existing ads will be retained. Edits will run in the background and you can leave this page.</span></p>
     ${go.length ? `<div class="cpd-mk-total"><b>${prodPlural(edits, 'new edit')}</b><span>Across ${prodPlural(go.length, 'concept')}</span></div>` : ''}
@@ -736,7 +743,9 @@ async function prodMakeWriteAll() {
       if (prodMake.open && prodMake.lines === lines) prodMakeRender();
     }
   };
-  await Promise.all([next(), next(), next()]);
+  // v2.7.6: one at a time, so each new hook sees the ones just written for the other concepts and takes a different angle (three at once
+  // all came back "black or white? 👀")
+  await next();
   queue.forEach((c) => { lines.get(c.asset_id).writing = false; }); // the window closed first
   if (prodMake.lines !== lines) return;
   prodMake.writingAll = false;
@@ -809,6 +818,30 @@ function prodMakeUpload(id, file) {
     .finally(() => { if (prodMake.open) prodMakeRender(); });
 }
 
+// A song file dropped on a concept's card (id) or on Bulk settings (0): uploaded as that concept's (or the bulk) song. A file dropped
+// anywhere else in the window is ignored (the browser would open it and leave the page).
+const prodMakeHasFile = (e) => Array.from((e.dataTransfer && e.dataTransfer.types) || []).includes('Files');
+function prodMakeDragOver(e) {
+  if (!prodMakeHasFile(e) || prodMake.sending) return;
+  e.preventDefault();
+  e.currentTarget.classList.add('cpd-mk-over');
+}
+function prodMakeDragLeave(e) {
+  if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.classList.remove('cpd-mk-over');
+}
+function prodMakeDrop(e, id) {
+  if (!prodMakeHasFile(e)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  e.currentTarget.classList.remove('cpd-mk-over');
+  const file = e.dataTransfer.files && e.dataTransfer.files[0];
+  if (!file || prodMake.sending || (id && !prodMake.lines.get(id))) return;
+  prodMakeUpload(id, file);
+}
+function prodMakeNoDrop(e) {
+  if (prodMakeHasFile(e)) e.preventDefault();
+}
+
 // ▶ one song at a time
 function prodMakeSrc(c, song) {
   if (song.kind === 'library') return `/api/ai-cloud/library-song/${song.id}`;
@@ -842,7 +875,7 @@ function prodMakeChoices() {
   const out = {};
   prodMake.lines.forEach((line, id) => {
     const s = line.song;
-    const song = s.kind === 'folder' ? { kind: 'folder', path: s.path } : s.kind === 'library' ? { kind: 'library', id: s.id } : s.kind === 'upload' ? { kind: 'upload', path: s.path } : { kind: 'example' };
+    const song = s.kind === 'folder' ? { kind: 'folder', path: s.path } : s.kind === 'library' ? { kind: 'library', id: s.id } : s.kind === 'upload' && s.path ? { kind: 'upload', path: s.path } : { kind: 'example' };
     out[id] = { hook: line.hook.replace(/\s+/g, ' ').trim(), song, variations: line.variations || 1 };
   });
   return out;

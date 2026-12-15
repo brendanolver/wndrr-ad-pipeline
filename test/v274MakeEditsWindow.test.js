@@ -53,7 +53,7 @@ test('✨ Write one: the video maker\'s hook rules, the concept, its hooks, the 
   assert.match(r.system, /Answer with the hook line only/);
   const msg = r.messages[0].content;
   assert.equal(r.messages[0].role, 'user');
-  for (const part of ['PRODUCT: Members Box Fit Tee', 'CONCEPT: POV iPhone', 'ANGLE: the back print reveal', 'WHAT THE VIDEO SHOWS: phone POV', '- this back print goes crazy', 'IN THE BOX NOW (write a different one): fit check ✅']) assert.ok(msg.includes(part), part);
+  for (const part of ['PRODUCT: Members Box Fit Tee', "CONCEPT (the team's name for the edit style; never put it in the hook): POV iPhone", 'ANGLE: the back print reveal', 'WHAT THE VIDEO SHOWS: phone POV', '- this back print goes crazy', 'IN THE BOX NOW (write a different one): fit check ✅']) assert.ok(msg.includes(part), part);
   assert.equal((msg.match(/white or black/g) || []).length, 1, 'a used hook listed once');
   assert.ok(r.maxTokens >= 2000, 'room for thinking as well as the line');
   assert.equal(ec.parseHook('1. "this back print goes crazy 😮‍💨"\nor another'), 'this back print goes crazy 😮‍💨');

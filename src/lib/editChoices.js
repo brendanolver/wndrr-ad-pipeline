@@ -124,39 +124,117 @@ function setHooks(teamHooks, chosen, usedHooks) {
 
 // ---------- ✨ Write one: Claude writes one on-screen hook in the voice of WNDRR's ads ----------
 // The same rules the video maker writes hooks by (worker scripts/ai.mjs HOOKS), so a written hook reads like the rest.
-const HOOK_SYSTEM = `You write the on-screen hook for one WNDRR video ad: the line of text shown over the opening shot. WNDRR is an Australian streetwear label (graphic tees, shorts, tanks).
+// v2.7.6 (WNDRR, 15 Dec 2026: "the hooks it is providing is nothing related or not a good hook. It seems to be just going off the name of
+// the concepts. It should study the reference video and provide better hooks"): Claude is given the example ad the edit copies -- what the
+// video maker wrote down when it studied it (every shot, the words on screen), its picture and the team's note on it -- and the product:
+// its colourways and its photo from the stock system (the print is often the best thing to hook on). It writes about the product over that
+// opening shot, never the concept's name.
+const HOOK_SYSTEM = `You write the on-screen hook for one WNDRR video ad: the line of text shown over the opening shot, read in the first second. WNDRR is an Australian streetwear label (graphic tees, sweats, shorts, tanks).
+
+You're given the example ad this new edit copies (what happens in it shot by shot, and the hook it had on screen), often a picture of it, and the product the new edit is for, often with its photo. The example shows a different product: the new edit is the same video with this product in it. Before you write, work out:
+- what the viewer sees while the hook is on screen (the opening shot), so the hook makes sense over that picture;
+- what's worth stopping the scroll for in this product: its print or graphic (what it shows, any words on it, front vs back), the colourways, the fit, the fabric, how it's worn;
+- the voice and length of the example's own hook, which worked.
 
 HOOK RULES
+- Write about the product and why it's worth watching, the way the example's hook does. The print is often the best thing to hook on. Never name the concept or the edit style ("concrete drop", "rug drop", "flat lay", "POV iPhone", "edition"): viewers don't know those names.
+- Don't just narrate the action ("unrolling", "dropping my tee", "unboxing"); give the reason to keep watching.
 - Lowercase, casual, like a friend talking. Under 45 characters. At most one emoji.
-- Style examples from past WNDRR ads: "not your average graphic tee...", "white or black? 👀", "front: simple. back: loud. 🔊", "this back print goes crazy 😮‍💨", "POV: it's graphic tee szn", "fit check: chop chop tee ✅", "the tee you'll wear on repeat".
-- It must fit the concept: what the video shows and its angle.
-- Make it clearly different from the hooks listed as used already (a different angle: question, POV, claim, curiosity, fit/feature).
+- Angles that work: a question ("white or black? 👀"), a POV ("POV: it's graphic tee szn"), a claim ("not your average graphic tee..."), curiosity ("wait for the back print"), a fit or feature callout ("front: simple. back: loud. 🔊", "this back print goes crazy 😮‍💨", "the tee you'll wear on repeat").
+- Make it clearly different from the hooks listed as used already (a different angle, not just different words).
 - Never mention prices, discounts, stock levels or delivery. No tobacco, alcohol or drug references. Don't call out the viewer's body or personal traits.
 
 Answer with the hook line only: no quotes, no label, nothing else.`;
 
 const oneLine = (t, n = 400) => String(t == null ? '' : t).replace(/\s+/g, ' ').trim().slice(0, n);
-function hookRequest({ productName, concept, teamHooks = [], usedHooks = [], current = '' }) {
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+const MAX_IMAGE_BYTES = 3.5 * 1024 * 1024; // under Claude's 5 MB a picture once it's base64
+const PHOTO_TIMEOUT_MS = 4000;
+const HOOK_MAX = 45; // the hook rules' "Under 45 characters"
+
+// The product's photo from the stock system (its catalogue's image link), for Claude to look at: { media_type, data } or null when it can't
+// be had quickly, isn't a picture, or is too big. Only an https link.
+async function photoFrom(url, { fetchImpl = fetch, timeoutMs = PHOTO_TIMEOUT_MS } = {}) {
+  if (!/^https:\/\/[^\s]+$/i.test(String(url || ''))) return null;
+  try {
+    const res = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs), redirect: 'follow' });
+    if (!res.ok) return null;
+    const type = String(res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!IMAGE_TYPES.includes(type)) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (!buf.length || buf.length > MAX_IMAGE_BYTES) return null;
+    return { media_type: type, data: buf.toString('base64') };
+  } catch (e) {
+    return null;
+  }
+}
+
+// The concept's example ad as the Creative Playbook has it: the team's note on it and its picture (the cover the team chose, else the
+// one the app fetched). null when the concept has no Playbook example. The picture is left out when it's too big or not a photo type.
+async function exampleFor(db, assetId) {
+  const ex = (await db.query(
+    `SELECT pw.name, pw.description, rl.id AS reference_id, rl.comment
+       FROM drop_product_plan_slots s JOIN proven_winners pw ON pw.id = s.proven_winner_id LEFT JOIN reference_library rl ON rl.id = pw.reference_id
+      WHERE s.fulfilled_by_asset_id = $1 ORDER BY s.id LIMIT 1`, [assetId])).rows[0];
+  if (!ex) return null;
+  let image = null;
+  if (ex.reference_id) {
+    const img = (await db.query(
+      `SELECT mime_type, data FROM reference_library_images WHERE reference_id = $1 AND size_bytes <= $2 AND mime_type = ANY($3)
+        ORDER BY (kind = 'cover') DESC LIMIT 1`, [ex.reference_id, MAX_IMAGE_BYTES, IMAGE_TYPES])).rows[0];
+    if (img && img.data && img.data.length) image = { media_type: img.mime_type, data: Buffer.from(img.data).toString('base64') };
+  }
+  return { name: oneLine(ex.name, 120), notes: oneLine(ex.description, 600), team_note: oneLine(ex.comment, 600), image };
+}
+
+// study: lib/conceptTemplates.js studyOf (what the video maker wrote down about the example ad), or null. example: exampleFor.
+// colours: the product's colourways; productImage: photoFrom. The pictures go first, each with a line saying what it is, so Claude looks
+// before it reads.
+// tooLong: the hook Claude just wrote, over HOOK_MAX characters, to say again shorter.
+function hookRequest({ productName, productType = '', colours = [], productImage = null, concept, study = null, example = null, teamHooks = [], usedHooks = [], current = '', tooLong = '' }) {
   const c = concept || {};
+  const shots = study && Array.isArray(study.shots) ? study.shots.slice(0, 16) : [];
+  const exampleLines = [
+    study && study.ad_name ? `Example ad: ${oneLine(study.ad_name, 160)}` : '',
+    study && study.summary ? `What happens: ${oneLine(study.summary, 700)}` : '',
+    shots.length ? `Shot by shot:\n${shots.map((s, i) => `${i + 1}. ${Number(s.seconds) ? `(${Number(s.seconds).toFixed(1)}s${s.text ? ', hook on screen' : ''}) ` : s.text ? '(hook on screen) ' : ''}${oneLine(s.shows, 220)}`).join('\n')}` : '',
+    study && study.words ? `Its on-screen hook: "${oneLine(study.words, 150)}"` : '',
+    example && example.team_note ? `The team's note on it: ${example.team_note}` : '',
+    example && example.notes ? `Creative Playbook notes: ${example.notes}` : '',
+  ].filter(Boolean);
   const lines = [
-    `PRODUCT: ${oneLine(productName, 120) || 'a WNDRR product'}`,
-    `CONCEPT: ${oneLine(c.concept_name, 120)}`,
+    `THIS PRODUCT: ${oneLine(productName, 120) || 'a WNDRR product'}${productType ? ` (${oneLine(productType, 60).toLowerCase()})` : ''}`,
+    colours.length ? `COLOURWAYS: ${[...new Set(colours.map((x) => oneLine(x, 40)).filter(Boolean))].slice(0, 8).join(', ')}` : '',
+    `CONCEPT (the team's name for the edit style; never put it in the hook): ${oneLine(c.concept_name, 120)}`,
+    exampleLines.length ? `THE EXAMPLE AD THIS EDIT COPIES\n${exampleLines.join('\n')}` : 'There is no study of the example ad, so go by the concept notes below.',
     c.angle ? `ANGLE: ${oneLine(c.angle)}` : '',
     c.execution ? `WHAT THE VIDEO SHOWS: ${oneLine(c.execution)}` : '',
     c.description ? `NOTES: ${oneLine(c.description)}` : '',
-    teamHooks.length ? `THE TEAM'S HOOKS FOR THIS CONCEPT (match their voice):\n${teamHooks.map((h) => `- ${oneLine(h, 150)}`).join('\n')}` : '',
+    teamHooks.length ? `THE TEAM'S HOOKS FOR THIS CONCEPT (match their voice; don't copy them):\n${teamHooks.map((h) => `- ${oneLine(h, 150)}`).join('\n')}` : '',
     usedHooks.length ? `HOOKS USED ALREADY (don't repeat these):\n${[...new Set(usedHooks.map((h) => oneLine(h, 150)))].slice(0, 30).map((h) => `- ${h}`).join('\n')}` : '',
     current ? `IN THE BOX NOW (write a different one): ${oneLine(current, 150)}` : '',
-    'Write one new hook.',
+    tooLong ? `YOUR LAST ONE WAS TOO LONG (${oneLine(tooLong, 300).length} characters; it must be under ${HOOK_MAX} to read at a glance). Say it shorter: ${oneLine(tooLong, 300)}` : '',
+    tooLong ? 'Write it again, under 45 characters.' : 'Write one new hook for this product.',
   ].filter(Boolean);
-  return { system: HOOK_SYSTEM, messages: [{ role: 'user', content: lines.join('\n\n') }], maxTokens: 4000 };
+  const text = lines.join('\n\n');
+  const picture = (img) => ({ type: 'image', source: { type: 'base64', media_type: img.media_type, data: img.data } });
+  const pictures = [
+    ...(example && example.image ? [{ type: 'text', text: 'Picture: the example ad this new edit copies (it shows a different product).' }, picture(example.image)] : []),
+    ...(productImage ? [{ type: 'text', text: `Picture: ${oneLine(productName, 120) || 'this product'}, the product in the new edit.` }, picture(productImage)] : []),
+  ];
+  const content = pictures.length ? [...pictures, { type: 'text', text }] : text;
+  return { system: HOOK_SYSTEM, messages: [{ role: 'user', content }], maxTokens: 4000 };
 }
 
 // The hook out of Claude's answer: its first line, without a list mark, a "Hook:" label or quotes around it. '' when there's none.
+// v2.7.6: quotes around the whole line go; quotes inside it stay ('"members only" print, read the fine print' kept its first one).
 function parseHook(text) {
   const line = String(text || '').split(/\r?\n/).map((l) => l.trim()).find(Boolean) || '';
-  const h = line.replace(/^(?:[-*•]|\d+[.)])\s*/, '').replace(/^hook\s*:\s*/i, '').replace(/^["'“‘]+|["'”’]+$/g, '').trim();
+  let h = line.replace(/^(?:[-*•]|\d+[.)])\s*/, '').replace(/^hook\s*:\s*/i, '').trim();
+  const wrapped = h.match(/^["“](.*)["”]$/) || h.match(/^[‘](.*)[’]$/) || h.match(/^'(.*)'$/);
+  if (wrapped && !/["“”]/.test(wrapped[1])) h = wrapped[1].trim();
+  else if ((h.match(/["“”]/g) || []).length === 1) h = h.replace(/^["“]|["”]$/, '').trim(); // a lone quote at one end
   return cleanHook(h);
 }
 
-module.exports = { library, librarySong, libraryFile, songLabel, songsFor, nextHook, sameHook, readChoice, setHooks, MAX_VARIATIONS, hookRequest, parseHook, HOOK_SYSTEM, FORMAT_LABELS, LIBRARY_DIR };
+module.exports = { library, librarySong, libraryFile, songLabel, songsFor, nextHook, sameHook, readChoice, setHooks, MAX_VARIATIONS, hookRequest, parseHook, HOOK_SYSTEM, HOOK_MAX, exampleFor, photoFrom, FORMAT_LABELS, LIBRARY_DIR };

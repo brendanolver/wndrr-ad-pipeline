@@ -180,6 +180,34 @@ async function templateOn(db, { conceptName, assetId = null }) {
   return null;
 }
 
+// v2.7.6: what the video maker wrote down when it studied the concept's example ad -- { ad_name, summary, words, shots } -- or null when it
+// hasn't studied it yet. Read from the app only (Meta isn't asked for the video), whether or not the template is on: the Make Edits window's
+// Generate reads it to write a hook that fits the example. Under the Creative Playbook concept first, then the concept's own name, like
+// forConcept. productType: a product type with its own example (v2.5.9) reads that example's study.
+async function studyOf(db, { conceptName, playbookName = null, productType = null }) {
+  const names = [playbookName, conceptName].map(oneLine).filter(Boolean);
+  for (const name of [...new Set(names.map(conceptKey))]) {
+    const row = await rowFor(db, name);
+    if (!row) continue;
+    const own = await typeExampleOf(db, row.id, productType);
+    const t = own && own.template ? own.template : row.template;
+    if (!t || !Array.isArray(t.shots) || !t.shots.length) continue;
+    const text = t.text && typeof t.text === 'object' ? t.text : {};
+    return {
+      ad_name: oneLine(own && own.template ? own.ad_name : t.name).slice(0, 200),
+      summary: oneLine(t.summary).slice(0, 700),
+      words: oneLine(text.words).slice(0, 200),
+      shots: t.shots.slice(0, 40).map((s, i) => ({
+        seconds: Number(s && s.seconds) || 0,
+        shows: oneLine(s && s.shows).slice(0, 300),
+        // the hook stays up until shot until_shot (0: the first shot only)
+        text: Boolean(s && s.text) || i < Math.max(1, Number(text.until_shot) || 0),
+      })),
+    };
+  }
+  return null;
+}
+
 // The template the video maker sends back (worker scripts/template.mjs), checked: null when it isn't one.
 function cleanTemplate(t) {
   if (!t || typeof t !== 'object' || t.version !== TEMPLATE_VERSION || typeof t.key !== 'string' || !/^meta:\d{6,30}$|^dropbox:\//.test(t.key)) return null;
@@ -382,4 +410,5 @@ module.exports = {
   conceptKey, forJob, forConcept, playbookNameOf, videoOfAd, cleanTemplate, saveBuilt, list, turnOn, update, restudy, TEMPLATE_VERSION,
   typeExampleOf, adIdFrom, addTypeExample, removeTypeExample, restudyTypeExample, // v2.5.9
   templateOn, // v2.7.4
+  studyOf, // v2.7.6
 };

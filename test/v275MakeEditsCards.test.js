@@ -69,7 +69,7 @@ const state = { currentDropId: 1, currentProduct: { product_code: 'W27TE002' } }
 function aicJobsFor() { return []; }
 function dropReferenceHtml(s) { return '<example ' + s.reference_link + '>'; }
 ${read('public', 'production.js')}
-this.api = { prodMake, prodMakeCardHtml, prodMakeHookFlags, prodMakeFootHtml, prodMakeBulkOptions, prodMakeDefaultSong, prodMakeSongFrom, prodMakeSongValue,
+this.api = { prodMake, prodMakeCardHtml, prodMakeBulkHtml, prodMakeHookFlags, prodMakeFootHtml, prodMakeBulkOptions, prodMakeDefaultSong, prodMakeSongFrom, prodMakeSongValue,
   prodMakeSongTip, prodMakeChoices, prodMakeSplit, prodMakeSrc, prodMakePlayable, prodMakeEditCount, prodMakeNames };
 `, ctx);
 const ui = ctx.api;
@@ -117,11 +117,11 @@ test('the Concept Dev hooks list: each hook, used ones marked; picking one is a 
   assert.match(js.slice(js.indexOf('function prodMakeUseHook('), js.indexOf('async function prodMakeWriteOne(')), /line\.from = 'dev';/);
 });
 
-test('music: example ad song first; folder songs, proven songs for the type, others, upload; a warning when a template won\'t get its song', () => {
+test('music: their own song first (v2.7.6), then the example ad song, folder songs, proven songs for the type, others; a warning when a template won\'t get its song', () => {
   const h = html(concept({ folder_songs: [{ path: `${FOLDER}/track.mp3`, name: 'track.mp3' }] }), line({ song: { kind: 'library', id: 4 } }));
-  assert.match(h, /<option value="example">Use example ad song \(timed cuts\)<\/option><optgroup label="In the footage folder"><option value="folder:[^"]*track\.mp3">track\.mp3<\/option><\/optgroup><optgroup label="Proven for Rug Drop \(most used first\)">/);
+  assert.match(h, /<select id="cpd-mk-song-5"[^>]*><option value="upload">Upload your own song<\/option><option value="example">Use example ad song \(timed cuts\)<\/option><optgroup label="In the footage folder"><option value="folder:[^"]*track\.mp3">track\.mp3<\/option><\/optgroup><optgroup label="Proven for Rug Drop \(most used first\)">/);
   assert.match(h, /<optgroup label="Other songs from past ads">/);
-  assert.match(h, /<optgroup label="Your own"><option value="upload">Upload a song…<\/option><\/optgroup>/);
+  assert.doesNotMatch(h, /optgroup label="Your own"/, 'not at the bottom any more');
   assert.match(h, /<option value="library:4" selected>/);
   assert.match(h, /class="cpd-mk-play"[^>]*title="Listen"/);
   assert.doesNotMatch(h, /Cuts may not match/, 'not an edit template');
@@ -131,13 +131,34 @@ test('music: example ad song first; folder songs, proven songs for the type, oth
   assert.equal(ui.prodMakeSongTip(tpl, { kind: 'example' }), "The example ad's own song. The cuts are timed to it.");
   assert.equal(ui.prodMakeSongTip(concept(), { kind: 'example' }), "A song from this concept's example ads, else a proven Rug Drop song. The cuts are timed to its beat.");
   const up = html(concept(), line({ song: { kind: 'upload', name: 'mine.mp3', path: `${MUSIC}/mine.mp3`, url: 'blob:x' } }));
-  assert.match(up, /<option value="upload" selected>Uploaded: mine\.mp3<\/option>/);
+  assert.match(up, /<option value="upload" selected>Your song: mine\.mp3<\/option>/);
   assert.match(up, /✓ mine\.mp3<\/span><label class="cpd-mk-link">Change<input id="cpd-mk-file-5" type="file"/);
-  assert.match(html(concept(), line({ song: { kind: 'upload' } })), /No song chosen yet\.<\/span><label class="cpd-mk-link">Choose a song/);
+  assert.match(html(tpl, line({ song: { kind: 'upload', name: 'mine.mp3', path: `${MUSIC}/mine.mp3`, url: 'blob:x' } })), /Cuts may not match/, 'their own song on a template');
+  // no file yet: a button and a drop area, and the example ad's song meanwhile (so no template warning, and nothing to play)
+  const none = html(tpl, line({ song: { kind: 'upload' } }));
+  assert.match(none, /<div class="cpd-mk-upl cpd-mk-drop"><label class="btn cpd-mk-upbtn"><svg class="ic" aria-hidden="true"><use href="#i-music"><\/use><\/svg>Choose song file<input id="cpd-mk-file-5" type="file"[^>]*><\/label><span class="cpd-mk-upnote">or drop it here · until then, the example ad's song<\/span><\/div>/);
+  assert.doesNotMatch(none, /Cuts may not match/);
+  assert.match(none, /class="cpd-mk-play"[^>]*disabled title="Add a song file to listen to it"/);
+  assert.match(none, /title="Choose or drop a song file\. Until you add one, the example ad's song is used\."/);
+  assert.match(html(concept(), line({ song: { kind: 'upload', name: 'big.wav', error: 'big.wav is over 60 MB.' } })), /cpd-mk-drop[\s\S]*<span class="cpd-mk-err" title="big\.wav is over 60 MB\.">big\.wav is over 60 MB\.<\/span>/, 'a failed upload: try again, the example song meanwhile');
+  assert.match(html(concept(), line({ song: { kind: 'upload', name: 'mine.mp3', uploading: true } })), /Uploading mine\.mp3…/);
+  assert.match(html(concept(), line()), /<div class="cpd-mk-card" data-asset="5" ondragover="prodMakeDragOver\(event\)" ondragleave="prodMakeDragLeave\(event\)" ondrop="prodMakeDrop\(event, 5\)">/, 'the card takes a dropped song file');
 });
 
-test('to start: a song in the footage folder (put there for it, as before), else the example ad\'s; menu values round-trip', () => {
-  assert.deepEqual({ ...ui.prodMakeDefaultSong(concept()) }, { kind: 'example' });
+test('a song file dropped on a card is uploaded as its song; Bulk settings takes one too; a stray drop never leaves the page', () => {
+  const js = read('public', 'production.js');
+  const drop = js.slice(js.indexOf('function prodMakeDrop('), js.indexOf('function prodMakeNoDrop('));
+  assert.match(drop, /if \(!file \|\| prodMake\.sending \|\| \(id && !prodMake\.lines\.get\(id\)\)\) return;\n  prodMakeUpload\(id, file\);/);
+  assert.match(js, /const prodMakeHasFile = \(e\) => Array\.from\(\(e\.dataTransfer && e\.dataTransfer\.types\) \|\| \[\]\)\.includes\('Files'\);/, 'only files: typing and text drags are left alone');
+  assert.match(js, /function prodMakeNoDrop\(e\) \{\n  if \(prodMakeHasFile\(e\)\) e\.preventDefault\(\);/);
+  assert.match(read('public', 'index.html'), /class="modal cpd-make-modal"[^>]*ondragover="prodMakeNoDrop\(event\)" ondrop="prodMakeNoDrop\(event\)"/);
+  ui.prodMake.plan = { concepts: [concept()] };
+  ui.prodMake.bulk = { kind: 'upload' };
+  assert.match(ui.prodMakeBulkHtml(), /<div class="cpd-mk-bulk-music" ondragover="prodMakeDragOver\(event\)" ondragleave="prodMakeDragLeave\(event\)" ondrop="prodMakeDrop\(event, 0\)">[\s\S]*Choose song file<input id="cpd-mk-file-0"/);
+});
+
+test('to start: a song in the footage folder (put there for it, as before), else "Upload your own song" (v2.7.6); menu values round-trip', () => {
+  assert.deepEqual({ ...ui.prodMakeDefaultSong(concept()) }, { kind: 'upload' });
   assert.deepEqual({ ...ui.prodMakeDefaultSong(concept({ folder_songs: [{ path: `${FOLDER}/a.mp3`, name: 'a.mp3' }, { path: `${FOLDER}/b.mp3`, name: 'b.mp3' }] })) }, { kind: 'folder', path: `${FOLDER}/a.mp3` });
   for (const v of ['example', 'library:7', `folder:${FOLDER}/a.mp3`]) assert.equal(ui.prodMakeSongValue(ui.prodMakeSongFrom(v)), v);
   const uploaded = { kind: 'upload', path: `${MUSIC}/x.mp3`, name: 'x.mp3' };
@@ -157,14 +178,15 @@ test('hook flags: used on an ad already, too long, being written; nothing for a 
   assert.match(ui.prodMakeHookFlags(concept(), line({ writing: true })), /Writing…/);
 });
 
-test('Bulk settings\' music: example ad song, then every library song most used first, then upload', () => {
+test('Bulk settings\' music: their own song first (v2.7.6), the example ad song, then every library song most used first', () => {
   ui.prodMake.plan = { concepts: [concept()] };
   ui.prodMake.bulk = { kind: 'library', id: 2 };
   const opts = ui.prodMakeBulkOptions();
-  assert.match(opts, /^<option value="example">Use example ad song \(timed cuts\)<\/option><optgroup label="Songs from past ads \(most used first\)"><option value="library:1">Song 1 · 119 bpm · 19s · used in 8 ads/);
+  assert.match(opts, /^<option value="upload">Upload your own song<\/option><option value="example">Use example ad song \(timed cuts\)<\/option><optgroup label="Songs from past ads \(most used first\)"><option value="library:1">Song 1 · 119 bpm · 19s · used in 8 ads/);
   assert.match(opts, /<option value="library:2" selected>/);
-  assert.match(opts, /<option value="upload">Upload a song…<\/option><\/optgroup>$/);
-  ui.prodMake.bulk = { kind: 'example' };
+  ui.prodMake.bulk = { kind: 'upload', name: 'ours.mp3', path: `${MUSIC}/ours.mp3` };
+  assert.match(ui.prodMakeBulkOptions(), /^<option value="upload" selected>Your song: ours\.mp3<\/option>/);
+  ui.prodMake.bulk = { kind: 'upload' };
 });
 
 test('the footer: the edits add up the variations, "Make N Edits", off while a hook is written or a song uploads', () => {
@@ -190,6 +212,8 @@ test('the footer: the edits add up the variations, "Make N Edits", off while a h
   ui.prodMake.lines.get(2).writing = false;
   ui.prodMake.lines.get(2).song = { kind: 'upload', uploading: true };
   assert.match(ui.prodMakeFootHtml([a, b]), /cpd-mk-go[^>]*disabled/);
+  ui.prodMake.lines.get(2).song = { kind: 'upload' };
+  assert.doesNotMatch(ui.prodMakeFootHtml([a, b]), /cpd-mk-go[^>]*disabled/, 'no song file yet: the example ad\'s song, nothing to wait for');
   assert.match(ui.prodMakeFootHtml([]), /cpd-mk-go[^>]*disabled/);
   assert.doesNotMatch(ui.prodMakeFootHtml([]), /new edit/);
 });
@@ -200,11 +224,15 @@ test('what\'s sent: each concept\'s hook, song (only kind, path or id) and varia
   ui.prodMake.lines.set(6, line({ song: { kind: 'library', id: 2 } }));
   ui.prodMake.lines.set(7, line({ hook: '', song: { kind: 'upload', path: `${MUSIC}/a.mp3`, name: 'a.mp3', url: 'blob:x' } }));
   ui.prodMake.lines.set(8, line({ song: { kind: 'folder', path: `${FOLDER}/track.mp3` } }));
+  ui.prodMake.lines.set(9, line({ song: { kind: 'upload' } }));
+  ui.prodMake.lines.set(10, line({ song: { kind: 'upload', name: 'big.wav', error: 'too big' } }));
   assert.deepEqual(JSON.parse(JSON.stringify(ui.prodMakeChoices())), {
     5: { hook: 'white or black?', song: { kind: 'example' }, variations: 3 },
     6: { hook: 'white or black? 👀', song: { kind: 'library', id: 2 }, variations: 1 },
     7: { hook: '', song: { kind: 'upload', path: `${MUSIC}/a.mp3` }, variations: 1 },
     8: { hook: 'white or black? 👀', song: { kind: 'folder', path: `${FOLDER}/track.mp3` }, variations: 1 },
+    9: { hook: 'white or black? 👀', song: { kind: 'example' }, variations: 1 },
+    10: { hook: 'white or black? 👀', song: { kind: 'example' }, variations: 1 },
   });
   ui.prodMake.lines.clear();
   const split = ui.prodMakeSplit({ concepts: [concept(), concept({ asset_id: 6, status: 'busy' }), concept({ asset_id: 7, clips: 0 })] });
@@ -216,13 +244,14 @@ test('page: the window\'s parts; Variations back to 1 each time; Generate all as
   const js = read('public', 'production.js');
   const open = js.slice(js.indexOf('async function prodMakeEdits()'), js.indexOf('function prodMakeClose()'));
   assert.match(open, /variations: 1, writing: false/);
-  assert.match(open, /bulk: \{ kind: 'example' \}/, 'Bulk settings start fresh too');
+  assert.match(open, /bulk: \{ kind: 'upload' \}/, 'Bulk settings start fresh too, on their own song');
   assert.match(open, /song: prodMakeDefaultSong\(c\)/);
   const all = js.slice(js.indexOf('async function prodMakeWriteAll()'), js.indexOf('function prodMakePick('));
   assert.match(all, /l\.from === 'typed' \|\| l\.from === 'dev'/, 'typed or picked: the person\'s own');
   assert.match(all, /confirmDialog\(`You entered the hook for \$\{prodMakeNames\(own\.map\(\(c\) => c\.concept_name\)\)\}\. Replace \$\{it\} with a generated one too\?`, \{ okLabel: `Replace \$\{it\}`, cancelLabel: `Keep \$\{it\}` \}\)/);
   assert.match(all, /if \(!replace\) targets = targets\.filter\(\(c\) => !own\.includes\(c\)\);/);
-  assert.match(all, /await Promise\.all\(\[next\(\), next\(\), next\(\)\]\);/, 'three at a time');
+  assert.match(all, /\n  await next\(\);\n/, 'v2.7.6: one at a time, each seeing the hooks just written');
+  assert.doesNotMatch(all, /Promise\.all/);
   const apply = js.slice(js.indexOf('function prodMakeApplyAll()'), js.indexOf('function prodMakeUpload('));
   assert.match(apply, /: \{ kind: 'example' \}/, 'the example ad song is each concept\'s own');
   const go = js.slice(js.indexOf('async function prodMakeGo()'), js.indexOf('// Retry: the one set'));

@@ -899,6 +899,30 @@ router.get('/make-plan', route(async (req, res) => {
 
 // ✨ Write one: Claude writes one on-screen hook for a concept, in the voice of its Concept Dev hooks, unlike the ones used already
 // (and unlike any typed for the other concepts in the window: avoid).
+// v2.7.6: what Generate tells Claude about the product: its colourways (the stock system's names, else the end of each style code), its
+// category and its photo's link (the first colourway the stock system has one for). Never waits more than a few seconds for the stock system.
+async function productLook(dropId, productCode) {
+  const styles = (await pool.query(
+    `SELECT s.style_code, c.name AS category_name FROM styles s LEFT JOIN categories c ON c.id = s.category_id WHERE s.drop_id = $1 ORDER BY s.style_code`, [dropId]
+  )).rows.filter((s) => deriveProductCode(s.style_code) === productCode);
+  let catalogue = null;
+  if (styles.length && apparelmagic.configured()) {
+    try {
+      catalogue = await Promise.race([apparelmagic.getStyleCatalogue(), new Promise((resolve) => setTimeout(() => resolve(null), 4000).unref())]);
+    } catch (e) {
+      catalogue = null;
+    }
+  }
+  const colours = styles.map((s) => {
+    let name = null;
+    try { name = catalogue ? apparelmagic.resolveColourName(catalogue, s.style_code) : null; } catch (e) { name = null; }
+    return name || String(s.style_code).slice(String(productCode).length).replace(/^[-_\s]+/, '');
+  }).filter(Boolean);
+  const hit = catalogue && styles.map((s) => catalogue.get(s.style_code)).find((d) => d && d.category);
+  const pic = catalogue && styles.map((s) => catalogue.get(s.style_code)).find((d) => d && /^https:\/\//i.test(String(d.imageUrl || '')));
+  return { colours: [...new Set(colours)], type: (hit && hit.category) || (styles.find((s) => s.category_name) || {}).category_name || '', photo: pic ? pic.imageUrl : null };
+}
+
 router.post('/write-hook', route(async (req, res) => {
   const b = req.body || {};
   const { dropId, productCode } = productKey(req, b);
@@ -908,17 +932,35 @@ router.post('/write-hook', route(async (req, res) => {
   const productName = (await productNames(dropId)).get(productCode) || productCode;
   const used = (await usedOf(dropId, productCode, [assetId])).get(String(assetId));
   const avoid = (Array.isArray(b.avoid) ? b.avoid : []).map(cloud.cleanHook).filter(Boolean).slice(0, 20);
+  // v2.7.6: what Claude studies first -- the example ad (the video maker's study of it, its picture, the team's note) and the product's colours
+  const [study, example, look] = await Promise.all([
+    conceptTemplates.studyOf(pool, { conceptName: concept.concept_name, playbookName: concept.playbook_name, productType: productTypeLater(dropId, productCode) }).catch(() => null),
+    editChoices.exampleFor(pool, assetId).catch(() => null),
+    productLook(dropId, productCode).catch(() => ({ colours: [], type: '', photo: null })),
+  ]);
+  const productImage = look.photo ? await editChoices.photoFrom(look.photo) : null;
+  const ask = {
+    productName, productType: look.type, colours: look.colours, productImage, concept, study, example,
+    teamHooks: ab.hooksOf(concept), usedHooks: [...used.hooks, ...avoid], current: cloud.cleanHook(b.current),
+  };
   let answer;
   try {
-    answer = await copyAi.callModel(editChoices.hookRequest({
-      productName, concept, teamHooks: ab.hooksOf(concept), usedHooks: [...used.hooks, ...avoid], current: cloud.cleanHook(b.current),
-    }));
+    answer = await copyAi.callModel(editChoices.hookRequest(ask));
   } catch (err) {
     if (err instanceof copyAi.AiError) return res.status(err.code === 'not_configured' ? 503 : 502).json({ error: `Couldn't write one: ${err.message}` });
     throw err;
   }
-  const hook = editChoices.parseHook(answer.text);
+  let hook = editChoices.parseHook(answer.text);
   if (!hook) return res.status(502).json({ error: "Claude didn't write a hook. Try again." });
+  // v2.7.6: too long to read at a glance: asked once more to say it shorter (the shorter one is kept)
+  if (hook.length > editChoices.HOOK_MAX) {
+    try {
+      const shorter = editChoices.parseHook((await copyAi.callModel(editChoices.hookRequest({ ...ask, tooLong: hook }))).text);
+      if (shorter && shorter.length < hook.length) hook = shorter;
+    } catch (e) {
+      // the first one stands (the window marks it Long)
+    }
+  }
   res.json({ hook });
 }));
 

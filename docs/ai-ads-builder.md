@@ -69,20 +69,34 @@ to Meta, with each concept's status moving on by itself. The product overview at
     ids, studied 2 Dec 2026), played through `GET /api/ai-cloud/library-song/:id`; copy it again when the video maker's library is studied again.
   - **v2.7.5 (WNDRR's mockup, 15 Dec 2026)**: the window is 1,080px wide with three parts.
     - **Bulk settings** on top: a Music menu with **Apply to all** (each concept's song can still be changed after; "Use example ad song"
-      gives every concept its own example ad's song) and **Generate all hooks** (Claude writes one for each concept, three at a time; a hook
+      gives every concept its own example ad's song) and **Generate all hooks** (Claude writes one for each concept; a hook
       someone typed or picked from the list is replaced only if they say so).
     - **A card per concept**: left, its example ad (plays as in the table), Proven/New, clips found, existing ads and Footage ready; right,
       **On-screen hook** (▾ lists the Concept Dev hooks, used ones marked; **Generate**; "Used before" and "Long" flags), **Music** with ▶
       and **Variations**. Same song for all and the hints under each box are gone (tooltips instead).
     - **A footer that stays in view**: "Existing ads will be retained…", the number of new edits across the concepts, Cancel and
       **Make N Edits** (off from the press until the server answers; the server adds one set per concept under a lock anyway).
-    - **Music** starts on **Use example ad song (timed cuts)**: no song is sent, so the video maker uses the edit template's song, else an
+    - **Music** started on **Use example ad song (timed cuts)** (v2.7.6: on "Upload your own song", below): no song is sent, so the video maker uses the edit template's song, else an
       example ad's, else a proven one for the type. A concept with a song in its footage folder starts on that song, as before. An edit
       template concept given another song shows "⚠ Cuts may not match".
     - **Variations** (1 to 5, always 1 when the window opens) is the set's number of videos (`brief.cloud.videos`; the video maker makes up
       to 5). Each video has its own hook: the one entered first, then the concept's Concept Dev hooks not on an ad yet, then ones the video
       maker writes. With an edit template the cuts follow the template, so its variations differ by hook (and song, when several are in play).
     - **A blank hook** now means the video maker writes it ("Enter a hook or leave blank to auto-generate"): the set is sent with no team hooks.
+  - **v2.7.6 (WNDRR, 15 Dec 2026: the generated hooks were "nothing related", going off the concept's name; and "by default you could upload
+    your own music file")**:
+    - **Generate studies the example ad and the product.** Claude is sent the example ad's picture (the Playbook cover), what the video maker
+      wrote down when it studied that ad (`conceptTemplates.studyOf`: every shot and the hook it had on screen; read from the app, Meta isn't
+      asked; a product type with its own example reads that one's), the team's note on it, and the product's photo and colourways from the
+      stock system (`productLook`, at most 4 seconds; the photo fetched by `editChoices.photoFrom`). The rules ask for a hook about the product
+      (the print is often the best hook) over the example's opening shot, and never the concept's name. A hook over 45 characters is sent
+      back once to be said shorter. Tried on the live Members Box Fit Tee with real Claude: "front is quiet, the back is the bouncer 😮‍💨",
+      "members only. are you on the list? 👀", "two bouncers, zero chill on the back 🕶️".
+    - **Generate all hooks** writes one concept at a time, so each new hook sees the ones just written (three at once all came back
+      "black or white? 👀").
+    - **Music starts on "Upload your own song"**, first in each menu and in Bulk settings, with a **Choose song file** button and a drop area
+      (a song file dropped on a card or on Bulk settings is uploaded as its song; one dropped anywhere else in the window is ignored). Until a
+      file is added, the example ad's song is used, so nothing waits on it. A concept with a song in its footage folder still starts on that.
 - **⋯ menu**: Retry the last set, **Remake ads** (a new set beside the ones made), Copy footage folder path, Mark as uploaded to Meta
   (for ads that went in another way). Ads are never deleted or replaced from here.
 - **Statuses move on by themselves** (`src/lib/productionStatus.js`): footage found → **Filmed**, a set made with ads to watch → **Edited**,
