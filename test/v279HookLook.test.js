@@ -1,7 +1,8 @@
 // v2.7.9 (WNDRR, 15 Dec 2026: "can add an option for colour and font size?"): a colour (swatches, or any colour) and a size (S / M / L /
 // XL) for each concept's hook in the Make Edits window, and in Bulk settings. Each starts on its edit template's (the example ad's text, read
-// from its product type's own example when it has one), else White at M. They go in the job's brief (text_color, text_size) and win over
-// the template's; the video maker draws them (very dark text gets a white outline). Sizes are the video maker's, plus a new Small.
+// from its product type's own example when it has one; "example ad's" when the video maker hasn't studied it yet), else White at M. Only a
+// colour or size picked goes in the job's brief (text_color, text_size), winning over the template's; an untouched concept is made as before.
+// The video maker draws them (very dark text gets a white outline). Sizes are the video maker's, plus a new Small.
 process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgres://unused:unused@localhost:5432/unused';
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -25,7 +26,9 @@ test('the sizes and colours: S / M / L / XL (the video maker\'s sizes and a new 
   assert.throws(() => hf.readLook('orange', 'normal'), (e) => e.status === 400 && /Pick a colour/.test(e.message));
   assert.throws(() => hf.readLook('#FFFFFF', 'huge'), (e) => e.status === 400 && /S, M, L or XL/.test(e.message));
   assert.deepEqual(hf.lookFor(null), { color: '#FFFFFF', size: 'normal', style: 'classic' });
-  assert.deepEqual(hf.lookFor({ style: 'bold', size: 'large', color: '#ff8a1e' }), { color: '#FF8A1E', size: 'large', style: 'bold' }, 'its template\'s');
+  assert.deepEqual(hf.lookFor({ studied: true, style: 'bold', size: 'large', color: '#ff8a1e' }, true), { color: '#FF8A1E', size: 'large', style: 'bold' }, 'its template\'s');
+  assert.deepEqual(hf.lookFor({ studied: true, style: 'bold', size: 'normal', color: null }, true), { color: '#FFFFFF', size: 'normal', style: 'bold' }, 'studied before colours were read: white');
+  assert.deepEqual(hf.lookFor({ ad_name: 'x', style: null }, true), { color: null, size: 'normal', style: 'classic' }, 'not studied yet (In the Wild x Flatlay): the example ad\'s own colour');
 });
 
 test('a choice\'s colour and size go in the brief; a made ad keeps them (Small too) so Song & hook does', () => {
@@ -36,7 +39,7 @@ test('a choice\'s colour and size go in the brief; a made ad keeps them (Small t
   assert.match(routes, /\.\.\.\(look && look\.color \? \{ text_color: look\.color \} : \{\}\),/);
   assert.match(routes, /\.\.\.\(look && look\.size \? \{ text_size: look\.size \} : \{\}\),/);
   assert.match(routes, /font: choice\.font, look: choice\.look,/);
-  assert.match(routes, /const look = hookFonts\.lookFor\(template \? example : null\);/, 'its template\'s look only when the template is on');
+  assert.match(routes, /const look = hookFonts\.lookFor\(template \? example : null, Boolean\(template\)\);/, 'its template\'s look only when the template is on');
   assert.match(routes, /looks: hookFonts\.looksForWindow\(\),/);
   assert.equal(cloud.cleanRecipe({ shots: [1, 2], text_size: 'small' }).text_size, 'small');
   assert.equal(cloud.cleanRecipe({ shots: [1, 2], text_color: '#ffd60a' }).text_color, '#FFD60A');
@@ -110,9 +113,18 @@ test('picking: a swatch, any colour, a size; Bulk settings has Size and Colour t
   ui.prodMakeSize(6, 'large');
   const sent = JSON.parse(JSON.stringify(ui.prodMakeChoices()));
   assert.deepEqual([sent[5].color, sent[5].size, sent[6].size], ['#000000', 'small', 'large'], 'each can still be changed');
+  open([concept(), concept({ asset_id: 6 })]);
+  ui.prodMakeSize(6, 'xl');
+  const only = JSON.parse(JSON.stringify(ui.prodMakeChoices()));
+  assert.deepEqual([only[5].color, only[5].size, only[6].color, only[6].size], [undefined, undefined, undefined, 'xl'], 'only what was picked: an untouched concept is made as before (its template\'s orange, the plan\'s size)');
+  ui.prodMakeColour(5, '#FFFFFF');
+  assert.equal(JSON.parse(JSON.stringify(ui.prodMakeChoices()))[5].color, '#FFFFFF', 'White picked is sent (over a template\'s orange)');
+  const unknown = ui.prodMakeCardHtml(concept({ look: { color: null, size: 'normal', style: 'classic' } }), line({ color: null }));
+  assert.match(unknown, />Colour <span class="cpd-mk-from">· example ad's<\/span><\/span>/, 'not studied yet: the example ad\'s colour, none ticked');
+  assert.doesNotMatch(unknown, /class="cpd-mk-swatch on"/);
   const js = read('public', 'production.js');
   const opening = js.slice(js.indexOf('async function prodMakeEdits()'), js.indexOf('function prodMakeClose()'));
-  assert.match(opening, /color: look\.color \|\| '#FFFFFF', size: look\.size \|\| 'normal'/, 'its template\'s look, else White, M');
+  assert.match(opening, /color: look\.color === undefined \? '#FFFFFF' : look\.color, size: look\.size \|\| 'normal'/, 'its template\'s look, else White, M');
   const css = read('public', 'production.css');
   assert.match(css, /\.cpd-mk-bulk-grid\{[^}]*grid-template-columns:160px 140px 150px minmax\(0,1fr\);/);
   assert.match(css, /\.cpd-mk-swatch\{[^}]*background:var\(--sw\);/);

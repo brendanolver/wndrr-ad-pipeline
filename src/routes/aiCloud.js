@@ -889,7 +889,7 @@ router.get('/make-plan', route(async (req, res) => {
     // v2.7.8: the font it starts on, from its example ad (lib/hookFonts.js defaultFor)
     const example = await conceptTemplates.exampleTextOf(pool, { ...names, productType: typeOf }).catch(() => null);
     const font = hookFonts.defaultFor(example);
-    const look = hookFonts.lookFor(template ? example : null); // v2.7.9: the colour and size it starts on (its template's, else White, M)
+    const look = hookFonts.lookFor(template ? example : null, Boolean(template)); // v2.7.9: the colour and size it starts on (its template's, else White, M)
     const proven = await provenHooks.forConcept(pool, names).catch(() => ({ label: '', hooks: [] }));
     toRead.push(names);
     concepts.push({

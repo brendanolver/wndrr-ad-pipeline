@@ -457,7 +457,8 @@ async function prodMakeEdits() {
       // v2.7.8: the font its example ad was edited in (Shez: Helvetica; tall text: Anton), else Modern; bold where the font has it
       const font = c.font || { id: 'modern', weight: 'bold' };
       const look = c.look || {}; // v2.7.9: its template's colour and size, else White, M
-      prodMake.lines.set(c.asset_id, { hook: c.suggested_hook || '', from: c.suggested_hook ? 'next' : '', song: prodMakeDefaultSong(c), variations: 1, writing: false, font: font.id, weight: font.weight, color: look.color || '#FFFFFF', size: look.size || 'normal' });
+      // color null: the example ad's own (not studied yet). Only a colour or size picked here is sent (colorPicked, sizePicked).
+      prodMake.lines.set(c.asset_id, { hook: c.suggested_hook || '', from: c.suggested_hook ? 'next' : '', song: prodMakeDefaultSong(c), variations: 1, writing: false, font: font.id, weight: font.weight, color: look.color === undefined ? '#FFFFFF' : look.color, size: look.size || 'normal' });
     });
   } catch (err) {
     prodMake.error = err.message;
@@ -617,11 +618,11 @@ const prodMkLooks = () => (prodMake.plan && prodMake.plan.looks) || PROD_MK_LOOK
 const prodMkHex = (v) => (/^#[0-9A-F]{6}$/i.test(String(v || '')) ? String(v).toUpperCase() : '#FFFFFF');
 
 function prodMakeColourHtml(id, colour) {
-  const hex = prodMkHex(colour);
+  const hex = colour ? prodMkHex(colour) : null; // null: the example ad's own colour, none ticked
   const list = prodMkLooks().colours;
-  const custom = !list.some((c) => c.hex === hex);
+  const custom = Boolean(hex) && !list.some((c) => c.hex === hex);
   const swatch = (c) => `<button type="button" role="radio" aria-checked="${c.hex === hex}" class="cpd-mk-swatch${c.hex === hex ? ' on' : ''}" style="--sw:${c.hex}" title="${prodAttr(c.name)}" aria-label="${prodAttr(c.name)}" onclick="prodMakeColour(${id}, '${c.hex}')"></button>`;
-  return `<div class="cpd-mk-swatches" role="radiogroup" aria-label="Text colour">${list.map(swatch).join('')}<label class="cpd-mk-swatch cpd-mk-swatch-pick${custom ? ' on' : ''}"${custom ? ` style="--sw:${hex}"` : ''} title="${custom ? `Your colour: ${hex}` : 'Any colour'}"><input type="color" value="${hex.toLowerCase()}" aria-label="Any colour" oninput="prodMakeColour(${id}, this.value, true)" onchange="prodMakeColour(${id}, this.value)"></label></div>`;
+  return `<div class="cpd-mk-swatches" role="radiogroup" aria-label="Text colour">${list.map(swatch).join('')}<label class="cpd-mk-swatch cpd-mk-swatch-pick${custom ? ' on' : ''}"${custom ? ` style="--sw:${hex}"` : ''} title="${custom ? `Your colour: ${hex}` : 'Any colour'}"><input type="color" value="${(hex || '#FFFFFF').toLowerCase()}" aria-label="Any colour" oninput="prodMakeColour(${id}, this.value, true)" onchange="prodMakeColour(${id}, this.value)"></label></div>`;
 }
 
 function prodMakeSizeHtml(id, size) {
@@ -696,6 +697,7 @@ function prodMakeColour(id, value, live) {
   const target = prodMakeFontTarget(id);
   if (!target || !/^#[0-9A-F]{6}$/i.test(String(value || ''))) return;
   target.color = String(value).toUpperCase();
+  if (id) target.colorPicked = true; // v2.7.9: sent only once picked
   if (live) {
     const pv = id && typeof document !== 'undefined' && document.getElementById(`cpd-mk-pv-${id}`);
     if (pv) {
@@ -712,6 +714,7 @@ function prodMakeSize(id, size) {
   const target = prodMakeFontTarget(id);
   if (!target || !prodMkLooks().sizes.some((z) => z.id === size)) return;
   target.size = size;
+  if (id) target.sizePicked = true;
   prodMakeRender();
 }
 function prodMakeWeight(id, weight) {
@@ -768,7 +771,7 @@ function prodMakeCardHtml(c, line) {
       <div class="cpd-mk-lab cpd-mk-gap"><span class="cpd-mk-lab-text">Weight</span></div>
       ${prodMakeFontHtml(id, line.font, line.weight)}
       ${prodMakeWeightHtml(id, line.font, line.weight)}
-      <div class="cpd-mk-lab cpd-mk-gap"><span class="cpd-mk-lab-text">Colour</span></div>
+      <div class="cpd-mk-lab cpd-mk-gap"><span class="cpd-mk-lab-text"${line.color ? '' : ' title="The video maker reads the example ad\'s text colour when it makes the edit. Pick one to change it."'}>Colour${line.color ? '' : ' <span class="cpd-mk-from">· example ad\'s</span>'}</span></div>
       <div class="cpd-mk-lab cpd-mk-gap"><span class="cpd-mk-lab-text">Size</span></div>
       ${prodMakeColourHtml(id, line.color)}
       ${prodMakeSizeHtml(id, line.size)}
@@ -1025,6 +1028,8 @@ function prodMakeApplyAll() {
     if (f) { l.font = f.id; l.weight = prodMkWeightFor(f, prodMake.bulkFont.weight); }
     l.color = prodMkHex(prodMake.bulkFont.color); // v2.7.9
     l.size = prodMake.bulkFont.size || 'normal';
+    l.colorPicked = true;
+    l.sizePicked = true;
     if (songReady) l.song = b.kind === 'upload' ? { kind: 'upload', path: b.path, name: b.name, url: b.url } : b.kind === 'library' ? { kind: 'library', id: b.id } : { kind: 'example' };
   });
   prodMake.fontMenu = null;
@@ -1114,7 +1119,10 @@ function prodMakeChoices() {
   prodMake.lines.forEach((line, id) => {
     const s = line.song;
     const song = s.kind === 'folder' ? { kind: 'folder', path: s.path } : s.kind === 'library' ? { kind: 'library', id: s.id } : s.kind === 'upload' && s.path ? { kind: 'upload', path: s.path } : { kind: 'example' };
-    out[id] = { hook: prodMakeHookShown(line.hook), song, variations: line.variations || 1, font: line.font, weight: line.weight, color: prodMkHex(line.color), size: line.size || 'normal' }; // v2.7.8, v2.7.9
+    out[id] = { hook: prodMakeHookShown(line.hook), song, variations: line.variations || 1, font: line.font, weight: line.weight }; // v2.7.8
+    // v2.7.9: a colour or size picked here; else none, and the video maker uses the template's or its own as before
+    if (line.colorPicked && line.color) out[id].color = prodMkHex(line.color);
+    if (line.sizePicked) out[id].size = line.size || 'normal';
   });
   return out;
 }

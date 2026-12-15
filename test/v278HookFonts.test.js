@@ -172,7 +172,7 @@ test('Bulk settings: Font, Weight, Music, Apply to all, Generate all hooks; Appl
   assert.equal(ui.prodMake.lines.get(5).song.kind, 'example', 'Use example ad song: each concept its own');
   ui.prodMakeFont(6, 'modern');
   const sent = ui.prodMakeChoices();
-  assert.deepEqual(JSON.parse(JSON.stringify(sent[5])), { hook: 'DID WE COOK\nWITH THIS ONE? 🫣', song: { kind: 'example' }, variations: 1, font: 'helvetica', weight: 'regular', color: '#FFFFFF', size: 'normal' });
+  assert.deepEqual(JSON.parse(JSON.stringify(sent[5])), { hook: 'DID WE COOK\nWITH THIS ONE? 🫣', song: { kind: 'example' }, variations: 1, font: 'helvetica', weight: 'regular', color: '#FFFFFF', size: 'normal' }); // v2.7.9: Apply to all picks them
   assert.equal(sent[6].font, 'modern');
   assert.equal(sent[6].weight, 'regular', 'Modern has Regular, so it stays');
   const js = read('public', 'production.js');

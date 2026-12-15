@@ -226,7 +226,7 @@ test('what\'s sent: each concept\'s hook, song (only kind, path or id) and varia
   ui.prodMake.lines.set(8, line({ song: { kind: 'folder', path: `${FOLDER}/track.mp3` } }));
   ui.prodMake.lines.set(9, line({ song: { kind: 'upload' } }));
   ui.prodMake.lines.set(10, line({ song: { kind: 'upload', name: 'big.wav', error: 'too big' } }));
-  const look = { color: '#FFFFFF', size: 'normal' }; // v2.7.9: White, M when the line has none
+  const look = {}; // v2.7.9: no colour or size unless picked
   assert.deepEqual(JSON.parse(JSON.stringify(ui.prodMakeChoices())), {
     5: { hook: 'white or black?', song: { kind: 'example' }, variations: 3, ...look },
     6: { hook: 'white or black? 👀', song: { kind: 'library', id: 2 }, variations: 1, ...look },

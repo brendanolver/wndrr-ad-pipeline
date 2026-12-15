@@ -102,9 +102,11 @@ to Meta, with each concept's status moving on by itself. The product overview at
       for any colour; S / M / L / XL. **Bulk settings** has them too (Font, Weight, Size, Colour, then Music) and Apply to all sets them.
       The preview shows the colour, the video's outline, and the size relative to the video's (S smaller, XL bigger).
     - **Where a concept starts** (`lib/hookFonts.js lookFor`): its edit template's text colour and size when the template is on (read from
-      its product type's own example when it has one, so In the Wild x Flatlay starts orange), else White at M.
-    - **Sent to the video maker** as `brief.cloud.text_color` / `text_size` (checked: #RRGGBB; small, normal, large, xl). They win over the
-      template's and the plan's; White and M write no line, so the video maker draws as before. S is new (0.8 of the usual size; M 1, L
+      its product type's own example when it has one), else White at M. A template whose example the video maker hasn't studied yet (In the
+      Wild x Flatlay, 15 Dec 2026) shows "Colour · example ad's" with no swatch ticked: the video maker reads its colour at the job.
+    - **Only what's picked is sent** (a swatch, a size, or Apply to all), as `brief.cloud.text_color` / `text_size` (checked: #RRGGBB;
+      small, normal, large, xl). They win over the template's and the plan's. An untouched concept sends neither, so it's made as before
+      (In the Wild x Flatlay's orange, the planner's bigger text from the team's notes). S is new (0.8 of the usual size; M 1, L
       1.3, XL 1.6, each times the text style's usual size). With a font picked and no template, every video uses the classic text style,
       so a size means the same on each. A Redo whose note asked for bigger or smaller text keeps that size; remakes keep the ad's.
     - **Very dark text** (black, navy) gets a white outline on the video and in the preview, so it reads on dark tees.

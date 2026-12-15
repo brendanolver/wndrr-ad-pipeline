@@ -309,6 +309,7 @@ p.cpd-mk-err{margin:0;padding:10px 12px;background:#fef3f2;border-radius:var(--r
 .cpd-mk-swatch-pick.on{background:var(--sw);}
 .cpd-mk-swatch-pick input{position:absolute;inset:-4px;width:calc(100% + 8px);height:calc(100% + 8px);opacity:0;cursor:pointer;border:0;padding:0;}
 .cpd-mk-size button{font-size:12px;}
+.cpd-mk-from{font-weight:500;color:var(--text-muted);}
 /* the footer, always in view */
 .cpd-mk-footer{flex:none;display:flex;align-items:center;gap:14px;padding:14px 24px;border-top:1px solid var(--border);background:var(--surface);}
 .cpd-mk-foot-note{flex:1;min-width:0;margin:0;display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--text-secondary);}

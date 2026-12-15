@@ -222,6 +222,7 @@ async function exampleTextOf(db, { conceptName, playbookName = null, productType
       return {
         ad_name: oneLine(own && own.template ? own.ad_name : t.name).slice(0, 200),
         style: ['classic', 'bold', 'tall'].includes(t.text.style) ? t.text.style : null,
+        studied: true, // v2.7.9: the video maker has studied the example (so its colour is known)
         size: ['normal', 'large', 'xl'].includes(t.text.size) ? t.text.size : null, // v2.7.9: its text size and colour
         color: typeof t.text.color === 'string' && /^#[0-9A-F]{6}$/i.test(t.text.color) ? t.text.color.toUpperCase() : null,
       };

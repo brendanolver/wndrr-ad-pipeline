@@ -84,11 +84,14 @@ function readLook(color, size) {
 
 // The look a concept starts on: its edit template's (the example ad's text, when the template is on), else White at M. style is the
 // template's text style (its usual size), else classic: with a font picked the video maker uses classic's size for every video.
-// example: exampleTextOf's { style, size, color } of a concept whose template is on, or null.
-function lookFor(example) {
+// example: exampleTextOf's { studied, style, size, color } of a concept whose template is on, or null. templateOn: its template is on.
+// A template whose example the video maker hasn't studied yet: color null (the example ad's own, read by the video maker at the job; In
+// the Wild x Flatlay's orange). Only a colour or size picked in the window is sent, so an untouched concept is made as before.
+function lookFor(example, templateOn = false) {
   const e = example || {};
+  const unknown = templateOn && !e.studied;
   return {
-    color: typeof e.color === 'string' && /^#[0-9A-F]{6}$/i.test(e.color) ? e.color.toUpperCase() : WHITE,
+    color: typeof e.color === 'string' && /^#[0-9A-F]{6}$/i.test(e.color) ? e.color.toUpperCase() : unknown ? null : WHITE,
     size: SIZES.some((x) => x.id === e.size) ? e.size : 'normal',
     style: STYLES[e.style] ? e.style : 'classic',
   };
