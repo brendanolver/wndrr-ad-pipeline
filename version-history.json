@@ -2,6 +2,15 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.8.0",
+      "date": "2026-12-15",
+      "title": "Make Edits: only the colour and size you pick are sent",
+      "changes": [
+        "A concept you don't change keeps its example ad's colour (In the Wild x Flatlay's orange) and the planner's text size",
+        "When the example ad hasn't been studied yet, Colour says \"example ad's\""
+      ]
+    },
+    {
       "version": "2.7.9",
       "date": "2026-12-15",
       "title": "Make Edits: the hook's colour and size",
