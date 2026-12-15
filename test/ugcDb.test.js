@@ -130,7 +130,7 @@ test('briefs: the fee comes from the creator rate, and statuses move forward on 
   const products = await store.addProduct(pool, b.id, { style_code: 'ab12345 67cd', product_name: 'Boxy Tee', size: 'M', quantity: 2 }, fx.admin);
   assert.equal(products.products[0].style_code, 'AB1234567CD');
   await assert.rejects(() => store.addProduct(pool, b.id, { style_code: 'X', quantity: 50 }), (e) => e.status === 400);
-  const saved = await store.saveBriefText(pool, b.id, { hooks: ['Hi'], script: [], shots: [], dos: [], donts: [], caption_ideas: [] }, { model: 'claude-test', userId: fx.admin });
+  const saved = await store.saveBriefText(pool, b.id, { brief: { hooks: ['Hi'], script: [], shots: [], dos: [], donts: [], caption_ideas: [] }, model: 'claude-test' }, fx.admin);
   assert.equal(saved.brief_model, 'claude-test');
   assert.ok(saved.events.some((e) => e.kind === 'brief_written'));
 });
@@ -325,8 +325,8 @@ test('content: approving moves the brief on; a change request needs feedback; a 
   const approved = await store.reviewContent(pool, fx.brief.id, id, { status: 'approved', meta_ad_id: '120210000000001' }, fx.admin);
   assert.equal(approved.status, 'approved');
   assert.equal(approved.content[0].reviewed_by_user_id, fx.admin);
-  const live = await store.reviewContent(pool, fx.brief.id, id, { status: 'sent_to_meta' }, fx.admin);
-  assert.equal(live.status, 'live');
+  const onMeta = await store.reviewContent(pool, fx.brief.id, id, { status: 'sent_to_meta' }, fx.admin);
+  assert.equal(onMeta.status, 'approved', 'one video on Meta does not complete the job (v2.7.1)');
 });
 
 test('performance reads only stored Meta data: Ad Matching creator name, plus ad IDs typed on content', { skip }, async () => {
@@ -395,4 +395,144 @@ test('a sheet read through the Google account (rows, not CSV) previews the same 
   assert.deepEqual(plan.rows.map((r) => [r.line, r.action]), [[3, 'skip'], [4, 'add']]);
   assert.equal(plan.rows[1].creator.status, 'prospect');
   assert.equal(plan.rows[1].creator.instagram_handle, 'newface');
+});
+
+// ---------- v2.7.1: jobs ----------
+test('jobs: a new job starts as hooks only; unticked sections keep their text; an empty brief is never sent; chases are recorded', { skip }, async () => {
+  const j = await store.createBrief(pool, { creator_id: fx.creator.id, title: 'Hooks job', fee: '0', videos_requested: 2, raw_footage: true }, fx.admin);
+  assert.deepEqual(j.brief_sections, ['hooks']);
+  assert.equal(j.payment_status, 'not_applicable', 'a $0 job is gift only');
+  assert.equal(j.owner_id, fx.admin, 'the person who made it owns it');
+  assert.equal(j.raw_footage, true);
+  await assert.rejects(() => store.markBriefSent(pool, j.id, fx.admin), (e) => e.status === 409, 'nothing to send yet');
+
+  const saved = await store.saveBriefText(pool, j.id, {
+    brief: { hooks: ['One tee, two ways.'], script: [{ beat: 'Open', line: 'Show the tee.' }], shots: ['Front and back'] },
+    sections: ['hooks'], mention_notes: ' Drop: 18 Dec. ', avoid_notes: '',
+  }, fx.admin);
+  assert.deepEqual(saved.brief_sections, ['hooks']);
+  assert.equal(saved.brief.script[0].line, 'Show the tee.', 'unticked sections stay saved');
+  assert.equal(saved.mention_notes, 'Drop: 18 Dec.');
+  assert.equal(saved.avoid_notes, null);
+  await assert.rejects(() => store.saveBriefText(pool, j.id, { brief: {}, sections: ['hooks', 'essay'] }, fx.admin), (e) => e.status === 400);
+
+  const notesOnly = await store.createBrief(pool, { creator_id: fx.creator.id, title: 'Notes only' }, fx.admin);
+  await store.saveBriefText(pool, notesOnly.id, { brief: {}, sections: [], mention_notes: 'Drop: 18 Dec.' }, fx.admin);
+  assert.ok((await store.markBriefSent(pool, notesOnly.id, fx.admin)).brief_sent_at, 'the notes alone are a brief');
+  await store.saveBriefText(pool, notesOnly.id, { brief: { hooks: ['Hi'] }, sections: [], mention_notes: '' }, fx.admin);
+  await assert.rejects(() => store.markBriefSent(pool, notesOnly.id, fx.admin), (e) => e.status === 409, 'text that is not shared is not a brief to send');
+
+  const sent = await store.markBriefSent(pool, j.id, fx.admin);
+  assert.ok(sent.brief_sent_at);
+  assert.equal(sent.status, 'briefed');
+  assert.ok(sent.events.some((e) => /sent/i.test(e.message)));
+
+  const chased = await store.recordChase(pool, j.id, { about: 'content' }, fx.admin);
+  assert.ok(chased.last_chased_at);
+  assert.equal(chased.last_chased_by_name, 'UGC Test Admin');
+  await assert.rejects(() => store.recordChase(pool, j.id, { about: 'weather' }, fx.admin), (e) => e.status === 400);
+  await assert.rejects(() => store.updateBrief(pool, j.id, { owner_user_id: 999999 }, fx.admin), (e) => e.status === 400, 'an owner must be a person here');
+  fx.job = j;
+});
+
+test('jobs: content per deliverable with versions and checks; the list and the job page agree on the state', { skip }, async () => {
+  const j = fx.job;
+  await store.updateBrief(pool, j.id, { due_date: '2026-12-12' }, fx.admin);
+  await assert.rejects(() => store.addContent(pool, j.id, { url: 'https://example.com/a.mp4', deliverable: 'video-9' }, fx.admin), (e) => e.status === 400);
+  let b = await store.addContent(pool, j.id, { url: 'https://example.com/v1.mp4', deliverable: 'video-1' }, fx.admin);
+  const first = b.content.find((x) => x.deliverable === 'video-1');
+  await assert.rejects(() => store.reviewContent(pool, j.id, first.id, { status: 'rejected' }, fx.admin), (e) => e.status === 400, 'a rejection needs a reason');
+  b = await store.reviewContent(pool, j.id, first.id, { status: 'changes_requested', feedback: 'Brighter light please' }, fx.admin);
+  b = await store.addContent(pool, j.id, { url: 'https://example.com/v1b.mp4', deliverable: 'video-1' }, fx.admin);
+  assert.ok(b.events.some((e) => /version 2/.test(e.message)));
+  const v1 = b.state.content.items.find((i) => i.key === 'video-1');
+  assert.equal(v1.versions, 2);
+  assert.equal(v1.current.url, 'https://example.com/v1b.mp4');
+
+  b = await store.reviewContent(pool, j.id, v1.current.id, { link_problem: true }, fx.admin);
+  assert.ok(b.state.flags.some((f) => f.key === 'link_problem'));
+  b = await store.reviewContent(pool, j.id, v1.current.id, { url: 'https://example.com/v1c.mp4' }, fx.admin);
+  assert.equal(b.state.content.link_problems, 0, 'a new link clears the problem');
+
+  const page = await store.getBrief(pool, j.id, { today: TODAY });
+  const row = (await store.listJobs(pool, { today: TODAY })).find((x) => x.id === j.id);
+  assert.deepEqual(row.state.filters, page.state.filters);
+  assert.deepEqual(row.state.flags, page.state.flags);
+  assert.equal(row.state.next_action.key, page.state.next_action.key);
+  assert.equal(page.state.filters.needs_chasing, true, 'due 12 Dec with pieces missing');
+  assert.equal(row.brief, undefined, 'the list leaves the brief text out');
+
+  await store.updateBrief(pool, j.id, { status: 'live' }, fx.admin);
+  assert.equal((await store.listJobs(pool, { includeClosed: false, today: TODAY })).some((x) => x.id === j.id), false, 'completed jobs only with Show completed');
+  await store.updateBrief(pool, j.id, { status: 'content_received' }, fx.admin);
+});
+
+test('jobs: an approved video links to its Meta Upload row once, and shows Meta\'s own status', { skip }, async () => {
+  const j = fx.job;
+  let b = await store.getBrief(pool, j.id, { today: TODAY });
+  const v1 = b.state.content.items.find((i) => i.key === 'video-1').current;
+  const [mu] = await q("INSERT INTO meta_uploads (file_name, size, upload_status, uploaded_bytes) VALUES ('ugc-test-1.mp4', 10, 'ready', 10) RETURNING id");
+  const [mu2] = await q("INSERT INTO meta_uploads (file_name, size, upload_status, uploaded_bytes) VALUES ('ugc-test-2.mp4', 10, 'ready', 10) RETURNING id");
+  await assert.rejects(() => store.linkMetaUpload(pool, j.id, v1.id, mu.id, fx.admin), (e) => e.status === 409, 'approve it first');
+  await store.reviewContent(pool, j.id, v1.id, { status: 'approved' }, fx.admin);
+  b = await store.linkMetaUpload(pool, j.id, v1.id, mu.id, fx.admin);
+  assert.equal(b.state.content.items.find((i) => i.key === 'video-1').meta.state, 'waiting');
+  const other = await store.addContent(pool, j.id, { url: 'https://example.com/v2.mp4', deliverable: 'video-2' }, fx.admin);
+  const v2 = other.content.find((x) => x.deliverable === 'video-2');
+  await store.reviewContent(pool, j.id, v2.id, { status: 'approved' }, fx.admin);
+  await assert.rejects(() => store.linkMetaUpload(pool, j.id, v2.id, mu.id, fx.admin), (e) => e.status === 409, 'one upload, one video');
+  await assert.rejects(() => store.linkMetaUpload(pool, j.id, v1.id, 999999, fx.admin), (e) => e.status === 404 || e.status === 400);
+  await q("UPDATE meta_uploads SET meta_status = 'done', meta_ad_id = '120210000000777' WHERE id = $1", [mu.id]);
+  await assert.rejects(() => store.linkMetaUpload(pool, j.id, v1.id, mu2.id, fx.admin), (e) => e.status === 409, 'never re-linked once it is in Meta');
+  b = await store.getBrief(pool, j.id, { today: TODAY });
+  const meta = b.state.content.items.find((i) => i.key === 'video-1').meta;
+  assert.deepEqual([meta.state, meta.ad_id], ['uploaded', '120210000000777']);
+  assert.notEqual(b.status, 'live', 'one video on Meta does not complete the job');
+});
+
+test('gifting (fakes): with stop_after_am the Shippit order is its own step; a failed tracking read keeps the last good one', { skip }, async () => {
+  const b = await store.createBrief(pool, { creator_id: fx.creator.id, title: 'Two-step gift' }, fx.admin);
+  await store.addProduct(pool, b.id, { style_code: 'AB1234567CD', product_name: 'Boxy Tee', size: 'M', quantity: 1 });
+  const orders = {};
+  const shS = shippit.settings(SH_LIVE);
+  const live = { amSettings: am.settings(AM_LIVE, TEST_CUSTOMER), shippitSettings: shS, lookup, amGet: fakeAm({ orders }), today: TODAY };
+  const p = await gifting.preview(pool, b.id, live);
+  const posts = [];
+  const f = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    posts.push(url);
+    if (url.includes('apparelmagic')) { orders['7101'] = heldAs('7101', body); return { status: 200, text: async () => JSON.stringify({ response: [{ order_id: '7101' }] }) }; }
+    return { status: 200, text: async () => JSON.stringify({ response: { tracking_number: 'PPTWO1', tracking_url: 'https://app.shippit.com/tracking/PPTWO1' } }) };
+  };
+  const out = await gifting.send(pool, b.id, { ...live, fingerprint: p.fingerprint, userId: fx.admin, fetchImpl: f, pickPriority: 'no_rush', stopAfterAm: true });
+  let s = out.brief.shipments.find((x) => x.id === out.shipment_id);
+  assert.equal(posts.length, 1, 'only the ApparelMagic order so far');
+  assert.equal(s.status, 'am_ordered');
+  assert.ok(s.ordered_at, 'the order time is the confirmed order, not the record');
+  assert.ok(out.brief.state.flags.some((x) => x.key === 'no_shippit'));
+  await gifting.createShippitOrder(pool, b.id, s.id, { userId: fx.admin, shippitSettings: shS, fetchImpl: f });
+  s = await store.getShipment(pool, b.id, s.id);
+  assert.equal(posts.length, 2);
+  assert.equal(s.tracking_number, 'PPTWO1');
+  assert.equal(s.status, 'shippit_created');
+
+  const track = (events, status = 200) => async () => ({ status, text: async () => JSON.stringify({ response: { track: events } }) });
+  let r = await gifting.refreshTracking(pool, b.id, s.id, { shippitSettings: shS, fetchImpl: track([{ status: 'ready_for_pickup', date: '2026-12-15T00:00:00Z' }, { status: 'in_transit', date: '2026-12-16T00:00:00Z' }]) });
+  assert.equal(r.ok, true);
+  assert.equal(r.shipment.status, 'in_transit');
+  assert.equal(r.shipment.shipped_on, '2026-12-16');
+  assert.equal(r.shipment.expected_delivery_on, null, "Shippit's lookup has no expected date, so none is made up");
+  assert.ok(r.shipment.tracking_checked_at);
+  const checkedAt = r.shipment.tracking_checked_at;
+  r = await gifting.refreshTracking(pool, b.id, s.id, { shippitSettings: shS, fetchImpl: track([], 503) });
+  assert.equal(r.ok, false);
+  assert.match(r.problem, /couldn't look that parcel up/);
+  assert.equal(r.shipment.tracking_state, 'in_transit', 'the last good read stays');
+  assert.equal(r.shipment.shipped_on, '2026-12-16');
+  assert.equal(new Date(r.shipment.tracking_checked_at).getTime(), new Date(checkedAt).getTime());
+  assert.ok(r.shipment.tracking_error);
+  r = await gifting.refreshTracking(pool, b.id, s.id, { shippitSettings: shS, fetchImpl: track([{ status: 'in_transit', date: '2026-12-16T00:00:00Z' }, { status: 'completed', date: '2026-12-18T02:00:00Z' }]) });
+  assert.equal(r.shipment.status, 'delivered');
+  assert.equal(r.shipment.delivered_on, '2026-12-18');
+  assert.equal(r.shipment.tracking_error, null);
 });

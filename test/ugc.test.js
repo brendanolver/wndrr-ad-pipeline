@@ -278,26 +278,38 @@ test('tracking lookups are GETs to the escaped tracking number only', async () =
 });
 
 // ---------- Claude brief ----------
-test('the Claude brief: JSON is read even inside code fences, trimmed to limits, and never sent an address', async () => {
-  const text = '```json\n{"hooks":["one","two"],"script":[{"beat":"Hook","line":"Hi","shot":"Close up"},{"beat":"x"}],"shots":["a"],"dos":["b"],"donts":["c"],"caption_ideas":["d"],"extra":"ignored"}\n```';
-  const b = ugcBrief.parseBrief(text);
-  assert.deepEqual(b.hooks, ['one', 'two']);
-  assert.equal(b.script.length, 1, 'a beat with no line or shot is dropped');
-  assert.equal(b.extra, undefined);
-  assert.equal(ugcBrief.parseBrief('Sorry, I cannot help with that.'), null);
-  assert.equal(ugcBrief.normaliseBrief({ hooks: [], script: [], shots: [] }), null);
+test('the Claude brief: a suggestion for the ticked sections only, read even inside code fences, trimmed, and never sent an address', async () => {
+  const text = '```json\n{"hooks":["one","two"],"script":[{"beat":"Open","line":"Hi"},{"beat":"x"}],"shots":["a"],"dos":["b"],"donts":["c"],"caption_ideas":["d"],"extra":"ignored"}\n```';
+  const hooksOnly = ugcBrief.parseSuggestion(text, ['hooks']);
+  assert.deepEqual(hooksOnly, { hooks: ['one', 'two'] }, 'only the ticked section comes back');
+  const two = ugcBrief.parseSuggestion(text, ['script', 'dos_donts']);
+  assert.deepEqual(Object.keys(two).sort(), ['donts', 'dos', 'script']);
+  assert.equal(two.script.length, 1, 'a beat with no line or shot is dropped');
+  assert.equal(ugcBrief.parseSuggestion('Sorry, I cannot help with that.', ['hooks']), null);
+  assert.equal(ugcBrief.parseSuggestion('{"shots":["a"]}', ['hooks']), null, 'nothing for the ticked sections is not a suggestion');
+  assert.deepEqual(ugcBrief.normaliseBrief({}).hooks, [], 'an empty brief can be saved');
   assert.equal(ugcBrief.normaliseBrief({ hooks: Array(20).fill('h') }).hooks.length, ugcBrief.LIMITS.hooks);
 
   let sent;
-  const out = await ugcBrief.writeBrief(
-    { brief: { title: 'Summer', videos_requested: 2, direction: 'Show the pocket' }, creator: { name: 'Jess Lee', ...SHIP_TO, email: 'jess@example.com' }, products: [{ style_code: 'AB1234567CD', product_name: 'Tee', size: 'M' }] },
+  const out = await ugcBrief.draftBrief(
+    { brief: { title: 'Summer', videos_requested: 2, raw_footage: true, direction: 'Show the pocket' }, creator: { name: 'Jess Lee', ...SHIP_TO, email: 'jess@example.com' }, products: [{ style_code: 'AB1234567CD', product_name: 'Tee', size: 'M' }], sections: ['hooks', 'script'], mention: 'Drop: 18 Dec. $55.', avoid: 'No discount codes.' },
     { call: async (req) => { sent = req; return { text, model: 'claude-test' }; } },
   );
   assert.equal(out.model, 'claude-test');
-  const prompt = JSON.stringify(sent);
+  assert.deepEqual(out.sections, ['hooks', 'script']);
+  assert.deepEqual(Object.keys(out.suggestion).sort(), ['hooks', 'script']);
+  const prompt = sent.messages[0].content;
   assert.match(prompt, /Show the pocket/);
-  assert.doesNotMatch(prompt, /Smith St|3065|Fitzroy|jess@example\.com|0400/, 'no address, email or phone goes to Claude');
-  await assert.rejects(() => ugcBrief.writeBrief({ brief: {}, creator: {}, products: [] }, { call: async () => ({ text: 'nope', model: 'm' }) }), /brief/);
+  assert.match(prompt, /Drop: 18 Dec\. \$55\./, 'the team\'s "Things to mention" go in as facts');
+  assert.match(prompt, /No discount codes\./, 'and "Things not to mention" as limits');
+  assert.match(prompt, /"hooks"/);
+  assert.doesNotMatch(prompt, /"shots"|"caption_ideas"|"dos"/, 'unticked sections are not asked for');
+  assert.match(prompt, /raw footage/);
+  assert.doesNotMatch(JSON.stringify(sent), /Smith St|3065|Fitzroy|jess@example\.com|0400/, 'no address, email or phone goes to Claude');
+  const bare = ugcBrief.buildMessages({ brief: { videos_requested: 1 }, creator: {}, products: [], sections: [] });
+  assert.deepEqual(bare.sections, ['hooks'], 'nothing ticked drafts hooks');
+  assert.match(bare.messages[0].content, /mention no prices, dates or offers/);
+  await assert.rejects(() => ugcBrief.draftBrief({ brief: {}, creator: {}, products: [], sections: ['hooks'] }, { call: async () => ({ text: 'nope', model: 'm' }) }), /Couldn't draft the brief\. Your saved text is unchanged\./);
 });
 
 // ---------- static guards ----------

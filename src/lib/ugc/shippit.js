@@ -9,6 +9,7 @@
 // The key goes into the request header only. The payload (an address) is sent to Shippit and never logged or put in a message.
 
 const { auStateCode, parcelSizeFor } = require('./address');
+const tracking = require('./tracking');
 
 const BASES = { production: 'https://app.shippit.com/api/3', staging: 'https://app.staging.shippit.com/api/3' };
 const SERVICE = 'express'; // Brendan, 2026-12-09 for ambassadors: "all ... need to be shipped via express post". UGC follows.
@@ -124,22 +125,35 @@ async function trackingLookup(s, trackingNumber, { fetchImpl = fetch } = {}) {
   return parseTracking(res.json);
 }
 
-// Pure. The newest event by time; with no times, the last one listed.
+// Pure. The newest event by time (with no times, the last one listed) is the parcel's state. shipped_on is the day of the first event that shows the
+// courier had it (never a "label printed" or "packing" state); expected_delivery_on is Shippit's own expected date, only when the answer has one.
+const dayOfEvent = (at, raw) => (Number.isFinite(at) ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Melbourne', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(at))
+  : (/^\d{4}-\d{2}-\d{2}/.test(raw) ? raw.slice(0, 10) : null));
 function parseTracking(body) {
   const data = body && body.response && typeof body.response === 'object' ? body.response : body;
   if (!data || data.success === false) return { ok: false, problem: 'Shippit said the lookup failed.' };
   if (!Array.isArray(data.track) || data.track.length === 0) return { ok: false, problem: 'Shippit has no tracking history for this parcel yet.' };
   const events = data.track
-    .map((t, i) => ({ state: trim(t && t.status).toLowerCase().slice(0, 60), at: Date.parse(trim(t && (t.date || t.timestamp))), i }))
+    .map((t, i) => {
+      const rawDate = trim(t && (t.date || t.timestamp));
+      const at = Date.parse(rawDate);
+      return { state: tracking.normalise(trim(t && t.status)).slice(0, 60), at, day: dayOfEvent(at, rawDate), i };
+    })
     .filter((e) => e.state);
   if (!events.length) return { ok: false, problem: 'Shippit has no tracking history for this parcel yet.' };
   const timed = events.filter((e) => Number.isFinite(e.at));
   const latest = timed.length ? timed.reduce((a, b) => (b.at >= a.at ? b : a)) : events[events.length - 1];
+  const delivered = tracking.isDelivered(latest.state);
+  const scans = events.filter((e) => tracking.hasShipped(e.state) && e.day).map((e) => e.day).sort();
+  const expected = /^\d{4}-\d{2}-\d{2}/.test(trim(data.expected_delivery_date)) ? trim(data.expected_delivery_date).slice(0, 10) : null;
   return {
     ok: true,
     state: latest.state,
-    delivered: latest.state === 'completed' || latest.state === 'delivered',
-    delivered_on: (latest.state === 'completed' || latest.state === 'delivered') && Number.isFinite(latest.at) ? new Date(latest.at).toISOString().slice(0, 10) : null,
+    label: tracking.labelOf(latest.state),
+    delivered,
+    delivered_on: delivered ? latest.day : null,
+    shipped_on: scans[0] || null,
+    expected_delivery_on: expected,
     tracking_url: webLink(data.tracking_url),
   };
 }

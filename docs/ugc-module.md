@@ -2,14 +2,51 @@
 
 The **UGC** page (sidebar, under Promotions) runs the work with creators who film for WNDRR from home:
 
-1. **Creators**: name, socials, sizes, address, rates (all optional: a **UGC video rate** for content made for us, which a brief's fee starts from; a **Reel / post rate** for a post on their own account; and **rate notes** for anything else, like bundles or how long we can use the content in ads), and an optional link to a filming person in `content_creators`. A new creator can also be added straight from the New brief form (**+ Add a new creator…** in the creator list): what was typed on the brief is kept, and the new creator comes back picked.
-2. **Briefs**: one per job. They have a title, concept (picked from the Meta Matching concept list), videos wanted, due date, fee, payment, usage rights, and "what we want".
-3. **The brief text**: Claude writes hooks, a beat-by-beat script, shots, dos and don'ts, and caption ideas. A person can edit the result or write it all themselves, and "Copy as text" turns it into plain text to send.
-4. **Gifting**: the products go to the creator as an ApparelMagic gift order plus a Shippit parcel, or they are recorded here and raised by hand.
-5. **Content**: links the creator sends get approved, sent back with changes requested, or rejected. Typing the Meta ad ID ties a video to its results.
+The page opens on **every job** (v2.7.1). A job is one piece of work with one creator: its brief, the gift, the content they send back and the Meta uploads. Creators keep their own list (**Creators**, top right).
+
+1. **Creators**: name, socials, sizes, address, rates (all optional: a **UGC video rate** for content made for us, which a job's fee starts from; a **Reel / post rate**; and **rate notes** for anything else, like bundles or free content), and an optional link to a filming person in `content_creators`. A new creator can also be added straight from the New job form (**+ Add a new creator…**): what was typed on the job is kept, and the new creator comes back picked.
+2. **Jobs**: a title, concept, owner, how many edited videos, whether they send the **raw footage** too (creators don't post: they hand over edited videos and usually the raw clips), the content due date, the agreed fee (0 for gift only), payment and usage rights.
+3. **The brief**: see "The brief builder" below.
+4. **Gifting**: one check, then one submission: an ApparelMagic order under WNDRR UGC and a Shippit order in New Orders, where the warehouse confirms it and prints the label. With the live switches off, the parcel is only recorded and raised by hand.
+5. **Content**: each deliverable (Video 1…N, Raw footage) with its versions. Approve, request changes (with feedback), reject (with a reason), replace a link that doesn't open, and upload approved videos to Meta Upload.
 6. **Results**: each creator's spend, purchases, ROAS and cost per purchase over 90 days, from the stored Meta data.
 
-A brief moves through Draft → Briefed → Gifting → Filming → Content received → Approved → Live, or to Cancelled. Some steps move it forward automatically: an order or parcel moves it to Gifting, delivery to Filming, the first content to Content received, an approval to Approved, and "On Meta" to Live. These automatic moves only ever go forward and never leave Cancelled. A person can still set any status by hand.
+A job's status (Draft → Briefed → Gifting → Filming → Content received → Approved → Complete, or Cancelled) still moves forward on its own as before, except that nothing completes a job automatically any more: **Mark complete** does, once everything is approved and on Meta. What the page shows (progress, flags, next action) is worked out from the job's own rows each time, in `src/lib/ugc/job.js`.
+
+## Jobs (v2.7.1)
+
+**The list.** Columns: Creator / job, Progress, Next date, Flags, Next action. Quick filters count the jobs that match the search and owner: **Needs chasing** (content overdue, or a parcel late or stuck), **In transit** (the courier has it, not delivered), **Content due this week** (Monday to Sunday, Melbourne), **Ready for Meta** (approved videos not on Meta, usage rights confirmed). Completed and cancelled jobs only show with **Show completed**. Red flags sort first, then jobs that need us, then jobs waiting on someone else.
+
+**The timeline.** Ordered → Shipped → Delivered → Content due → Content received → Approved → Uploaded to Meta. Each step is backed by a real record only:
+
+| Step | From |
+|---|---|
+| Ordered | the ApparelMagic order being confirmed (`ugc_shipments.ordered_at`). A parcel that was only recorded shows "Recorded, not ordered". |
+| Shipped | the first Shippit tracking event that shows the courier has it (`shipped_on`). A label in New Orders is not shipped. |
+| Delivered | Shippit's delivered event, or a date typed by hand. Expected arrival is shown apart, and only when Shippit gives one; otherwise "Expected arrival not available yet". |
+| Content due | the job's due date. |
+| Received / Approved | the newest version of each deliverable. |
+| Uploaded to Meta | Meta Upload's own status: only "done" counts. |
+
+**Refresh tracking** reads Shippit (GET only). If it fails, the last good read stays and the page says "Couldn't refresh tracking", with when it was last checked.
+
+**Chase creator** opens a ready-to-copy message about whatever is late (missing content, requested changes, or the parcel), which can be edited. Copying records nothing; **Mark as chased** records who chased and when.
+
+**Upload to Meta** takes the approved video's file into Meta Upload through its own API (the same 8 MB pieces), links it to the content (`ugc_content.meta_upload_id`), and leaves sending it to Meta Upload, as for every other video: always a **paused draft**. The job then follows Meta Upload's status: waiting, sending, in Meta (with the ad ID), or failed. A video already in Meta Upload is finished there, never uploaded twice. Usage rights must be recorded first. Content marked "On Meta" by hand before v2.7.1 keeps showing as on Meta.
+
+### The brief builder
+
+Two columns: the editor, and the creator view. Five sections can be ticked: Hooks, Script, Shots, Do & don't, Captions, with **Hooks only** and **Full brief** as shortcuts. A new job starts as Hooks only; jobs from before v2.7.1 share every section that has text (`brief_sections` is null for them). Unticked sections keep their text, but it isn't shared.
+
+**Things to mention** and **Things not to mention** are written by the team and go in whenever they have text, in any mode. Claude never writes them, and a price, date or offer may only come from them.
+
+**Draft with AI** drafts only the ticked sections. Its draft is a suggestion beside the brief: **Use this** or **Discard**. (Sections that are still empty take the draft directly.) Nothing is saved until **Save draft**. If Claude fails: "Couldn't draft the brief. Your saved text is unchanged."
+
+**Copy brief** copies exactly what the creator view shows (`public/ugcBrief.js` builds both). It doesn't mark the brief as sent: **Mark as sent** does. A brief with nothing shared can be neither copied nor sent. If saving fails, the text stays on screen with "Not saved".
+
+### Send gift
+
+One check shows the delivery address (with **Edit address**), the products with SKU, size, quantity and available stock (**Refresh**), the customer WNDRR UGC, the warehouse priority (Urgent: pick today, or No rush; a request, printed in the order's Notes), an optional card message ("Included in the warehouse instructions so the team can handwrite it."), and the parcel's weight and satchel. One press then shows each step as it happens: checking stock and creating the ApparelMagic order, then creating the Shippit order (`stop_after_am`, then the Shippit route). If the Shippit step fails, the ApparelMagic order is kept and the confirmation offers that step again (it can't place a second order). With ApparelMagic ordering switched off, the button says **Record only** and the page says plainly that nothing goes to ApparelMagic or Shippit.
 
 ## Files
 
@@ -21,14 +58,18 @@ A brief moves through Draft → Briefed → Gifting → Filming → Content rece
 | `src/lib/ugc/amOrders.js` | ApparelMagic: SKU lookup (GET) and **`createOrder`, the one ApparelMagic write**. |
 | `src/lib/ugc/shippit.js` | Shippit: **`createOrder`, the one Shippit write**, plus the tracking lookup (GET). |
 | `src/lib/ugc/address.js` | Australian address checks, satchel sizes, parcel weight. |
-| `src/lib/ugc/brief.js` | The Claude prompt and the parser for its answer. |
+| `src/lib/ugc/brief.js` | The Claude prompt (ticked sections only) and the parser for its suggestion. |
+| `src/lib/ugc/job.js` | Pure: a job's timeline, flags, next action, next date, quick filters and chase messages. The list and the job page both use it. |
+| `src/lib/ugc/tracking.js` | Pure: Shippit tracking states in plain words, and which mean shipped, delivered or a problem. |
 | `src/lib/ugc/sheetLink.js` | Reads a Google Sheets tab from its link for the import (CSV export, or the service account). GET only. |
 | `src/lib/ugc/creatorImport.js` | Creators from a spreadsheet: reads the sheet, matches headings, splits addresses and sizes, previews, imports. |
 | `src/routes/ugc.js` | `/api/ugc`, behind `requireAuth` + `requireModuleAccess('ugc')`. |
 | `public/ugc.js`, `public/ugc.css` | The page. |
+| `public/ugcBrief.js` | The creator-facing brief: the creator view and the copied text, from one function. Also loaded by the tests. |
 | `test/ugc.test.js` | Pure tests, plus static guards on the writes. Runs in `npm test`. |
 | `test/ugcSheetLink.test.js` | The Google Sheet link reader, against a fake Google. Runs in `npm test`. |
 | `test/ugcImport.test.js` | Pure tests of the spreadsheet import (made-up people only). Runs in `npm test`. |
+| `test/ugcJob.test.js`, `test/ugcBrief.test.js` | Pure tests of the job state and the creator-facing brief. Run in `npm test`. |
 | `test/ugcDb.test.js` | Database tests. Opt-in: `UGC_TEST_DB_URL=postgres://localhost:5432/<scratch db> npm test`. |
 
 The module changes only a handful of lines in shared files: the route mount in `server.js`, the `ugc` key in `permissions.js`, one line in `db.js`, the nav button, page section and script and stylesheet tags in `index.html`, and the `switchTab` hook and two label entries in `app.js`.

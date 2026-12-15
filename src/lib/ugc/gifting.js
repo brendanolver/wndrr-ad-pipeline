@@ -6,6 +6,8 @@
 //            builds exactly what would be sent to ApparelMagic and Shippit. Nothing is written anywhere. Its fingerprint is what the person reviewed.
 //   send     only for that same fingerprint: records the parcel with its pick priority and card, then (each only when its live switch is on)
 //            places the ApparelMagic order and the Shippit order. When a switch is off, the parcel is recorded and the page says what to do by hand.
+//            With stopAfterAm the Shippit order is left for its own call, so the page can show each step as it happens (v2.7.1); a page that
+//            closes in between leaves the parcel ordered without a Shippit order, which the job page offers to finish (that step only).
 //
 // Placing the ApparelMagic order (placeAmOrder), in Tuesday's order, after 0. a read of the customer record (it must be WNDRR UGC, active and
 // Approved): 1. a fresh stock check; 2. ApparelMagic is searched for an order that already
@@ -132,10 +134,11 @@ async function preview(db, briefId, opts = {}) {
     shippit_payload: shippitPayload,
     fingerprint,
     can_send: problems.length === 0,
+    checked_at: new Date().toISOString(),
   };
 }
 
-async function send(db, briefId, { fingerprint, userId, pickPriority, cardMessage, ...opts } = {}) {
+async function send(db, briefId, { fingerprint, userId, pickPriority, cardMessage, stopAfterAm = false, ...opts } = {}) {
   const amS = opts.amSettings || am.settings();
   const shS = opts.shippitSettings || shippit.settings();
   const priority = am.readPickPriority(pickPriority);
@@ -164,13 +167,13 @@ async function send(db, briefId, { fingerprint, userId, pickPriority, cardMessag
     await store.logEvent(db, { briefId, creatorId, kind: 'shipment', message: `ApparelMagic orders are off for UGC: raise the order by hand under ${amS.customerName} with Customer PO ${p.customer_po}${notes ? ' and the Notes shown on the parcel' : ''}, then type its number on the parcel.`, userId });
     return { brief: await store.getBrief(db, briefId), shipment_id: shipment.id };
   }
-  await placeAmOrder(db, briefId, shipment.id, { userId, amSettings: amS, shippitSettings: shS, fetchImpl: opts.fetchImpl, amGet: opts.amGet, today: opts.today });
+  await placeAmOrder(db, briefId, shipment.id, { userId, amSettings: amS, shippitSettings: shS, fetchImpl: opts.fetchImpl, amGet: opts.amGet, today: opts.today, thenShippit: !stopAfterAm });
   return { brief: await store.getBrief(db, briefId), shipment_id: shipment.id };
 }
 
 // The ApparelMagic order for a recorded parcel that doesn't have one yet (status draft), placed the way Tuesday places a gift (see the top of
 // this file). Then, if Shippit is live and the order checked out, its Shippit order.
-async function placeAmOrder(db, briefId, shipmentId, { userId, amSettings, shippitSettings, fetchImpl, amGet, today, pickPriority } = {}) {
+async function placeAmOrder(db, briefId, shipmentId, { userId, amSettings, shippitSettings, fetchImpl, amGet, today, pickPriority, thenShippit = true } = {}) {
   const amS = amSettings || am.settings();
   const reads = getOpts(amGet);
   const s = await store.getShipment(db, briefId, shipmentId);
@@ -241,7 +244,9 @@ async function placeAmOrder(db, briefId, shipmentId, { userId, amSettings, shipp
   }
   await store.updateShipment(db, briefId, shipmentId, { status: 'am_ordered', am_order_id: result.order_id, last_error: null }, userId,
     { event: `ApparelMagic order ${result.order_id} created for ${po} under ${amS.customerName} (${am.PICK_PRIORITY_LABELS[priority]}), and checked: 100% discount, $0, ${am.REQUIRED_CREDIT_STATUS}.` });
-  // 6. The Shippit order, carrying the ApparelMagic order's number.
+  await db.query('UPDATE ugc_shipments SET ordered_at = COALESCE(ordered_at, now()) WHERE id = $1 AND brief_id = $2', [shipmentId, briefId]);
+  // 6. The Shippit order, carrying the ApparelMagic order's number (or, with thenShippit false, the page asks for it next).
+  if (!thenShippit) return store.getShipment(db, briefId, shipmentId);
   return createShippitOrder(db, briefId, shipmentId, { userId, shippitSettings, fetchImpl, quietWhenOff: true });
 }
 
@@ -287,18 +292,28 @@ async function createShippitOrder(db, briefId, shipmentId, { userId, shippitSett
     { event: `Shippit order "${ref}" created for ${s.customer_po} (tracking ${result.tracking_number}). It's in Shippit's New Orders: confirm it there to print the label.` });
 }
 
-// Read-only tracking refresh for one parcel.
+// Read-only tracking refresh for one parcel. Only what Shippit says is recorded: its state, the first courier scan, the delivery, and its expected
+// date when it gives one. If the lookup fails, the tracking already on the parcel stays as it was and the failure is kept beside it, with the
+// time of the last good read; the result says so ({ ok: false, problem }), nothing is thrown.
 async function refreshTracking(db, briefId, shipmentId, { userId, shippitSettings, fetchImpl } = {}) {
   const shS = shippitSettings || shippit.settings();
   const s = await store.getShipment(db, briefId, shipmentId);
   if (!s.tracking_number) throw new InputError('This parcel has no tracking number yet.', 409);
   const t = await shippit.trackingLookup(shS, s.tracking_number, { fetchImpl: fetchImpl || fetch });
-  if (!t.ok) throw new InputError(t.problem, 502);
+  if (!t.ok) {
+    await db.query('UPDATE ugc_shipments SET tracking_error = $3, updated_at = now() WHERE id = $1 AND brief_id = $2', [shipmentId, briefId, String(t.problem).slice(0, 500)]);
+    return { ok: false, problem: t.problem, shipment: await store.getShipment(db, briefId, shipmentId) };
+  }
   const update = { tracking_state: t.state };
   if (t.tracking_url) update.tracking_url = t.tracking_url;
-  if (t.delivered) { update.status = 'delivered'; update.delivered_on = t.delivered_on || new Date().toISOString().slice(0, 10); }
-  else if (['in_transit', 'with_driver', 'ready_for_pickup'].includes(t.state) && ['shippit_created', 'am_ordered'].includes(s.status)) update.status = 'in_transit';
-  return store.updateShipment(db, briefId, shipmentId, update, userId);
+  if (t.shipped_on && !s.shipped_on) update.shipped_on = t.shipped_on;
+  if (t.expected_delivery_on) update.expected_delivery_on = t.expected_delivery_on;
+  if (t.delivered) { update.status = 'delivered'; update.delivered_on = t.delivered_on || s.delivered_on || new Date().toISOString().slice(0, 10); }
+  else if (t.shipped_on && ['shippit_created', 'am_ordered'].includes(s.status)) update.status = 'in_transit';
+  const changed = t.state !== s.tracking_state;
+  await store.updateShipment(db, briefId, shipmentId, update, userId, changed ? { event: `Parcel ${s.customer_po}: ${t.label || t.state} (Shippit tracking).` } : {});
+  await db.query('UPDATE ugc_shipments SET tracking_checked_at = now(), tracking_error = NULL WHERE id = $1 AND brief_id = $2', [shipmentId, briefId]);
+  return { ok: true, shipment: await store.getShipment(db, briefId, shipmentId) };
 }
 
 module.exports = { shipToOf, preview, send, placeAmOrder, createShippitOrder, refreshTracking };

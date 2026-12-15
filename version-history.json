@@ -2,6 +2,18 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.7.1",
+      "date": "2026-12-15",
+      "title": "UGC jobs: one list from brief to Meta",
+      "changes": [
+        "The UGC page opens on every creator job, with progress, next date, flags and the next thing to do. Quick filters: Needs chasing, In transit, Content due this week, Ready for Meta.",
+        "A job page with a timeline backed by real events only (ordered, shipped, delivered, content due, received, approved, uploaded to Meta), expected arrival shown apart, Refresh tracking that keeps the last good read, and Chase creator with an editable message.",
+        "A brief builder: tick Hooks, Script, Shots, Do & don't or Captions (new jobs start as Hooks only), plus Things to mention and Things not to mention. Draft with AI suggests the ticked sections only; Copy brief copies exactly the creator view; Mark as sent is separate.",
+        "Send gift is one check and one submission, showing each step; with ordering switched off it says so and records only.",
+        "Content per deliverable (each edited video, and the raw footage) with versions, Request changes, Reject with a reason, a link-problem flag, and Upload to Meta through Meta Upload (always a paused draft)."
+      ]
+    },
+    {
       "version": "2.7.0",
       "date": "2026-12-15",
       "title": "UGC creators: a UGC video rate, a Reel rate and rate notes",

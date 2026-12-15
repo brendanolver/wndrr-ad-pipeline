@@ -118,6 +118,7 @@ ALTER TABLE ugc_shipments ADD COLUMN IF NOT EXISTS card_message TEXT;
 ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS reel_rate NUMERIC(10, 2) CHECK (reel_rate IS NULL OR reel_rate >= 0);
 ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS rate_notes TEXT;
 
+
 -- The content a creator sends back (a Dropbox / Drive / WeTransfer link) and what the team decided about it.
 CREATE TABLE IF NOT EXISTS ugc_content (
   id SERIAL PRIMARY KEY,
@@ -162,3 +163,36 @@ BEGIN
     INSERT INTO app_one_time_changes (change_key) VALUES ('ugc-module-admins-only-v1');
   END IF;
 END $$;
+
+-- v2.7.1: a brief is now shown as a creator "job" (docs/ugc-module.md): its brief, products, gift, content and Meta uploads.
+-- Which parts of the brief are shared with the creator. NULL = made before v2.7.1, when every part with text was shared, so those stay as they were.
+-- New jobs start as ["hooks"]. A part that is unticked keeps its text; it just isn't shown, copied or sent.
+ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS brief_sections JSONB;
+-- The team's own notes, never written by AI: facts to mention (price, sale dates, codes) and what not to mention.
+ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS mention_notes TEXT;
+ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS avoid_notes TEXT;
+-- Briefs are copied and sent by the team; "Mark as sent" records when. Copying alone never sets it.
+ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS brief_sent_at TIMESTAMPTZ;
+ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS brief_sent_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
+-- Who looks after the job (shown as Owner; a job made before v2.7.1 is owned by whoever started it).
+ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
+-- Whether the creator also hands over their raw footage, as well as the edited videos (videos_requested).
+ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS raw_footage BOOLEAN NOT NULL DEFAULT false;
+-- The last time someone recorded chasing the creator (Copy message never sets it; "Mark as chased" does).
+ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS last_chased_at TIMESTAMPTZ;
+ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS last_chased_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
+-- Which expected deliverable a piece of content is: 'video-1' .. 'video-20' or 'raw'. Several rows for one deliverable are its versions, the newest
+-- is the current one. NULL = added before v2.7.1 and not matched to a deliverable yet (not counted until someone matches it).
+ALTER TABLE ugc_content ADD COLUMN IF NOT EXISTS deliverable VARCHAR(20);
+-- Someone found the creator's link doesn't open (expired, or needs access). Cleared when the link is replaced.
+ALTER TABLE ugc_content ADD COLUMN IF NOT EXISTS link_problem_at TIMESTAMPTZ;
+-- The video on Meta Upload this content went to Meta through: its status there (waiting, sending, in Meta as a paused draft, failed) is read from it.
+ALTER TABLE ugc_content ADD COLUMN IF NOT EXISTS meta_upload_id INTEGER REFERENCES meta_uploads(id) ON DELETE SET NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ugc_content_meta_upload ON ugc_content (meta_upload_id) WHERE meta_upload_id IS NOT NULL;
+-- Parcel dates from real evidence only: when ApparelMagic confirmed the order, the first courier scan, Shippit's expected delivery date (when it gives
+-- one), and when tracking was last read. tracking_error is the last refresh that failed; the earlier tracking stays as it was.
+ALTER TABLE ugc_shipments ADD COLUMN IF NOT EXISTS ordered_at TIMESTAMPTZ;
+ALTER TABLE ugc_shipments ADD COLUMN IF NOT EXISTS shipped_on DATE;
+ALTER TABLE ugc_shipments ADD COLUMN IF NOT EXISTS expected_delivery_on DATE;
+ALTER TABLE ugc_shipments ADD COLUMN IF NOT EXISTS tracking_checked_at TIMESTAMPTZ;
+ALTER TABLE ugc_shipments ADD COLUMN IF NOT EXISTS tracking_error TEXT;

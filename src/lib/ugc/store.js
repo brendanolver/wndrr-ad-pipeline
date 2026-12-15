@@ -1,7 +1,11 @@
 'use strict';
 // UGC module: the database side (db/ugc.sql). Every function takes the pool (or a client) first, so tests run against a throwaway database.
-// Only ugc_* tables are written. Meta results are READ from the stored Meta tables (meta_ad_classifications, meta_ad_insights_daily):
-// no Meta call is made here.
+// Only ugc_* tables are written. Meta results are READ from the stored Meta tables (meta_ad_classifications, meta_ad_insights_daily) and a
+// content's Meta Upload row (meta_uploads): no Meta call is made here. A brief is shown as a creator "job"; lib/ugc/job.js works out its state.
+
+const jobLib = require('./job');
+const tracking = require('./tracking');
+const ugcBrief = require('../../../public/ugcBrief');
 
 const CREATOR_STATUSES = ['prospect', 'active', 'paused', 'archived'];
 const BRIEF_STATUSES = ['draft', 'briefed', 'gifting', 'filming', 'content_received', 'approved', 'live', 'cancelled'];
@@ -17,7 +21,7 @@ const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
 // node-postgres turns a DATE into a Date at the server's local midnight, which JSON then shifts to UTC (20 Dec in Sydney becomes
 // "2026-12-19T13:00Z"). The UGC dates go out as plain 'YYYY-MM-DD' instead. Done here, not with a global type parser, so no other page changes.
-const DATE_COLUMNS = ['due_date', 'usage_rights_until', 'delivered_on'];
+const DATE_COLUMNS = ['due_date', 'usage_rights_until', 'delivered_on', 'shipped_on', 'expected_delivery_on'];
 const pad = (n) => String(n).padStart(2, '0');
 function plainDates(row) {
   if (!row) return row;
@@ -53,6 +57,13 @@ function int(v, lo, hi, label) {
   const n = Number(v);
   if (!Number.isInteger(n) || n < lo || n > hi) throw new InputError(`${label} must be a whole number from ${lo} to ${hi}.`);
   return n;
+}
+function bool(v) {
+  if (v === true || v === false) return v;
+  return /^(1|true|on|yes)$/i.test(String(v == null ? '' : v).trim());
+}
+function userRef(v, label) {
+  return v == null || v === '' ? null : int(v, 1, 2147483647, label);
 }
 function handle(v, label) {
   const t = str(v, 100, label);
@@ -187,45 +198,97 @@ const BRIEF_FIELDS = {
   usage_rights: (v) => str(v, 2000, 'Usage rights'),
   usage_rights_until: (v) => day(v, 'Usage rights until'),
   direction: (v) => str(v, 4000, 'Direction'),
+  mention_notes: (v) => str(v, 4000, 'Things to mention'),
+  avoid_notes: (v) => str(v, 4000, 'Things not to mention'),
+  owner_user_id: (v) => userRef(v, 'Owner'),
+  raw_footage: bool,
 };
 
-const BRIEF_LIST_SQL = `
-  SELECT b.id, b.creator_id, b.title, b.concept, b.status, b.due_date, b.videos_requested, b.fee, b.payment_status,
-         b.usage_rights_until, b.updated_at, b.created_at, (b.brief IS NOT NULL) AS has_brief,
-         c.name AS creator_name, c.instagram_handle,
-         (SELECT COUNT(*)::int FROM ugc_brief_products p WHERE p.brief_id = b.id) AS products,
-         (SELECT COUNT(*)::int FROM ugc_content x WHERE x.brief_id = b.id) AS content,
-         (SELECT COUNT(*)::int FROM ugc_content x WHERE x.brief_id = b.id AND x.status IN ('approved', 'sent_to_meta')) AS content_approved,
-         (SELECT s.status FROM ugc_shipments s WHERE s.brief_id = b.id ORDER BY s.created_at DESC, s.id DESC LIMIT 1) AS shipment_status
-    FROM ugc_briefs b JOIN ugc_creators c ON c.id = b.creator_id`;
+// Which parts of the brief are shared: a list of known section keys (an unknown key is an error, an empty list is allowed).
+function sections(v) {
+  if (!Array.isArray(v)) throw new InputError('Sections must be a list.');
+  const bad = v.filter((k) => !ugcBrief.KEYS.includes(k));
+  if (bad.length) throw new InputError(`Unknown brief section: ${bad.join(', ')}.`);
+  return ugcBrief.KEYS.filter((k) => v.includes(k));
+}
+function noSuchUser(err) {
+  if (err && err.code === '23503' && /user/.test(err.constraint || err.detail || '')) throw new InputError("That person isn't a user here.");
+  throw err;
+}
 
-async function listBriefs(db, { creatorId, includeClosed = true } = {}) {
+const ADDRESS_OK_SQL = `(NULLIF(btrim(c.address_line1), '') IS NOT NULL AND NULLIF(btrim(c.suburb), '') IS NOT NULL
+  AND NULLIF(btrim(c.state), '') IS NOT NULL AND NULLIF(btrim(c.postcode), '') IS NOT NULL)`;
+const CONTENT_SQL = `
+  SELECT x.*, u.name AS reviewed_by_name, mu.upload_status AS mu_upload_status, mu.meta_status AS mu_meta_status, mu.meta_error AS mu_meta_error,
+         mu.meta_ad_id AS mu_meta_ad_id, mu.meta_ad_name AS mu_meta_ad_name, mu.file_name AS mu_file_name, (mu.hidden_at IS NOT NULL) AS mu_hidden
+    FROM ugc_content x LEFT JOIN users u ON u.id = x.reviewed_by_user_id LEFT JOIN meta_uploads mu ON mu.id = x.meta_upload_id`;
+
+const JOB_LIST_SQL = `
+  SELECT b.id, b.creator_id, b.title, b.concept, b.status, b.due_date, b.videos_requested, b.raw_footage, b.fee, b.payment_status,
+         b.usage_rights, b.usage_rights_until, b.brief, b.brief_sections, b.brief_sent_at, b.last_chased_at, b.updated_at, b.created_at,
+         COALESCE(b.owner_user_id, b.created_by_user_id) AS owner_id, ou.name AS owner_name,
+         c.name AS creator_name, c.instagram_handle, ${ADDRESS_OK_SQL} AS address_ok,
+         (SELECT COUNT(*)::int FROM ugc_brief_products p WHERE p.brief_id = b.id) AS products
+    FROM ugc_briefs b JOIN ugc_creators c ON c.id = b.creator_id LEFT JOIN users ou ON ou.id = COALESCE(b.owner_user_id, b.created_by_user_id)`;
+
+// What the overview list shows of a job's state (the job page gets all of it).
+function listState(st) {
+  const c = st.content;
+  return {
+    stage: st.stage, flags: st.flags, next_action: st.next_action, next_date: st.next_date, filters: st.filters, priority: st.priority,
+    sort_date: st.sort_date, overdue_days: st.overdue_days, closed: st.closed,
+    counts: { total: c.total, received: c.received, approved: c.approved, videos: c.videos, uploaded: c.uploaded, to_review: c.to_review },
+  };
+}
+
+// Every job (or every open one) with its state, worked out from its parcels and content. The overview filters and counts these on the page.
+async function listJobs(db, { creatorId, includeClosed = true, today = jobLib.melbourneToday() } = {}) {
   const where = [];
   const params = [];
   if (creatorId) { params.push(creatorId); where.push(`b.creator_id = $${params.length}`); }
   if (!includeClosed) where.push("b.status NOT IN ('live', 'cancelled')");
-  return (await db.query(
-    `${BRIEF_LIST_SQL} ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
-     ORDER BY (b.status IN ('live', 'cancelled')), b.due_date NULLS LAST, b.id DESC`, params)).rows.map(plainDates);
+  const jobs = (await db.query(`${JOB_LIST_SQL} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY b.id DESC`, params)).rows.map(plainDates);
+  if (!jobs.length) return [];
+  const ids = jobs.map((j) => j.id);
+  const [ships, content] = await Promise.all([
+    db.query('SELECT * FROM ugc_shipments WHERE brief_id = ANY($1::int[]) ORDER BY created_at DESC, id DESC', [ids]),
+    db.query(`${CONTENT_SQL} WHERE x.brief_id = ANY($1::int[]) ORDER BY x.created_at, x.id`, [ids]),
+  ]);
+  const group = (rows) => rows.reduce((m, r) => m.set(r.brief_id, [...(m.get(r.brief_id) || []), r]), new Map());
+  const shipsBy = group(ships.rows.map(plainDates));
+  const contentBy = group(content.rows);
+  return jobs.map((j) => {
+    const st = jobLib.jobState(j, { shipments: shipsBy.get(j.id) || [], content: contentBy.get(j.id) || [], today });
+    const { brief: _b, brief_sections: _s, usage_rights: _u, ...row } = j;
+    return { ...row, has_brief: st.has_brief, state: listState(st) };
+  });
 }
 
-async function getBrief(db, id) {
+// A creator's jobs (the creator window lists them).
+async function listBriefs(db, opts = {}) {
+  return listJobs(db, opts);
+}
+
+async function getBrief(db, id, { today = jobLib.melbourneToday() } = {}) {
   const brief = (await db.query(
-    `SELECT b.*, c.name AS creator_name, cr.name AS created_by_name
+    `SELECT b.*, c.name AS creator_name, c.instagram_handle, ${ADDRESS_OK_SQL} AS address_ok, cr.name AS created_by_name,
+            COALESCE(b.owner_user_id, b.created_by_user_id) AS owner_id, ou.name AS owner_name, su.name AS brief_sent_by_name, ch.name AS last_chased_by_name
        FROM ugc_briefs b JOIN ugc_creators c ON c.id = b.creator_id LEFT JOIN users cr ON cr.id = b.created_by_user_id
+       LEFT JOIN users ou ON ou.id = COALESCE(b.owner_user_id, b.created_by_user_id) LEFT JOIN users su ON su.id = b.brief_sent_by_user_id
+       LEFT JOIN users ch ON ch.id = b.last_chased_by_user_id
       WHERE b.id = $1`, [id])).rows[0];
-  if (!brief) throw new InputError('Brief not found.', 404);
+  if (!brief) throw new InputError('Job not found.', 404);
   const [products, shipments, content, events] = await Promise.all([
     db.query('SELECT * FROM ugc_brief_products WHERE brief_id = $1 ORDER BY id', [id]),
     db.query('SELECT * FROM ugc_shipments WHERE brief_id = $1 ORDER BY created_at DESC, id DESC', [id]),
-    db.query(
-      `SELECT x.*, u.name AS reviewed_by_name FROM ugc_content x LEFT JOIN users u ON u.id = x.reviewed_by_user_id
-        WHERE x.brief_id = $1 ORDER BY x.created_at, x.id`, [id]),
+    db.query(`${CONTENT_SQL} WHERE x.brief_id = $1 ORDER BY x.created_at, x.id`, [id]),
     db.query(
       `SELECT e.id, e.kind, e.message, e.created_at, u.name AS user_name FROM ugc_events e LEFT JOIN users u ON u.id = e.user_id
         WHERE e.brief_id = $1 ORDER BY e.created_at DESC, e.id DESC LIMIT 100`, [id]),
   ]);
-  return { ...plainDates(brief), products: products.rows, shipments: shipments.rows.map(plainDates), content: content.rows, events: events.rows };
+  const job = { ...plainDates(brief), products: products.rows, shipments: shipments.rows.map((r) => ({ ...plainDates(r), tracking_label: r.tracking_state ? tracking.labelOf(r.tracking_state) : null })), content: content.rows, events: events.rows };
+  job.state = jobLib.jobState(job, { shipments: job.shipments, content: job.content, today });
+  return job;
 }
 
 async function createBrief(db, input, userId) {
@@ -235,22 +298,32 @@ async function createBrief(db, input, userId) {
   const data = pick(input, BRIEF_FIELDS);
   if (!data.title) throw new InputError('Title is required.');
   if (data.fee == null && creator.rate_per_video != null) data.fee = Number(creator.rate_per_video) * (data.videos_requested || 1);
+  // A $0 job (gift only) has no payment to track.
+  if (data.fee === 0 && !has(data, 'payment_status')) data.payment_status = 'not_applicable';
+  if (!has(data, 'owner_user_id') && userId) data.owner_user_id = userId;
+  // A new job starts with Hooks only (v2.7.1); the team ticks more when they want them.
+  data.brief_sections = JSON.stringify(has(input, 'brief_sections') ? sections(input.brief_sections) : ugcBrief.HOOKS_ONLY);
   const cols = ['creator_id', ...Object.keys(data), 'created_by_user_id'];
   const vals = [creatorId, ...Object.values(data), userId || null];
-  const row = (await db.query(
-    `INSERT INTO ugc_briefs (${cols.join(', ')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING id`, vals)).rows[0];
-  await logEvent(db, { briefId: row.id, creatorId, kind: 'brief_created', message: `Brief "${data.title}" created.`, userId });
+  let row;
+  try {
+    row = (await db.query(
+      `INSERT INTO ugc_briefs (${cols.join(', ')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING id`, vals)).rows[0];
+  } catch (err) { noSuchUser(err); }
+  await logEvent(db, { briefId: row.id, creatorId, kind: 'brief_created', message: `Job "${data.title}" created.`, userId });
   return getBrief(db, row.id);
 }
 
 async function updateBrief(db, id, input, userId) {
   const before = (await db.query('SELECT id, creator_id, status, payment_status FROM ugc_briefs WHERE id = $1', [id])).rows[0];
-  if (!before) throw new InputError('Brief not found.', 404);
+  if (!before) throw new InputError('Job not found.', 404);
   const data = pick(input, BRIEF_FIELDS);
   if (has(data, 'title') && !data.title) throw new InputError('Title is required.');
   const keys = Object.keys(data);
   if (keys.length) {
-    await db.query(`UPDATE ugc_briefs SET ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')}, updated_at = now() WHERE id = $1`, [id, ...Object.values(data)]);
+    try {
+      await db.query(`UPDATE ugc_briefs SET ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')}, updated_at = now() WHERE id = $1`, [id, ...Object.values(data)]);
+    } catch (err) { noSuchUser(err); }
   }
   if (has(data, 'status') && data.status !== before.status) {
     await logEvent(db, { briefId: id, creatorId: before.creator_id, kind: 'status', message: `Status: ${label(before.status)} → ${label(data.status)}.`, userId });
@@ -261,15 +334,48 @@ async function updateBrief(db, id, input, userId) {
   return getBrief(db, id);
 }
 
-async function saveBriefText(db, id, briefJson, { model = null, userId = null } = {}) {
-  const r = await db.query(
-    `UPDATE ugc_briefs SET brief = $2, brief_model = $3::text, brief_generated_at = CASE WHEN $3::text IS NULL THEN brief_generated_at ELSE now() END,
-            updated_at = now() WHERE id = $1 RETURNING creator_id`, [id, JSON.stringify(briefJson), model]);
-  if (!r.rowCount) throw new InputError('Brief not found.', 404);
+// Saves the brief as the person has it: the text of every section (ticked or not), which sections are shared, and the team's two notes.
+// `model` is set when the person accepted Claude's suggestion, so the history says where the words came from. An empty brief can be saved.
+async function saveBriefText(db, id, { brief, sections: shared, mention_notes: mention, avoid_notes: avoid, model = null } = {}, userId = null) {
+  const sets = ['brief = $2'];
+  const vals = [id, JSON.stringify(brief)];
+  if (shared !== undefined) { vals.push(JSON.stringify(sections(shared))); sets.push(`brief_sections = $${vals.length}`); }
+  if (mention !== undefined) { vals.push(str(mention, 4000, 'Things to mention')); sets.push(`mention_notes = $${vals.length}`); }
+  if (avoid !== undefined) { vals.push(str(avoid, 4000, 'Things not to mention')); sets.push(`avoid_notes = $${vals.length}`); }
+  if (model) { vals.push(String(model).slice(0, 100)); sets.push(`brief_model = $${vals.length}`, 'brief_generated_at = now()'); }
+  const r = await db.query(`UPDATE ugc_briefs SET ${sets.join(', ')}, updated_at = now() WHERE id = $1 RETURNING creator_id`, vals);
+  if (!r.rowCount) throw new InputError('Job not found.', 404);
   await logEvent(db, {
     briefId: id, creatorId: r.rows[0].creator_id, kind: model ? 'brief_written' : 'brief_edited',
-    message: model ? `Claude wrote the brief (${model}).` : 'Brief edited.', userId,
+    message: model ? `Brief saved with Claude's draft (${model}).` : 'Brief saved.', userId,
   });
+  return getBrief(db, id);
+}
+
+// The creator-facing brief of a stored job, as ugcBrief builds it for the page.
+function creatorBriefModel(job) {
+  return { title: job.title, creatorName: job.creator_name, brief: job.brief || {}, sections: job.brief_sections, mention: job.mention_notes, avoid: job.avoid_notes };
+}
+
+// "Mark as sent": the team copied the brief and sent it themselves. A brief with nothing to share can't be marked as sent.
+async function markBriefSent(db, id, userId) {
+  const job = await getBrief(db, id);
+  if (ugcBrief.isEmpty(creatorBriefModel(job))) throw new InputError('There is nothing in this brief to send yet. Add some hooks (or tick a section with text), then save.', 409);
+  await db.query('UPDATE ugc_briefs SET brief_sent_at = now(), brief_sent_by_user_id = $2, updated_at = now() WHERE id = $1', [id, userId || null]);
+  await logEvent(db, { briefId: id, creatorId: job.creator_id, kind: 'brief_sent', message: 'Brief marked as sent to the creator.', userId });
+  await advanceStatus(db, id, 'briefed', userId);
+  return getBrief(db, id);
+}
+
+// "Mark as chased": someone chased the creator (by message, outside the app). Copying the message alone never records this.
+const CHASE_ABOUT = { content: 'missing content', changes: 'the changes asked for', parcel: 'the parcel' };
+async function recordChase(db, id, { about, note } = {}, userId) {
+  const what = CHASE_ABOUT[about];
+  if (!what) throw new InputError('Say what the chase was about.');
+  const r = await db.query('UPDATE ugc_briefs SET last_chased_at = now(), last_chased_by_user_id = $2, updated_at = now() WHERE id = $1 RETURNING creator_id', [id, userId || null]);
+  if (!r.rowCount) throw new InputError('Job not found.', 404);
+  const extra = str(note, 300, 'Note');
+  await logEvent(db, { briefId: id, creatorId: r.rows[0].creator_id, kind: 'chased', message: `Chased the creator about ${what}${extra ? ` (${extra})` : ''}.`, userId });
   return getBrief(db, id);
 }
 
@@ -325,22 +431,35 @@ async function removeProduct(db, briefId, productId) {
 }
 
 // ---------- Content ----------
+// One piece of content is one deliverable ('video-1' .. 'video-N', or 'raw'): a second row for the same deliverable is a new version (a revision),
+// and the newest is the one that counts. A folder link that holds several videos is added once per video it holds.
+function deliverableFor(job, v) {
+  const t = str(v, 20, 'Deliverable');
+  if (!t) return null;
+  if (!jobLib.expectedDeliverables(job).some((d) => d.key === t)) throw new InputError("That isn't one of this job's deliverables.");
+  return t;
+}
+
 async function addContent(db, briefId, input, userId) {
   const url = link(input && input.url, 'Link');
   if (!url) throw new InputError('Paste the link the creator sent (Dropbox, Google Drive, WeTransfer...).');
-  const brief = (await db.query('SELECT creator_id FROM ugc_briefs WHERE id = $1', [briefId])).rows[0];
-  if (!brief) throw new InputError('Brief not found.', 404);
-  const kind = input.kind ? oneOf(input.kind, ['video', 'image'], 'Kind') : 'video';
+  const job = (await db.query('SELECT creator_id, videos_requested, raw_footage FROM ugc_briefs WHERE id = $1', [briefId])).rows[0];
+  if (!job) throw new InputError('Job not found.', 404);
+  const kind = input.kind ? oneOf(input.kind, ['video', 'image'], 'Content type') : 'video';
   const title = str(input.title, 255, 'Title');
-  await db.query('INSERT INTO ugc_content (brief_id, title, url, kind, created_by_user_id) VALUES ($1, $2, $3, $4, $5)', [briefId, title, url, kind, userId || null]);
-  await logEvent(db, { briefId, creatorId: brief.creator_id, kind: 'content_added', message: `Content received${title ? `: ${title}` : ''}.`, userId });
+  const deliverable = deliverableFor(job, input.deliverable);
+  const earlier = deliverable ? (await db.query('SELECT COUNT(*)::int AS n FROM ugc_content WHERE brief_id = $1 AND deliverable = $2', [briefId, deliverable])).rows[0].n : 0;
+  await db.query('INSERT INTO ugc_content (brief_id, title, url, kind, deliverable, created_by_user_id) VALUES ($1, $2, $3, $4, $5, $6)',
+    [briefId, title, url, kind, deliverable, userId || null]);
+  const what = [jobLib.deliverableLabel(deliverable), title].filter(Boolean).join(': ') || 'Content';
+  await logEvent(db, { briefId, creatorId: job.creator_id, kind: 'content_added', message: `${what} received${earlier ? ` (version ${earlier + 1})` : ''}.`, userId });
   await advanceStatus(db, briefId, 'content_received', userId);
   return getBrief(db, briefId);
 }
 
 async function reviewContent(db, briefId, contentId, input, userId) {
-  const row = (await db.query('SELECT x.*, b.creator_id FROM ugc_content x JOIN ugc_briefs b ON b.id = x.brief_id WHERE x.id = $1 AND x.brief_id = $2', [contentId, briefId])).rows[0];
-  if (!row) throw new InputError('Content not found on this brief.', 404);
+  const row = (await db.query('SELECT x.*, b.creator_id, b.videos_requested, b.raw_footage FROM ugc_content x JOIN ugc_briefs b ON b.id = x.brief_id WHERE x.id = $1 AND x.brief_id = $2', [contentId, briefId])).rows[0];
+  if (!row) throw new InputError('Content not found on this job.', 404);
   const status = input.status ? oneOf(input.status, CONTENT_STATUSES, 'Status') : row.status;
   const feedback = has(input, 'feedback') ? str(input.feedback, 4000, 'Feedback') : row.feedback;
   let metaAdId = row.meta_ad_id;
@@ -349,16 +468,47 @@ async function reviewContent(db, briefId, contentId, input, userId) {
     if (metaAdId && !/^\d{6,30}$/.test(metaAdId)) throw new InputError('The Meta ad ID is the long number in Ads Manager.');
   }
   if (status === 'changes_requested' && !feedback) throw new InputError('Say what needs to change, so the creator knows.');
+  if (status === 'rejected' && status !== row.status && !feedback) throw new InputError('Say why it was rejected, so the history explains it.');
+  // Replacing a link that doesn't open, or matching content added before v2.7.1 to a deliverable.
+  const url = has(input, 'url') ? link(input.url, 'Link') : row.url;
+  if (!url) throw new InputError('Paste the new link.');
+  const linkProblem = has(input, 'link_problem') ? bool(input.link_problem) : url !== row.url ? false : Boolean(row.link_problem_at);
+  const deliverable = has(input, 'deliverable') ? deliverableFor(row, input.deliverable) : row.deliverable;
   const reviewed = status !== row.status;
   await db.query(
-    `UPDATE ugc_content SET status = $3, feedback = $4, meta_ad_id = $5,
+    `UPDATE ugc_content SET status = $3, feedback = $4, meta_ad_id = $5, url = $8, deliverable = $9,
+            link_problem_at = CASE WHEN $10 THEN COALESCE(link_problem_at, now()) ELSE NULL END,
             reviewed_by_user_id = CASE WHEN $6 THEN $7 ELSE reviewed_by_user_id END, reviewed_at = CASE WHEN $6 THEN now() ELSE reviewed_at END
-      WHERE id = $1 AND brief_id = $2`, [contentId, briefId, status, feedback, metaAdId, reviewed, userId || null]);
+      WHERE id = $1 AND brief_id = $2`, [contentId, briefId, status, feedback, metaAdId, reviewed, userId || null, url, deliverable, linkProblem]);
+  const name = [jobLib.deliverableLabel(deliverable), row.title].filter(Boolean).join(': ') || 'Content';
   if (reviewed) {
-    await logEvent(db, { briefId, creatorId: row.creator_id, kind: 'content_review', message: `${row.title || 'Content'}: ${label(status)}${feedback && status !== 'approved' ? ` (${feedback.slice(0, 200)})` : ''}.`, userId });
+    await logEvent(db, { briefId, creatorId: row.creator_id, kind: 'content_review', message: `${name}: ${label(status)}${feedback && status !== 'approved' ? ` (${feedback.slice(0, 200)})` : ''}.`, userId });
     if (status === 'approved') await advanceStatus(db, briefId, 'approved', userId);
-    if (status === 'sent_to_meta') await advanceStatus(db, briefId, 'live', userId);
   }
+  if (url !== row.url) await logEvent(db, { briefId, creatorId: row.creator_id, kind: 'content_link', message: `${name}: link replaced.`, userId });
+  else if (linkProblem && !row.link_problem_at) await logEvent(db, { briefId, creatorId: row.creator_id, kind: 'content_link', message: `${name}: the link doesn't open (needs a new link or access).`, userId });
+  if (deliverable !== row.deliverable) await logEvent(db, { briefId, creatorId: row.creator_id, kind: 'content_matched', message: `${row.title || 'Content'} matched to ${jobLib.deliverableLabel(deliverable) || 'no deliverable'}.`, userId });
+  if (metaAdId !== row.meta_ad_id && metaAdId) await logEvent(db, { briefId, creatorId: row.creator_id, kind: 'content_meta', message: `${name}: Meta ad ${metaAdId} recorded by hand.`, userId });
+  return getBrief(db, briefId);
+}
+
+// Links an approved video to the video it was dropped into on Meta Upload, so its progress there (waiting, sending, in Meta, failed) shows on the job.
+async function linkMetaUpload(db, briefId, contentId, metaUploadId, userId) {
+  const row = (await db.query('SELECT x.*, b.creator_id FROM ugc_content x JOIN ugc_briefs b ON b.id = x.brief_id WHERE x.id = $1 AND x.brief_id = $2', [contentId, briefId])).rows[0];
+  if (!row) throw new InputError('Content not found on this job.', 404);
+  if (row.status !== 'approved') throw new InputError('Approve this content before it goes to Meta.', 409);
+  const muId = int(metaUploadId, 1, 2147483647, 'Meta Upload video');
+  const mu = (await db.query('SELECT id, file_name, meta_status FROM meta_uploads WHERE id = $1', [muId])).rows[0];
+  if (!mu) throw new InputError("That video isn't on Meta Upload.", 404);
+  const other = (await db.query('SELECT id FROM ugc_content WHERE meta_upload_id = $1 AND id <> $2', [muId, contentId])).rows[0];
+  if (other) throw new InputError('That Meta Upload video already belongs to other content.', 409);
+  if (row.meta_upload_id && row.meta_upload_id !== muId) {
+    const cur = (await db.query('SELECT meta_status FROM meta_uploads WHERE id = $1', [row.meta_upload_id])).rows[0];
+    if (cur && ['queued', 'working', 'done'].includes(cur.meta_status)) throw new InputError('This content has already gone to Meta.', 409);
+  }
+  await db.query('UPDATE ugc_content SET meta_upload_id = $3 WHERE id = $1 AND brief_id = $2', [contentId, briefId, muId]);
+  const name = [jobLib.deliverableLabel(row.deliverable), row.title].filter(Boolean).join(': ') || 'Content';
+  if (row.meta_upload_id !== muId) await logEvent(db, { briefId, creatorId: row.creator_id, kind: 'content_meta', message: `${name}: added to Meta Upload as "${mu.file_name}".`, userId });
   return getBrief(db, briefId);
 }
 
@@ -408,11 +558,13 @@ const SHIPMENT_FIELDS = {
   tracking_state: (v) => str(v, 60, 'Tracking state'),
   last_error: (v) => str(v, 1000, 'Problem'),
   delivered_on: (v) => day(v, 'Delivered on'),
+  shipped_on: (v) => day(v, 'Shipped on'),
+  expected_delivery_on: (v) => day(v, 'Expected arrival'),
 };
 
 async function getShipment(db, briefId, shipmentId) {
   const row = (await db.query('SELECT * FROM ugc_shipments WHERE id = $1 AND brief_id = $2', [shipmentId, briefId])).rows[0];
-  if (!row) throw new InputError('Shipment not found on this brief.', 404);
+  if (!row) throw new InputError('Parcel not found on this job.', 404);
   return plainDates(row);
 }
 
@@ -448,7 +600,8 @@ async function creatorEvents(db, creatorId) {
 }
 
 // ---------- Meta results (stored data only) ----------
-// A creator's ads are the ones Ad Matching gave their name as Creator (case and spaces ignored), plus any ad typed on their approved content.
+// A creator's ads are the ones Ad Matching gave their name as Creator (case and spaces ignored), plus any ad typed on their content and any ad
+// their content became through Meta Upload.
 async function creatorPerformance(db, creatorId, days = 90) {
   const creator = await getCreator(db, creatorId);
   const d = int(days, 7, 730, 'Days');
@@ -458,7 +611,10 @@ async function creatorPerformance(db, creatorId, days = 90) {
          WHERE lower(regexp_replace(btrim(c.creator_name), '\\s+', ' ', 'g')) = lower(regexp_replace(btrim($1), '\\s+', ' ', 'g'))
         UNION
         SELECT x.meta_ad_id FROM ugc_content x JOIN ugc_briefs b ON b.id = x.brief_id
-         WHERE b.creator_id = $2 AND x.meta_ad_id IS NOT NULL)
+         WHERE b.creator_id = $2 AND x.meta_ad_id IS NOT NULL
+        UNION
+        SELECT mu.meta_ad_id FROM ugc_content x JOIN ugc_briefs b ON b.id = x.brief_id JOIN meta_uploads mu ON mu.id = x.meta_upload_id
+         WHERE b.creator_id = $2 AND mu.meta_ad_id IS NOT NULL)
      SELECT COUNT(DISTINCT ads.meta_ad_id)::int AS ads,
             COUNT(DISTINCT i.meta_ad_id)::int AS ads_with_results,
             COALESCE(SUM(i.spend), 0)::float AS spend,
@@ -483,6 +639,11 @@ async function creatorPerformance(db, creatorId, days = 90) {
   };
 }
 
+// Who can own a job: the app's active users.
+async function listPeople(db) {
+  return (await db.query('SELECT id, name FROM users WHERE active = true ORDER BY lower(name), id')).rows;
+}
+
 async function summary(db) {
   const rows = (await db.query(
     `SELECT status, COUNT(*)::int AS n FROM ugc_briefs GROUP BY status`)).rows;
@@ -501,9 +662,9 @@ async function summary(db) {
 module.exports = {
   InputError, CREATOR_STATUSES, BRIEF_STATUSES, PAYMENT_STATUSES, CONTENT_STATUSES, SHIPMENT_STATUSES,
   listCreators, getCreator, validateCreator, createCreator, updateCreator, deleteCreator,
-  listBriefs, getBrief, createBrief, updateBrief, saveBriefText, advanceStatus,
+  listJobs, listBriefs, getBrief, createBrief, updateBrief, saveBriefText, markBriefSent, recordChase, creatorBriefModel, advanceStatus,
   addProduct, updateProduct, removeProduct,
-  addContent, reviewContent,
+  addContent, reviewContent, linkMetaUpload, listPeople,
   nextCustomerPo, insertShipment, claimShipment, getShipment, updateShipment,
   logEvent, creatorEvents, creatorPerformance, summary,
 };

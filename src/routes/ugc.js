@@ -10,6 +10,7 @@ const gifting = require('../lib/ugc/gifting');
 const creatorImport = require('../lib/ugc/creatorImport');
 const sheetLink = require('../lib/ugc/sheetLink');
 const ugcBrief = require('../lib/ugc/brief');
+const jobLib = require('../lib/ugc/job');
 const am = require('../lib/ugc/amOrders');
 const shippit = require('../lib/ugc/shippit');
 const apparelmagic = require('../lib/apparelmagic');
@@ -46,7 +47,19 @@ router.get('/status', route(async (req, res) => {
     summary: await store.summary(pool),
     statuses: { creator: store.CREATOR_STATUSES, brief: store.BRIEF_STATUSES, payment: store.PAYMENT_STATUSES, content: store.CONTENT_STATUSES, shipment: store.SHIPMENT_STATUSES },
     can_send: Boolean(req.user && ['admin', 'lead'].includes(req.user.role)),
+    me: req.user ? { id: req.user.id, name: req.user.name || null } : null,
+    today: jobLib.melbourneToday(),
   });
+}));
+
+// ---------- Jobs (v2.7.1: the overview list) ----------
+// Every job with its state (lib/ugc/job.js). Completed and cancelled jobs only with ?closed=1. The page searches, filters and counts these.
+router.get('/jobs', route(async (req, res) => {
+  const today = jobLib.melbourneToday();
+  res.json({ jobs: await store.listJobs(pool, { includeClosed: req.query.closed === '1', today }), today });
+}));
+router.get('/people', route(async (req, res) => {
+  res.json({ people: await store.listPeople(pool) });
 }));
 
 // ---------- Creators ----------
@@ -105,19 +118,34 @@ router.patch('/briefs/:id', route(async (req, res) => {
   res.json({ brief: await store.updateBrief(pool, id(req.params.id), req.body || {}, uid(req)) });
 }));
 
-// Claude writes the brief from the creator, the products and the team's direction. Overwrites the brief text (the history says so).
+// Claude drafts the ticked sections from the creator, the products, the team's direction and the notes on the page (saved or not). It is a
+// SUGGESTION: nothing is saved here. The page shows it beside the brief; a person accepts or discards it, then saves.
 router.post('/briefs/:id/write-brief', route(async (req, res) => {
   const bid = id(req.params.id);
-  const b = await store.getBrief(pool, bid);
-  const creator = await store.getCreator(pool, b.creator_id);
-  const { brief, model } = await ugcBrief.writeBrief({ brief: b, creator, products: b.products });
-  res.json({ brief: await store.saveBriefText(pool, bid, brief, { model, userId: uid(req) }) });
+  const b = req.body || {};
+  const job = await store.getBrief(pool, bid);
+  const creator = await store.getCreator(pool, job.creator_id);
+  const out = await ugcBrief.draftBrief({
+    brief: job, creator, products: job.products, sections: b.sections,
+    mention: b.mention_notes !== undefined ? b.mention_notes : job.mention_notes, avoid: b.avoid_notes !== undefined ? b.avoid_notes : job.avoid_notes,
+  });
+  res.json(out);
 }));
-// A person's edits to the brief text.
+// Saves the brief as it is on the page: every section's text (ticked or not), which sections are shared, and the two notes.
 router.put('/briefs/:id/brief', route(async (req, res) => {
-  const clean = ugcBrief.normaliseBrief(req.body && req.body.brief);
-  if (!clean) throw new store.InputError('The brief needs at least one hook, script line or shot.');
-  res.json({ brief: await store.saveBriefText(pool, id(req.params.id), clean, { userId: uid(req) }) });
+  const b = req.body || {};
+  const clean = ugcBrief.normaliseBrief(b.brief || {});
+  if (!clean) throw new store.InputError("That isn't a brief.");
+  const model = typeof b.model === 'string' && b.model.trim() ? b.model.trim() : null;
+  res.json({ brief: await store.saveBriefText(pool, id(req.params.id), { brief: clean, sections: b.sections, mention_notes: b.mention_notes, avoid_notes: b.avoid_notes, model }, uid(req)) });
+}));
+router.post('/briefs/:id/brief-sent', route(async (req, res) => {
+  res.json({ brief: await store.markBriefSent(pool, id(req.params.id), uid(req)) });
+}));
+// "Mark as chased" after messaging the creator outside the app (about: content | changes | parcel).
+router.post('/briefs/:id/chased', route(async (req, res) => {
+  const b = req.body || {};
+  res.json({ brief: await store.recordChase(pool, id(req.params.id), { about: b.about, note: b.note }, uid(req)) });
 }));
 
 router.post('/briefs/:id/products', route(async (req, res) => {
@@ -136,6 +164,10 @@ router.post('/briefs/:id/content', route(async (req, res) => {
 router.patch('/briefs/:id/content/:cid', route(async (req, res) => {
   res.json({ brief: await store.reviewContent(pool, id(req.params.id), id(req.params.cid), req.body || {}, uid(req)) });
 }));
+// The approved video was dropped into Meta Upload from the job page: link the two, so the job shows how it gets on in Meta.
+router.post('/briefs/:id/content/:cid/meta-upload', route(async (req, res) => {
+  res.json({ brief: await store.linkMetaUpload(pool, id(req.params.id), id(req.params.cid), req.body && req.body.meta_upload_id, uid(req)) });
+}));
 
 // ---------- Gifting ----------
 router.post('/briefs/:id/gift/preview', route(async (req, res) => {
@@ -145,7 +177,8 @@ router.post('/briefs/:id/gift/send', route(async (req, res) => {
   requireSender(req);
   const b = req.body || {};
   // pick_priority ('urgent' | 'no_rush') and card_message go in the ApparelMagic order's Notes, as on Tuesday's ambassador gifts.
-  const out = await gifting.send(pool, id(req.params.id), { fingerprint: b.fingerprint, pickPriority: b.pick_priority, cardMessage: b.card_message, userId: uid(req) });
+  // stop_after_am: the page asks for the Shippit order as its own step, so it can show each one as it happens.
+  const out = await gifting.send(pool, id(req.params.id), { fingerprint: b.fingerprint, pickPriority: b.pick_priority, cardMessage: b.card_message, stopAfterAm: b.stop_after_am === true, userId: uid(req) });
   res.status(201).json(out);
 }));
 // Recording what was done by hand (an ApparelMagic order number, a tracking number, delivered).
@@ -166,10 +199,11 @@ router.post('/briefs/:id/shipments/:sid/shippit', route(async (req, res) => {
   await gifting.createShippitOrder(pool, bid, id(req.params.sid), { userId: uid(req) });
   res.json({ brief: await store.getBrief(pool, bid) });
 }));
+// Read-only. When Shippit can't be read, the tracking already on the parcel stays and the answer says why ({ ok: false, problem }).
 router.post('/briefs/:id/shipments/:sid/refresh-tracking', route(async (req, res) => {
   const bid = id(req.params.id);
-  await gifting.refreshTracking(pool, bid, id(req.params.sid), { userId: uid(req) });
-  res.json({ brief: await store.getBrief(pool, bid) });
+  const out = await gifting.refreshTracking(pool, bid, id(req.params.sid), { userId: uid(req) });
+  res.json({ brief: await store.getBrief(pool, bid), ok: out.ok, problem: out.ok ? null : out.problem });
 }));
 
 // ---------- Pickers ----------

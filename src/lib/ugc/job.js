@@ -1,0 +1,342 @@
+'use strict';
+// A UGC job's state (docs/ugc-module.md): where it's up to, what's late, and the one next thing to do. Pure: the overview list, the job page and the
+// tests all use this one function, so a quick-filter count and the jobs it counts always agree.
+//
+// Built only from recorded facts: an ApparelMagic order number, a courier scan, a delivery, content rows and their review decisions, and Meta uploads
+// Meta confirmed. A step without evidence is never ticked, and a date that wasn't given (Shippit's expected arrival) is never made up.
+
+const tracking = require('./tracking');
+
+const TZ = 'Australia/Melbourne';
+const DAY_MS = 86400000;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const ORDINALS = ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
+const trim = (v) => (v == null ? '' : String(v).trim());
+
+// A YYYY-MM-DD day in Melbourne for a DATE ('2026-12-12') or a moment (a Date, or an ISO string from JSON).
+function dayOf(v) {
+  if (!v) return null;
+  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+  const d = v instanceof Date ? v : new Date(v);
+  if (Number.isNaN(d.getTime())) return null;
+  return new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+}
+const melbourneToday = (now = new Date()) => dayOf(now);
+const isoOf = (ms) => new Date(ms).toISOString().slice(0, 10);
+const daysFrom = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY_MS);
+// "12 Dec", or "12 Dec 2027" outside today's year.
+function fmtDay(day, today) {
+  if (!day) return '';
+  const [y, m, d] = day.split('-').map(Number);
+  return `${d} ${MONTHS[m - 1]}${today && Number(today.slice(0, 4)) !== y ? ` ${y}` : ''}`;
+}
+// Monday to Sunday of today's week.
+function weekOf(today) {
+  const t = Date.parse(`${today}T00:00:00Z`);
+  const dow = (new Date(t).getUTCDay() + 6) % 7;
+  return [isoOf(t - dow * DAY_MS), isoOf(t + (6 - dow) * DAY_MS)];
+}
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many || `${one}s`}`;
+const firstName = (name) => trim(name).split(/\s+/)[0] || 'there';
+const maxDay = (days) => days.filter(Boolean).sort().pop() || null;
+const minDay = (days) => days.filter(Boolean).sort()[0] || null;
+
+// ---------- deliverables and content ----------
+// What the creator hands over: the edited videos, and the raw footage when the job asks for it.
+function expectedDeliverables(job) {
+  const n = Math.max(1, Math.min(20, Number(job.videos_requested) || 1));
+  const out = [];
+  for (let i = 1; i <= n; i++) out.push({ key: `video-${i}`, label: `Video ${i}`, kind: 'video', for_meta: true, n: i });
+  if (job.raw_footage) out.push({ key: 'raw', label: 'Raw footage', kind: 'raw', for_meta: false, n: null });
+  return out;
+}
+const deliverableLabel = (key) => (key === 'raw' ? 'Raw footage' : /^video-(\d+)$/.test(String(key)) ? `Video ${String(key).slice(6)}` : null);
+
+// Where a piece of content is up to in Meta: read from its Meta Upload row (mu_*), or "On Meta" as recorded by hand before v2.7.1.
+function metaOf(x) {
+  if (!x) return { state: 'none' };
+  if (x.status === 'sent_to_meta') return { state: 'uploaded', by_hand: true, ad_id: x.meta_ad_id || null, label: 'On Meta (recorded by hand)' };
+  if (!x.meta_upload_id || (x.mu_hidden && x.mu_meta_status !== 'done')) return { state: 'none' };
+  if (x.mu_meta_status === 'done') return { state: 'uploaded', ad_id: x.mu_meta_ad_id || null, label: 'In Meta as a paused draft' };
+  if (x.mu_meta_status === 'queued' || x.mu_meta_status === 'working') return { state: 'uploading', label: 'Sending to Meta' };
+  if (x.mu_meta_status === 'failed') return { state: 'failed', error: x.mu_meta_error || null, label: 'Meta upload failed' };
+  if (x.mu_upload_status !== 'ready') return { state: 'file_incomplete', label: "The file didn't finish uploading" };
+  return { state: 'waiting', label: 'In Meta Upload, not sent yet' };
+}
+
+const byTime = (a, b) => (new Date(a.created_at) - new Date(b.created_at)) || (a.id - b.id);
+const RECEIVED = (x) => Boolean(x) && x.status !== 'rejected';
+const APPROVED = (x) => Boolean(x) && (x.status === 'approved' || x.status === 'sent_to_meta');
+
+function contentState(job, content) {
+  const expected = expectedDeliverables(job);
+  const slots = new Map(expected.map((d) => [d.key, []]));
+  const unmatched = [];
+  [...(content || [])].sort(byTime).forEach((x) => {
+    if (x.deliverable && slots.has(x.deliverable)) slots.get(x.deliverable).push(x);
+    else unmatched.push(x);
+  });
+  const items = expected.map((d) => {
+    const versions = slots.get(d.key);
+    const current = versions[versions.length - 1] || null;
+    return { ...d, current, versions: versions.length, earlier: versions.slice(0, -1).reverse(), status: current ? current.status : 'missing', meta: metaOf(current) };
+  });
+  const extras = unmatched.map((x) => ({ key: x.deliverable || null, label: deliverableLabel(x.deliverable) || x.title || 'Content', kind: x.kind, for_meta: x.kind === 'video', current: x, versions: 1, earlier: [], status: x.status, meta: metaOf(x), unmatched: true }));
+  const total = items.length;
+  // Still owed by the creator: nothing yet, rejected, or sent back for changes. The due date applies until each one is in.
+  const outstanding = items.filter((i) => !i.current || ['rejected', 'changes_requested'].includes(i.current.status)).length;
+  const received = items.filter((i) => RECEIVED(i.current)).length;
+  const approved = items.filter((i) => APPROVED(i.current)).length;
+  const videos = items.filter((i) => i.for_meta).length;
+  const uploaded = items.filter((i) => i.for_meta && i.meta.state === 'uploaded').length;
+  const all = [...items, ...extras].filter((i) => i.current);
+  const toReview = all.filter((i) => i.current.status === 'received').length;
+  const changes = all.filter((i) => i.current.status === 'changes_requested');
+  const linkProblems = all.filter((i) => i.current.link_problem_at);
+  // Approved videos that aren't in Meta yet and aren't on their way: what Upload to Meta is for.
+  const metaReady = all.filter((i) => i.for_meta && i.current.status === 'approved' && ['none', 'waiting', 'failed', 'file_incomplete'].includes(i.meta.state));
+  const metaFailed = all.filter((i) => i.meta.state === 'failed');
+  return {
+    items, extras, total, received, approved, videos, uploaded, missing: total - received, outstanding,
+    to_review: toReview, changes: changes.length, changes_items: changes, link_problems: linkProblems.length,
+    meta_ready: metaReady.map((i) => i.current.id), meta_failed: metaFailed.length,
+    // Of those, the ones with no file in Meta Upload yet (the rest are there already, waiting to be sent or retried).
+    meta_to_upload: metaReady.filter((i) => ['none', 'file_incomplete'].includes(i.meta.state)).map((i) => i.current.id),
+  };
+}
+
+// ---------- parcels ----------
+function shippingState(shipments, today) {
+  const live = (shipments || []).filter((s) => s.status !== 'cancelled');
+  if (!live.length) return { any: false, parcels: 0 };
+  const isDelivered = (s) => s.status === 'delivered' || Boolean(s.delivered_on);
+  const isShipped = (s) => isDelivered(s) || s.status === 'in_transit' || Boolean(s.shipped_on) || tracking.hasShipped(s.tracking_state);
+  const undelivered = live.filter((s) => !isDelivered(s));
+  const ordered = live.every((s) => Boolean(s.am_order_id));
+  const allShipped = live.every(isShipped);
+  const allDelivered = undelivered.length === 0;
+  const expected = maxDay(undelivered.map((s) => dayOf(s.expected_delivery_on)));
+  const late = undelivered.some((s) => s.expected_delivery_on && dayOf(s.expected_delivery_on) < today);
+  const problemParcel = undelivered.find((s) => tracking.isProblem(s.tracking_state));
+  const withTracking = live.find((s) => s.tracking_number);
+  return {
+    any: true,
+    parcels: live.length,
+    ordered,
+    ordered_on: ordered ? minDay(live.map((s) => dayOf(s.ordered_at || s.created_at))) : null,
+    am_order_ids: live.map((s) => s.am_order_id).filter(Boolean),
+    not_raised: live.some((s) => !s.am_order_id && s.status !== 'needs_attention'),
+    attention: live.some((s) => s.status === 'needs_attention'),
+    no_shippit: live.some((s) => s.am_order_id && !s.tracking_number && s.status === 'am_ordered'),
+    all_shipped: allShipped,
+    shipped_on: allShipped ? maxDay(live.map((s) => dayOf(s.shipped_on))) : null,
+    in_transit: live.some((s) => isShipped(s) && !isDelivered(s)),
+    all_delivered: allDelivered,
+    delivered_on: allDelivered ? maxDay(live.map((s) => dayOf(s.delivered_on))) : null,
+    delivered_parcels: live.filter(isDelivered).length,
+    expected_on: expected,
+    late,
+    problem: problemParcel ? tracking.labelOf(problemParcel.tracking_state) : null,
+    tracking_number: withTracking ? withTracking.tracking_number : null,
+    tracking_url: withTracking ? withTracking.tracking_url || null : null,
+    tracking_checked_at: live.map((s) => s.tracking_checked_at).filter(Boolean).sort((a, b) => new Date(b) - new Date(a))[0] || null,
+    tracking_error: (live.find((s) => s.tracking_error) || {}).tracking_error || null,
+  };
+}
+
+// ---------- the creator-facing chase messages ----------
+function describeMissing(items) {
+  const missing = items.filter((i) => !RECEIVED(i.current));
+  const vids = missing.filter((i) => i.kind === 'video');
+  const allVideos = items.filter((i) => i.kind === 'video');
+  const parts = [];
+  if (vids.length) {
+    if (allVideos.length === 1) parts.push('the video');
+    else if (vids.length === allVideos.length) parts.push('the videos');
+    else if (vids.length === 1) parts.push(ORDINALS[vids[0].n] ? `the ${ORDINALS[vids[0].n]} video` : `video ${vids[0].n}`);
+    else parts.push(`videos ${vids.slice(0, -1).map((i) => i.n).join(', ')} and ${vids[vids.length - 1].n}`);
+  }
+  if (missing.some((i) => i.kind === 'raw')) parts.push('the raw footage');
+  return parts.join(' and ');
+}
+const forThe = (title) => (/^the\s/i.test(trim(title)) ? trim(title) : `the ${trim(title)}`);
+
+function chaseMessages(job, c, sh, today) {
+  const hi = `Hey ${firstName(job.creator_name)},`;
+  const out = [];
+  const due = dayOf(job.due_date);
+  if (c.missing > 0 && due && due <= today) {
+    const several = c.items.filter((i) => !RECEIVED(i.current)).length > 1;
+    const when = due < today ? `${several ? 'They were' : 'It was'} due on ${fmtDay(due, today)}.` : `${several ? "They're" : "It's"} due today.`;
+    out.push({ about: 'content', label: `Missing content: ${describeMissing(c.items)}`, text: `${hi} just checking in on ${describeMissing(c.items)} for ${forThe(job.title)}. ${when} Could you let us know when you can send ${several ? 'them' : 'it'} through?` });
+  }
+  c.changes_items.forEach((i) => {
+    const feedback = trim(i.current.feedback);
+    out.push({ about: 'changes', label: `Changes requested: ${i.label}`, text: `${hi} thanks for sending ${i.label.toLowerCase()} for ${forThe(job.title)}. Just following up on the changes we asked for${feedback ? `: ${feedback}` : ''}. Could you let us know when you can send the new version?` });
+  });
+  if (sh.any && !sh.all_delivered && (sh.late || sh.problem)) {
+    const detail = sh.problem ? `The tracking shows "${sh.problem}".` : `It was expected around ${fmtDay(sh.expected_on, today)}.`;
+    out.push({ about: 'parcel', label: sh.problem ? `Parcel: ${sh.problem}` : 'Parcel late', text: `${hi} just checking whether your WNDRR parcel has arrived yet. ${detail} If it hasn't turned up, let us know and we'll sort it out with the courier.` });
+  }
+  return out;
+}
+
+// ---------- the job ----------
+const BRIEF_KEYS = ['hooks', 'script', 'shots', 'dos', 'donts', 'caption_ideas'];
+const briefHasText = (b) => Boolean(b) && BRIEF_KEYS.some((k) => Array.isArray(b[k]) && b[k].length > 0);
+
+function usageOf(job, today) {
+  if (!trim(job.usage_rights)) return 'missing';
+  const until = dayOf(job.usage_rights_until);
+  return until && until < today ? 'expired' : 'ok';
+}
+
+const flag = (key, label, tone) => ({ key, label, tone });
+
+// job: a ugc_briefs row with creator_name, address_ok and products (a list, or a count). shipments and content: its rows (content with the mu_* columns
+// of its Meta Upload row). today: YYYY-MM-DD in Melbourne.
+function jobState(job, { shipments = [], content = [], today = melbourneToday() } = {}) {
+  const c = contentState(job, content);
+  const sh = shippingState(shipments, today);
+  const due = dayOf(job.due_date);
+  const cancelled = job.status === 'cancelled';
+  const complete = job.status === 'live';
+  const closed = cancelled || complete;
+  const products = Array.isArray(job.products) ? job.products.length : Number(job.products) || 0;
+  const hasBrief = briefHasText(job.brief);
+  const usage = usageOf(job, today);
+  const overdueDays = due && c.outstanding > 0 && due < today ? daysFrom(due, today) : 0;
+  const dueToday = Boolean(due) && c.outstanding > 0 && due === today;
+
+  // The timeline. status: done | current | late | attention | todo.
+  const m = [];
+  if (!sh.any) m.push({ key: 'ordered', label: 'Ordered', status: 'todo', sub: 'Gift not sent' });
+  else if (!sh.ordered) m.push({ key: 'ordered', label: 'Ordered', status: 'attention', sub: sh.attention ? 'Needs checking' : 'Recorded, not ordered' });
+  else m.push({ key: 'ordered', label: 'Ordered', status: sh.attention || sh.no_shippit ? 'attention' : 'done', date: sh.ordered_on, sub: sh.attention ? 'Shipping needs attention' : sh.no_shippit ? 'Shippit order not made' : null });
+  m.push(sh.all_shipped
+    ? { key: 'shipped', label: 'Shipped', status: 'done', date: sh.shipped_on }
+    : { key: 'shipped', label: 'Shipped', status: 'todo', sub: sh.any && sh.ordered ? 'Waiting for the courier' : null });
+  if (sh.any && sh.all_delivered) m.push({ key: 'delivered', label: 'Delivered', status: 'done', date: sh.delivered_on });
+  else {
+    const sub = !sh.any ? null : sh.expected_on ? `Expected ${fmtDay(sh.expected_on, today)}` : sh.in_transit ? 'Expected arrival not available yet' : null;
+    m.push({ key: 'delivered', label: 'Delivered', status: sh.late || sh.problem ? 'late' : 'todo', sub: sh.problem || (sh.parcels > 1 && sh.delivered_parcels ? `${sh.delivered_parcels} of ${sh.parcels} parcels` : sub) });
+  }
+  m.push({
+    key: 'content_due', label: 'Content due', date: due,
+    status: c.outstanding === 0 ? 'done' : overdueDays ? 'late' : 'todo',
+    sub: !due ? 'No date set' : overdueDays ? `${plural(overdueDays, 'day')} overdue` : dueToday ? 'Due today' : null,
+  });
+  m.push({ key: 'received', label: 'Content received', status: c.received === c.total ? 'done' : 'todo', sub: `${c.received} of ${c.total} received` });
+  m.push({ key: 'approved', label: 'Approved', status: c.approved === c.total ? 'done' : 'todo', sub: `${c.approved} of ${c.total}` });
+  m.push({ key: 'uploaded', label: 'Uploaded to Meta', status: c.videos && c.uploaded === c.videos ? 'done' : 'todo', sub: `${c.uploaded} of ${c.videos}` });
+  if (!closed) {
+    const first = m.find((x) => x.status !== 'done');
+    if (first && first.status === 'todo') first.status = 'current';
+  }
+
+  // Flags, most urgent first.
+  const flags = [];
+  if (!closed) {
+    if (overdueDays) flags.push(flag('content_overdue', 'Content overdue', 'red'));
+    if (sh.any && !sh.all_delivered && sh.late) flags.push(flag('parcel_late', 'Parcel late', 'red'));
+    if (sh.any && sh.problem) flags.push(flag('parcel_problem', `Parcel: ${sh.problem}`, 'red'));
+    if (sh.any && sh.attention) flags.push(flag('shipping_attention', 'Parcel needs checking', 'red'));
+    if (dueToday) flags.push(flag('due_today', 'Due today', 'amber'));
+    if (c.changes) flags.push(flag('changes_requested', 'Changes requested', 'amber'));
+    if (sh.any && sh.not_raised) flags.push(flag('order_not_raised', 'Order not raised', 'amber'));
+    if (sh.any && sh.no_shippit && !sh.attention) flags.push(flag('no_shippit', 'Shippit order not made', 'amber'));
+    if (!sh.any && job.address_ok === false) flags.push(flag('address_missing', 'Address missing', 'amber'));
+    if (c.link_problems) flags.push(flag('link_problem', 'Link needs attention', 'amber'));
+    if (c.extras.some((i) => i.unmatched)) flags.push(flag('unmatched', 'Content to match', 'amber'));
+    if (c.to_review) flags.push(flag('review_needed', 'Review needed', 'neutral'));
+    if (c.meta_ready.length && usage !== 'ok') flags.push(flag('usage_needed', usage === 'expired' ? 'Usage rights expired' : 'Usage rights needed', 'amber'));
+    if (c.meta_failed) flags.push(flag('meta_failed', 'Meta upload failed', 'red'));
+    if (c.meta_ready.length && usage === 'ok') flags.push(flag('ready_for_meta', 'Ready for Meta', 'purple'));
+  }
+
+  // Where it's up to, as one chip and a line under it.
+  let stage;
+  if (cancelled) stage = { label: 'Cancelled', tone: 'neutral', sub: '' };
+  else if (complete) stage = { label: 'Complete', tone: 'green', sub: c.uploaded ? `${c.uploaded} on Meta` : '' };
+  else if (c.uploaded > 0) stage = { label: c.uploaded === c.videos ? 'On Meta' : 'Going to Meta', tone: 'purple', sub: `${c.uploaded} of ${c.videos} on Meta` };
+  else if (c.received > 0 && c.missing > 0) stage = { label: 'Content due', tone: 'amber', sub: `${c.received} of ${c.total} received` };
+  else if (c.to_review > 0) stage = { label: 'Content received', tone: 'blue', sub: `${plural(c.to_review, 'item')} to review` };
+  else if (c.changes > 0) stage = { label: 'Changes requested', tone: 'amber', sub: 'Waiting for a new version' };
+  else if (c.total && c.approved === c.total) stage = { label: 'Approved', tone: 'green', sub: `${c.approved} of ${c.total} approved` };
+  else if (c.received > 0) stage = { label: 'Content received', tone: 'blue', sub: `${c.received} of ${c.total} received` };
+  else if (sh.any && sh.all_delivered) stage = { label: 'Delivered', tone: 'green', sub: due ? `Content due ${fmtDay(due, today)}` : 'Waiting for content' };
+  else if (sh.any && sh.in_transit) stage = { label: 'Shipped', tone: 'blue', sub: sh.tracking_number ? 'Tracking available' : 'In transit' };
+  else if (sh.any && sh.ordered) stage = { label: 'Ordered', tone: 'blue', sub: sh.attention ? 'Shipping needs attention' : sh.no_shippit ? 'Shippit order not made' : 'Waiting for the warehouse' };
+  else if (sh.any) stage = { label: 'Gift recorded', tone: 'neutral', sub: sh.attention ? 'Needs checking' : 'Order not raised' };
+  else if (!hasBrief) stage = { label: 'Draft brief', tone: 'neutral', sub: 'Gift not sent' };
+  else if (job.brief_sent_at) stage = { label: 'Briefed', tone: 'neutral', sub: 'Gift not sent' };
+  else stage = { label: 'Brief ready', tone: 'neutral', sub: 'Brief not sent yet' };
+
+  // The one next thing to do.
+  let next;
+  if (closed) next = { key: 'view', label: 'View job' };
+  else if (sh.any && sh.attention) next = { key: 'fix_shipping', label: 'Check parcel' };
+  else if (overdueDays) next = { key: 'chase', label: 'Chase' };
+  else if (sh.any && !sh.all_delivered && (sh.late || sh.problem)) next = { key: 'track_parcel', label: 'Track parcel' };
+  else if (c.to_review) next = { key: 'review', label: 'Review' };
+  else if (c.meta_to_upload.length && usage === 'ok') next = { key: 'upload_meta', label: 'Upload to Meta' };
+  else if (c.meta_ready.length && usage === 'ok') next = { key: 'finish_meta', label: 'Finish in Meta Upload' };
+  else if (c.meta_ready.length) next = { key: 'usage', label: 'Confirm usage' };
+  else if (!sh.any && (!hasBrief || !products || job.address_ok === false)) next = { key: 'finish_job', label: 'Finish job' };
+  else if (!sh.any) next = { key: 'send_gift', label: 'Send gift' };
+  else if (sh.not_raised) next = { key: 'record_order', label: 'Record order' };
+  else if (sh.no_shippit) next = { key: 'fix_shipping', label: 'Finish shipping' };
+  else if (sh.in_transit) next = { key: 'track_parcel', label: 'Track parcel' };
+  else if (c.total && c.approved === c.total && (!c.videos || c.uploaded === c.videos)) next = { key: 'complete', label: 'Mark complete' };
+  else next = { key: 'view', label: 'View job' };
+
+  // The next date worth knowing.
+  let nextDate = null;
+  if (!closed) {
+    if (sh.any && sh.ordered && !sh.all_delivered && c.received === 0) {
+      nextDate = sh.expected_on
+        ? { kind: 'expected', date: sh.expected_on, label: `Expected ${fmtDay(sh.expected_on, today)}`, tone: sh.late ? 'red' : null }
+        : sh.in_transit ? { kind: 'expected', date: null, label: 'Expected arrival not available yet' }
+          : { kind: 'ordered', date: sh.ordered_on, label: `Ordered ${fmtDay(sh.ordered_on, today)}` };
+    } else if (c.outstanding > 0 && due) {
+      nextDate = overdueDays ? { kind: 'due', date: due, label: fmtDay(due, today), sub: `${plural(overdueDays, 'day')} overdue`, tone: 'red' }
+        : dueToday ? { kind: 'due', date: due, label: 'Due today', tone: 'amber' }
+          : { kind: 'due', date: due, label: `${sh.any ? 'Due' : 'Content due'} ${fmtDay(due, today)}` };
+    } else if (c.meta_ready.length) nextDate = { kind: 'ready', date: today, label: 'Ready now' };
+    else if (c.to_review) nextDate = { kind: 'review', date: today, label: 'Waiting on us' };
+  }
+
+  const [monday, sunday] = weekOf(today);
+  const chase = closed ? [] : chaseMessages(job, c, sh, today);
+  const filters = {
+    needs_chasing: !closed && (Boolean(overdueDays) || (sh.any && !sh.all_delivered && (sh.late || Boolean(sh.problem)))),
+    in_transit: !closed && sh.any && sh.in_transit,
+    due_this_week: !closed && c.outstanding > 0 && Boolean(due) && due >= monday && due <= sunday,
+    ready_for_meta: !closed && c.meta_ready.length > 0 && usage === 'ok',
+  };
+  const red = flags.some((f) => f.tone === 'red');
+  const acting = ['review', 'upload_meta', 'finish_meta', 'send_gift', 'finish_job', 'record_order', 'fix_shipping', 'usage', 'complete'].includes(next.key) || flags.some((f) => f.tone === 'amber');
+  return {
+    today,
+    stage,
+    milestones: m,
+    flags,
+    next_action: next,
+    next_date: nextDate,
+    filters,
+    chase,
+    priority: closed ? 3 : red ? 0 : acting ? 1 : 2,
+    sort_date: (nextDate && nextDate.date) || due || '9999-12-31',
+    content: c,
+    shipping: sh,
+    usage,
+    closed,
+    has_brief: hasBrief,
+    overdue_days: overdueDays,
+  };
+}
+
+module.exports = {
+  TZ, dayOf, melbourneToday, fmtDay, weekOf, firstName,
+  expectedDeliverables, deliverableLabel, metaOf, contentState, shippingState, chaseMessages, describeMissing, usageOf, briefHasText, jobState,
+};

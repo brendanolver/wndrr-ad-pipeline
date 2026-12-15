@@ -1,61 +1,69 @@
 'use strict';
-// UGC briefs written by Claude (docs/ugc-module.md), through the app's one Claude client (lib/copyAi.js callModel: ANTHROPIC_API_KEY,
-// COPY_AI_MODEL). A brief is a starting point the team edits, never sent to a creator without a person reading it.
-// The model only knows what is passed in: product names and colours from ApparelMagic, the concept, and the team's direction. It is told not
-// to invent product features, prices, discounts or claims, the same rule the AI Copy Assistant follows.
+// UGC briefs drafted by Claude (docs/ugc-module.md), through the app's one Claude client (lib/copyAi.js callModel: ANTHROPIC_API_KEY,
+// COPY_AI_MODEL). A draft is a SUGGESTION: it is returned to the page, which shows it beside the brief, and nothing is saved until a person
+// accepts it and saves. Only the ticked sections are drafted, kept short, and the team's own "Things to mention" / "Things not to mention" are
+// passed in as facts and limits; Claude never writes those two notes.
+// The model only knows what is passed in: product names and colours, the concept, the team's direction and notes. It is told not to invent
+// product details, prices, offers or shipping promises, the same rule the AI Copy Assistant follows.
 
 const copyAi = require('../copyAi');
 
 const LIMITS = { hooks: 6, script: 12, shots: 12, dos: 8, donts: 8, caption_ideas: 4 };
 const MAX_TEXT = 400;
+// The sections a person ticks, and the brief keys each one holds.
+const SECTION_KEYS = { hooks: ['hooks'], script: ['script'], shots: ['shots'], dos_donts: ['dos', 'donts'], captions: ['caption_ideas'] };
+const SECTIONS = Object.keys(SECTION_KEYS);
 
 const SYSTEM = [
-  'You write briefs for user-generated content (UGC) creators who film short vertical videos for WNDRR, an Australian streetwear brand.',
+  'You write short briefs for user-generated content (UGC) creators who film vertical videos for WNDRR, an Australian streetwear brand.',
   'The videos run as paid Meta ads (Instagram Reels and Stories, Facebook), so the first two seconds must stop the scroll.',
-  'Write the way a creator talks to camera: casual, first person, Australian English, no marketing buzzwords.',
-  'Use ONLY the facts you are given. Never invent product features, fabrics, fits, prices, discounts, offers, shipping promises or claims.',
+  'Write the way a creator talks to camera: casual, first person, Australian English, no marketing buzzwords. Keep every line short and easy to scan.',
+  'Use ONLY the facts you are given. Never invent product features, fabrics, fits, prices, discounts, offers, sale dates, shipping promises or claims.',
+  'A price, date or offer may only appear if it is in the team\'s "Things to mention". Never mention anything in "Things not to mention".',
   'If a detail is unknown, leave it out or tell the creator to show it rather than describe it.',
   'Answer with one JSON object and nothing else.',
 ].join(' ');
+
+const SHAPES = {
+  hooks: '"hooks": [2 or 3 opening lines, each under 12 words, said or shown in the first 2 seconds]',
+  script: '"script": [{"beat": "a one-word name, e.g. Open, Try on, Close", "line": "what they do or say, one short sentence"}, exactly 3 beats]',
+  shots: '"shots": [3 or 4 essential shots, each a short instruction]',
+  dos_donts: '"dos": [2 or 3 practical filming dos: light, framing, sound], "donts": [2 or 3 things to avoid]',
+  captions: '"caption_ideas": [1 or 2 short captions for the post]',
+};
+
+const pickSections = (sections) => {
+  const s = Array.isArray(sections) ? SECTIONS.filter((k) => sections.includes(k)) : [];
+  return s.length ? s : ['hooks'];
+};
 
 function productLine(p) {
   const bits = [p.product_name || p.style_code, p.colour ? `colour ${p.colour}` : null, p.size ? `size ${p.size}` : null].filter(Boolean);
   return `- ${bits.join(', ')} (style ${p.style_code})`;
 }
 
-function buildMessages({ brief, creator, products }) {
+function buildMessages({ brief, creator, products, sections, mention, avoid }) {
+  const want = pickSections(sections);
+  const deliverables = `${brief.videos_requested || 1} edited video${Number(brief.videos_requested) === 1 ? '' : 's'}${brief.raw_footage ? ', plus the raw footage' : ''}`;
   const lines = [
     `Write a UGC brief for ${creator && creator.name ? creator.name : 'the creator'}.`,
-    `Videos wanted: ${brief.videos_requested || 1}.`,
+    `They hand over: ${deliverables}.`,
     brief.concept ? `Concept: ${brief.concept}.` : 'Concept: the creator\'s honest first impressions and how they wear it.',
     products && products.length ? `Products:\n${products.map(productLine).join('\n')}` : 'Products: none chosen yet. Keep the brief about the brand and the style of video.',
     brief.direction ? `What the team wants, in their words:\n${String(brief.direction).slice(0, 2000)}` : null,
+    mention && String(mention).trim() ? `Things to mention (facts the creator may use, exactly as written):\n${String(mention).slice(0, 2000)}` : 'Things to mention: nothing supplied, so mention no prices, dates or offers.',
+    avoid && String(avoid).trim() ? `Things not to mention (never say or imply these):\n${String(avoid).slice(0, 2000)}` : null,
     '',
-    'Return JSON with exactly these keys:',
-    '{"hooks": [5 opening lines, each under 12 words, spoken or on-screen in the first 2 seconds],',
-    ' "script": [{"beat": "Hook|Show|Detail|Styling|Close", "line": "what they say", "shot": "what we see"}, 4 to 8 beats, 20 to 40 seconds in total],',
-    ' "shots": [specific shots to capture, as short instructions],',
-    ' "dos": [practical filming dos: light, framing, sound], "donts": [things to avoid],',
-    ' "caption_ideas": [2 or 3 short captions for the post]}',
+    `Write ONLY these parts of the brief. Return JSON with exactly these keys and no others:`,
+    `{${want.map((k) => SHAPES[k]).join(',\n ')}}`,
   ];
-  return { system: SYSTEM, messages: [{ role: 'user', content: lines.filter((l) => l !== null).join('\n') }] };
+  return { system: SYSTEM, messages: [{ role: 'user', content: lines.filter((l) => l !== null).join('\n') }], sections: want };
 }
 
 const clip = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT);
 const list = (v, n) => (Array.isArray(v) ? v.map(clip).filter(Boolean).slice(0, n) : []);
 
-// The model's answer as a clean brief, or null when it isn't one. Tolerates a ```json fence and text around the object.
-function parseBrief(text) {
-  const raw = String(text || '').replace(/```(?:json)?/gi, '');
-  const start = raw.indexOf('{');
-  const end = raw.lastIndexOf('}');
-  if (start < 0 || end <= start) return null;
-  let obj;
-  try { obj = JSON.parse(raw.slice(start, end + 1)); } catch (_) { return null; }
-  return normaliseBrief(obj);
-}
-
-// Also used for a brief a person edits on the page, so both are stored in the same shape.
+// A brief in the stored shape. Also used for a brief a person edits on the page. An empty brief is allowed (a draft with only notes, or nothing yet).
 function normaliseBrief(obj) {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
   const script = Array.isArray(obj.script)
@@ -65,7 +73,7 @@ function normaliseBrief(obj) {
       .filter((b) => b.line || b.shot)
       .slice(0, LIMITS.script)
     : [];
-  const brief = {
+  return {
     hooks: list(obj.hooks, LIMITS.hooks),
     script,
     shots: list(obj.shots, LIMITS.shots),
@@ -73,18 +81,30 @@ function normaliseBrief(obj) {
     donts: list(obj.donts, LIMITS.donts),
     caption_ideas: list(obj.caption_ideas, LIMITS.caption_ideas),
   };
-  return brief.hooks.length || brief.script.length || brief.shots.length ? brief : null;
 }
 
-async function writeBrief({ brief, creator, products }, { call = copyAi.callModel } = {}) {
-  const { system, messages } = buildMessages({ brief, creator, products });
-  const { text, model } = await call({ system, messages, maxTokens: 3000 });
-  const parsed = parseBrief(text);
-  if (!parsed) {
-    const err = new copyAi.AiError('unreadable', "Claude's answer wasn't a brief this page can read. Try again.");
-    throw err;
-  }
-  return { brief: parsed, model };
+// The model's answer as a suggestion for the asked sections only ({ hooks: [...], ... }), or null when it isn't one. Tolerates a ```json fence.
+function parseSuggestion(text, sections) {
+  const raw = String(text || '').replace(/```(?:json)?/gi, '');
+  const start = raw.indexOf('{');
+  const end = raw.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  let obj;
+  try { obj = JSON.parse(raw.slice(start, end + 1)); } catch (_) { return null; }
+  const full = normaliseBrief(obj);
+  if (!full) return null;
+  const out = {};
+  pickSections(sections).forEach((s) => SECTION_KEYS[s].forEach((k) => { out[k] = full[k]; }));
+  return Object.values(out).some((v) => v.length) ? out : null;
 }
 
-module.exports = { SYSTEM, LIMITS, buildMessages, parseBrief, normaliseBrief, writeBrief };
+// Drafts the ticked sections. Throws copyAi.AiError when Claude isn't set up, can't be reached or answers with something that isn't a brief.
+async function draftBrief({ brief, creator, products, sections, mention, avoid }, { call = copyAi.callModel } = {}) {
+  const { system, messages, sections: want } = buildMessages({ brief, creator, products, sections, mention, avoid });
+  const { text, model } = await call({ system, messages, maxTokens: 1500 });
+  const suggestion = parseSuggestion(text, want);
+  if (!suggestion) throw new copyAi.AiError('unreadable', "Couldn't draft the brief. Your saved text is unchanged.");
+  return { suggestion, sections: want, model };
+}
+
+module.exports = { SYSTEM, LIMITS, SECTIONS, SECTION_KEYS, buildMessages, normaliseBrief, parseSuggestion, draftBrief };
