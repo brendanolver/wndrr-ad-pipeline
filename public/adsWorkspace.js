@@ -59,6 +59,8 @@ const awInMeta = (v) => v.meta_status === 'done';
 const awSending = (v) => v.meta_status === 'queued' || v.meta_status === 'working';
 const awEligible = (v) => v.picked && !v.hidden_at && (!v.meta_status || v.meta_status === 'failed');
 const awUnreviewed = (v) => v.reviewed === false; // v2.8.6
+// v2.8.7: the edits of a concept nobody has reviewed yet (hidden ones not counted), newest first
+const awToReview = (assetId) => awAds(assetId).filter((a) => awShown(a.v) && awUnreviewed(a.v));
 
 // Every ad of the concept, newest first, each with its set (job)
 function awAds(assetId) {
@@ -73,7 +75,7 @@ function awWs(assetId) {
     const latest = awLatestJob(assetId);
     // prevOpen / prevLimit: View Previous Edits (collapsed, 10 at a time). auto: the ad on screen wasn't clicked (it was the newest). latestId:
     // the set Latest Edits shows, so a newer one finishing can be noticed (awFollowLatest).
-    awState.ws.set(assetId, { selected: null, filter: 'latest', limit: AW_PAGE, prevOpen: false, prevLimit: AW_PAGE, auto: true, latestId: latest ? latest.id : null, tab: 'edit', form: null, sending: false, menu: false, fontMenu: false });
+    awState.ws.set(assetId, { selected: null, filter: 'latest', limit: AW_PAGE, prevOpen: false, prevLimit: AW_PAGE, auto: true, latestId: latest ? latest.id : null, tab: 'edit', form: null, sending: false, menu: false, fontMenu: false, seen: new Set() });
   }
   return awState.ws.get(assetId);
 }
@@ -90,7 +92,9 @@ const awFilterLabel = (k, n) => (k === 'latest' && n === 1 ? 'Latest Edit' : Obj
 function awFiltered(assetId, filter) {
   const shown = awAds(assetId).filter((a) => awShown(a.v));
   if (filter === 'latest') { const j = awLatestJob(assetId); return shown.filter((a) => j && a.job.id === j.id); }
-  if (filter === 'review') return shown.filter((a) => awUnreviewed(a.v));
+  // v2.8.7: an edit opened in Needs Review stays in it (without its dot) until you leave Needs Review, so the list doesn't jump, like an
+  // inbox's Unread view
+  if (filter === 'review') { const ws = awState.ws.get(assetId); return shown.filter((a) => awUnreviewed(a.v) || Boolean(ws && ws.seen && ws.seen.has(a.v.id))); }
   if (filter === 'picked') return shown.filter((a) => a.v.picked);
   if (filter === 'uploaded') return shown.filter((a) => awInMeta(a.v));
   return shown;
@@ -267,7 +271,7 @@ function awHeadHtml(assetId) {
   const c = awConcept(assetId) || {};
   const shown = awAds(assetId).filter((x) => awShown(x.v));
   const picked = shown.filter((x) => x.v.picked).length;
-  const toReview = shown.filter((x) => awUnreviewed(x.v)).length;
+  const toReview = awToReview(assetId).length;
   return `<span class="aw-head-ic">${AW_SVG.film}</span>
     <b class="aw-head-name">${awEsc(c.concept_name || 'Concept')}</b>
     ${c.proven ? '<span class="aw-chip proven">Proven</span>' : c.concept_name ? '<span class="aw-chip">New</span>' : ''}
@@ -278,7 +282,7 @@ function awHeadHtml(assetId) {
 // the newest finished set, and View Previous Edits (the rest) under it, collapsed until it's clicked.
 function awLibHtml(assetId, sel) {
   const ws = awWs(assetId);
-  const counts = Object.fromEntries(AW_FILTERS.map(([k]) => [k, awFiltered(assetId, k).length]));
+  const counts = Object.fromEntries(AW_FILTERS.map(([k]) => [k, k === 'review' ? awToReview(assetId).length : awFiltered(assetId, k).length]));
   const list = awFiltered(assetId, ws.filter);
   const latest = awLatestJob(assetId);
   const jobs = aicJobsFor(assetId);
@@ -393,10 +397,11 @@ function awPvActsHtml(assetId, a) {
   if (awInMeta(v)) pick = `<a class="aw-btn aw-pick done" href="https://adsmanager.facebook.com/adsmanager/manage/ads?selected_ad_ids=${encodeURIComponent(v.meta_ad_id || '')}" target="_blank" rel="noopener" title="In Meta as a paused draft. Opens Ads Manager.">${AW_SVG.check}In Meta · paused</a>`;
   else if (awSending(v)) pick = '<button type="button" class="aw-btn aw-pick" disabled>Uploading to Meta…</button>';
   else pick = `<button type="button" class="aw-btn aw-pick${v.picked ? ' picked' : ''}" aria-pressed="${Boolean(v.picked)}" onclick="awPick(${assetId}, ${v.id}, ${!v.picked})" title="${v.picked ? 'Picked for Meta. Click to unpick (it stays reviewed).' : 'Marks it reviewed and picks it to upload to Meta'}">${AW_SVG.check}${v.picked ? 'Picked' : 'Pick This Ad'}</button>`;
-  // v2.8.6: Mark as Reviewed (without picking it); Reviewed once it is, and pressing that marks it unreviewed again
+  // v2.8.6: Mark as Reviewed (without picking it). v2.8.7: opening an edit reviews it, so this is mostly Mark as Unreviewed (like Mark as
+  // unread in an inbox): the amber dot and Review Edits come back for the whole team
   const done = !awUnreviewed(v);
   const who = done && v.reviewed_by ? `Reviewed by ${v.reviewed_by}${v.reviewed_at ? `, ${awWhen(v.reviewed_at)}` : ''}. ` : '';
-  const review = `<button type="button" class="aw-btn aw-review${done ? ' done' : ''}" aria-pressed="${done}" onclick="awReview(${assetId}, ${v.id}, ${!done})" title="${awEsc(done ? `${who}Click to mark it unreviewed again.` : 'Marks it reviewed for the whole team, without picking it for Meta')}">${done ? AW_SVG.check : AW_SVG.eye}${done ? 'Reviewed' : 'Mark as Reviewed'}</button>`;
+  const review = `<button type="button" class="aw-btn aw-review${done ? ' done' : ''}" aria-pressed="${done}" onclick="awReview(${assetId}, ${v.id}, ${!done})" title="${awEsc(done ? `${who}Puts it back as needing review, for the whole team` : 'Marks it reviewed for the whole team, without picking it for Meta')}">${AW_SVG.eye}${done ? 'Mark as Unreviewed' : 'Mark as Reviewed'}</button>`;
   return `${review}${pick}<button type="button" class="aw-btn aw-ghost aw-download" onclick="awDownload(${v.id}, this)" title="The full-size ad, from Dropbox">${AW_SVG.down}Download</button>`;
 }
 
@@ -649,6 +654,7 @@ function awSelect(assetId, videoId) {
   ws.menu = false;
   ws.fontMenu = false;
   awRedraw(assetId, { body: true });
+  awOpened(assetId, videoId);
 }
 function awItemKey(e, assetId, videoId) {
   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); awSelect(assetId, videoId); return; }
@@ -661,11 +667,14 @@ function awItemKey(e, assetId, videoId) {
 }
 function awFilter(assetId, key) {
   const ws = awWs(assetId);
+  if (key !== ws.filter) ws.seen = new Set(); // v2.8.7: the edits opened in Needs Review leave it now
   ws.filter = key;
   ws.limit = AW_PAGE;
   const list = awNavList(assetId);
-  if (list.length && !list.some((x) => x.v.id === ws.selected)) { ws.selected = list[0].v.id; ws.form = null; }
+  let opened = null;
+  if (list.length && !list.some((x) => x.v.id === ws.selected)) { ws.selected = list[0].v.id; ws.form = null; ws.auto = false; opened = ws.selected; }
   awRedraw(assetId, { body: true });
+  if (opened) awOpened(assetId, opened);
 }
 function awMore(assetId) {
   awWs(assetId).limit += AW_PAGE;
@@ -708,13 +717,7 @@ async function awReview(assetId, videoId, reviewed) {
   const next = reviewed ? awNextToReview(assetId, videoId) : null;
   try {
     const r = await api(`/ai-builder/videos/${videoId}`, { method: 'PATCH', body: JSON.stringify({ reviewed: Boolean(reviewed) }) });
-    const me = typeof state !== 'undefined' && state.currentUser ? state.currentUser.name : null;
-    aibAllVideos().forEach((v) => {
-      if (v.id !== videoId) return;
-      v.reviewed = Boolean(reviewed);
-      v.reviewed_at = reviewed ? (r && r.reviewed_at) || new Date().toISOString() : null;
-      v.reviewed_by = reviewed ? me : null;
-    });
+    awSetReviewed(videoId, reviewed, r && r.reviewed_at);
   } catch (err) {
     toast(err.message, true);
     return;
@@ -723,19 +726,51 @@ async function awReview(assetId, videoId, reviewed) {
   if (reviewed) awAfterReview(assetId, videoId, next, 'Reviewed');
 }
 
-// In Needs Review, the edit to show once this one is reviewed: the next one down, else the one above. Worked out before it leaves the list.
+// The review status on this page (every copy of the edit), as the server saved it
+function awSetReviewed(videoId, reviewed, at) {
+  const me = typeof state !== 'undefined' && state.currentUser ? state.currentUser.name : null;
+  aibAllVideos().forEach((v) => {
+    if (v.id !== videoId) return;
+    v.reviewed = Boolean(reviewed);
+    v.reviewed_at = reviewed ? at || new Date().toISOString() : null;
+    v.reviewed_by = reviewed ? me : null;
+  });
+}
+
+// v2.8.7: opening an edit reviews it, like opening an email: clicking it in the list, stepping to it with the arrows, or Review Edits or a
+// filter putting it on screen (not a new set coming in on its own). The amber dot goes and the Edits column, the cards and the counts drop
+// at once; it's saved for the whole team. In Needs Review it stays in the list until you leave it. Mark as Unreviewed puts it back.
+function awOpened(assetId, videoId) {
+  const a = awAds(assetId).find((x) => x.v.id === videoId);
+  if (!a || !awUnreviewed(a.v)) return;
+  const ws = awWs(assetId);
+  if (ws.filter === 'review') ws.seen.add(videoId);
+  awSetReviewed(videoId, true);
+  aibRedraw();
+  return api(`/ai-builder/videos/${videoId}`, { method: 'PATCH', body: JSON.stringify({ reviewed: true }) })
+    .then((r) => { if (r && r.reviewed_at) awSetReviewed(videoId, true, r.reviewed_at); })
+    .catch((err) => {
+      awSetReviewed(videoId, false);
+      aibRedraw();
+      toast(`Couldn't mark it reviewed: ${err.message}`, true);
+    });
+}
+
+// In Needs Review, the edit to show once this one is picked: the next one down that still needs review, else the nearest one above.
+// Worked out before it leaves the list.
 function awNextToReview(assetId, videoId) {
   const ws = awState.ws.get(assetId);
   if (!ws || ws.filter !== 'review') return null;
   const list = awFiltered(assetId, 'review');
   const i = list.findIndex((x) => x.v.id === videoId);
-  const next = i < 0 ? list[0] : list[i + 1] || list[i - 1];
-  return next && next.v.id !== videoId ? next.v.id : null;
+  const due = (x) => x.v.id !== videoId && awUnreviewed(x.v);
+  const next = list.slice(i + 1).find(due) || list.slice(0, Math.max(i, 0)).reverse().find(due);
+  return next ? next.v.id : null;
 }
 function awAfterReview(assetId, videoId, nextId, said) {
   const ws = awState.ws.get(assetId);
   if (!ws || ws.filter !== 'review') return;
-  const left = awFiltered(assetId, 'review').length;
+  const left = awToReview(assetId).length;
   if (nextId && left) {
     awSelect(assetId, nextId);
     const next = awAds(assetId).find((x) => x.v.id === nextId);
@@ -1057,8 +1092,9 @@ function awReviewOpen(assetId) {
   const had = open ? awState.ws.get(assetId) : null;
   if (had && had.filter === 'review') { aicToggleAds(assetId); return; }
   const ws = awWs(assetId);
-  const first = awFiltered(assetId, 'review')[0];
+  const first = awToReview(assetId)[0];
   ws.filter = 'review';
+  ws.seen = new Set();
   ws.limit = AW_PAGE;
   ws.menu = false;
   ws.fontMenu = false;
@@ -1066,6 +1102,7 @@ function awReviewOpen(assetId) {
   if (!open) aibpState.open.add(assetId);
   if (typeof aibpFillChips === 'function') aibpFillChips();
   awRedraw(assetId, { body: true });
+  if (first) awOpened(assetId, first.v.id); // v2.8.7: it's on screen, so it's opened
 }
 
 // A new product on screen: a fresh start

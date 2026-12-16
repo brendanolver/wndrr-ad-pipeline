@@ -76,19 +76,20 @@ const aicBusy = (job) => job && (job.status === 'queued' || job.status === 'work
 let JOBS = {};
 let CALLS = [];
 let TOASTS = [];
+let FAIL = false;
 function aicJobsFor(id) { return JOBS[id] || []; }
 function aicToggleAds(id) { CALLS.push('toggle ' + id); if (aibpState.open.has(id)) aibpState.open.delete(id); else aibpState.open.add(id); }
 function aibpFillChips() { CALLS.push('fill'); }
 function aibAllVideos() { return Object.values(JOBS).flat().flatMap((j) => j.videos); }
 function aibRedraw() { CALLS.push('redraw'); }
 async function aibPick(id, picked) { aibAllVideos().forEach((v) => { if (v.id === id) { v.picked = picked; if (picked) v.reviewed = true; } }); }
-async function api(url, opts) { CALLS.push(url + ' ' + opts.body); return { reviewed_at: '2026-12-16T03:00:00Z' }; }
+async function api(url, opts) { CALLS.push(url + ' ' + opts.body); if (FAIL) throw new Error('No connection'); return { reviewed_at: '2026-12-16T03:00:00Z' }; }
 function toast(t) { TOASTS.push(t); }
 ${read('public', 'production.js')}
 ${read('public', 'adsWorkspace.js')}
 this.ui = { prodRow, prodAdsHtml, prodMetaHtml, prodMatches, cpdCardFigures, PROD_FILTERS, awFiltered, awLibHtml, awSelected, awPvActsHtml, awPvHeadHtml,
-  awHeadHtml, awDetailsHtml, awReviewOpen, awReview, awPick, awWs, awState, aibpState,
-  calls: () => CALLS, toasts: () => TOASTS, clear: () => { CALLS = []; TOASTS = []; },
+  awHeadHtml, awDetailsHtml, awReviewOpen, awReview, awPick, awWs, awState, aibpState, awSelect, awStep, awFilter, awOpened, awToReview,
+  calls: () => CALLS, toasts: () => TOASTS, clear: () => { CALLS = []; TOASTS = []; }, fail: (b) => { FAIL = b; },
   set: (jobs) => { JOBS = { 5: jobs }; aibpState.data = { concepts: [{ id: 5, concept_name: 'Rug Drop', proven: true }], footage: { concepts: { 5: { status: 'found', videos: 4, path: '/x', label: 'x' } } } }; awState.ws.clear(); aibpState.open.clear(); } };
 `, ctx);
 const ui = ctx.ui;
@@ -186,7 +187,7 @@ test('View Edits: Needs Review first (amber while there are some), the unreviewe
   assert.match(ui.awLibHtml(5, ui.awSelected(5)), /All caught up\. Every edit of this concept has been reviewed\./);
 });
 
-test('under the preview: Mark as Reviewed and Pick This Ad, Download stays; Reviewed (grey, marks it unreviewed again) and Picked once done', () => {
+test('under the preview: Mark as Reviewed and Pick This Ad, Download stays; Mark as Unreviewed (grey) and Picked once done', () => {
   ui.set(history());
   const a = ui.awSelected(5);
   const acts = ui.awPvActsHtml(5, a);
@@ -196,7 +197,7 @@ test('under the preview: Mark as Reviewed and Pick This Ad, Download stays; Revi
   assert.match(ui.awPvHeadHtml(5, a), /Version 50<span class="aw-chip review"[^>]*>Needs review<\/span>/);
   a.v.reviewed = true; a.v.reviewed_by = 'Mark'; a.v.reviewed_at = '2026-12-16T03:00:00Z';
   const done = ui.awPvActsHtml(5, a);
-  assert.match(done, /class="aw-btn aw-review done" aria-pressed="true" onclick="awReview\(5, 50, false\)" title="Reviewed by Mark, [^"]*Click to mark it unreviewed again\.">[\s\S]*Reviewed<\/button>/);
+  assert.match(done, /class="aw-btn aw-review done" aria-pressed="true" onclick="awReview\(5, 50, false\)" title="Reviewed by Mark, [^"]*\. Puts it back as needing review, for the whole team">[\s\S]*Mark as Unreviewed<\/button>/);
   assert.doesNotMatch(ui.awPvHeadHtml(5, a), /Needs review/);
   assert.match(ui.awDetailsHtml(5, a), /<div class="aw-dt">Review<\/div><div class="aw-dd">Reviewed by Mark, /);
   a.v.picked = true;
@@ -213,38 +214,115 @@ test('Review Edits opens View Edits on Needs Review with the newest unreviewed e
   assert.equal(ui.awWs(5).filter, 'review');
   assert.equal(ui.awSelected(5).v.id, 50);
   assert.ok(ui.calls().includes('fill'));
+  assert.ok(ui.calls().includes('/ai-builder/videos/50 {"reviewed":true}'), 'v2.8.7: on screen, so opened, so reviewed');
   ui.awWs(5).filter = 'latest';
   ui.awWs(5).selected = 12;
   ui.awReviewOpen(5);
-  assert.deepEqual([ui.awWs(5).filter, ui.awWs(5).selected], ['review', 50], 'open on another list: it goes to Needs Review');
+  assert.deepEqual([ui.awWs(5).filter, ui.awWs(5).selected], ['review', 47], 'open on another list: it goes to Needs Review, on the newest one still to review');
   ui.awReviewOpen(5);
   assert.ok(!ui.aibpState.open.has(5), 'open on Needs Review: closes');
 });
 
-test('Mark as Reviewed (shared, saved) goes on to the next edit to review, then says they\'re all done; Pick This Ad does too', async () => {
+const tick = () => new Promise((r) => setImmediate(r));
+
+test('v2.8.7: opening an edit reviews it, like opening an email; it stays in Needs Review (no dot) until you leave it', async () => {
   const jobs = history();
   jobs[3].videos[0].reviewed = false; // 47
   jobs[5].videos[0].reviewed = false; // 45
   ui.set(jobs);
+  ui.clear();
   ui.awReviewOpen(5);
-  ui.clear();
-  await ui.awReview(5, 50, true);
-  assert.ok(ui.calls().includes('/ai-builder/videos/50 {"reviewed":true}'));
-  assert.equal(jobs[0].videos[0].reviewed, true);
+  await tick();
+  assert.equal(jobs[0].videos[0].reviewed, true, 'Review Edits put 50 on screen: reviewed');
   assert.equal(jobs[0].videos[0].reviewed_by, 'Lucy', 'who, for the tip');
-  assert.equal(ui.awSelected(5).v.id, 47, 'the next one down');
-  assert.match(ui.toasts().join(' '), /Reviewed\. Next to review: Version 47 \(2 left\)\./);
-  await ui.awPick(5, 47, true);
-  assert.equal(jobs[3].videos[0].picked && jobs[3].videos[0].reviewed, true, 'a pick reviews it');
-  assert.equal(ui.awSelected(5).v.id, 45);
-  await ui.awReview(5, 45, true);
-  assert.match(ui.toasts().join(' '), /That's every edit of this concept reviewed\./);
-  assert.equal(ui.awFiltered(5, 'review').length, 0);
+  assert.ok(ui.calls().includes('/ai-builder/videos/50 {"reviewed":true}'), 'saved, for the whole team');
+  assert.ok(ui.calls().includes('redraw'), 'the Edits column, the cards and the counts follow at once');
+  let lib = ui.awLibHtml(5, ui.awSelected(5));
+  assert.deepEqual(JSON.parse(JSON.stringify(ui.awFiltered(5, 'review').map((a) => a.v.id))), [50, 47, 45], '50 stays in the list');
+  assert.match(lib, />Needs Review \(2\)<\/button>/, 'the count is of the ones still to review');
+  assert.equal((lib.match(/class="aw-unrev"/g) || []).length, 2, 'no dot on 50 now');
+  assert.match(ui.awHeadHtml(5), /2 to review/);
   ui.clear();
-  await ui.awReview(5, 45, false);
-  assert.ok(ui.calls().includes('/ai-builder/videos/45 {"reviewed":false}'), 'and back to unreviewed');
-  assert.equal(jobs[5].videos[0].reviewed, false);
-  assert.equal(ui.toasts().length, 0, 'nothing to go on to');
+  ui.awSelect(5, 45); // clicked in the list
+  await tick();
+  assert.equal(jobs[5].videos[0].reviewed, true);
+  assert.ok(ui.calls().includes('/ai-builder/videos/45 {"reviewed":true}'));
+  assert.deepEqual(JSON.parse(JSON.stringify(ui.awFiltered(5, 'review').map((a) => a.v.id))), [50, 47, 45]);
+  ui.clear();
+  ui.awStep(5, -1); // the arrows: 47
+  await tick();
+  assert.equal(ui.awSelected(5).v.id, 47);
+  assert.equal(jobs[3].videos[0].reviewed, true);
+  assert.equal(ui.awToReview(5).length, 0);
+  ui.clear();
+  ui.awSelect(5, 50); // already reviewed: nothing to save
+  await tick();
+  assert.ok(!ui.calls().some((c) => c.startsWith('/ai-builder/videos/')));
+  ui.awFilter(5, 'all');
+  ui.awFilter(5, 'review');
+  assert.match(ui.awLibHtml(5, ui.awSelected(5)), /All caught up\. Every edit of this concept has been reviewed\./, 'left Needs Review: the opened ones go');
+});
+
+test('v2.8.7: Mark as Unreviewed puts it back (dot, Review Edits) and it stays on screen; Mark as Reviewed then goes on to the next', async () => {
+  const jobs = history();
+  jobs[3].videos[0].reviewed = false; // 47
+  ui.set(jobs);
+  ui.awReviewOpen(5); // 50, now reviewed
+  await tick();
+  ui.clear();
+  await ui.awReview(5, 50, false);
+  assert.ok(ui.calls().includes('/ai-builder/videos/50 {"reviewed":false}'));
+  assert.equal(jobs[0].videos[0].reviewed, false);
+  assert.equal(ui.awSelected(5).v.id, 50, 'stays on screen');
+  assert.match(ui.awLibHtml(5, ui.awSelected(5)), /<span class="aw-unrev"[^>]*><\/span><b>Version 50<\/b>/, 'its dot is back');
+  assert.match(ui.prodAdsHtml(ui.prodRow(slot)), /Review Edits \(2\)/);
+  assert.equal(ui.toasts().length, 0);
+  await ui.awReview(5, 50, true);
+  assert.equal(ui.awSelected(5).v.id, 47, 'the next one still to review');
+  assert.match(ui.toasts().join(' '), /Reviewed\. Next to review: Version 47 \(1 left\)\./);
+  await tick();
+  assert.equal(jobs[3].videos[0].reviewed, true, 'and it is opened, so reviewed');
+});
+
+test('v2.8.7: Pick This Ad in Needs Review goes on to the next one still to review, then says they\'re all done', async () => {
+  const jobs = history();
+  jobs[3].videos[0].reviewed = false; // 47
+  jobs[5].videos[0].reviewed = false; // 45
+  ui.set(jobs);
+  ui.awReviewOpen(5); // 50
+  await tick();
+  ui.clear();
+  await ui.awPick(5, 50, true);
+  assert.equal(ui.awSelected(5).v.id, 47, 'not 50 again, the next one down still to review');
+  assert.match(ui.toasts().join(' '), /Picked\. Next to review: Version 47 \(2 left\)\./);
+  await tick();
+  await ui.awPick(5, 47, true);
+  assert.equal(ui.awSelected(5).v.id, 45);
+  await tick();
+  ui.clear();
+  await ui.awPick(5, 45, true);
+  assert.match(ui.toasts().join(' '), /Picked\. That's every edit of this concept reviewed\./);
+});
+
+test('v2.8.7: if saving fails, it goes back to unreviewed and says so', async () => {
+  ui.set(history());
+  ui.awWs(5).filter = 'all';
+  ui.awWs(5).selected = 49;
+  ui.fail(true);
+  ui.clear();
+  ui.awSelect(5, 50);
+  await tick();
+  ui.fail(false);
+  assert.equal(ui.awSelected(5).v.reviewed, false);
+  assert.match(ui.toasts().join(' '), /Couldn't mark it reviewed: No connection/);
+});
+
+test('v2.8.7: a new set coming in on its own isn\'t opened; nor is an edit on screen when View Edits opens', () => {
+  const aw = read('public', 'adsWorkspace.js');
+  const follow = aw.slice(aw.indexOf('function awFollowLatest'), aw.indexOf('// Redraws the parts'));
+  assert.doesNotMatch(follow, /awOpened/);
+  const calls = aw.match(/awOpened\(/g) || [];
+  assert.equal(calls.length, 4, 'awSelect, awFilter, awReviewOpen and the function itself');
 });
 
 test('outside Needs Review, reviewing stays on the same edit', async () => {
@@ -273,4 +351,10 @@ test('version 2.8.6 is in the history', () => {
   const h = JSON.parse(read('version-history.json'));
   const entry = h.entries.find((v) => v.version === '2.8.6');
   assert.ok(entry && /review/i.test(entry.title));
+});
+
+test('version 2.8.7 is in the history', () => {
+  const h = JSON.parse(read('version-history.json'));
+  const entry = h.entries.find((v) => v.version === '2.8.7');
+  assert.ok(entry && /open/i.test(entry.title));
 });

@@ -2,6 +2,15 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.8.7",
+      "date": "2026-12-16",
+      "title": "Opening an edit marks it reviewed, like opening an email",
+      "changes": [
+        "Clicking an edit in View Edits (or stepping to it, or Review Edits showing it) marks it reviewed for the whole team. Its amber dot goes and Review Edits, the Ready to Review card and the counts drop at once",
+        "In Needs Review it stays in the list until you leave it, so the list doesn't jump. Mark as Unreviewed puts it back, like Mark as unread"
+      ]
+    },
+    {
       "version": "2.8.6",
       "date": "2026-12-16",
       "title": "Creative Production shows which concepts have new edits to review",

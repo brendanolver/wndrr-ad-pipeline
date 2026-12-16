@@ -1,5 +1,20 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## Opening an edit reviews it (v2.8.7)
+
+WNDRR, 16 Dec 2026: "when someone clicks in it it should change colour? Kind of like when you click an email or a text message and the
+notification get's removed".
+
+- **Opening an edit reviews it**, for the whole team: clicking it in the list, stepping to it with the arrows (or the keyboard), or Review
+  Edits or a filter putting it on screen. Its amber dot and "Needs review" go, and the Edits column (Review Edits (N)), the Ready to Review
+  card and the counts drop at once. Not when a new set comes in and shows on its own (awFollowLatest), and not an edit already reviewed.
+- **Needs Review keeps it** (without the dot) until you leave Needs Review or close View Edits, so the list doesn't jump, like an inbox's
+  Unread view (`ws.seen`). Its count is the ones still to review.
+- **Mark as Unreviewed** (was the grey Reviewed) puts it back as needing review, like Mark as unread; it stays on screen. Mark as Reviewed
+  shows again then, and in Needs Review goes on to the next one still to review, as Pick This Ad does.
+- If saving fails it goes back to unreviewed with "Couldn't mark it reviewed: …". How: `awOpened`, `awSetReviewed`, `awToReview`
+  (public/adsWorkspace.js).
+
 ## Review status on Creative Production (v2.8.6)
 
 WNDRR, 16 Dec 2026, "Creative Production – Introduce Review Status": "make it immediately obvious which concepts require attention,
