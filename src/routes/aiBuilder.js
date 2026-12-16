@@ -21,7 +21,8 @@ const VIDEO_META_COLUMNS = `v.id, v.job_id, v.file_path, v.concept_name, v.conce
   (v.preview IS NOT NULL) AS has_preview, (v.thumb IS NOT NULL) AS has_thumb,
   v.meta_status, v.meta_step, v.meta_ad_id, v.meta_ad_name, v.meta_adset_name, v.meta_error, v.meta_warnings, v.meta_done_at, v.hidden_at,
   (v.recipe IS NOT NULL) AS has_recipe, v.created_at,
-  v.recipe->>'text_font' AS text_font, v.recipe->>'text_weight' AS text_weight, v.recipe->'song' AS song_source`; // v2.8.1: for the View Ads workspace
+  v.recipe->>'text_font' AS text_font, v.recipe->>'text_weight' AS text_weight, v.recipe->'song' AS song_source,
+  v.reviewed, v.reviewed_at, (SELECT name FROM users ru WHERE ru.id = v.reviewed_by_user_id) AS reviewed_by`; // v2.8.1: font and song for the View Ads workspace; v2.8.6: the team's review status
 
 async function activeMachine() {
   const r = await pool.query(
@@ -190,7 +191,23 @@ userRouter.post('/jobs/:id/cancel', safe(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// v2.8.6: picking or hiding an edit reviews it (someone looked at it and chose); unpicking and bringing it back keep its review status.
+const REVIEW_ON = (on) => `reviewed = reviewed OR ${on},
+       reviewed_at = CASE WHEN ${on} AND NOT reviewed THEN now() ELSE reviewed_at END,
+       reviewed_by_user_id = CASE WHEN ${on} AND NOT reviewed THEN $3::int ELSE reviewed_by_user_id END`;
+
 userRouter.patch('/videos/:id', safe(async (req, res) => {
+  // v2.8.6: { reviewed: true } is Mark as Reviewed, { reviewed: false } marks it unreviewed again. Shared by the team; picks and Meta stay.
+  if (req.body && 'reviewed' in req.body) {
+    const on = Boolean(req.body.reviewed);
+    const v = await pool.query(
+      `UPDATE ai_builder_videos SET reviewed = $2, reviewed_at = CASE WHEN $2 THEN now() ELSE NULL END,
+         reviewed_by_user_id = CASE WHEN $2 THEN $3::int ELSE NULL END
+       WHERE id = $1 RETURNING id, picked, reviewed, reviewed_at`, [idOf(req), on, req.user.id]
+    );
+    if (!v.rows.length) return res.status(404).json({ error: 'Video not found.' });
+    return res.json(v.rows[0]);
+  }
   // v2.1.7: { hidden: true } is the ✕ on an ad (hides it and unpicks it), { hidden: false } brings it back.
   // An ad that's in Meta or on its way there can't be hidden.
   if (req.body && 'hidden' in req.body) {
@@ -201,9 +218,10 @@ userRouter.patch('/videos/:id', safe(async (req, res) => {
               hidden_by_user_id = CASE WHEN $2 THEN $3::int ELSE NULL END,
               picked = CASE WHEN $2 THEN false ELSE picked END,
               picked_by_user_id = CASE WHEN $2 THEN NULL ELSE picked_by_user_id END,
-              picked_at = CASE WHEN $2 THEN NULL ELSE picked_at END
+              picked_at = CASE WHEN $2 THEN NULL ELSE picked_at END,
+              ${REVIEW_ON('$2')}
         WHERE id = $1 AND (NOT $2 OR meta_status IS NULL OR meta_status = 'failed')
-        RETURNING id, picked, hidden_at`, [idOf(req), hide, req.user.id]
+        RETURNING id, picked, hidden_at, reviewed`, [idOf(req), hide, req.user.id]
     );
     if (h.rows.length) return res.json(h.rows[0]);
     const exists = await pool.query('SELECT 1 FROM ai_builder_videos WHERE id = $1', [idOf(req)]);
@@ -214,8 +232,9 @@ userRouter.patch('/videos/:id', safe(async (req, res) => {
   const r = await pool.query(
     `UPDATE ai_builder_videos SET picked = $2, picked_by_user_id = CASE WHEN $2 THEN $3::int ELSE NULL END,
        picked_at = CASE WHEN $2 THEN now() ELSE NULL END,
-       hidden_at = CASE WHEN $2 THEN NULL ELSE hidden_at END
-     WHERE id = $1 RETURNING id, picked`, [idOf(req), picked, req.user.id]
+       hidden_at = CASE WHEN $2 THEN NULL ELSE hidden_at END,
+       ${REVIEW_ON('$2')}
+     WHERE id = $1 RETURNING id, picked, reviewed`, [idOf(req), picked, req.user.id]
   );
   if (!r.rows.length) return res.status(404).json({ error: 'Video not found.' });
   res.json(r.rows[0]);
@@ -361,8 +380,8 @@ machineRouter.post('/jobs/:id/videos', safe(async (req, res) => {
     const text = (v, n) => (v == null ? null : String(v).slice(0, n));
     const r = await pool.query(
       `INSERT INTO ai_builder_videos (job_id, file_path, concept_name, concept_source, concept_format, creative_asset_id,
-         video_number, hook, song, seconds, size, preview, thumb, recipe)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+         video_number, hook, song, seconds, size, preview, thumb, recipe, reviewed)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,false)
        ON CONFLICT (job_id, file_path) DO UPDATE SET concept_name = EXCLUDED.concept_name, concept_source = EXCLUDED.concept_source,
          concept_format = EXCLUDED.concept_format, creative_asset_id = EXCLUDED.creative_asset_id, video_number = EXCLUDED.video_number,
          hook = EXCLUDED.hook, song = EXCLUDED.song, seconds = EXCLUDED.seconds, size = EXCLUDED.size,

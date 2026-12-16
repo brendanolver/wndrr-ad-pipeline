@@ -44,7 +44,8 @@ test('View Edits (no count on it) with the + beside it, and "3 latest · 51 tota
   const html = cell(history());
   assert.match(html, /aria-expanded="false" title="Watch and pick the edits, and upload the picked ads to Meta">View Edits<\/button><button type="button" class="cpd-more-btn" onclick="aicOpen\(5\)"/);
   assert.doesNotMatch(html, /View Edits \(|View Ads/);
-  assert.match(html, /<small class="cpd-sub cpd-counts" title="3 edits in the latest set, 51 edits in all\. 2 edits picked as ads \(hidden ones not counted\)">3 latest · 51 total · <b class="yes">2 picked<\/b><\/small>$/);
+  // v2.8.6: "N total edits" once every edit is reviewed ("N unreviewed · N total" before: v286ReviewStatus.test.js)
+  assert.match(html, /<small class="cpd-sub cpd-counts" title="51 edits in all, every one reviewed\. 2 edits picked as ads \(hidden ones not counted\)">51 total edits<\/small>$/);
   assert.match(read('public', 'production.css'), /\.cpd-counts b\.yes\{color:#15803d;\}/, 'green, as before');
 });
 
@@ -52,24 +53,24 @@ test('one edit in the newest set: "1 latest · 49 total", and no picked part unt
   const jobs = [{ id: 50, status: 'done', videos: [vid(52)] }, ...history().map((j) => ({ ...j, videos: j.videos.map((v) => ({ ...v, picked: false, meta_status: null })) }))];
   jobs.splice(1, 1, { id: 49, status: 'done', videos: [vid(51)] }); // 1 + 1 + 48 = 50 edits, of which 1 hidden below
   jobs[2].videos[0].hidden_at = '2026-12-12T00:00:00Z';
-  assert.match(cell(jobs), />1 latest · 49 total<\/small>$/, 'hidden edits are never counted');
+  assert.match(cell(jobs), />49 total edits<\/small>$/, 'hidden edits are never counted');
 });
 
 test('latest is the newest FINISHED set: while new versions are made the last finished set stays latest, in the table and in View Edits', () => {
   const jobs = [{ id: 60, status: 'working', progress: 'Saving the 2 videos to Dropbox', brief: { cloud: { videos: 2 } }, videos: [vid(61)] }, ...history()];
   const html = cell(jobs);
   assert.match(html, /View Edits<\/button><span class="cpd-busy-chip editing"/, 'View Edits stays, with the set being made beside it');
-  assert.match(html, />3 latest · 52 total · <b class="yes">2 picked<\/b>/);
+  assert.match(html, />52 total edits</);
   assert.equal(ui.awFiltered(5, 'latest').length, 3, 'View Edits\' Latest Edits is the same 3');
   ui.set([{ id: 60, status: 'done', videos: [vid(62), vid(61)] }, ...history()]);
-  assert.match(ui.prodAdsHtml(ui.prodRow(slot)), />2 latest · 53 total · /, 'once it\'s finished it is the latest');
+  assert.match(ui.prodAdsHtml(ui.prodRow(slot)), />53 total edits</);
   assert.equal(ui.awFiltered(5, 'latest').length, 2);
   assert.equal(ui.awPrevious(5).length, 51, 'and the set before moves into Previous Edits');
 });
 
 test('a failed newest set doesn\'t count as latest; the set before it stays, with Edit failed · Retry', () => {
   const html = cell([{ id: 70, status: 'failed', error: 'No usable clips', videos: [] }, ...history()]);
-  assert.match(html, />3 latest · 51 total · <b class="yes">2 picked<\/b><\/small><button type="button" class="cpd-link-btn fail" onclick="prodRetry\(70, this\)"[^>]*>Edit failed · Retry<\/button>$/);
+  assert.match(html, />51 total edits<\/small><button type="button" class="cpd-link-btn fail" onclick="prodRetry\(70, this\)"[^>]*>Edit failed · Retry<\/button>$/);
 });
 
 test('each state says what\'s happening underneath', () => {

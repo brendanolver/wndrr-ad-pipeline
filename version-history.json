@@ -2,6 +2,16 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.8.6",
+      "date": "2026-12-16",
+      "title": "Creative Production shows which concepts have new edits to review",
+      "changes": [
+        "Every new edit starts unreviewed for the whole team until someone marks it reviewed, picks it or hides it. The Edits column shows an amber Review Edits (N) with N unreviewed · N total, and View Edits with N total edits once they're all reviewed",
+        "View Edits has Needs Review, an amber dot on each unreviewed edit, and Mark as Reviewed beside Pick This Ad and Download. Reviewing or picking in Needs Review goes on to the next one",
+        "A fifth card, Ready to Review, counts the concepts and edits waiting, and filters the table. Older edits count as reviewed, except each concept's newest set that nobody picked from"
+      ]
+    },
+    {
       "version": "2.8.5",
       "date": "2026-12-16",
       "title": "Hook text sits in the middle of the video and is bigger, like the example ads",

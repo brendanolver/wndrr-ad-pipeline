@@ -51,7 +51,7 @@ test('engine settings keep only the settings lines, and need a format and the fo
 
 test('each ad keeps its recipe, and the page knows which have one', () => {
   assert.match(schema, /ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS recipe JSONB;/);
-  assert.match(machine, /video_number, hook, song, seconds, size, preview, thumb, recipe\)/);
+  assert.match(machine, /video_number, hook, song, seconds, size, preview, thumb, recipe, reviewed\)/); // v2.8.6: and it starts unreviewed
   assert.match(machine, /recipe = COALESCE\(EXCLUDED\.recipe, ai_builder_videos\.recipe\)/);
   assert.match(machine, /cleanRecipe\(b\.recipe\) \? JSON\.stringify\(cleanRecipe\(b\.recipe\)\) : null\]/);
   assert.match(machine, /\(v\.recipe IS NOT NULL\) AS has_recipe/);

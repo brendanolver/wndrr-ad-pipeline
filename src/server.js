@@ -253,6 +253,8 @@ async function runPlaybookRefresh() {
     if (!seventh.already) console.log('Assigned To names (v2.4.1):', JSON.stringify(seventh));
     const allAds = await require('./lib/myAds').turnOnAllAds(pool); // v2.4.2: Make all ads on a drop, for Lucy and Max
     if (!allAds.already) console.log('Make all ads (v2.4.2):', JSON.stringify(allAds));
+    const review = await require('./lib/editReview').unreviewLatestOnce(pool); // v2.8.6: each concept's newest unpicked set starts as Needs Review
+    if (!review.already) console.log('Edit review status (v2.8.6):', JSON.stringify(review));
     // v2.2.3: the examples the team sent (Meta ads by name) on concepts that have none; one whose ad isn't in the Meta data yet waits for the next start-up
     const examples = await require('./lib/exampleAds').applyTeamExamples(pool);
     if (examples.set.length || examples.kept.length || examples.waiting.length) console.log('Team examples (v2.2.3):', JSON.stringify(examples));

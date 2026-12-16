@@ -3,7 +3,7 @@
    green / red / amber only as small dots and text. Overall Drop Creative keeps its own columns (it shares .dpv-row). */
 
 /* ── Summary cards ── */
-.cpd-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 10px;}
+.cpd-cards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:0 0 10px;}
 .cpd-cards:empty{display:none;}
 .cpd-card{display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:10px 14px;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface);box-shadow:var(--shadow-xs);font:inherit;text-align:left;cursor:pointer;transition:border-color .12s,box-shadow .12s,background .12s;}
 .cpd-card:hover{border-color:var(--accent-border);}
@@ -14,6 +14,12 @@
 .cpd-card.green .cpd-card-n{color:#15803d;}
 .cpd-card.purple .cpd-card-n{color:var(--accent-text);}
 .cpd-card.blue .cpd-card-n{color:#1d4ed8;}
+/* v2.8.6: Ready to Review. Amber means an edit needs reviewing, so it's only amber while there are some */
+.cpd-card.amber.due{border-color:#f5d48f;background:#fffbf0;}
+.cpd-card.amber.due .cpd-card-n{color:#b45309;}
+.cpd-card.amber.due .cpd-card-sub{color:#9a5b00;}
+.cpd-card.amber.due:hover{border-color:#e9a23b;}
+.cpd-card.amber.on{border-color:#e9a23b;background:#fff6e0;box-shadow:0 0 0 3px #fdefd0;}
 .cpd-card-sub{font-size:11.5px;color:var(--text-muted);}
 /* v2.7.3: X / Y and a thin bar */
 .cpd-card-of{font-size:15px;font-weight:600;color:var(--text-muted);}
@@ -80,6 +86,7 @@
 .cpd-counts b{font-weight:600;}
 .cpd-counts b.yes{color:#15803d;}
 .cpd-counts b.none{color:var(--text-muted);font-weight:500;}
+.cpd-counts b.review{color:#a15c07;}
 .cpd-foot.checking{align-items:center;color:var(--text-muted);}
 .cpd-foot.checking b{font-weight:500;color:var(--text-muted);}
 .cpd-na{font-size:12px;color:var(--text-muted);}
@@ -91,9 +98,12 @@
 .cpd-ads-btn.make:hover:not(:disabled){background:var(--accent-softer);border-color:var(--accent);}
 .cpd-ads-btn:disabled{background:#f6f7fa;border-color:#e4e6ee;color:#a3a8b8;cursor:not-allowed;}
 .cpd-ads-btn.queued{background:var(--surface2);border-color:var(--border);color:var(--text-secondary);}
-.cpd-ads-btn.editing{background:var(--amber-light);border-color:transparent;color:#92400e;}
+.cpd-ads-btn.editing{background:var(--accent-softer);border-color:transparent;color:var(--accent-text);} /* v2.8.6: amber is for review now */
 .cpd-ads-btn.view:hover,.cpd-ads-btn.view.open{border-color:var(--accent);color:var(--accent-text);}
 .cpd-ads-btn.view.open{background:var(--accent-soft);}
+/* v2.8.6: Review Edits (N): needs someone to look at it */
+.cpd-ads-btn.review{background:#fff7e6;border-color:#f5cf8a;color:#9a5b00;}
+.cpd-ads-btn.review:hover,.cpd-ads-btn.review.open{background:#fdeccb;border-color:#e9a23b;color:#874d00;}
 .cpd-ads-btn.retry{border-color:#f3b8bb;color:#b4232a;}
 .cpd-ads-btn.retry:hover:not(:disabled){background:#fff5f5;border-color:#e5484d;}
 .cpd-ads-btn .aibp-n-picked{margin-left:2px;}
@@ -102,7 +112,7 @@
 /* v2.7.3: a new set being made for a concept with ads: in the + place */
 .cpd-busy-chip{display:inline-flex;align-items:center;gap:5px;height:28px;box-sizing:border-box;padding:0 8px;border-radius:7px;font-size:11.5px;font-weight:600;white-space:nowrap;cursor:default;}
 .cpd-busy-chip.queued{background:var(--surface2);color:var(--text-secondary);border:1px solid var(--border);}
-.cpd-busy-chip.editing{background:var(--amber-light);color:#92400e;}
+.cpd-busy-chip.editing{background:var(--accent-softer);color:var(--accent-text);}
 
 /* Meta */
 .cpd-meta-btn{display:inline-flex;align-items:center;gap:6px;height:28px;box-sizing:border-box;padding:0 11px;border:1px solid #b9d3ff;border-radius:7px;background:#fff;color:#0753c9;font:inherit;font-size:12px;font-weight:600;white-space:nowrap;cursor:pointer;}
@@ -168,7 +178,7 @@ a.cpd-meta-state.done:hover{text-decoration:underline;}
 }
 @media (max-width:1250px){
   #product-plan-table .dpv-row{grid-template-columns:22px minmax(190px,1fr) 48px minmax(108px,.75fr) minmax(176px,1.1fr) minmax(140px,1fr) minmax(92px,116px) 34px;gap:8px;}
-  .cpd-cards{grid-template-columns:repeat(2,minmax(0,1fr));}
+  .cpd-cards{grid-template-columns:repeat(3,minmax(0,1fr));}
 }
 @media (max-width:1100px){
   #product-plan-table > *{min-width:900px;}

@@ -1511,6 +1511,15 @@ ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS hidden_at TIMESTAMPTZ;
 ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS recipe JSONB;
 ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS hidden_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_ai_builder_videos_meta_queue ON ai_builder_videos(meta_sent_at) WHERE meta_status IN ('queued', 'working');
+-- v2.8.6 (WNDRR, 16 Dec 2026, "Creative Production – Introduce Review Status"): has someone on the team reviewed this edit? Shared by the
+-- whole team. Edits there before this count as reviewed (the column comes in as true for them); every edit made after starts unreviewed
+-- (the default is false from here on, and the video maker's upload says so too). Marking it reviewed, picking it or hiding it reviews it;
+-- unpicking keeps it reviewed. One time after this, the newest finished set of each concept that nobody picked or uploaded from is
+-- unreviewed again (lib/editReview.js), so the team starts with only those to look at.
+ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS reviewed BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE ai_builder_videos ALTER COLUMN reviewed SET DEFAULT false;
+ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;
+ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS reviewed_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
 
 -- v2.4.6: Meta Upload. A video someone drags in (one the AI didn't make) is saved in pieces to Dropbox
 -- (AI ADS BUILDER/META UPLOADS/<month>), gets the same Meta template as the AI ads, and goes through the same queue as a

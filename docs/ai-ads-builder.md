@@ -1,5 +1,36 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## Review status on Creative Production (v2.8.6)
+
+WNDRR, 16 Dec 2026, "Creative Production – Introduce Review Status": "make it immediately obvious which concepts require attention,
+without having to manually open every concept and check whether a new edit has been generated." Flow: Footage Ready → Make Edits →
+Editing → Ready to Review → Reviewed or Picked → Upload to Meta.
+
+- **Every edit starts unreviewed** (`ai_builder_videos.reviewed`, with `reviewed_at` and `reviewed_by_user_id`). It's the team's, not one
+  person's. It stays unreviewed until someone marks it reviewed, picks it or hides it. Opening, playing or reading its details changes
+  nothing. Unpicking keeps it reviewed; anyone can mark it unreviewed again. Meta uploads never change it (review and Meta are separate).
+- **The column `reviewed`** came in as true for every edit there before (so nothing old piles up), and defaults to false after; the video
+  maker's upload also says false. Once at start-up (`lib/editReview.js`, lock 815013), each concept's newest finished set (the one View
+  Edits opens on as Latest Edits) was made unreviewed again unless an edit in it was picked or sent to Meta; edits of a set being made too.
+  Checked on the live data before release (read only): 24 of the 111 edits, across 20 of the 21 concepts with edits.
+- **Edits column**: amber **Review Edits (N)** while a concept has unreviewed edits, with "N unreviewed · N total" under it; **View Edits**
+  with "N total edits" once they're all reviewed. The + beside both. N is unreviewed edits, not every edit; hidden ones aren't counted.
+  Make Edits / Queued / Editing… / Retry / Awaiting footage / Not applicable as before. Editing… is purple now: amber means review.
+- **Review Edits** opens View Edits on **Needs Review** (the unreviewed edits, newest first) with the newest one on screen. Pressed again
+  while it's open there, it closes.
+- **View Edits**: filters Needs Review · Latest Edits · All Edits · Picked · Uploaded (Needs Review amber while there are some), an amber dot
+  on each unreviewed edit, "Needs review" by the preview's title, "N to review" in the header, and a Review line in Edit Details (who and
+  when). Under the preview: **Mark as Reviewed** (then a grey **Reviewed**: pressing it marks it unreviewed again), **Pick This Ad** (picks
+  and reviews it; **Picked** unpicks it, still reviewed) and **Download**. They sit side by side when the column is wide enough, otherwise
+  one under the other. In Needs Review, reviewing or picking shows the next edit to review ("Next to review: Version N (N left)"), then
+  "That's every edit of this concept reviewed."
+- **Cards**: Concepts Planned · Footage Ready · Edited · **Ready to Review** · Uploaded to Meta. Ready to Review: the concepts with an
+  unreviewed edit and, under it, how many edits; amber only while there are some. Clicking it (or Ready to Review in the All Concepts
+  dropdown) shows only those concepts.
+- How: `PATCH /api/ai-builder/videos/:id` takes `{ reviewed }`; `{ picked: true }` and `{ hidden: true }` also review it. The product data
+  sends `reviewed`, `reviewed_at`, `reviewed_by`. `prodRow` works out `unreviewed`; `awReviewOpen`, `awReview`, `awNextToReview`
+  (public/adsWorkspace.js).
+
 ## Hook text size and position (v2.8.5, worker hook-size)
 
 WNDRR, 16 Dec 2026, comparing a Rug Drop edit ("DID WE COOK WITH THIS ONE...?") with its example ad (Doomsday #321, "NOT YOUR

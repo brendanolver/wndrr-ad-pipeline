@@ -11,6 +11,11 @@
 // all historical versions"): the library opens on Latest Edits, the newest finished set only (1 ad, or the 3 variations made together),
 // with View Previous Edits (every other ad, newest first, collapsed, 10 at a time) under it. All Edits / Picked / Uploaded as before. A set
 // that finishes while it's open becomes Latest Edits and its newest ad is shown, unless another ad is being watched or changed.
+// v2.8.6 (WNDRR, 16 Dec 2026: "Creative Production – Introduce Review Status"): every edit is unreviewed until someone on the team marks it
+// reviewed, picks it or hides it (shared, saved on the server; opening or playing it changes nothing). Under the preview: Mark as Reviewed
+// (Reviewed once it is; pressing that marks it unreviewed again), Pick This Ad (picks and reviews it; Picked unpicks it and it stays
+// reviewed) and Download. The library has Needs Review (the unreviewed edits, newest first) and an amber dot on each unreviewed edit.
+// Review Edits on the Edits column opens it on Needs Review with the newest one on screen; reviewing or picking there goes on to the next.
 
 const AW_PAGE = 10;
 const AW_NOTE_MAX = 300;
@@ -41,6 +46,7 @@ const AW_SVG = {
   stack: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg>',
   music: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg>',
   box: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/></svg>',
+  eye: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>',
 };
 // Meta's mark (the same drawing as the Meta column)
 const AW_META = typeof PROD_META_SVG !== 'undefined' ? PROD_META_SVG : '';
@@ -52,6 +58,7 @@ const awShown = (v) => !v.hidden_at;
 const awInMeta = (v) => v.meta_status === 'done';
 const awSending = (v) => v.meta_status === 'queued' || v.meta_status === 'working';
 const awEligible = (v) => v.picked && !v.hidden_at && (!v.meta_status || v.meta_status === 'failed');
+const awUnreviewed = (v) => v.reviewed === false; // v2.8.6
 
 // Every ad of the concept, newest first, each with its set (job)
 function awAds(assetId) {
@@ -78,11 +85,12 @@ function awLatestJob(assetId) {
   return aicJobsFor(assetId).find((j) => !aicBusy(j) && (j.videos || []).some(awShown)) || null;
 }
 
-const AW_FILTERS = [['latest', 'Latest Edits'], ['all', 'All Edits'], ['picked', 'Picked'], ['uploaded', 'Uploaded']];
+const AW_FILTERS = [['review', 'Needs Review'], ['latest', 'Latest Edits'], ['all', 'All Edits'], ['picked', 'Picked'], ['uploaded', 'Uploaded']];
 const awFilterLabel = (k, n) => (k === 'latest' && n === 1 ? 'Latest Edit' : Object.fromEntries(AW_FILTERS)[k]);
 function awFiltered(assetId, filter) {
   const shown = awAds(assetId).filter((a) => awShown(a.v));
   if (filter === 'latest') { const j = awLatestJob(assetId); return shown.filter((a) => j && a.job.id === j.id); }
+  if (filter === 'review') return shown.filter((a) => awUnreviewed(a.v));
   if (filter === 'picked') return shown.filter((a) => a.v.picked);
   if (filter === 'uploaded') return shown.filter((a) => awInMeta(a.v));
   return shown;
@@ -212,7 +220,7 @@ function awFollowLatest(assetId, root) {
   const playing = Boolean(video && !video.paused && !video.ended);
   const typing = Boolean(root && root.contains(document.activeElement) && typeof aicTyping === 'function' && aicTyping(document.activeElement));
   const changing = Boolean(ws.sending || ws.menu || ws.fontMenu || (sel && ws.form && ws.form.videoId === sel.v.id && awChanges(sel, ws.form).length) || (ws.form && ws.form.writing));
-  const elsewhere = ws.filter === 'picked' || ws.filter === 'uploaded';
+  const elsewhere = ws.filter === 'picked' || ws.filter === 'uploaded' || ws.filter === 'review';
   const onOld = !sel || ws.auto || sel.job.id === was;
   if (playing || typing || changing || elsewhere || !onOld) return false;
   const top = awFiltered(assetId, 'latest')[0];
@@ -259,10 +267,11 @@ function awHeadHtml(assetId) {
   const c = awConcept(assetId) || {};
   const shown = awAds(assetId).filter((x) => awShown(x.v));
   const picked = shown.filter((x) => x.v.picked).length;
+  const toReview = shown.filter((x) => awUnreviewed(x.v)).length;
   return `<span class="aw-head-ic">${AW_SVG.film}</span>
     <b class="aw-head-name">${awEsc(c.concept_name || 'Concept')}</b>
     ${c.proven ? '<span class="aw-chip proven">Proven</span>' : c.concept_name ? '<span class="aw-chip">New</span>' : ''}
-    <span class="aw-head-counts">${awPlural(shown.length, 'edit')}<span class="aw-dot" aria-hidden="true">·</span>${picked} picked</span>`;
+    <span class="aw-head-counts">${awPlural(shown.length, 'edit')}<span class="aw-dot" aria-hidden="true">·</span>${picked} picked${toReview ? `<span class="aw-dot" aria-hidden="true">·</span><b class="aw-review-n">${toReview} to review</b>` : ''}</span>`;
 }
 
 // The library: filters with counts, then the ads (newest first, 10 at a time), what's being made, a set that failed, Load more. Latest Edits:
@@ -281,8 +290,8 @@ function awLibHtml(assetId, sel) {
   const more = list.length - shown.length;
   const hidden = awAds(assetId).filter((x) => !awShown(x.v)).length;
   const empty = !list.length && !pending && !failed
-    ? `<div class="aw-empty">${ws.filter === 'picked' ? 'No ads picked yet. Tick the edits you want to use as ads.' : ws.filter === 'uploaded' ? 'Nothing uploaded to Meta yet.' : 'No edits yet.'}</div>` : '';
-  const filters = `<div class="aw-filters" role="tablist" aria-label="Show">${AW_FILTERS.map(([k]) => `<button type="button" role="tab" aria-selected="${ws.filter === k}" class="aw-filter${ws.filter === k ? ' on' : ''}" onclick="awFilter(${assetId}, '${k}')">${awFilterLabel(k, counts[k])} (${counts[k]})</button>`).join('')}</div>`;
+    ? `<div class="aw-empty">${ws.filter === 'picked' ? 'No ads picked yet. Tick the edits you want to use as ads.' : ws.filter === 'uploaded' ? 'Nothing uploaded to Meta yet.' : ws.filter === 'review' ? 'All caught up. Every edit of this concept has been reviewed.' : 'No edits yet.'}</div>` : '';
+  const filters = `<div class="aw-filters" role="tablist" aria-label="Show">${AW_FILTERS.map(([k]) => `<button type="button" role="tab" aria-selected="${ws.filter === k}" class="aw-filter${ws.filter === k ? ' on' : ''}${k === 'review' && counts[k] ? ' due' : ''}" onclick="awFilter(${assetId}, '${k}')"${k === 'review' ? ' title="Edits nobody on the team has reviewed yet, newest first"' : ''}>${awFilterLabel(k, counts[k])} (${counts[k]})</button>`).join('')}</div>`;
   const items = (xs) => xs.map((x) => awItemHtml(assetId, x, sel, latest)).join('');
   const moreBtn = (n, fn) => (n > 0 ? `<button type="button" class="aw-more" onclick="${fn}(${assetId})">Load more (${n}) ${AW_SVG.down}</button>` : '');
   if (ws.filter === 'latest') {
@@ -323,7 +332,7 @@ function awItemHtml(assetId, x, sel, latest) {
   return `<div class="aw-item${on ? ' on' : ''}" role="button" tabindex="0" aria-pressed="${on}" onclick="awSelect(${assetId}, ${v.id})" onkeydown="awItemKey(event, ${assetId}, ${v.id})" title="${awEsc(v.hook || '')}">
       <span class="aw-thumb">${thumb}<span class="aw-play">${AW_SVG.play}</span>${awDur(v.seconds) ? `<span class="aw-dur">${awDur(v.seconds)}</span>` : ''}</span>
       <span class="aw-item-text">
-        <span class="aw-item-title"><b>Version ${v.version || '–'}</b>${isLatest ? '<span class="aw-chip latest">Latest</span>' : ''}${status}</span>
+        <span class="aw-item-title">${awUnreviewed(v) ? '<span class="aw-unrev" role="img" aria-label="Not reviewed yet" title="Not reviewed yet"></span>' : ''}<b>Version ${v.version || '–'}</b>${isLatest ? '<span class="aw-chip latest">Latest</span>' : ''}${status}</span>
         <span class="aw-item-sub">${awEsc(awDay(awMadeAt(x)))} · ${awEsc(awKind(x.job))}</span>
       </span>
       <label class="aw-tick" onclick="event.stopPropagation()" title="${lock ? 'In Meta (or on its way): it stays picked' : v.picked ? 'Picked for Meta. Untick to unpick.' : 'Pick for Meta'}">
@@ -361,7 +370,7 @@ function awPvHeadHtml(assetId, a) {
   const i = a ? list.findIndex((x) => x.v.id === a.v.id) : -1;
   const prev = i > 0;
   const next = i >= 0 && i < list.length - 1;
-  return `<h3>Preview${a ? ` – Version ${a.v.version || '–'}` : ''}</h3>
+  return `<h3>Preview${a ? ` – Version ${a.v.version || '–'}` : ''}${a && awUnreviewed(a.v) ? '<span class="aw-chip review" title="Nobody on the team has reviewed this edit yet">Needs review</span>' : ''}</h3>
     <span class="aw-nav">
       <button type="button" class="aw-navbtn" onclick="awStep(${assetId}, -1)"${prev ? '' : ' disabled'} aria-label="Newer ad" title="Newer ad">${AW_SVG.left}</button>
       <button type="button" class="aw-navbtn" onclick="awStep(${assetId}, 1)"${next ? '' : ' disabled'} aria-label="Older ad" title="Older ad">${AW_SVG.right}</button>
@@ -383,8 +392,12 @@ function awPvActsHtml(assetId, a) {
   let pick;
   if (awInMeta(v)) pick = `<a class="aw-btn aw-pick done" href="https://adsmanager.facebook.com/adsmanager/manage/ads?selected_ad_ids=${encodeURIComponent(v.meta_ad_id || '')}" target="_blank" rel="noopener" title="In Meta as a paused draft. Opens Ads Manager.">${AW_SVG.check}In Meta · paused</a>`;
   else if (awSending(v)) pick = '<button type="button" class="aw-btn aw-pick" disabled>Uploading to Meta…</button>';
-  else pick = `<button type="button" class="aw-btn aw-pick${v.picked ? ' picked' : ''}" aria-pressed="${Boolean(v.picked)}" onclick="awPick(${assetId}, ${v.id}, ${!v.picked})" title="${v.picked ? 'Picked for Meta. Click to unpick.' : 'Pick this ad to upload to Meta'}">${AW_SVG.check}${v.picked ? 'Picked' : 'Pick this ad'}</button>`;
-  return `${pick}<button type="button" class="aw-btn aw-ghost" onclick="awDownload(${v.id}, this)" title="The full-size ad, from Dropbox">${AW_SVG.down}Download</button>`;
+  else pick = `<button type="button" class="aw-btn aw-pick${v.picked ? ' picked' : ''}" aria-pressed="${Boolean(v.picked)}" onclick="awPick(${assetId}, ${v.id}, ${!v.picked})" title="${v.picked ? 'Picked for Meta. Click to unpick (it stays reviewed).' : 'Marks it reviewed and picks it to upload to Meta'}">${AW_SVG.check}${v.picked ? 'Picked' : 'Pick This Ad'}</button>`;
+  // v2.8.6: Mark as Reviewed (without picking it); Reviewed once it is, and pressing that marks it unreviewed again
+  const done = !awUnreviewed(v);
+  const who = done && v.reviewed_by ? `Reviewed by ${v.reviewed_by}${v.reviewed_at ? `, ${awWhen(v.reviewed_at)}` : ''}. ` : '';
+  const review = `<button type="button" class="aw-btn aw-review${done ? ' done' : ''}" aria-pressed="${done}" onclick="awReview(${assetId}, ${v.id}, ${!done})" title="${awEsc(done ? `${who}Click to mark it unreviewed again.` : 'Marks it reviewed for the whole team, without picking it for Meta')}">${done ? AW_SVG.check : AW_SVG.eye}${done ? 'Reviewed' : 'Mark as Reviewed'}</button>`;
+  return `${review}${pick}<button type="button" class="aw-btn aw-ghost aw-download" onclick="awDownload(${v.id}, this)" title="The full-size ad, from Dropbox">${AW_SVG.down}Download</button>`;
 }
 
 function awTabsHtml(assetId) {
@@ -587,6 +600,7 @@ function awDetailsHtml(assetId, a) {
       ${row('Version', `Version ${v.version || '–'}${fromV ? ` <span class="aw-muted">· made from version ${fromV.v.version}</span>` : ''}`)}
       ${row('Created by', awEsc(j.requested_by || '—'))}
       ${row('Created', awEsc(awWhen(awMadeAt(a))))}
+      ${row('Review', awUnreviewed(v) ? '<span class="aw-review-n">Not reviewed yet</span>' : awEsc(v.reviewed_by ? `Reviewed by ${v.reviewed_by}${v.reviewed_at ? `, ${awWhen(v.reviewed_at)}` : ''}` : 'Reviewed'))}
       ${row('Duration', awEsc(awDur(v.seconds) || '—'))}
       ${row('AI generation cost', awEsc(cost))}
       ${row('Hook', `<span class="aw-pre">${awEsc(v.hook || '—')}</span>`)}
@@ -682,8 +696,53 @@ function awStep(assetId, dir) {
   if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' });
 }
 // Pick / unpick: the library tick, the Pick button, the counts and the Meta bar all follow (aibPick redraws everything)
-function awPick(assetId, videoId, picked) {
-  aibPick(videoId, Boolean(picked));
+// v2.8.6: picking reviews it too; in Needs Review the next edit to review comes on screen
+async function awPick(assetId, videoId, picked) {
+  const next = picked ? awNextToReview(assetId, videoId) : null;
+  await aibPick(videoId, Boolean(picked));
+  if (picked) awAfterReview(assetId, videoId, next, 'Picked');
+}
+
+// v2.8.6: Mark as Reviewed / mark it unreviewed again (the whole team sees it). The Edits column, the cards and the counts follow at once.
+async function awReview(assetId, videoId, reviewed) {
+  const next = reviewed ? awNextToReview(assetId, videoId) : null;
+  try {
+    const r = await api(`/ai-builder/videos/${videoId}`, { method: 'PATCH', body: JSON.stringify({ reviewed: Boolean(reviewed) }) });
+    const me = typeof state !== 'undefined' && state.currentUser ? state.currentUser.name : null;
+    aibAllVideos().forEach((v) => {
+      if (v.id !== videoId) return;
+      v.reviewed = Boolean(reviewed);
+      v.reviewed_at = reviewed ? (r && r.reviewed_at) || new Date().toISOString() : null;
+      v.reviewed_by = reviewed ? me : null;
+    });
+  } catch (err) {
+    toast(err.message, true);
+    return;
+  }
+  aibRedraw();
+  if (reviewed) awAfterReview(assetId, videoId, next, 'Reviewed');
+}
+
+// In Needs Review, the edit to show once this one is reviewed: the next one down, else the one above. Worked out before it leaves the list.
+function awNextToReview(assetId, videoId) {
+  const ws = awState.ws.get(assetId);
+  if (!ws || ws.filter !== 'review') return null;
+  const list = awFiltered(assetId, 'review');
+  const i = list.findIndex((x) => x.v.id === videoId);
+  const next = i < 0 ? list[0] : list[i + 1] || list[i - 1];
+  return next && next.v.id !== videoId ? next.v.id : null;
+}
+function awAfterReview(assetId, videoId, nextId, said) {
+  const ws = awState.ws.get(assetId);
+  if (!ws || ws.filter !== 'review') return;
+  const left = awFiltered(assetId, 'review').length;
+  if (nextId && left) {
+    awSelect(assetId, nextId);
+    const next = awAds(assetId).find((x) => x.v.id === nextId);
+    toast(`${said}. Next to review: Version ${(next && next.v.version) || ''} (${left} left).`);
+  } else if (!left) {
+    toast(`${said}. That's every edit of this concept reviewed.`);
+  }
 }
 function awTab(assetId, tab) {
   const ws = awWs(assetId);
@@ -717,7 +776,7 @@ function awRetry(jobId, btn) {
 async function awHide(assetId, videoId) {
   try {
     await api(`/ai-builder/videos/${videoId}`, { method: 'PATCH', body: JSON.stringify({ hidden: true }) });
-    aibAllVideos().forEach((v) => { if (v.id === videoId) { v.hidden_at = new Date().toISOString(); v.picked = false; } });
+    aibAllVideos().forEach((v) => { if (v.id === videoId) { v.hidden_at = new Date().toISOString(); v.picked = false; v.reviewed = true; } });
     toast('Hidden. It\'s still in Dropbox; "Bring back" at the end of All Edits shows it again.');
   } catch (err) {
     toast(err.message, true);
@@ -990,6 +1049,24 @@ document.addEventListener('keydown', (e) => {
     if (ws.menu || ws.fontMenu) { ws.menu = false; ws.fontMenu = false; awRedraw(assetId, { body: true }); }
   });
 });
+
+// v2.8.6: Review Edits on the Edits column: View Edits opens on Needs Review with the newest unreviewed edit on screen (Latest Edits, All
+// Edits, Previous Edits, Picked and Uploaded are a click away). Pressed again while it's open on Needs Review, it closes, like View Edits.
+function awReviewOpen(assetId) {
+  const open = aibpState.open.has(assetId);
+  const had = open ? awState.ws.get(assetId) : null;
+  if (had && had.filter === 'review') { aicToggleAds(assetId); return; }
+  const ws = awWs(assetId);
+  const first = awFiltered(assetId, 'review')[0];
+  ws.filter = 'review';
+  ws.limit = AW_PAGE;
+  ws.menu = false;
+  ws.fontMenu = false;
+  if (first && ws.selected !== first.v.id) { ws.selected = first.v.id; ws.form = null; ws.auto = false; awStopSong(); }
+  if (!open) aibpState.open.add(assetId);
+  if (typeof aibpFillChips === 'function') aibpFillChips();
+  awRedraw(assetId, { body: true });
+}
 
 // A new product on screen: a fresh start
 function awReset() {

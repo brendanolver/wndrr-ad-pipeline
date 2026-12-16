@@ -336,7 +336,7 @@ function aibToggleEarlier(folder) {
 async function aibPick(id, picked) {
   try {
     await api(`/ai-builder/videos/${id}`, { method: 'PATCH', body: JSON.stringify({ picked }) });
-    aibAllVideos().forEach((v) => { if (v.id === id) v.picked = picked; });
+    aibAllVideos().forEach((v) => { if (v.id === id) { v.picked = picked; if (picked) v.reviewed = true; } }); // v2.8.6: a pick reviews it
   } catch (err) {
     toast(err.message, true);
   }
@@ -1255,7 +1255,7 @@ async function aibPickAll(jobId) {
   try {
     for (const v of todo) {
       await api(`/ai-builder/videos/${v.id}`, { method: 'PATCH', body: JSON.stringify({ picked: true }) });
-      aibAllVideos().forEach((x) => { if (x.id === v.id) x.picked = true; });
+      aibAllVideos().forEach((x) => { if (x.id === v.id) { x.picked = true; x.reviewed = true; } });
     }
   } catch (err) {
     toast(err.message, true);

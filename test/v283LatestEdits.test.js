@@ -56,7 +56,7 @@ test('it opens on Latest Edits: the newest set only, with View Previous Edits (t
   assert.doesNotMatch(lib, /Generated Ads<\/h3>/, 'the mockup has no heading over the filters');
   // filter buttons in the mockup's order
   const order = [...lib.matchAll(/awFilter\(9, '(\w+)'\)/g)].map((m) => m[1]);
-  assert.deepStrictEqual(order, ['latest', 'all', 'picked', 'uploaded']);
+  assert.deepStrictEqual(order, ['review', 'latest', 'all', 'picked', 'uploaded'], 'v2.8.6: Needs Review first');
 });
 
 test('a set of 3 variations made together shows all 3; Latest Edits (3)', () => {

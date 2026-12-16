@@ -19,6 +19,12 @@
 // (· N picked in green once one is picked). Latest = the newest finished set, the same one View Edits opens on as Latest Edits; total = every
 // edit (hidden ones not counted). Make Edits / Queued / Editing… / Retry each say underneath what's happening. Words, everywhere here:
 // Edits are every version made; Picked Ads are the edits picked for advertising; Uploaded Ads are in Meta. An edit isn't an ad until it's picked.
+// v2.8.6 (WNDRR, 16 Dec 2026: "Creative Production – Introduce Review Status"): the column says what to do next. Every edit the video maker
+// makes starts unreviewed (shared by the team, kept in the database: ai_builder_videos.reviewed) until someone marks it reviewed, picks it or
+// hides it in View Edits. A concept with any: amber Review Edits (N unreviewed), "N unreviewed · N total" under it; once they're all reviewed,
+// View Edits again with "N total edits". The + beside them stays. A fifth card, Ready to Review (concepts with an unreviewed edit, and how
+// many edits), filters the table, like Ready to Review in the filter. Review and Meta are separate: a new version of a concept that's in Meta
+// makes it Review Edits again and its Meta column stays as it was. Amber now means review only: Editing… is purple.
 
 const prodState = { key: null, selected: new Set(), filter: 'all', syncAt: 0, syncing: false, making: false };
 
@@ -78,7 +84,9 @@ function prodRow(s) {
   r.canMake = !isStatic && !!id && r.footageReady && !busy; // Make Edits: a first set, or new versions beside the ads made already
   r.readyToEdit = r.canMake && !r.ads;
   r.edited = !isStatic ? r.ads > 0 || prodAtLeast(s.asset_status, 'qc') : prodAtLeast(s.asset_status, 'qc');
-  r.review = !isStatic && r.ads > 0 && !busy && !picked.length && !metaFailed.length && !sending.length && !inMeta.length;
+  // v2.8.6: the edits nobody on the team has reviewed yet (hidden ones aren't counted; an edit of a set still being made is, once it's in)
+  r.unreviewed = isStatic ? [] : shown.filter((v) => v.reviewed === false);
+  r.review = r.unreviewed.length > 0;
   r.readyUpload = !isStatic && (picked.length > 0 || metaFailed.length > 0);
   r.uploaded = inMeta.length > 0 || r.uploadedByHand;
   // v2.7.3: every ad picked so far (sent or not), and the picked ads Meta knows about or will (for Partially uploaded X of Y)
@@ -132,15 +140,22 @@ function prodAdsHtml(r) {
   if (r.isStatic) return `<span class="cpd-na" title="A still image: the video maker makes videos">Not applicable</span>${sub('&mdash;')}`;
   if (!r.id || !prodData()) return '';
   const more = `<button type="button" class="cpd-more-btn" onclick="aicOpen(${r.id})" title="Make more variations (the edits made already stay)" aria-label="Make more variations">${AIB_PLUS_SVG}</button>`;
+  // v2.8.6: amber Review Edits (N) while the concept has edits nobody has reviewed (it opens View Edits on Needs Review, newest first);
+  // the plain View Edits once they're all reviewed
   const view = () => {
     const open = aibpState.open.has(r.id);
+    const n = r.unreviewed.length;
+    if (n) {
+      return `<button type="button" class="cpd-ads-btn review${open ? ' open' : ''}" onclick="prodReview(${r.id})" aria-expanded="${open}" title="${prodAttr(`${prodPlural(n, 'new edit')} nobody has reviewed yet. Opens View Edits on the newest one.`)}">Review Edits (${n})</button>`;
+    }
     return `<button type="button" class="cpd-ads-btn view${open ? ' open' : ''}" onclick="aicToggleAds(${r.id})" aria-expanded="${open}" title="${open ? 'Hide the edits' : 'Watch and pick the edits, and upload the picked ads to Meta'}">View Edits</button>`;
   };
-  // v2.8.4: "N latest · N total · N picked" under View Edits (picked in green, only once one is picked), from the same edits View Edits
-  // shows: a new set, a pick, an unpick or a hidden edit changes it straight away
+  // v2.8.6: "N unreviewed · N total" while there are some to review, "N total edits" once they're all reviewed (hidden edits not counted).
+  // A review, pick, unpick, hide or new set changes it straight away.
   const counts = () => {
-    const tip = `${prodPlural(r.latestCount, 'edit')} in the latest set, ${prodPlural(r.ads, 'edit')} in all${r.pickedCount ? `. ${prodPlural(r.pickedCount, 'edit')} picked as ${r.pickedCount === 1 ? 'an ad' : 'ads'}` : ''} (hidden ones not counted)`;
-    return `<small class="cpd-sub cpd-counts" title="${prodAttr(tip)}">${r.latestCount} latest · ${r.ads} total${r.pickedCount ? ` · <b class="yes">${r.pickedCount} picked</b>` : ''}</small>`;
+    const n = r.unreviewed.length;
+    const tip = `${prodPlural(r.ads, 'edit')} in all${n ? `, ${n} not reviewed yet` : ', every one reviewed'}${r.pickedCount ? `. ${prodPlural(r.pickedCount, 'edit')} picked as ${r.pickedCount === 1 ? 'an ad' : 'ads'}` : ''} (hidden ones not counted)`;
+    return `<small class="cpd-sub cpd-counts" title="${prodAttr(tip)}">${n ? `<b class="review">${n} unreviewed</b> · ${r.ads} total` : `${r.ads} total ${r.ads === 1 ? 'edit' : 'edits'}`}</small>`;
   };
   if (r.busy) {
     const queued = r.busy.status === 'queued';
@@ -278,6 +293,7 @@ function cpdBusyText(rows) {
 }
 
 // v2.7.3: X / Y with a thin bar. Footage Ready and Edited are of the video concepts; Uploaded to Meta of every concept (videos and stills).
+// v2.8.6: Ready to Review (amber): the concepts with an edit nobody has reviewed, and how many edits that is
 function cpdCardFigures(rows, hasData) {
   const planned = rows.filter((r) => r.id);
   const video = planned.filter((r) => !r.isStatic);
@@ -287,8 +303,19 @@ function cpdCardFigures(rows, hasData) {
     { key: 'all', label: 'Concepts Planned', n: prodPlural(planned.length, 'concept'), sub: `${video.length} video · ${planned.length - video.length} static` },
     { key: 'footage_ready', label: 'Footage Ready', tone: 'green', wait: !hasData, ...part(video.filter((r) => r.footageReady).length, video.length) },
     { key: 'edited', label: 'Edited', tone: 'purple', ...part(video.filter((r) => r.edited).length, video.length), busy: hasData && busy !== 'None editing now' ? busy : '' },
+    cpdReviewCard(video, hasData),
     { key: 'uploaded', label: 'Uploaded to Meta', tone: 'blue', ...part(planned.filter((r) => r.uploaded).length, planned.length) },
   ];
+}
+
+function cpdReviewCard(video, hasData) {
+  const concepts = video.filter((r) => r.review);
+  const edits = concepts.reduce((n, r) => n + r.unreviewed.length, 0);
+  return {
+    key: 'review', label: 'Ready to Review', tone: `amber${edits ? ' due' : ''}`,
+    n: hasData ? prodPlural(concepts.length, 'concept') : '–',
+    sub: !hasData ? 'Checking…' : edits ? `${prodPlural(edits, 'edit')} awaiting review` : 'Nothing to review',
+  };
 }
 
 function prodRenderCards(rows) {
@@ -1182,6 +1209,12 @@ async function prodRetry(jobId, btn) {
     if (btn) btn.disabled = false;
   }
   await loadProductAiAds(aibpState.dropId, aibpState.product);
+}
+
+// v2.8.6: Review Edits: View Edits on Needs Review, with the newest unreviewed edit on screen (adsWorkspace.js awReviewOpen)
+function prodReview(assetId) {
+  if (typeof awReviewOpen === 'function') awReviewOpen(assetId);
+  else aicToggleAds(assetId);
 }
 
 // Upload to Meta: the existing Send to Meta window (campaign, ad set, names and text checked there), for these concepts' picked ads.
