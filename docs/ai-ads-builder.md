@@ -1,5 +1,16 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## Concrete Drop edits follow their edit template again (v2.9.0)
+
+WNDRR, 16 Dec 2026: Ambassador Panel Heavy Weight Tee's Concrete Drop "between 5 sec- 6 sec it oddly just shows the black one".
+
+- The Concrete Drop edit template is saved under its Creative Playbook name, **Concrete Flat-Lay Drop**. The list behind the bulk
+  **Make Edits** and **Make my ads** buttons (`myConcepts`) didn't carry each concept's Playbook name, so every Concrete Drop made that way
+  since 15 Dec (jobs 52, 58, 64, 70) was planned without the template: the black tee twice in a row, no close-ups.
+- The list now carries it (as the single-concept list and Edit & Regenerate already did), and a job made without it looks it up from the
+  concept's plan slot (`conceptTemplates.playbookNameOf`). Other concepts weren't affected: their templates are saved under the name the
+  drops use.
+
 ## Editing as a percent (v2.8.9)
 
 WNDRR, 16 Dec 2026: "can we have this as a percent of complete?" (Editing… / Queued in the Edits column).

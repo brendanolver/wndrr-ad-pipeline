@@ -430,7 +430,11 @@ async function createProductJob({ dropId, productCode, concept, productName, foo
   if (usedHooks) brief.team_concepts[0].hooks = editChoices.setHooks(brief.team_concepts[0].hooks, hook, usedHooks);
   cloud.withHook(brief.team_concepts[0], hook);
   const count = videos || cloud.videosFor({ musicPaths, hook }); // v2.5.0: always 1; v2.7.5: the window's Variations
-  const playbookConcept = String(concept.playbook_name || '').replace(/\s+/g, ' ').trim() || null;
+  // v2.9.0 (WNDRR, 16 Dec 2026: Ambassador Panel's Concrete Drop "oddly just shows the black one" from 5 to 6s): the bulk Make Edits and Make
+  // my ads lists didn't carry the Creative Playbook concept, so their Concrete Drops never found the "Concrete Flat-Lay Drop" edit template
+  // and were planned freely (jobs 52-70: the black tee twice in a row, no close-ups). Looked up from the concept's plan slot when it's missing.
+  const playbookConcept = String(concept.playbook_name || '').replace(/\s+/g, ' ').trim()
+    || String((await conceptTemplates.playbookNameOf(pool, concept.id).catch(() => '')) || '').replace(/\s+/g, ' ').trim() || null;
   const typeOf = productTypeLater(dropId, productCode); // v2.5.9
   const zoom = zoomedDrops.ZOOM_CONCEPT.test(concept.concept_name)
     ? zoomedDrops.zoomFor({ conceptName: concept.concept_name, ...(await productCategory(dropId, productCode)), productName, videos: count })
@@ -754,10 +758,12 @@ function learnFrom(args) {
 // v2.4.2: assignee null = every video concept on the drop (Make all ads)
 async function myConcepts(dropId, assignee) {
   const product = (await pool.query(
-    `SELECT p.product_code, s.slot_rank, s.source, s.description, ca.id, ca.concept_name, ca.format, ca.status, ca.angle, ca.execution, ca.hook_variations
+    `SELECT p.product_code, s.slot_rank, s.source, s.description, ca.id, ca.concept_name, ca.format, ca.status, ca.angle, ca.execution, ca.hook_variations,
+            pw.name AS playbook_name
        FROM drop_product_plans p
        JOIN drop_product_plan_slots s ON s.plan_id = p.id
        JOIN creative_assets ca ON ca.id = s.fulfilled_by_asset_id
+       LEFT JOIN proven_winners pw ON pw.id = s.proven_winner_id
       WHERE p.drop_id = $1 AND ca.format = 'video' AND ca.archived_at IS NULL AND ca.concept_dev_status <> 'killed'
         AND ($2::text IS NULL OR lower(btrim(ca.concept_assignee)) = lower(btrim($2::text)))
       ORDER BY p.product_code, s.slot_rank`, [dropId, assignee]

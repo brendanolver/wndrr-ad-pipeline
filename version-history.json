@@ -2,6 +2,14 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.9.0",
+      "date": "2026-12-16",
+      "title": "Concrete Drop edits follow their edit template again",
+      "changes": [
+        "Make Edits and Make my ads now find each concept's Creative Playbook concept, so Concrete Drop edits use the Concrete Flat-Lay Drop edit template (and the Heavy Weight / Box Fit tee example) again. Since 15 Dec they were planned without it, e.g. Ambassador Panel's showed the black tee twice in a row from 5 to 6 seconds."
+      ]
+    },
+    {
       "version": "2.8.9",
       "date": "2026-12-16",
       "title": "Editing shows a percent complete",
