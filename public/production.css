@@ -108,6 +108,8 @@
 .cpd-busy-chip{display:inline-flex;align-items:center;gap:5px;height:28px;box-sizing:border-box;padding:0 8px;border-radius:7px;font-size:11.5px;font-weight:600;white-space:nowrap;cursor:default;}
 .cpd-busy-chip.queued{background:var(--surface2);color:var(--text-secondary);border:1px solid var(--border);}
 .cpd-busy-chip.editing{background:var(--accent-softer);color:var(--accent-text);}
+/* v2.8.9: Editing 45%: the number keeps its width as it changes */
+.cpd-pct{font-variant-numeric:tabular-nums;}
 
 /* Meta */
 .cpd-meta-btn{display:inline-flex;align-items:center;gap:6px;height:28px;box-sizing:border-box;padding:0 11px;border:1px solid var(--accent-border);border-radius:7px;background:#fff;color:var(--accent-text);font:inherit;font-size:12px;font-weight:600;white-space:nowrap;cursor:pointer;}

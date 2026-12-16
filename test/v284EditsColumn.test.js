@@ -77,7 +77,7 @@ test('each state says what\'s happening underneath', () => {
   const states = [
     [[], 'found', /<plus>Make Edits<\/button><small class="cpd-sub">Ready to edit<\/small>$/],
     [[{ id: 1, status: 'queued', videos: [] }], 'found', />Queued<\/button><small class="cpd-sub">Awaiting video maker<\/small>$/],
-    [[{ id: 1, status: 'working', brief: { cloud: { videos: 1 } }, videos: [] }], 'found', /Editing…<\/button><small class="cpd-sub">1 edit in progress<\/small>$/],
+    [[{ id: 1, status: 'working', brief: { cloud: { videos: 1 } }, videos: [] }], 'found', /Editing <span class="cpd-pct">2%<\/span><\/button><small class="cpd-sub">1 edit in progress<\/small>$/],
     [[{ id: 1, status: 'failed', error: 'x', videos: [] }], 'found', />Retry<\/button><small class="cpd-sub fail"[^>]*>Edit failed<\/small>$/],
     [[], 'missing', /disabled title="Add footage[^"]*">Make Edits<\/button><small class="cpd-sub">Awaiting footage<\/small>$/],
   ];

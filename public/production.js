@@ -143,6 +143,30 @@ function prodFootageHtml(r) {
   }
 }
 
+// v2.8.9: how far a set being made has got, as a percent. The video maker sends the step it's on (not a number), in this order: the
+// footage (5–15%), the clips and Claude's look at them (20–38%), the template or example ads (40–45%), Claude's plan (50%), the songs
+// (60%), making the videos (65–90%, by video), saving them (92–99%). null when it isn't being made or the step isn't known.
+function prodEditPercent(job) {
+  if (!job || job.status !== 'working') return null;
+  const m = String(job.progress || '');
+  const of = (x, from, to) => (x && Number(x[2]) > 0 ? from + Math.round(((to - from) * (Number(x[1]) - 1)) / Number(x[2])) : from);
+  let x;
+  if ((x = m.match(/^Saving the (?:video|(\d+) videos) to Dropbox(?: \((\d+) saved\))?/))) return Math.min(99, 92 + Math.round((7 * (Number(x[2]) || 0)) / (Number(x[1]) || 1)));
+  if ((x = m.match(/^Making video (\d+) of (\d+)/))) return of(x, 65, 90);
+  if (/^Making the video/.test(m)) return 65;
+  if (/^(Choosing the songs|Getting the song)/.test(m)) return 60;
+  if (/^Claude is (planning the edit|matching the footage)/.test(m)) return 50;
+  if (/^Looking at example ads/.test(m)) return 45;
+  if (/^(Getting the edit template's reference ad|Studying the reference ad)/.test(m)) return 42;
+  if (/^Checking the footage was filmed like the edit template/.test(m)) return 40;
+  if ((x = m.match(/^Turning clips the right way up(?: \((\d+) of (\d+)\))?/))) return of(x, 32, 38);
+  if (/^Claude is looking at the clips/.test(m)) return 30;
+  if (/^(Making edit-friendly clips|Same footage as last time)/.test(m)) return 20;
+  if ((x = m.match(/^Getting the footage from Dropbox(?: \((\d+) of (\d+)\))?/))) return of(x, 5, 15);
+  if (/^Starting/.test(m) || !m) return 2;
+  return null;
+}
+
 function prodAdsHtml(r) {
   const sub = (text, cls = '', title = '') => `<small class="cpd-sub${cls ? ` ${cls}` : ''}"${title ? ` title="${prodAttr(title)}"` : ''}>${text}</small>`;
   if (r.isStatic) return `<span class="cpd-na" title="A still image: the video maker makes videos">Not applicable</span>${sub('&mdash;')}`;
@@ -169,12 +193,15 @@ function prodAdsHtml(r) {
     const queued = r.busy.status === 'queued';
     const n = Number(r.busy.brief && r.busy.brief.cloud && r.busy.brief.cloud.videos) || 1;
     const tip = r.busy.progress || (queued ? 'Waiting for the video maker' : 'Editing');
+    // v2.8.9: Editing 45% (the step it's on in the tip); Queued stays Queued (it hasn't started)
+    const pct = queued ? null : prodEditPercent(r.busy);
+    const editing = `<span class="aibp-spin" aria-hidden="true"></span>${pct === null ? 'Editing…' : `Editing <span class="cpd-pct">${pct}%</span>`}`;
     // v2.7.2/2.7.3: new versions being made for a concept with edits already: its edits and counts stay in view, the + is the set's state while it's made
     if (r.hasVideos) {
-      const chip = `<span class="cpd-busy-chip ${queued ? 'queued' : 'editing'}" title="${prodAttr(`New versions ${queued ? 'queued' : 'being made'}: ${tip}. The ${prodPlural(r.ads, 'edit')} made already stay.`)}">${queued ? 'Queued' : '<span class="aibp-spin" aria-hidden="true"></span>Editing…'}</span>`;
+      const chip = `<span class="cpd-busy-chip ${queued ? 'queued' : 'editing'}" title="${prodAttr(`New versions ${queued ? 'queued' : 'being made'}: ${tip}${pct === null ? '' : ` · ${pct}% done`}. The ${prodPlural(r.ads, 'edit')} made already stay.`)}">${queued ? 'Queued' : editing}</span>`;
       return `<span class="cpd-ads-line">${view()}${chip}</span>${counts()}`;
     }
-    const state = `<button type="button" class="cpd-ads-btn ${queued ? 'queued' : 'editing'}" onclick="aicOpen(${r.id})" title="${prodAttr(tip)}">${queued ? '' : '<span class="aibp-spin" aria-hidden="true"></span>'}${queued ? 'Queued' : 'Editing…'}</button>`;
+    const state = `<button type="button" class="cpd-ads-btn ${queued ? 'queued' : 'editing'}" onclick="aicOpen(${r.id})" title="${prodAttr(pct === null ? tip : `${tip} · ${pct}% done`)}">${queued ? 'Queued' : editing}</button>`;
     return state + (queued ? sub('Awaiting video maker') : sub(`${prodPlural(n, 'edit')} in progress`, '', r.busy.progress || ''));
   }
   if (r.hasVideos) {

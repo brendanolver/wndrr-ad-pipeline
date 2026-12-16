@@ -2,6 +2,15 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.8.9",
+      "date": "2026-12-16",
+      "title": "Editing shows a percent complete",
+      "changes": [
+        "The Edits column shows Editing 45% in place of Editing…, worked out from the step the video maker is on (the step shows on hover).",
+        "Queued stays Queued until the video maker starts it."
+      ]
+    },
+    {
       "version": "2.8.8",
       "date": "2026-12-16",
       "title": "Creative Production final touches: simpler Edits and Meta columns, even cards, clearer filters",

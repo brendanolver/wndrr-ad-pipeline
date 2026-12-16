@@ -1,5 +1,18 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## Editing as a percent (v2.8.9)
+
+WNDRR, 16 Dec 2026: "can we have this as a percent of complete?" (Editing… / Queued in the Edits column).
+
+- **Editing 45%** in place of Editing… (the purple chip beside View Edits, and the button of a concept with no edits yet). Hover for the
+  step it's on ("Claude is planning the edit · 50% done"). It moves as the page refreshes (every 8 seconds while edits are made).
+- The video maker sends the step it's on, not a number, so the percent comes from the step (`prodEditPercent`, public/production.js):
+  footage 5–15%, clips and Claude's look at them 20–38%, template or example ads 40–45%, Claude's plan 50%, songs 60%, making the videos
+  65–90% (by video: 2 of 3 is 73%), saving 92–99%. It only goes up, and stays under 100 until the set is done. A step it doesn't know
+  shows Editing… as before.
+- **Queued stays Queued**: it hasn't started (the video maker makes one set at a time).
+- With one variation the making step is one step, so it holds at 65% for the 30–90 seconds the video takes.
+
 ## Creative Production final touches (v2.8.8)
 
 WNDRR, 16 Dec 2026, "final refinements before deploying". Look and wording only, plus one fix found while testing; no database change.

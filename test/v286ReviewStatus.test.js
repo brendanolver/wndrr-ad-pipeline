@@ -130,7 +130,7 @@ test('the count is of unreviewed edits, not every edit; a hidden one isn\'t coun
 test('every other state is as before: Make Edits, Queued, Editing…, Retry, Awaiting footage, Not applicable', () => {
   assert.match(cell([]), /<plus>Make Edits<\/button><small class="cpd-sub">Ready to edit<\/small>$/);
   assert.match(cell([{ id: 1, status: 'queued', videos: [] }]), />Queued<\/button><small class="cpd-sub">Awaiting video maker<\/small>$/);
-  assert.match(cell([{ id: 1, status: 'working', videos: [] }]), /Editing…<\/button><small class="cpd-sub">1 edit in progress<\/small>$/);
+  assert.match(cell([{ id: 1, status: 'working', videos: [] }]), /Editing <span class="cpd-pct">2%<\/span><\/button><small class="cpd-sub">1 edit in progress<\/small>$/);
   assert.match(cell([{ id: 1, status: 'failed', error: 'x', videos: [] }]), />Retry<\/button><small class="cpd-sub fail"[^>]*>Edit failed<\/small>$/);
   ui.set([]);
   aibpState().data.footage.concepts[5] = { status: 'missing', videos: 0, path: '/x', label: 'x' };
