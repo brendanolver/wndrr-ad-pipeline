@@ -1,5 +1,23 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## Hook text size and position (v2.8.5, worker hook-size)
+
+WNDRR, 16 Dec 2026, comparing a Rug Drop edit ("DID WE COOK WITH THIS ONE...?") with its example ad (Doomsday #321, "NOT YOUR
+AVERAGE GRAPHIC TEE"): the text "needs to be more like the reference video in terms of size and placement. This would probably apply
+for all the concepts."
+
+Measured on the example ads at 1080 wide (the hook text's pixels on a still):
+- Position: 12 of the 14 example ads have the hook in the exact middle of the video. Ours was 56% down. Now 50%, for every concept.
+- Bold (Rug Drop, In the Wild, In the Wild x Flatlay): Doomsday's capitals are 45px, one line 93% of the width. Ours were 32px and 66%.
+  Bold is now 0.048 of the width (was 0.037): ~40px capitals, Doomsday's hook still on one line.
+- Classic (Concrete Drop, POV iPhone, Styling): the examples' capitals are ~37px; ours were ~34px. Classic is now 0.05 (was 0.045).
+- Tall already matched its example (Chop Chop) and stays 0.062.
+- A line can be 92% of the width before it wraps (was 84%). Longer hooks still wrap into two even lines.
+
+The template study judged text size against the old sizes ("normal = a 27-capital line two thirds wide"), so the Styling example (one
+line 81% wide) came out "large" and its edits' text was bigger than the example's. Its instruction now says what normal looks like at
+the new sizes. The Make Edits window's preview uses the same numbers (src/lib/hookFonts.js STYLES; classic at M is still 24px).
+
 ## Edits column on Creative Production (v2.8.4)
 
 WNDRR, 16 Dec 2026: "Currently, the button displays 'View Ads (49)', which can be misleading because this represents the total number of

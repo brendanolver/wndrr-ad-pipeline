@@ -20,7 +20,7 @@ const checks = { folderSongs: [], musicRoot: '/WNDRR/AI ADS BUILDER/3. MUSIC', i
 test('the sizes and colours: S / M / L / XL (the video maker\'s sizes and a new Small); White first', () => {
   assert.deepEqual(hf.SIZES.map((z) => `${z.label}=${z.id}x${z.scale}`), ['S=smallx0.8', 'M=normalx1', 'L=largex1.3', 'XL=xlx1.6']);
   assert.deepEqual(hf.COLOURS.map((c) => c.name), ['White', 'Black', 'Yellow', 'Orange', 'Red', 'Pink']);
-  assert.deepEqual(hf.STYLES.bold, { size: 0.037, outline: 0.14 }, 'the video maker\'s (src/Variation.tsx)');
+  assert.deepEqual(hf.STYLES.bold, { size: 0.048, outline: 0.14 }, 'the video maker\'s (src/Variation.tsx)');
   assert.deepEqual(hf.readLook('#ff8a1e', 'XL'), { color: '#FF8A1E', size: 'xl' });
   assert.deepEqual(hf.readLook(undefined, ''), { color: null, size: null }, 'not sent: as before');
   assert.throws(() => hf.readLook('orange', 'normal'), (e) => e.status === 400 && /Pick a colour/.test(e.message));
@@ -80,7 +80,7 @@ test('a card: Colour (swatches and any colour) and Size (S M L XL) under Font an
   assert.match(h, /aria-checked="true" class="cpd-mk-swatch on" style="--sw:#FFD60A" title="Yellow"/);
   assert.match(h, /<label class="cpd-mk-swatch cpd-mk-swatch-pick" title="Any colour"><input type="color" value="#ffd60a" aria-label="Any colour" oninput="prodMakeColour\(5, this\.value, true\)" onchange="prodMakeColour\(5, this\.value\)"><\/label>/);
   assert.match(h, /<div class="cpd-mk-seg cpd-mk-size" role="group" aria-label="Text size"><button type="button" class="" aria-pressed="false" title="Small" onclick="prodMakeSize\(5, 'small'\)">S<\/button><button type="button" class="" aria-pressed="false" title="Medium" onclick="prodMakeSize\(5, 'normal'\)">M<\/button><button type="button" class="on" aria-pressed="true" title="Large" onclick="prodMakeSize\(5, 'large'\)">L<\/button><button type="button" class="" aria-pressed="false" title="Extra large" onclick="prodMakeSize\(5, 'xl'\)">XL<\/button><\/div>/);
-  assert.match(h, /id="cpd-mk-pv-5" data-size="26" style="[^"]*;color:#FFD60A;-webkit-text-stroke:0\.14em rgba\(0,0,0,\.9\)"/, 'Rug Drop\'s bold text style, L: 24 x 0.037/0.045 x 1.3');
+  assert.match(h, /id="cpd-mk-pv-5" data-size="30" style="[^"]*;color:#FFD60A;-webkit-text-stroke:0\.14em rgba\(0,0,0,\.9\)"/, 'Rug Drop\'s bold text style, L: 24 x 0.048/0.05 x 1.3 (v2.8.5)');
   const custom = ui.prodMakeCardHtml(concept(), line({ color: '#123456' }));
   assert.match(custom, /class="cpd-mk-swatch cpd-mk-swatch-pick on" style="--sw:#123456" title="Your colour: #123456"/);
   assert.match(custom, /-webkit-text-stroke:0\.14em rgba\(255,255,255,\.9\)/, 'very dark text: a white outline, as on the video');

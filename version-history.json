@@ -2,6 +2,15 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.8.5",
+      "date": "2026-12-16",
+      "title": "Hook text sits in the middle of the video and is bigger, like the example ads",
+      "changes": [
+        "The Make Edits preview uses the video maker's new text sizes (bold 0.048, classic 0.05)",
+        "Notes on how the sizes were measured against the example ads"
+      ]
+    },
+    {
       "version": "2.8.4",
       "date": "2026-12-16",
       "title": "Creative Production says Edits: View Edits with N latest · N total under it",

@@ -625,7 +625,7 @@ function prodMakeWeightHtml(id, fontId, weight) {
 // Colour: swatches and any colour. Size: S / M / L / XL, the video maker's sizes (each times its text style's usual size).
 const PROD_MK_LOOKS = {
   sizes: [{ id: 'small', label: 'S', name: 'Small', scale: 0.8 }, { id: 'normal', label: 'M', name: 'Medium', scale: 1 }, { id: 'large', label: 'L', name: 'Large', scale: 1.3 }, { id: 'xl', label: 'XL', name: 'Extra large', scale: 1.6 }],
-  styles: { classic: { size: 0.045, outline: 0.07 }, bold: { size: 0.037, outline: 0.14 }, tall: { size: 0.062, outline: 0.09 } },
+  styles: { classic: { size: 0.05, outline: 0.07 }, bold: { size: 0.048, outline: 0.14 }, tall: { size: 0.062, outline: 0.09 } }, // v2.8.5: the video maker's new sizes
   colours: [{ hex: '#FFFFFF', name: 'White' }, { hex: '#000000', name: 'Black' }],
 };
 const prodMkLooks = () => (prodMake.plan && prodMake.plan.looks) || PROD_MK_LOOKS;
@@ -651,7 +651,7 @@ function prodMkPreviewStyle(c, line) {
   const looks = prodMkLooks();
   const st = looks.styles[(c && c.look && c.look.style) || 'classic'] || looks.styles.classic;
   const z = looks.sizes.find((x) => x.id === line.size) || looks.sizes.find((x) => x.id === 'normal') || { scale: 1 };
-  const px = Math.round(24 * (st.size / 0.045) * z.scale);
+  const px = Math.round(24 * (st.size / 0.05) * z.scale); // classic at M is 24px; v2.8.5: 0.05 is classic's size now (was 0.045)
   const hex = prodMkHex(line.color);
   const dark = prodMkDark(hex); // a white outline on very dark text, as on the video
   return { css: `${prodMkFontStyle(line.font, line.weight)};color:${hex};-webkit-text-stroke:${st.outline}em ${dark ? 'rgba(255,255,255,.9)' : 'rgba(0,0,0,.9)'}${dark ? ';text-shadow:0 .04em .2em rgba(255,255,255,.25)' : ''}`, px };

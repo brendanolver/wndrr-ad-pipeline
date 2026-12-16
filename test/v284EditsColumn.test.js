@@ -111,9 +111,7 @@ test('the words: Edits heading, Make Edits / View Edits, the Make edits panel, a
   assert.match(ui.prodMenuHtml(ui.prodRow(slot)), />Make new edits</);
 });
 
-test('version 2.8.4', () => {
-  const pkg = JSON.parse(read('package.json'));
-  assert.equal(pkg.version, '2.8.4');
+test('version 2.8.4 is in the history', () => {
   const h = JSON.parse(read('version-history.json'));
   const entry = h.entries.find((v) => v.version === '2.8.4');
   assert.ok(entry && /Edits/.test(entry.title));

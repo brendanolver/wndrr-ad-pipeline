@@ -64,7 +64,9 @@ const SIZES = [
   { id: 'large', label: 'L', name: 'Large', scale: 1.3 },
   { id: 'xl', label: 'XL', name: 'Extra large', scale: 1.6 },
 ];
-const STYLES = { classic: { size: 0.045, outline: 0.07 }, bold: { size: 0.037, outline: 0.14 }, tall: { size: 0.062, outline: 0.09 } };
+// v2.8.5 (16 Dec 2026: "needs to be more like the reference video in terms of size and placement"): classic 0.05 (was 0.045) and bold
+// 0.048 (was 0.037), the video maker's new sizes, measured on the example ads. The hook also sits in the middle of the video now (was 56% down).
+const STYLES = { classic: { size: 0.05, outline: 0.07 }, bold: { size: 0.048, outline: 0.14 }, tall: { size: 0.062, outline: 0.09 } };
 const COLOURS = [
   { hex: '#FFFFFF', name: 'White' }, { hex: '#000000', name: 'Black' }, { hex: '#FFD60A', name: 'Yellow' },
   { hex: '#FF8A1E', name: 'Orange' }, { hex: '#FF3B30', name: 'Red' }, { hex: '#FF6FB5', name: 'Pink' },
