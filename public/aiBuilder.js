@@ -503,7 +503,7 @@ function renderProductAiAds() {
 // Only when something needs doing: an admin connects Dropbox, or the video maker is offline while ads are waiting.
 function aicNoticesHtml(d) {
   if (!d.dropbox.connected || !d.dropbox.base_path) return aicConnectHtml(d);
-  if (!d.worker.online && d.jobs.some(aicBusy)) return '<div class="aib-banner warn">The cloud video maker is offline right now. Edits you asked for are made as soon as it\'s back.</div>';
+  if (!d.worker.online && d.jobs.some(aicBusy)) return '<div class="aib-banner quiet">The cloud video maker is offline right now. Edits you asked for are made as soon as it\'s back.</div>';
   return '';
 }
 
@@ -944,7 +944,7 @@ function aicModalHtml(m, concept, job) {
       <div class="aic-product">${product}</div>
       <div class="aic-big">${job.status === 'queued' ? '⏳ Waiting for the video maker…' : '🎬 Making your edits…'}</div>
       <div class="aib-muted">${escapeHtml(job.progress || '')}</div>
-      ${!d.worker.online ? '<div class="aib-banner warn">The cloud video maker is offline right now. These are made as soon as it\'s back.</div>' : ''}
+      ${!d.worker.online ? '<div class="aib-banner quiet">The cloud video maker is offline right now. These are made as soon as it\'s back.</div>' : ''}
       <p class="aib-muted">Usually about 10 minutes. You can close this: the edits appear under this concept.</p>
       <div class="aib-form-actions">
         ${job.status === 'queued' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="aicCancel(${job.id})">Cancel</button>` : ''}

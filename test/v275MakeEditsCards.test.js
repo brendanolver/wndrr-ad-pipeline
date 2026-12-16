@@ -243,7 +243,7 @@ test('what\'s sent: each concept\'s hook, song (only kind, path or id) and varia
 
 test('page: the window\'s parts; Variations back to 1 each time; Generate all asks before replacing a hook someone entered', () => {
   const js = read('public', 'production.js');
-  const open = js.slice(js.indexOf('async function prodMakeEdits()'), js.indexOf('function prodMakeClose()'));
+  const open = js.slice(js.indexOf('async function prodMakeEdits('), js.indexOf('function prodMakeClose()'));
   assert.match(open, /variations: 1, writing: false/);
   assert.match(open, /bulk: \{ kind: 'upload' \}/, 'Bulk settings start fresh too, on their own song');
   assert.match(open, /song: prodMakeDefaultSong\(c\)/);

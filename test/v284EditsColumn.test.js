@@ -42,7 +42,7 @@ const cell = (jobs) => { ui.set(jobs); return ui.prodAdsHtml(ui.prodRow(slot)); 
 
 test('View Edits (no count on it) with the + beside it, and "3 latest · 51 total · 2 picked" under it, picked in green', () => {
   const html = cell(history());
-  assert.match(html, /aria-expanded="false" title="Watch and pick the edits, and upload the picked ads to Meta">View Edits<\/button><button type="button" class="cpd-more-btn" onclick="aicOpen\(5\)"/);
+  assert.match(html, /aria-expanded="false" title="Watch and pick the edits, and upload the picked ads to Meta">View Edits<\/button><button type="button" class="cpd-more-btn" onclick="prodMakeOne\(5\)"/);
   assert.doesNotMatch(html, /View Edits \(|View Ads/);
   // v2.8.6: "N total edits" once every edit is reviewed ("N unreviewed · N total" before: v286ReviewStatus.test.js)
   assert.match(html, /<small class="cpd-sub cpd-counts" title="51 edits in all, every one reviewed\. 2 edits picked as ads \(hidden ones not counted\)">51 total edits<\/small>$/);
@@ -89,10 +89,10 @@ test('each state says what\'s happening underneath', () => {
   assert.match(ui.prodAdsHtml(ui.prodRow({ ...slot, asset_format: 'static' })), /Not applicable<\/span><small class="cpd-sub">&mdash;<\/small>$/);
 });
 
-test('Meta: Pick in View Edits; an edit is only an ad for Meta once it\'s picked', () => {
+test('Meta: No ads picked (v2.8.8: no Pick in View Edits under it); an edit is only an ad for Meta once it\'s picked', () => {
   ui.set([{ id: 1, status: 'done', videos: [vid(1), vid(2)] }]);
   const none = ui.prodMetaHtml(ui.prodRow(slot));
-  assert.match(none, /No ads picked<\/span><small class="cpd-sub">Pick in View Edits<\/small>$/);
+  assert.match(none, /No ads picked<\/span>$/);
   assert.doesNotMatch(none, /Upload to Meta/, 'made edits aren\'t ready for Meta');
   ui.set([{ id: 1, status: 'done', videos: [vid(1, { picked: true }), vid(2)] }]);
   assert.match(ui.prodMetaHtml(ui.prodRow(slot)), /Upload to Meta \(1\)<\/button><small class="cpd-sub">Ready to upload<\/small>$/);

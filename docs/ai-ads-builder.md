@@ -1,5 +1,25 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## Creative Production final touches (v2.8.8)
+
+WNDRR, 16 Dec 2026, "final refinements before deploying". Look and wording only, plus one fix found while testing; no database change.
+
+- **Edits column**: under Review Edits (N) only "N total edits" (the "1 unreviewed ·" line repeated the button). Amber Review Edits,
+  neutral View Edits as before.
+- **Meta column**: "Pick in View Edits" is gone. The states are No edits yet · No ads picked · Upload to Meta (X) · Uploading… ·
+  Uploaded (X) · Upload failed – Retry. When some ads of a concept are in Meta and more are picked, Upload to Meta (X) counts only the new
+  ones and a green "Uploaded (N)" sits under it (was "Partially uploaded"). An ad in Meta is never counted or sent again.
+- **Cards**: the five keep their place; Concepts Planned and Ready to Review read "7 concepts" in the same style as "5 / 6"; every card
+  the same height (`grid-auto-rows:1fr`); Uploaded to Meta green (was blue). Each filters the table; pressed again shows every concept.
+- **Filter**: All Concepts, Awaiting Footage, Ready to Edit, Queued / Editing, Ready to Review, Ready to Upload, Uploaded to Meta, each
+  with its live count, then Assigned to Me. Footage Ready and Edited (the cards' own) show in the list only while that card is on.
+- **Colours**: green done / footage found; amber only for edits to review; purple for actions, editing and selections (Upload to Meta,
+  Uploading…); red for missing or incomplete footage, failures and Dropbox not reached; grey for inactive and supporting info (video maker
+  offline banner and dot, Used before, the concept-needed mark).
+- **Fix**: a concept's own Make Edits, its + and ⋯ Make new edits opened the old v2.0.7 window (no hook list, font, weight, preview or
+  Variations). They open the Make Edits window for just that concept now (`prodMakeOne`), the same as bulk; Bulk settings show only with
+  two or more concepts. Queued / Editing still opens that set's progress.
+
 ## Opening an edit reviews it (v2.8.7)
 
 WNDRR, 16 Dec 2026: "when someone clicks in it it should change colour? Kind of like when you click an email or a text message and the

@@ -103,10 +103,11 @@ const history = (newest = {}) => {
 };
 const cell = (jobs) => { ui.set(jobs); return ui.prodAdsHtml(ui.prodRow(slot)); };
 
-test('Edits column: amber Review Edits (1) with "1 unreviewed · 50 total" and the + beside it; View Edits with "50 total edits" once reviewed', () => {
+test('Edits column: amber Review Edits (1) with "50 total edits" (v2.8.8: the count is on the button only) and the + beside it; View Edits with "50 total edits" once reviewed', () => {
   const due = cell(history());
-  assert.match(due, /<button type="button" class="cpd-ads-btn review" onclick="prodReview\(5\)" aria-expanded="false" title="1 new edit nobody has reviewed yet\. Opens View Edits on the newest one\.">Review Edits \(1\)<\/button><button type="button" class="cpd-more-btn" onclick="aicOpen\(5\)"/);
-  assert.match(due, /<small class="cpd-sub cpd-counts"[^>]*><b class="review">1 unreviewed<\/b> · 50 total<\/small>$/);
+  assert.match(due, /<button type="button" class="cpd-ads-btn review" onclick="prodReview\(5\)" aria-expanded="false" title="1 new edit nobody has reviewed yet\. Opens View Edits on the newest one\.">Review Edits \(1\)<\/button><button type="button" class="cpd-more-btn" onclick="prodMakeOne\(5\)"/);
+  assert.match(due, /<small class="cpd-sub cpd-counts" title="50 edits in all, 1 not reviewed yet\. 1 edit picked as an ad \(hidden ones not counted\)">50 total edits<\/small>$/);
+  assert.doesNotMatch(due, /unreviewed/, 'v2.8.8: not said twice');
   const done = cell(history({ reviewed: true }));
   assert.match(done, />View Edits<\/button><button type="button" class="cpd-more-btn"/);
   assert.match(done, />50 total edits<\/small>$/);
@@ -121,7 +122,7 @@ test('the count is of unreviewed edits, not every edit; a hidden one isn\'t coun
   jobs[2].videos[0].hidden_at = '2026-12-15T00:00:00Z';
   const html = cell(jobs);
   assert.match(html, />Review Edits \(2\)</);
-  assert.match(html, />2 unreviewed<\/b> · 49 total</);
+  assert.match(html, />49 total edits</);
   ui.set(history());
   assert.equal(ui.prodRow({ ...slot, asset_format: 'static' }).unreviewed.length, 0);
 });
@@ -157,15 +158,15 @@ test('cards: Ready to Review fourth, concepts with an unreviewed edit and how ma
   const rows = [ui.prodRow(slot), ui.prodRow({ ...slot, asset_id: 6 }), ui.prodRow({ ...slot, asset_id: 7, asset_format: 'static' })];
   const cards = JSON.parse(JSON.stringify(ui.cpdCardFigures(rows, true)));
   assert.deepEqual(cards.map((c) => c.label), ['Concepts Planned', 'Footage Ready', 'Edited', 'Ready to Review', 'Uploaded to Meta']);
-  assert.deepEqual([cards[3].key, cards[3].tone, cards[3].n, cards[3].sub], ['review', 'amber due', '1 concept', '1 edit awaiting review']);
+  assert.deepEqual([cards[3].key, cards[3].tone, cards[3].n, cards[3].sub], ['review', 'amber due', '1 <span class="cpd-card-of">concept</span>', '1 edit awaiting review']);
   const jobs = history();
   jobs[1].videos[0].reviewed = false;
   ui.set(jobs);
   const two = JSON.parse(JSON.stringify(ui.cpdCardFigures([ui.prodRow(slot)], true)))[3];
-  assert.deepEqual([two.n, two.sub], ['1 concept', '2 edits awaiting review']);
+  assert.deepEqual([two.n, two.sub], ['1 <span class="cpd-card-of">concept</span>', '2 edits awaiting review']);
   ui.set(history({ reviewed: true }));
   const none = JSON.parse(JSON.stringify(ui.cpdCardFigures([ui.prodRow(slot)], true)))[3];
-  assert.deepEqual([none.tone, none.n, none.sub], ['amber', '0 concepts', 'Nothing to review'], 'amber only while there are some');
+  assert.deepEqual([none.tone, none.n, none.sub], ['amber', '0 <span class="cpd-card-of">concepts</span>', 'Nothing to review'], 'amber only while there are some');
   assert.ok(ui.PROD_FILTERS.some((f) => f[0] === 'review' && f[1] === 'Ready to Review'), 'Ready to Review in the All Concepts dropdown');
 });
 

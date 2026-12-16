@@ -176,7 +176,7 @@ test('Bulk settings: Font, Weight, Music, Apply to all, Generate all hooks; Appl
   assert.equal(sent[6].font, 'modern');
   assert.equal(sent[6].weight, 'regular', 'Modern has Regular, so it stays');
   const js = read('public', 'production.js');
-  const opening = js.slice(js.indexOf('async function prodMakeEdits()'), js.indexOf('function prodMakeClose()'));
+  const opening = js.slice(js.indexOf('async function prodMakeEdits('), js.indexOf('function prodMakeClose()'));
   assert.match(opening, /prodMakeLoadFonts\(plan\.fonts \|\| \[\]\);/);
   assert.match(opening, /const font = c\.font \|\| \{ id: 'modern', weight: 'bold' \};/, 'its example ad\'s font, else Modern, bold');
   assert.match(opening, /variations: 1, writing: false, font: font\.id, weight: font\.weight/);

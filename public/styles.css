@@ -6564,9 +6564,9 @@ button.cat2-prod:focus-visible,.cat2-view:focus-visible,.cat2-shoot:focus-visibl
    v2.1.9: quiet: a white row, a small amber mark where the number goes, and the box, Video/Static and Add concept lined up with the columns. */
 .dpv-list .dpv-row.dpv-row-needed{background:#fff;}
 .dpv-row-needed .dpv-c-rank{display:flex;align-items:center;}
-.dpv-needed-mark{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:var(--amber-light);color:#b45309;font-size:11px;font-weight:800;line-height:1;}
+.dpv-needed-mark{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:var(--surface2);color:var(--text-secondary);font-size:11px;font-weight:800;line-height:1;}
 .dpv-needed-input{flex:1 1 auto;min-width:0;height:28px;box-sizing:border-box;margin-left:28px;border:1px solid var(--border-strong);border-radius:7px;padding:0 9px;font:inherit;font-size:12.5px;background:#fff;}
-.dpv-needed-input::placeholder{color:#b45309;opacity:.85;}
+.dpv-needed-input::placeholder{color:var(--text-muted);}
 .dpv-needed-input:focus{outline:none;border-color:var(--accent);box-shadow:var(--focus-ring);}
 .dpv-needed-format{height:28px;box-sizing:border-box;border:1px solid var(--border-strong);border-radius:7px;padding:0 8px;font:inherit;font-size:12.5px;background:#fff;}
 .dpv-needed-format:focus{outline:none;border-color:var(--accent);box-shadow:var(--focus-ring);}

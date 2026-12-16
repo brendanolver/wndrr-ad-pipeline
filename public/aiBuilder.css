@@ -12,10 +12,11 @@
 .aib-mac{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:var(--r-pill);font-size:var(--fs-sm);font-weight:600;background:var(--surface2);border:1px solid var(--border);color:var(--text-secondary);}
 .aib-mac::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--text-muted);}
 .aib-mac.on::before{background:var(--green);}
-.aib-mac.off::before{background:var(--amber);}
+.aib-mac.off::before{background:#c5c9d6;} /* v2.8.8: grey (not working), amber is review only */
 
 .aib-banner{background:var(--accent-softer);border:1px solid var(--accent-border);color:var(--text-secondary);border-radius:var(--r);padding:10px 14px;font-size:var(--fs-md);}
 .aib-banner.warn{background:var(--amber-light);border-color:#f6d58a;color:#7a4a05;}
+.aib-banner.quiet{background:var(--surface2);border-color:var(--border);color:var(--text-secondary);} /* v2.8.8: Creative Production's notes */
 
 /* Connect */
 .aib-steps{margin:var(--sp-2) 0;padding-left:20px;font-size:var(--fs-md);color:var(--text-secondary);display:flex;flex-direction:column;gap:4px;}

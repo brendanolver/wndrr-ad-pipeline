@@ -26,21 +26,29 @@
 // many edits), filters the table, like Ready to Review in the filter. Review and Meta are separate: a new version of a concept that's in Meta
 // makes it Review Edits again and its Meta column stays as it was. Amber now means review only: Editing… is purple.
 
+// v2.8.8 (WNDRR, 16 Dec 2026, final refinements before going live): the Edits column says "N total edits" under Review Edits (N) too (the
+// button has the count). The Meta column: No edits yet · No ads picked · Upload to Meta (X) · Uploading… · Uploaded (X) · Upload failed –
+// Retry; a concept with ads in Meta and more picked shows the button with a green "Uploaded (X)" under it (was the amber Partially
+// uploaded). The five cards: the same number style ("7 concepts" like "5 / 6"), rows the same height; Uploaded to Meta green. The filter:
+// All Concepts, Awaiting Footage, Ready to Edit, Queued / Editing, Ready to Review, Ready to Upload, Uploaded to Meta (then Assigned to
+// Me; a card's own filter only while it's on). Colours: green done / footage there, amber review only, purple actions and in progress, red
+// missing or failed, grey inactive.
 const prodState = { key: null, selected: new Set(), filter: 'all', syncAt: 0, syncing: false, making: false };
 
 const PROD_FILTERS = [
   ['all', 'All Concepts'],
-  ['mine', 'Assigned to Me'],
-  ['footage_missing', 'Footage Missing'],
+  ['footage_missing', 'Awaiting Footage'],
   ['ready_edit', 'Ready to Edit'],
-  ['editing', 'Editing'],
+  ['editing', 'Queued / Editing'],
   ['review', 'Ready to Review'],
   ['ready_upload', 'Ready to Upload'],
   ['uploaded', 'Uploaded to Meta'],
-  // the summary cards' own two
+  ['mine', 'Assigned to Me'],
+  // the summary cards' own two: in the list only while that card is on
   ['footage_ready', 'Footage Ready'],
   ['edited', 'Edited'],
 ];
+const PROD_CARD_ONLY = new Set(['footage_ready', 'edited']);
 
 // Meta's infinity mark, drawn simply (the Meta column and Upload to Meta)
 const PROD_META_SVG = '<svg class="cpd-meta-ic" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 12c0-2.8 1.6-4.6 3.6-4.6 3.3 0 5.4 9.2 10.8 9.2C19.5 16.6 21 14.8 21 12s-1.5-4.6-3.6-4.6c-5.4 0-7.5 9.2-10.8 9.2C4.6 16.6 3 14.8 3 12z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -127,7 +135,7 @@ function prodFootageHtml(r) {
   switch (f.status) {
     case 'not_required': return `<span class="cpd-foot grey" title="A still image: no footage needed"><span class="cpd-dot" aria-hidden="true"></span><span class="cpd-foot-text"><b>Not required</b><small>Static</small></span></span>`;
     case 'found': return cell('green', 'Footage found', prodPlural(r.clips, 'clip'));
-    case 'incomplete': return cell('amber', 'Incomplete', `${prodPlural(r.clips, 'clip')} · ${f.unusable} not ready`,
+    case 'incomplete': return cell('red', 'Incomplete', `${prodPlural(r.clips, 'clip')} · ${f.unusable} not ready`,
       `${f.unusable} file${f.unusable === 1 ? " isn't" : "s aren't"} ready to use yet (still uploading, or a format the video maker can't read): ${(f.unusable_names || []).join(', ')}. ${where}. `);
     case 'missing': return cell('red', 'Footage missing', '0 clips', `Nothing in the concept's folder yet. ${where}. `);
     case 'checking': return `<span class="cpd-foot checking" title="Looking in Dropbox"><span class="aibp-spin" aria-hidden="true"></span><span class="cpd-foot-text"><b>Checking…</b></span></span>`;
@@ -139,7 +147,7 @@ function prodAdsHtml(r) {
   const sub = (text, cls = '', title = '') => `<small class="cpd-sub${cls ? ` ${cls}` : ''}"${title ? ` title="${prodAttr(title)}"` : ''}>${text}</small>`;
   if (r.isStatic) return `<span class="cpd-na" title="A still image: the video maker makes videos">Not applicable</span>${sub('&mdash;')}`;
   if (!r.id || !prodData()) return '';
-  const more = `<button type="button" class="cpd-more-btn" onclick="aicOpen(${r.id})" title="Make more variations (the edits made already stay)" aria-label="Make more variations">${AIB_PLUS_SVG}</button>`;
+  const more = `<button type="button" class="cpd-more-btn" onclick="prodMakeOne(${r.id})" title="Make more variations (the edits made already stay)" aria-label="Make more variations">${AIB_PLUS_SVG}</button>`;
   // v2.8.6: amber Review Edits (N) while the concept has edits nobody has reviewed (it opens View Edits on Needs Review, newest first);
   // the plain View Edits once they're all reviewed
   const view = () => {
@@ -150,12 +158,12 @@ function prodAdsHtml(r) {
     }
     return `<button type="button" class="cpd-ads-btn view${open ? ' open' : ''}" onclick="aicToggleAds(${r.id})" aria-expanded="${open}" title="${open ? 'Hide the edits' : 'Watch and pick the edits, and upload the picked ads to Meta'}">View Edits</button>`;
   };
-  // v2.8.6: "N unreviewed · N total" while there are some to review, "N total edits" once they're all reviewed (hidden edits not counted).
+  // v2.8.6: "N total edits" (hidden edits not counted). v2.8.8: under Review Edits (N) too: the button has the unreviewed count.
   // A review, pick, unpick, hide or new set changes it straight away.
   const counts = () => {
     const n = r.unreviewed.length;
     const tip = `${prodPlural(r.ads, 'edit')} in all${n ? `, ${n} not reviewed yet` : ', every one reviewed'}${r.pickedCount ? `. ${prodPlural(r.pickedCount, 'edit')} picked as ${r.pickedCount === 1 ? 'an ad' : 'ads'}` : ''} (hidden ones not counted)`;
-    return `<small class="cpd-sub cpd-counts" title="${prodAttr(tip)}">${n ? `<b class="review">${n} unreviewed</b> · ${r.ads} total` : `${r.ads} total ${r.ads === 1 ? 'edit' : 'edits'}`}</small>`;
+    return `<small class="cpd-sub cpd-counts" title="${prodAttr(tip)}">${r.ads} total ${r.ads === 1 ? 'edit' : 'edits'}</small>`;
   };
   if (r.busy) {
     const queued = r.busy.status === 'queued';
@@ -179,7 +187,7 @@ function prodAdsHtml(r) {
   const f = r.footage.status;
   if (f === 'missing') return `<button type="button" class="cpd-ads-btn make" disabled title="Add footage to the concept's Dropbox folder first">Make Edits</button>${sub('Awaiting footage')}`;
   if (f === 'checking') return `<button type="button" class="cpd-ads-btn make" disabled title="Looking in Dropbox for the footage">Make Edits</button>${sub('Checking footage…')}`;
-  return `<button type="button" class="cpd-ads-btn make" onclick="aicOpen(${r.id})" title="Make edits for this concept with AI">${AIB_PLUS_SVG}Make Edits</button>${r.footageReady ? sub('Ready to edit') : ''}`;
+  return `<button type="button" class="cpd-ads-btn make" onclick="prodMakeOne(${r.id})" title="Make edits for this concept with AI">${AIB_PLUS_SVG}Make Edits</button>${r.footageReady ? sub('Ready to edit') : ''}`;
 }
 
 function prodMetaHtml(r) {
@@ -192,8 +200,8 @@ function prodMetaHtml(r) {
   }
   if (!r.id || !prodData()) return '';
   const inMeta = r.inMeta.length;
-  // v2.7.3: X of Y: the picked ads in Meta, of every picked ad that's in Meta, going, failed or waiting
-  const partly = inMeta && r.metaTotal > inMeta ? `<small class="cpd-sub cpd-partial" title="Some picked ads are in Meta; the rest aren't yet">Partially uploaded (${inMeta} of ${r.metaTotal})</small>` : '';
+  // v2.8.8: ads in Meta already and more picked, going or failed: the green Uploaded (X) under the button (was Partially uploaded X of Y)
+  const partly = inMeta && r.metaTotal > inMeta ? `<small class="cpd-sub cpd-up" title="${prodAttr(`${prodPlural(inMeta, 'ad')} of this concept in Meta already, as paused drafts. They're never sent again.`)}">Uploaded (${inMeta})</small>` : '';
   if (r.sending.length) {
     return `<span class="cpd-meta-state sending" title="${prodAttr(`Sending ${prodPlural(r.sending.length, 'ad')} to Meta as paused drafts`)}"><span class="aibp-spin" aria-hidden="true"></span>Uploading…</span>${partly || `<small class="cpd-sub">${prodPlural(r.sending.length, 'ad')}</small>`}`;
   }
@@ -216,7 +224,7 @@ function prodMetaHtml(r) {
   }
   // v2.7.3: says why there's nothing to upload yet
   // v2.8.4: an edit isn't an ad for Meta until it's picked
-  if (r.ads) return `<span class="cpd-meta-none" title="Open View Edits and pick the edits to use as ads">${PROD_META_SVG}No ads picked</span><small class="cpd-sub">Pick in View Edits</small>`;
+  if (r.ads) return `<span class="cpd-meta-none" title="Open View Edits and pick the edits to use as ads">${PROD_META_SVG}No ads picked</span>`;
   return `<span class="cpd-meta-none" title="Make the edits first, then pick the ones to use as ads">${PROD_META_SVG}No edits yet</span>`;
 }
 
@@ -226,7 +234,7 @@ function prodMenuHtml(r) {
   const items = [];
   if (!r.isStatic && prodData()) {
     if (r.failed && !r.busy) items.push(`<button type="button" class="dpv-menu-item" onclick="prodRetry(${r.failed.id}, this)">Retry the last set</button>`);
-    if (!r.busy && (r.ads || r.failed)) items.push(`<button type="button" class="dpv-menu-item" onclick="aicOpen(${r.id})" title="A new set of edits from the footage. The edits made already stay.">Make new edits</button>`);
+    if (!r.busy && (r.ads || r.failed)) items.push(`<button type="button" class="dpv-menu-item" onclick="prodMakeOne(${r.id})" title="A new set of edits from the footage. The edits made already stay.">Make new edits</button>`);
     if (r.footage.path) items.push(`<button type="button" class="dpv-menu-item" onclick="prodCopyPath(${prodAttr(JSON.stringify(r.footage.path))})">Copy footage folder path</button>`);
     if (!r.uploaded) items.push(`<button type="button" class="dpv-menu-item" onclick="prodMarkUploaded(${r.id})" title="For ads of this concept put in Meta another way">Mark as uploaded to Meta</button>`);
   }
@@ -300,20 +308,22 @@ function cpdCardFigures(rows, hasData) {
   const busy = cpdBusyText(planned);
   const part = (done, of) => ({ done, of, left: of - done });
   return [
-    { key: 'all', label: 'Concepts Planned', n: prodPlural(planned.length, 'concept'), sub: `${video.length} video · ${planned.length - video.length} static` },
+    { key: 'all', label: 'Concepts Planned', n: cpdCardCount(planned.length, 'concept'), sub: `${video.length} video · ${planned.length - video.length} static` },
     { key: 'footage_ready', label: 'Footage Ready', tone: 'green', wait: !hasData, ...part(video.filter((r) => r.footageReady).length, video.length) },
     { key: 'edited', label: 'Edited', tone: 'purple', ...part(video.filter((r) => r.edited).length, video.length), busy: hasData && busy !== 'None editing now' ? busy : '' },
     cpdReviewCard(video, hasData),
-    { key: 'uploaded', label: 'Uploaded to Meta', tone: 'blue', ...part(planned.filter((r) => r.uploaded).length, planned.length) },
+    { key: 'uploaded', label: 'Uploaded to Meta', tone: 'green', ...part(planned.filter((r) => r.uploaded).length, planned.length) },
   ];
 }
+// v2.8.8: "7 concepts" in the cards' number style: the number big, the word as small as "/ 6"
+const cpdCardCount = (n, one) => `${n} <span class="cpd-card-of">${n === 1 ? one : `${one}s`}</span>`;
 
 function cpdReviewCard(video, hasData) {
   const concepts = video.filter((r) => r.review);
   const edits = concepts.reduce((n, r) => n + r.unreviewed.length, 0);
   return {
     key: 'review', label: 'Ready to Review', tone: `amber${edits ? ' due' : ''}`,
-    n: hasData ? prodPlural(concepts.length, 'concept') : '–',
+    n: hasData ? cpdCardCount(concepts.length, 'concept') : '–',
     sub: !hasData ? 'Checking…' : edits ? `${prodPlural(edits, 'edit')} awaiting review` : 'Nothing to review',
   };
 }
@@ -345,7 +355,8 @@ function prodRenderBar(rows) {
   const filter = document.getElementById('cpd-filter');
   if (filter) {
     const count = (key) => rows.filter((r) => r.id && prodMatches(r, key)).length;
-    const html = PROD_FILTERS.map(([k, label]) => `<option value="${k}"${prodState.filter === k ? ' selected' : ''}>${label} (${count(k)})</option>`).join('');
+    const html = PROD_FILTERS.filter(([k]) => !PROD_CARD_ONLY.has(k) || prodState.filter === k)
+      .map(([k, label]) => `<option value="${k}"${prodState.filter === k ? ' selected' : ''}>${label} (${count(k)})</option>`).join('');
     if (filter._prodHtml !== html && document.activeElement !== filter) { filter.innerHTML = html; filter._prodHtml = html; }
   }
   const selected = rows.filter((r) => r.id && prodState.selected.has(r.id));
@@ -403,7 +414,7 @@ function prodRenderSync(d) {
   let text;
   let cls = 'ok';
   if (prodState.syncing || f.syncing) { text = '<span class="aibp-spin" aria-hidden="true"></span>Checking Dropbox…'; cls = 'busy'; }
-  else if (f.error) { text = `<span class="cpd-dot" aria-hidden="true"></span>Couldn't reach Dropbox${f.checked_at ? ` · last checked ${escapeHtml(aibAgo(f.checked_at))}` : ''}`; cls = 'warn'; }
+  else if (f.error) { text = `<span class="cpd-dot" aria-hidden="true"></span>Couldn't reach Dropbox${f.checked_at ? ` · last checked ${escapeHtml(aibAgo(f.checked_at))}` : ''}`; cls = 'fail'; }
   else if (!f.checked_at) { text = '<span class="aibp-spin" aria-hidden="true"></span>Checking Dropbox…'; cls = 'busy'; }
   else text = `<span class="cpd-dot" aria-hidden="true"></span>Dropbox synced · Updated ${escapeHtml(aibAgo(f.checked_at))}`;
   const html = `<span class="cpd-sync-state ${cls}" title="${prodAttr(`${f.error ? `${f.error} ` : ''}${where}`)}">${text}</span><button type="button" class="cpd-sync-btn" onclick="prodSync(true)" title="Look in Dropbox now"${prodState.syncing ? ' disabled' : ''}>${PROD_SYNC_SVG}<span>Sync now</span></button>`;
@@ -478,8 +489,12 @@ const prodMakeDefaultSong = (c) => (c.folder_songs.length ? { kind: 'folder', pa
 // "Upload your own song" with no file (yet, or it failed): the example ad's song is used
 const prodMakeNoFile = (song) => song.kind === 'upload' && !song.path && !song.uploading;
 
-async function prodMakeEdits() {
-  const rows = prodRows().filter((r) => r.id && prodState.selected.has(r.id) && r.canMake);
+// v2.8.8: one concept's Make Edits, its + and ⋯ Make new edits open this window for just that concept, so editing one concept has the same
+// hooks, fonts, music and Variations as editing many (they opened the v2.0.7 window, without them)
+function prodMakeOne(assetId) { return prodMakeEdits([assetId]); }
+async function prodMakeEdits(only) {
+  const wanted = Array.isArray(only) ? (r) => only.includes(r.id) : (r) => prodState.selected.has(r.id);
+  const rows = prodRows().filter((r) => r.id && wanted(r) && r.canMake);
   if (!rows.length || prodState.making) return;
   Object.assign(prodMake, { open: true, ids: rows.map((r) => r.id), plan: null, lines: new Map(), loading: true, error: null, sending: false, menu: null, bulk: { kind: 'upload' }, writingAll: false, fontMenu: null, bulkFont: { font: 'modern', weight: 'bold', color: '#FFFFFF', size: 'normal' } });
   prodMakeStop();
@@ -882,7 +897,8 @@ function prodMakeRender() {
   const { go, skip } = prodMakeSplit(prodMake.plan);
   const ready = !prodMake.loading && !prodMake.error;
   if (count) { count.hidden = !ready; count.textContent = prodPlural(go.length, 'concept'); }
-  if (bulk) { bulk.hidden = !ready || !go.length; bulk.innerHTML = ready && go.length ? prodMakeBulkHtml() : ''; }
+  // v2.8.8: Bulk settings only with two or more concepts (one concept's own card has it all)
+  if (bulk) { bulk.hidden = !ready || go.length < 2; bulk.innerHTML = ready && go.length > 1 ? prodMakeBulkHtml() : ''; }
   if (prodMake.loading) body.innerHTML = '<p class="cpd-mk-note">Looking in Dropbox and Concept Dev…</p>';
   else if (prodMake.error) body.innerHTML = `<p class="cpd-mk-err">${prodAttr(prodMake.error)}</p>`;
   else {
@@ -1264,7 +1280,7 @@ function prodFootagePopHtml(r) {
   const unusable = (f.unusable_list || []).map((c) => `<li><span class="cpd-fp-name" title="${prodAttr(c.name)}">${escapeHtml(c.name)}</span><span class="cpd-fp-why">${escapeHtml(c.why)}</span></li>`);
   const songs = (f.song_names || []).map((n) => `<li><span class="cpd-fp-name" title="${prodAttr(n)}">${escapeHtml(n)}</span></li>`);
   const more = (shown, all) => (all > shown ? `<p class="cpd-fp-more">and ${all - shown} more</p>` : '');
-  const status = { found: ['green', 'Footage found'], incomplete: ['amber', 'Incomplete'], missing: ['red', 'Footage missing'], checking: ['', 'Checking…'] }[f.status] || ['', 'Not known'];
+  const status = { found: ['green', 'Footage found'], incomplete: ['red', 'Incomplete'], missing: ['red', 'Footage missing'], checking: ['', 'Checking…'] }[f.status] || ['', 'Not known'];
   const needs = [];
   if (f.status === 'missing') needs.push("No usable videos in this folder yet. Add the concept's clips here (MP4, MOV or M4V, over 200 KB each).");
   if (f.unusable) needs.push(`${prodPlural(f.unusable, 'file')} in the folder can't be used yet (listed under Not used, with why).`);

@@ -123,7 +123,7 @@ test('picking: a swatch, any colour, a size; Bulk settings has Size and Colour t
   assert.match(unknown, />Colour <span class="cpd-mk-from">· example ad's<\/span><\/span>/, 'not studied yet: the example ad\'s colour, none ticked');
   assert.doesNotMatch(unknown, /class="cpd-mk-swatch on"/);
   const js = read('public', 'production.js');
-  const opening = js.slice(js.indexOf('async function prodMakeEdits()'), js.indexOf('function prodMakeClose()'));
+  const opening = js.slice(js.indexOf('async function prodMakeEdits('), js.indexOf('function prodMakeClose()'));
   assert.match(opening, /color: look\.color === undefined \? '#FFFFFF' : look\.color, size: look\.size \|\| 'normal'/, 'its template\'s look, else White, M');
   const css = read('public', 'production.css');
   assert.match(css, /\.cpd-mk-bulk-grid\{[^}]*grid-template-columns:160px 140px 150px minmax\(0,1fr\);/);
