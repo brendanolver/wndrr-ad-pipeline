@@ -283,7 +283,8 @@ test('the Claude brief: a suggestion for the ticked sections only, read even ins
   const hooksOnly = ugcBrief.parseSuggestion(text, ['hooks']);
   assert.deepEqual(hooksOnly, { hooks: ['one', 'two'] }, 'only the ticked section comes back');
   const two = ugcBrief.parseSuggestion(text, ['script', 'dos_donts']);
-  assert.deepEqual(Object.keys(two).sort(), ['donts', 'dos', 'script']);
+  assert.deepEqual(Object.keys(two).sort(), ['script'], "Claude never rewrites the Do's & don'ts: they are WNDRR's own");
+  assert.deepEqual(ugcBrief.draftableOf(['dos_donts']), [], "Do's & don'ts alone give Claude nothing to draft");
   assert.equal(two.script.length, 1, 'a beat with no line or shot is dropped');
   assert.equal(ugcBrief.parseSuggestion('Sorry, I cannot help with that.', ['hooks']), null);
   assert.equal(ugcBrief.parseSuggestion('{"shots":["a"]}', ['hooks']), null, 'nothing for the ticked sections is not a suggestion');
@@ -292,7 +293,7 @@ test('the Claude brief: a suggestion for the ticked sections only, read even ins
 
   let sent;
   const out = await ugcBrief.draftBrief(
-    { brief: { title: 'Summer', videos_requested: 2, raw_footage: true, direction: 'Show the pocket' }, creator: { name: 'Jess Lee', ...SHIP_TO, email: 'jess@example.com' }, products: [{ style_code: 'AB1234567CD', product_name: 'Tee', size: 'M' }], sections: ['hooks', 'script'], mention: 'Drop: 18 Dec. $55.', avoid: 'No discount codes.' },
+    { brief: { title: 'Summer', videos_requested: 2, raw_footage: true, direction: 'Show the pocket', angle: 'product_demo' }, creator: { name: 'Jess Lee', ...SHIP_TO, email: 'jess@example.com' }, products: [{ style_code: 'AB1234567CD', product_name: 'Tee', size: 'M' }], sections: ['hooks', 'script', 'dos_donts'], mention: 'Drop: 18 Dec. $55.', avoid: 'No discount codes.', guidelines: { dos: ['Film in natural light'], donts: ['No competitor logos'] } },
     { call: async (req) => { sent = req; return { text, model: 'claude-test' }; } },
   );
   assert.equal(out.model, 'claude-test');
@@ -303,7 +304,11 @@ test('the Claude brief: a suggestion for the ticked sections only, read even ins
   assert.match(prompt, /Drop: 18 Dec\. \$55\./, 'the team\'s "Things to mention" go in as facts');
   assert.match(prompt, /No discount codes\./, 'and "Things not to mention" as limits');
   assert.match(prompt, /"hooks"/);
-  assert.doesNotMatch(prompt, /"shots"|"caption_ideas"|"dos"/, 'unticked sections are not asked for');
+  assert.doesNotMatch(prompt, /"shots"|"caption_ideas"|"dos"/, "unticked sections, and the Do's & don'ts, are not asked for");
+  assert.match(prompt, /Film in natural light/, "the brief's Do's & don'ts are rules Claude follows");
+  assert.match(prompt, /No competitor logos/);
+  assert.match(prompt, /Product demonstration/, 'the creative angle steers the draft');
+  assert.match(sent.system, /Never write personal experiences, wear history/, 'never invents what the creator has worn or felt');
   assert.match(prompt, /raw footage/);
   assert.doesNotMatch(JSON.stringify(sent), /Smith St|3065|Fitzroy|jess@example\.com|0400/, 'no address, email or phone goes to Claude');
   const bare = ugcBrief.buildMessages({ brief: { videos_requested: 1 }, creator: {}, products: [], sections: [] });
@@ -342,7 +347,9 @@ test('UGC is wired in like the other modules, behind its own permission', () => 
 
 test('the UGC tables are additive: their own file, run after the main schema, and admins-only to start', () => {
   const sql = read('db/ugc.sql');
-  assert.doesNotMatch(sql, /\b(DROP|TRUNCATE)\b|ALTER TABLE (?!ugc_)/i, 'never drops or alters a table it did not create');
+  assert.doesNotMatch(sql, /\bTRUNCATE\b|\bDROP\b(?! NOT NULL;)|ALTER TABLE (?!ugc_)/i, 'never drops or alters a table it did not create');
+  // The one kind of DROP allowed: making a column of its own optional (a brief's title, a content link), which loses nothing.
+  for (const m of sql.match(/^.*\bDROP NOT NULL;.*$/gim) || []) assert.match(m, /^ALTER TABLE ugc_\w+ ALTER COLUMN \w+ DROP NOT NULL;$/, m);
   assert.doesNotMatch(sql, /DELETE FROM/i);
   assert.match(sql, /CREATE TABLE IF NOT EXISTS ugc_creators/);
   assert.match(sql, /ugc-module-admins-only-v1/);

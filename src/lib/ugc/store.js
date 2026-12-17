@@ -6,6 +6,7 @@
 const jobLib = require('./job');
 const tracking = require('./tracking');
 const ugcBrief = require('../../../public/ugcBrief');
+const briefText = require('./brief');
 
 const CREATOR_STATUSES = ['prospect', 'active', 'paused', 'archived'];
 const BRIEF_STATUSES = ['draft', 'briefed', 'gifting', 'filming', 'content_received', 'approved', 'live', 'cancelled'];
@@ -13,8 +14,9 @@ const PAYMENT_STATUSES = ['unpaid', 'approved', 'paid', 'not_applicable'];
 const CONTENT_STATUSES = ['received', 'approved', 'changes_requested', 'rejected', 'sent_to_meta'];
 const SHIPMENT_STATUSES = ['draft', 'am_ordered', 'shippit_created', 'in_transit', 'delivered', 'needs_attention', 'cancelled'];
 
+// field: which form field the problem is with, so the page can say so beside it.
 class InputError extends Error {
-  constructor(message, status = 400) { super(message); this.status = status; }
+  constructor(message, status = 400, field = null) { super(message); this.status = status; this.field = field; }
 }
 
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -74,13 +76,53 @@ function email(v) {
   if (t && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t)) throw new InputError("That email address doesn't look right.");
   return t;
 }
-function link(v, label) {
+function link(v, label, field) {
   const t = str(v, 2000, label);
   if (!t) return null;
   let u;
-  try { u = new URL(t); } catch (_) { throw new InputError(`${label} must be a web link (https://...).`); }
-  if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new InputError(`${label} must be a web link (https://...).`);
+  try { u = new URL(t); } catch (_) { throw new InputError(`${label} must be a web link (https://...).`, 400, field); }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new InputError(`${label} must be a web link (https://...).`, 400, field);
   return u.toString();
+}
+// A list of short lines (Do's, Don'ts): a list, or text with one line each. Blank lines are dropped.
+function lines(v, label, max = 12) {
+  const arr = Array.isArray(v) ? v : v == null ? [] : String(v).split(/\r?\n/);
+  const out = arr.map((x) => String(x == null ? '' : x).replace(/\s+/g, ' ').trim()).filter(Boolean);
+  if (out.length > max) throw new InputError(`${label}: ${max} lines at most.`);
+  if (out.some((x) => x.length > 400)) throw new InputError(`${label}: each line is 400 characters at most.`);
+  return out;
+}
+// Reference examples: [{ url, label }] as JSON for a JSONB column. A row with no link is dropped; a label alone is an error.
+function refsJson(v) {
+  if (v == null || v === '') return JSON.stringify([]);
+  if (!Array.isArray(v)) throw new InputError('Reference examples must be a list.', 400, 'reference_links');
+  const out = [];
+  v.forEach((r, i) => {
+    const url = link(r && r.url, `Reference ${i + 1}`, 'reference_links');
+    const label = str(r && r.label, 80, `Reference ${i + 1}'s label`);
+    if (!url) { if (label) throw new InputError(`Reference ${i + 1} needs a link.`, 400, 'reference_links'); return; }
+    out.push({ url, label: label || '' });
+  });
+  if (out.length > 10) throw new InputError('Ten reference examples at most.', 400, 'reference_links');
+  return JSON.stringify(out);
+}
+const ANGLE_KEYS = ugcBrief.ANGLES.map((a) => a.key);
+const GUIDELINE_SOURCES = ['defaults', 'edited'];
+// Runs fn in one transaction when db is the pool; a client (or anything else) runs it as it is.
+async function tx(db, fn) {
+  if (!db || typeof db.connect !== 'function' || typeof db.release === 'function' || !('totalCount' in db)) return fn(db);
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const out = await fn(client);
+    await client.query('COMMIT');
+    return out;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 // ---------- Creators ----------
@@ -187,22 +229,38 @@ async function deleteCreator(db, id) {
 }
 
 // ---------- Briefs ----------
+const withField = (field, fn) => (v) => {
+  try { return fn(v); } catch (err) { if (err instanceof InputError && !err.field) err.field = field; throw err; }
+};
 const BRIEF_FIELDS = {
   title: (v) => str(v, 255, 'Title'),
   concept: (v) => str(v, 255, 'Concept'),
+  angle: withField('angle', (v) => (v == null || v === '' ? null : oneOf(v, ANGLE_KEYS, 'Creative angle'))),
   status: (v) => oneOf(v, BRIEF_STATUSES, 'Status'),
-  due_date: (v) => day(v, 'Due date'),
-  videos_requested: (v) => int(v, 1, 20, 'Videos'),
-  fee: (v) => money(v, 'Fee'),
+  due_date: withField('due_date', (v) => day(v, 'Content due')),
+  videos_requested: withField('videos_requested', (v) => int(v, 1, 20, 'Edited videos')),
+  fee: withField('fee', (v) => money(v, 'Agreed fee')),
   payment_status: (v) => oneOf(v, PAYMENT_STATUSES, 'Payment'),
   usage_rights: (v) => str(v, 2000, 'Usage rights'),
   usage_rights_until: (v) => day(v, 'Usage rights until'),
-  direction: (v) => str(v, 4000, 'Direction'),
-  mention_notes: (v) => str(v, 4000, 'Things to mention'),
-  avoid_notes: (v) => str(v, 4000, 'Things not to mention'),
+  direction: withField('direction', (v) => str(v, 4000, 'What we want')),
+  mention_notes: withField('mention_notes', (v) => str(v, 4000, 'Things to mention')),
+  avoid_notes: withField('avoid_notes', (v) => str(v, 4000, 'Things not to mention')),
   owner_user_id: (v) => userRef(v, 'Owner'),
   raw_footage: bool,
+  brand_notes: withField('brand_notes', (v) => str(v, 4000, 'Brand notes')),
+  include_brand_notes: bool,
+  reference_links: refsJson,
+  include_references: bool,
+  guidelines_source: (v) => (v == null || v === '' ? null : oneOf(v, GUIDELINE_SOURCES, 'Guidelines')),
+  content_folder_url: withField('content_folder_url', (v) => link(v, "The creator's folder link")),
 };
+// Styling is the existing STYLING concept; choosing it sets the concept too.
+function angleConcept(data) {
+  const a = has(data, 'angle') ? ugcBrief.angleOf(data.angle) : null;
+  if (a && a.concept) data.concept = a.concept;
+  return data;
+}
 
 // Which parts of the brief are shared: a list of known section keys (an unknown key is an error, an empty list is allowed).
 function sections(v) {
@@ -223,9 +281,12 @@ const CONTENT_SQL = `
          mu.meta_ad_id AS mu_meta_ad_id, mu.meta_ad_name AS mu_meta_ad_name, mu.file_name AS mu_file_name, (mu.hidden_at IS NOT NULL) AS mu_hidden
     FROM ugc_content x LEFT JOIN users u ON u.id = x.reviewed_by_user_id LEFT JOIN meta_uploads mu ON mu.id = x.meta_upload_id`;
 
+// Which brief this is for its creator that month (Melbourne), so two untitled briefs read "Dec 2026" and "Dec 2026 (2)".
+const MONTH_SEQ_SQL = `(SELECT COUNT(*)::int FROM ugc_briefs b2 WHERE b2.creator_id = b.creator_id AND b2.id <= b.id
+    AND to_char(b2.created_at AT TIME ZONE 'Australia/Melbourne', 'YYYY-MM') = to_char(b.created_at AT TIME ZONE 'Australia/Melbourne', 'YYYY-MM'))`;
 const JOB_LIST_SQL = `
-  SELECT b.id, b.creator_id, b.title, b.concept, b.status, b.due_date, b.videos_requested, b.raw_footage, b.fee, b.payment_status,
-         b.usage_rights, b.usage_rights_until, b.brief, b.brief_sections, b.brief_sent_at, b.last_chased_at, b.updated_at, b.created_at,
+  SELECT b.id, b.creator_id, b.title, b.concept, b.angle, b.status, b.due_date, b.videos_requested, b.raw_footage, b.fee, b.payment_status,
+         b.direction, b.brief, b.brief_sections, b.brief_sent_at, b.last_chased_at, b.updated_at, b.created_at, ${MONTH_SEQ_SQL} AS month_seq,
          COALESCE(b.owner_user_id, b.created_by_user_id) AS owner_id, ou.name AS owner_name,
          c.name AS creator_name, c.instagram_handle, ${ADDRESS_OK_SQL} AS address_ok,
          (SELECT COUNT(*)::int FROM ugc_brief_products p WHERE p.brief_id = b.id) AS products
@@ -259,8 +320,9 @@ async function listJobs(db, { creatorId, includeClosed = true, today = jobLib.me
   const contentBy = group(content.rows);
   return jobs.map((j) => {
     const st = jobLib.jobState(j, { shipments: shipsBy.get(j.id) || [], content: contentBy.get(j.id) || [], today });
-    const { brief: _b, brief_sections: _s, usage_rights: _u, ...row } = j;
-    return { ...row, has_brief: st.has_brief, state: listState(st) };
+    const { brief: _b, brief_sections: _s, direction: _d, ...row } = j;
+    const name = jobLib.jobLabel(j);
+    return { ...row, label: name.label, short_label: name.short, has_brief: st.has_brief, is_draft: st.is_draft, state: listState(st) };
   });
 }
 
@@ -272,7 +334,8 @@ async function listBriefs(db, opts = {}) {
 async function getBrief(db, id, { today = jobLib.melbourneToday() } = {}) {
   const brief = (await db.query(
     `SELECT b.*, c.name AS creator_name, c.instagram_handle, ${ADDRESS_OK_SQL} AS address_ok, cr.name AS created_by_name,
-            COALESCE(b.owner_user_id, b.created_by_user_id) AS owner_id, ou.name AS owner_name, su.name AS brief_sent_by_name, ch.name AS last_chased_by_name
+            COALESCE(b.owner_user_id, b.created_by_user_id) AS owner_id, ou.name AS owner_name, su.name AS brief_sent_by_name, ch.name AS last_chased_by_name,
+            ${MONTH_SEQ_SQL} AS month_seq
        FROM ugc_briefs b JOIN ugc_creators c ON c.id = b.creator_id LEFT JOIN users cr ON cr.id = b.created_by_user_id
        LEFT JOIN users ou ON ou.id = COALESCE(b.owner_user_id, b.created_by_user_id) LEFT JOIN users su ON su.id = b.brief_sent_by_user_id
        LEFT JOIN users ch ON ch.id = b.last_chased_by_user_id
@@ -288,37 +351,138 @@ async function getBrief(db, id, { today = jobLib.melbourneToday() } = {}) {
   ]);
   const job = { ...plainDates(brief), products: products.rows, shipments: shipments.rows.map((r) => ({ ...plainDates(r), tracking_label: r.tracking_state ? tracking.labelOf(r.tracking_state) : null })), content: content.rows, events: events.rows };
   job.state = jobLib.jobState(job, { shipments: job.shipments, content: job.content, today });
+  const name = jobLib.jobLabel(job);
+  job.label = name.label;
+  job.short_label = name.short;
+  job.is_draft = job.state.is_draft;
   return job;
 }
 
-async function createBrief(db, input, userId) {
+// ---------- The WNDRR defaults a new brief copies ----------
+async function getDefaults(db) {
+  const r = (await db.query(
+    'SELECT d.*, u.name AS updated_by_name FROM ugc_brief_defaults d LEFT JOIN users u ON u.id = d.updated_by_user_id WHERE d.id = 1')).rows[0];
+  if (!r) return { dos: [], donts: [], brand_notes: '', reference_links: [], updated_at: null, updated_by_name: null };
+  return { dos: r.dos || [], donts: r.donts || [], brand_notes: r.brand_notes || '', reference_links: r.reference_links || [], updated_at: r.updated_at, updated_by_name: r.updated_by_name || null };
+}
+
+// Saves the defaults for FUTURE briefs. Briefs made already keep their own copy: nothing here touches ugc_briefs.
+async function saveDefaults(db, input = {}, userId = null) {
+  const dos = lines(input.dos, "Do's");
+  const donts = lines(input.donts, "Don'ts");
+  const brand = str(input.brand_notes, 4000, 'Brand notes');
+  const refs = refsJson(input.reference_links);
+  await db.query(
+    `INSERT INTO ugc_brief_defaults (id, dos, donts, brand_notes, reference_links, updated_by_user_id, updated_at) VALUES (1, $1, $2, $3, $4, $5, now())
+     ON CONFLICT (id) DO UPDATE SET dos = EXCLUDED.dos, donts = EXCLUDED.donts, brand_notes = EXCLUDED.brand_notes, reference_links = EXCLUDED.reference_links,
+       updated_by_user_id = EXCLUDED.updated_by_user_id, updated_at = now()`,
+    [JSON.stringify(dos), JSON.stringify(donts), brand, refs, userId || null]);
+  return getDefaults(db);
+}
+
+// A new brief, from the builder's first save (or the API). No title is needed. Anything the builder sends is saved as it is: the brief text, the
+// sections, the notes and the products. What it doesn't send comes from the WNDRR defaults: the Do's & don'ts (marked as filled from the defaults),
+// the brand notes and the reference examples, all copied into the brief. Nothing here orders, ships or sends anything.
+async function createBrief(db, input = {}, userId = null) {
   const creatorId = int(input && input.creator_id, 1, 2147483647, 'Creator');
   const creator = await getCreator(db, creatorId);
   if (creator.status === 'archived') throw new InputError('This creator is archived. Set them back to Active first.', 409);
-  const data = pick(input, BRIEF_FIELDS);
-  if (!data.title) throw new InputError('Title is required.');
-  if (data.fee == null && creator.rate_per_video != null) data.fee = Number(creator.rate_per_video) * (data.videos_requested || 1);
+  const data = angleConcept(pick(input, BRIEF_FIELDS));
+  // A fee left out entirely starts from their UGC video rate × videos. One sent empty is "not agreed yet" and stays empty (never 0).
+  if (!has(input, 'fee') && creator.rate_per_video != null) data.fee = Number(creator.rate_per_video) * (data.videos_requested || 1);
   // A $0 job (gift only) has no payment to track.
   if (data.fee === 0 && !has(data, 'payment_status')) data.payment_status = 'not_applicable';
   if (!has(data, 'owner_user_id') && userId) data.owner_user_id = userId;
-  // A new job starts with Hooks only (v2.7.1); the team ticks more when they want them.
-  data.brief_sections = JSON.stringify(has(input, 'brief_sections') ? sections(input.brief_sections) : ugcBrief.HOOKS_ONLY);
-  const cols = ['creator_id', ...Object.keys(data), 'created_by_user_id'];
-  const vals = [creatorId, ...Object.values(data), userId || null];
-  let row;
-  try {
-    row = (await db.query(
-      `INSERT INTO ugc_briefs (${cols.join(', ')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING id`, vals)).rows[0];
-  } catch (err) { noSuchUser(err); }
-  await logEvent(db, { briefId: row.id, creatorId, kind: 'brief_created', message: `Job "${data.title}" created.`, userId });
-  return getBrief(db, row.id);
+  const shared = has(input, 'sections') ? input.sections : has(input, 'brief_sections') ? input.brief_sections : ugcBrief.DEFAULT_SECTIONS;
+  data.brief_sections = JSON.stringify(sections(shared));
+  const defaults = await getDefaults(db);
+  let text;
+  if (input.brief !== undefined && input.brief !== null) {
+    text = briefText.normaliseBrief(input.brief);
+    if (!text) throw new InputError("That isn't a brief.");
+  } else {
+    text = briefText.normaliseBrief({ dos: defaults.dos, donts: defaults.donts });
+    data.guidelines_source = 'defaults';
+  }
+  data.brief = JSON.stringify(text);
+  if (!has(input, 'brand_notes')) data.brand_notes = defaults.brand_notes || null;
+  if (!has(input, 'reference_links')) data.reference_links = JSON.stringify(defaults.reference_links || []);
+  const model = typeof input.model === 'string' && input.model.trim() ? input.model.trim().slice(0, 100) : null;
+  if (model) { data.brief_model = model; data.brief_generated_at = new Date(); }
+  const products = has(input, 'products') ? cleanProducts(input.products) : [];
+  const id = await tx(db, async (c) => {
+    const cols = ['creator_id', ...Object.keys(data), 'created_by_user_id'];
+    const vals = [creatorId, ...Object.values(data), userId || null];
+    let row;
+    try {
+      row = (await c.query(
+        `INSERT INTO ugc_briefs (${cols.join(', ')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING id`, vals)).rows[0];
+    } catch (err) { noSuchUser(err); }
+    for (const p of products) await insertProduct(c, row.id, p);
+    await logEvent(c, { briefId: row.id, creatorId, kind: 'brief_created', message: `Brief${data.title ? ` "${data.title}"` : ''} for ${creator.name} created${products.length ? ` with ${products.length === 1 ? '1 product' : `${products.length} products`}` : ''}.`, userId });
+    return row.id;
+  });
+  return getBrief(db, id);
+}
+
+// ---------- The brief builder's save ----------
+// Everything on the builder in one save: the creator and assignment details, the creative angle, the brief text (every section, switched on or
+// not), the notes, the Do's & don'ts, the brand notes and references, and the product list. Only the fields sent change. Products are saved as
+// the list on the page (added, changed, removed); once the gift has been sent they are fixed. Nothing here orders, ships, sends or uploads.
+const BUILDER_FIELDS = ['angle', 'concept', 'videos_requested', 'raw_footage', 'due_date', 'fee', 'direction', 'mention_notes', 'avoid_notes',
+  'brand_notes', 'include_brand_notes', 'reference_links', 'include_references', 'guidelines_source'];
+async function saveBuilder(db, id, input = {}, userId = null) {
+  const before = (await db.query(
+    'SELECT id, creator_id, status, payment_status, brief_generated_at, products_changed_at FROM ugc_briefs WHERE id = $1', [id])).rows[0];
+  if (!before) throw new InputError('Brief not found.', 404);
+  const fields = Object.fromEntries(BUILDER_FIELDS.filter((k) => has(input, k)).map((k) => [k, input[k]]));
+  const data = angleConcept(pick(fields, BRIEF_FIELDS));
+  if (input.brief !== undefined) {
+    const text = briefText.normaliseBrief(input.brief || {});
+    if (!text) throw new InputError("That isn't a brief.");
+    data.brief = JSON.stringify(text);
+  }
+  if (input.sections !== undefined) data.brief_sections = JSON.stringify(sections(input.sections));
+  if (has(data, 'fee')) {
+    if (data.fee === 0 && before.payment_status === 'unpaid') data.payment_status = 'not_applicable';
+    else if (data.fee > 0 && before.payment_status === 'not_applicable') data.payment_status = 'unpaid';
+  }
+  const model = typeof input.model === 'string' && input.model.trim() ? input.model.trim().slice(0, 100) : null;
+  const products = has(input, 'products') ? cleanProducts(input.products) : null;
+  let creator = null;
+  if (has(input, 'creator_id') && Number(input.creator_id) !== before.creator_id) {
+    creator = await getCreator(db, int(input.creator_id, 1, 2147483647, 'Creator'));
+    if (creator.status === 'archived') throw new InputError('That creator is archived. Set them back to Active first.', 409, 'creator_id');
+    const used = (await db.query(
+      `SELECT (SELECT COUNT(*) FROM ugc_shipments WHERE brief_id = $1 AND status <> 'cancelled')::int AS ships, (SELECT COUNT(*) FROM ugc_content WHERE brief_id = $1)::int AS content`, [id])).rows[0];
+    if (used.ships || used.content) throw new InputError('This brief already has a gift or content, so its creator can\'t change. Start a new brief for them instead.', 409, 'creator_id');
+    data.creator_id = creator.id;
+  }
+  await tx(db, async (c) => {
+    const notes = products ? await syncProducts(c, id, products) : [];
+    const productsChanged = notes.length > 0;
+    if (model) { data.brief_model = model; data.brief_generated_at = new Date(); }
+    // The products changed after Claude drafted from them: flag it, never rewrite the brief. The page says when the products are checked.
+    if (input.products_changed === true || (productsChanged && !model && before.brief_generated_at)) data.products_changed_at = before.products_changed_at || new Date();
+    else if (input.products_changed === false || input.products_checked === true || (model && !productsChanged)) data.products_changed_at = null;
+    const keys = Object.keys(data);
+    if (keys.length) {
+      try {
+        await c.query(`UPDATE ugc_briefs SET ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')}, updated_at = now() WHERE id = $1`, [id, ...Object.values(data)]);
+      } catch (err) { noSuchUser(err); }
+    }
+    const creatorId = creator ? creator.id : before.creator_id;
+    if (creator) await logEvent(c, { briefId: id, creatorId, kind: 'brief_creator', message: `Creator changed to ${creator.name}.`, userId });
+    if (notes.length) await logEvent(c, { briefId: id, creatorId, kind: 'products', message: `${notes.join('; ')}.`, userId });
+    await logEvent(c, { briefId: id, creatorId, kind: model ? 'brief_written' : 'brief_edited', message: model ? `Brief saved with Claude's draft (${model}).` : 'Brief saved.', userId });
+  });
+  return getBrief(db, id);
 }
 
 async function updateBrief(db, id, input, userId) {
-  const before = (await db.query('SELECT id, creator_id, status, payment_status FROM ugc_briefs WHERE id = $1', [id])).rows[0];
+  const before = (await db.query('SELECT id, creator_id, status, payment_status, content_folder_url FROM ugc_briefs WHERE id = $1', [id])).rows[0];
   if (!before) throw new InputError('Job not found.', 404);
-  const data = pick(input, BRIEF_FIELDS);
-  if (has(data, 'title') && !data.title) throw new InputError('Title is required.');
+  const data = angleConcept(pick(input, BRIEF_FIELDS));
   const keys = Object.keys(data);
   if (keys.length) {
     try {
@@ -330,6 +494,9 @@ async function updateBrief(db, id, input, userId) {
   }
   if (has(data, 'payment_status') && data.payment_status !== before.payment_status) {
     await logEvent(db, { briefId: id, creatorId: before.creator_id, kind: 'payment', message: `Payment: ${label(before.payment_status)} → ${label(data.payment_status)}.`, userId });
+  }
+  if (has(data, 'content_folder_url') && data.content_folder_url !== before.content_folder_url) {
+    await logEvent(db, { briefId: id, creatorId: before.creator_id, kind: 'content_folder', message: data.content_folder_url ? "The creator's folder link saved." : "The creator's folder link removed.", userId });
   }
   return getBrief(db, id);
 }
@@ -354,13 +521,18 @@ async function saveBriefText(db, id, { brief, sections: shared, mention_notes: m
 
 // The creator-facing brief of a stored job, as ugcBrief builds it for the page.
 function creatorBriefModel(job) {
-  return { title: job.title, creatorName: job.creator_name, brief: job.brief || {}, sections: job.brief_sections, mention: job.mention_notes, avoid: job.avoid_notes };
+  return {
+    creatorName: job.creator_name, brief: job.brief || {}, sections: job.brief_sections, mention: job.mention_notes, avoid: job.avoid_notes,
+    brandNotes: job.include_brand_notes ? job.brand_notes : null, references: job.include_references ? job.reference_links : null,
+    products: (job.products || []).map((p) => ({ name: p.product_name || p.style_code, colour: p.colour, size: p.size, quantity: p.quantity })),
+  };
 }
 
-// "Mark as sent": the team copied the brief and sent it themselves. A brief with nothing to share can't be marked as sent.
+// "Mark as sent": the team copied the brief and sent it themselves. A brief needs something written for it (hooks, a script, shots, captions, notes,
+// brand notes or references) before it can be marked as sent: the standard Do's & don'ts and the products alone aren't a brief.
 async function markBriefSent(db, id, userId) {
   const job = await getBrief(db, id);
-  if (ugcBrief.isEmpty(creatorBriefModel(job))) throw new InputError('There is nothing in this brief to send yet. Add some hooks (or tick a section with text), then save.', 409);
+  if (!ugcBrief.hasSpecifics(creatorBriefModel(job))) throw new InputError('There is nothing in this brief to send yet. Add some hooks or notes, then save.', 409);
   await db.query('UPDATE ugc_briefs SET brief_sent_at = now(), brief_sent_by_user_id = $2, updated_at = now() WHERE id = $1', [id, userId || null]);
   await logEvent(db, { briefId: id, creatorId: job.creator_id, kind: 'brief_sent', message: 'Brief marked as sent to the creator.', userId });
   await advanceStatus(db, id, 'briefed', userId);
@@ -400,7 +572,55 @@ const PRODUCT_FIELDS = {
   colour: (v) => str(v, 120, 'Colour'),
   size: (v) => str(v, 20, 'Size'),
   quantity: (v) => int(v, 1, 10, 'Quantity'),
+  image_url: (v) => { const t = str(v, 2000, 'Image'); return t && /^https?:\/\//i.test(t) ? t : null; },
 };
+
+// The builder's product list, checked before anything is written: [{ id (when already saved), style_code, product_name, colour, size, quantity }].
+function cleanProducts(listIn) {
+  if (!Array.isArray(listIn)) throw new InputError('Products must be a list.', 400, 'products');
+  if (listIn.length > 20) throw new InputError('Twenty products at most.', 400, 'products');
+  return listIn.map((p) => {
+    const data = pick(p || {}, PRODUCT_FIELDS);
+    if (!data.style_code) throw new InputError('Pick each product from the catalogue (its style code).', 400, 'products');
+    if (!has(data, 'quantity')) data.quantity = 1;
+    const pid = p && p.id != null && p.id !== '' ? int(p.id, 1, 2147483647, 'Product') : null;
+    return { id: pid, ...data };
+  });
+}
+async function insertProduct(db, briefId, data) {
+  const { id: _id, ...row } = data;
+  const cols = ['brief_id', ...Object.keys(row)];
+  await db.query(`INSERT INTO ugc_brief_products (${cols.join(', ')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(', ')})`, [briefId, ...Object.values(row)]);
+}
+const productName = (p) => `${p.product_name || p.style_code}${p.size ? `, size ${p.size}` : ''}`;
+// Makes the brief's products match the list. Returns what changed (for the history); nothing when it already matches. Refuses any change once a
+// parcel exists (not cancelled): what was ordered is what the brief lists.
+async function syncProducts(db, briefId, wanted) {
+  const have = (await db.query('SELECT * FROM ugc_brief_products WHERE brief_id = $1 ORDER BY id', [briefId])).rows;
+  const byId = new Map(have.map((p) => [p.id, p]));
+  const plan = { add: [], change: [], remove: [] };
+  const keep = new Set();
+  for (const p of wanted) {
+    if (p.id != null) {
+      const cur = byId.get(p.id);
+      if (!cur) throw new InputError('A product on this brief was changed elsewhere. Reload the brief and try again.', 409, 'products');
+      keep.add(p.id);
+      if ((cur.size || null) !== (p.size || null) || Number(cur.quantity) !== Number(p.quantity) || (has(p, 'colour') && (cur.colour || null) !== (p.colour || null))) plan.change.push({ cur, p });
+    } else plan.add.push(p);
+  }
+  have.forEach((p) => { if (!keep.has(p.id)) plan.remove.push(p); });
+  if (!plan.add.length && !plan.change.length && !plan.remove.length) return [];
+  const sent = (await db.query("SELECT COUNT(*)::int AS n FROM ugc_shipments WHERE brief_id = $1 AND status <> 'cancelled'", [briefId])).rows[0].n;
+  if (sent) throw new InputError('The gift has been sent, so its products are fixed. A second parcel needs a new brief.', 409, 'products');
+  const notes = [];
+  for (const p of plan.add) { await insertProduct(db, briefId, p); notes.push(`Added ${productName(p)}`); }
+  for (const { cur, p } of plan.change) {
+    await db.query('UPDATE ugc_brief_products SET size = $3, quantity = $4, colour = COALESCE($5, colour) WHERE id = $1 AND brief_id = $2', [cur.id, briefId, p.size || null, p.quantity, has(p, 'colour') ? p.colour : null]);
+    notes.push(`Changed ${productName({ ...cur, size: p.size })} × ${p.quantity}`);
+  }
+  for (const p of plan.remove) { await db.query('DELETE FROM ugc_brief_products WHERE id = $1 AND brief_id = $2', [p.id, briefId]); notes.push(`Removed ${productName(p)}`); }
+  return notes;
+}
 
 async function addProduct(db, briefId, input, userId) {
   const data = pick(input, PRODUCT_FIELDS);
@@ -440,11 +660,16 @@ function deliverableFor(job, v) {
   return t;
 }
 
+// With the creator's folder saved on the job (content_folder_url), an item can be marked received from the folder without a link of its own
+// (from_folder: true, url NULL). Receiving never approves anything: each item is still reviewed on its own.
 async function addContent(db, briefId, input, userId) {
   const url = link(input && input.url, 'Link');
-  if (!url) throw new InputError('Paste the link the creator sent (Dropbox, Google Drive, WeTransfer...).');
-  const job = (await db.query('SELECT creator_id, videos_requested, raw_footage FROM ugc_briefs WHERE id = $1', [briefId])).rows[0];
+  const job = (await db.query('SELECT creator_id, videos_requested, raw_footage, content_folder_url FROM ugc_briefs WHERE id = $1', [briefId])).rows[0];
   if (!job) throw new InputError('Job not found.', 404);
+  const fromFolder = !url && bool(input && input.from_folder);
+  if (!url && !(fromFolder && job.content_folder_url)) {
+    throw new InputError(job.content_folder_url ? 'Mark it as received from the folder, or paste its own link.' : "Paste the creator's folder link first (or a link for this one).");
+  }
   const kind = input.kind ? oneOf(input.kind, ['video', 'image'], 'Content type') : 'video';
   const title = str(input.title, 255, 'Title');
   const deliverable = deliverableFor(job, input.deliverable);
@@ -452,7 +677,7 @@ async function addContent(db, briefId, input, userId) {
   await db.query('INSERT INTO ugc_content (brief_id, title, url, kind, deliverable, created_by_user_id) VALUES ($1, $2, $3, $4, $5, $6)',
     [briefId, title, url, kind, deliverable, userId || null]);
   const what = [jobLib.deliverableLabel(deliverable), title].filter(Boolean).join(': ') || 'Content';
-  await logEvent(db, { briefId, creatorId: job.creator_id, kind: 'content_added', message: `${what} received${earlier ? ` (version ${earlier + 1})` : ''}.`, userId });
+  await logEvent(db, { briefId, creatorId: job.creator_id, kind: 'content_added', message: `${what} received${earlier ? ` (version ${earlier + 1})` : ''}${url ? '' : " (in the creator's folder)"}.`, userId });
   await advanceStatus(db, briefId, 'content_received', userId);
   return getBrief(db, briefId);
 }
@@ -471,7 +696,7 @@ async function reviewContent(db, briefId, contentId, input, userId) {
   if (status === 'rejected' && status !== row.status && !feedback) throw new InputError('Say why it was rejected, so the history explains it.');
   // Replacing a link that doesn't open, or matching content added before v2.7.1 to a deliverable.
   const url = has(input, 'url') ? link(input.url, 'Link') : row.url;
-  if (!url) throw new InputError('Paste the new link.');
+  if (has(input, 'url') && !url) throw new InputError('Paste the new link.');
   const linkProblem = has(input, 'link_problem') ? bool(input.link_problem) : url !== row.url ? false : Boolean(row.link_problem_at);
   const deliverable = has(input, 'deliverable') ? deliverableFor(row, input.deliverable) : row.deliverable;
   const reviewed = status !== row.status;
@@ -662,7 +887,8 @@ async function summary(db) {
 module.exports = {
   InputError, CREATOR_STATUSES, BRIEF_STATUSES, PAYMENT_STATUSES, CONTENT_STATUSES, SHIPMENT_STATUSES,
   listCreators, getCreator, validateCreator, createCreator, updateCreator, deleteCreator,
-  listJobs, listBriefs, getBrief, createBrief, updateBrief, saveBriefText, markBriefSent, recordChase, creatorBriefModel, advanceStatus,
+  listJobs, listBriefs, getBrief, createBrief, updateBrief, saveBuilder, saveBriefText, markBriefSent, recordChase, creatorBriefModel, advanceStatus,
+  getDefaults, saveDefaults,
   addProduct, updateProduct, removeProduct,
   addContent, reviewContent, linkMetaUpload, listPeople,
   nextCustomerPo, insertShipment, claimShipment, getShipment, updateShipment,

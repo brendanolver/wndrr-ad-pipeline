@@ -2,11 +2,11 @@
 // Pure: no database. Every name, date and number here is made up.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { jobState, weekOf, fmtDay, expectedDeliverables } = require('../src/lib/ugc/job');
+const { jobState, jobLabel, weekOf, fmtDay, expectedDeliverables } = require('../src/lib/ugc/job');
 
 const TODAY = '2026-12-15'; // a Tuesday
 const job = (extra = {}) => ({ id: 1, title: 'December try-on', creator_name: 'Alex Sample', status: 'briefed', videos_requested: 2, raw_footage: true,
-  due_date: '2026-12-22', brief: { hooks: ['One tee, two ways.'] }, products: 1, address_ok: true, usage_rights: 'Paid social, 12 months', ...extra });
+  due_date: '2026-12-22', brief: { hooks: ['One tee, two ways.'] }, products: 1, address_ok: true, ...extra });
 const parcel = (extra = {}) => ({ id: 1, status: 'shippit_created', am_order_id: '900101', tracking_number: 'PPTEST1', created_at: '2026-12-03T00:00:00Z', ordered_at: '2026-12-03T00:00:00Z', ...extra });
 const item = (deliverable, status = 'received', extra = {}) => ({ id: Math.floor(Math.random() * 1e6), deliverable, kind: 'video', status, url: 'https://example.com/v.mp4', created_at: '2026-12-10T00:00:00Z', ...extra });
 const ms = (st, key) => st.milestones.find((m) => m.key === key);
@@ -19,17 +19,29 @@ test('deliverables: edited videos, plus raw footage when they send it', () => {
   assert.equal(fmtDay('2027-01-15', TODAY), '15 Jan 2027');
 });
 
-test('a new job: nothing invented on the timeline, and the next step is to finish it', () => {
-  const st = jobState(job({ brief: {}, products: 0 }), { today: TODAY });
+test('a new brief: nothing invented on the timeline, and the next step is to finish it', () => {
+  const st = jobState(job({ status: 'draft', brief: { dos: ['Natural light'], donts: ['Filters'] }, products: 0 }), { today: TODAY });
   assert.equal(ms(st, 'ordered').status, 'current');
   assert.equal(ms(st, 'ordered').sub, 'Gift not sent');
   assert.equal(ms(st, 'shipped').date, undefined, 'no shipped date without a real one');
   assert.equal(ms(st, 'delivered').status, 'todo');
-  assert.equal(st.next_action.key, 'finish_job');
+  assert.equal(st.next_action.key, 'finish_brief', "only the standard Do's & don'ts: the brief still needs writing");
+  assert.equal(st.next_action.label, 'Continue brief');
+  assert.equal(st.is_draft, true);
   assert.equal(st.stage.label, 'Draft brief');
   assert.deepEqual(st.flags, []);
+  assert.equal(jobState(job({ products: 0 }), { today: TODAY }).next_action.key, 'finish_job', 'a written brief with no products still needs finishing');
   const ready = jobState(job(), { today: TODAY });
   assert.equal(ready.next_action.key, 'send_gift');
+  assert.equal(ready.is_draft, false, 'a brief that has been sent is no longer a draft');
+  assert.equal(jobState(job({ status: 'draft' }), { shipments: [parcel()], today: TODAY }).is_draft, false, 'nor is one with a gift');
+});
+
+test('names: no title needed; the creator and the month, numbered when they have more than one that month', () => {
+  const j = { title: null, creator_name: 'Alex Sample', created_at: '2026-12-03T00:00:00Z' };
+  assert.deepEqual(jobLabel(j), { label: 'Alex Sample · Dec 2026', short: 'Dec 2026 brief', titled: false });
+  assert.deepEqual(jobLabel({ ...j, month_seq: 2 }), { label: 'Alex Sample · Dec 2026 (2)', short: 'Dec 2026 brief (2)', titled: false });
+  assert.deepEqual(jobLabel({ ...j, title: 'December try-on' }), { label: 'December try-on', short: 'December try-on', titled: true }, 'an existing title is kept');
 });
 
 test('in transit: shipped on the first courier scan; no expected date is shown as not available yet', () => {
@@ -113,8 +125,8 @@ test('Meta: approved videos are ready to upload; one already in Meta Upload is f
   assert.deepEqual(ready.content.meta_to_upload, [7]);
   assert.equal(ready.filters.ready_for_meta, true);
   const noUsage = jobState({ ...j, usage_rights: null }, { ...base, content: [item('video-1', 'approved')] });
-  assert.equal(noUsage.next_action.key, 'usage');
-  assert.equal(noUsage.filters.ready_for_meta, false, 'usage rights come first');
+  assert.equal(noUsage.next_action.key, 'upload_meta', 'usage rights no longer hold up Meta');
+  assert.equal(noUsage.usage, undefined);
   const waiting = jobState(j, { ...base, content: [item('video-1', 'approved', { meta_upload_id: 3, mu_upload_status: 'ready', mu_meta_status: null })] });
   assert.equal(waiting.next_action.key, 'finish_meta');
   assert.deepEqual(waiting.content.meta_to_upload, []);

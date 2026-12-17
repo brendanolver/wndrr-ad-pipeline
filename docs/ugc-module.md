@@ -2,10 +2,10 @@
 
 The **UGC** page (sidebar, under Promotions) runs the work with creators who film for WNDRR from home:
 
-The page opens on **every job** (v2.7.1). A job is one piece of work with one creator: its brief, the gift, the content they send back and the Meta uploads. Creators keep their own list (**Creators**, top right).
+The page opens on **every job** (v2.7.1). A job is one piece of work with one creator: its brief, the gift, the content they send back and the Meta uploads. Creators keep their own list (**Creators**, top right). **+ New brief** picks a creator and opens the brief builder straight away: there is no separate New job form.
 
-1. **Creators**: name, socials, sizes, address, rates (all optional: a **UGC video rate** for content made for us, which a job's fee starts from; a **Reel / post rate**; and **rate notes** for anything else, like bundles or free content), and an optional link to a filming person in `content_creators`. A new creator can also be added straight from the New job form (**+ Add a new creator…**): what was typed on the job is kept, and the new creator comes back picked.
-2. **Jobs**: a title, concept, owner, how many edited videos, whether they send the **raw footage** too (creators don't post: they hand over edited videos and usually the raw clips), the content due date, the agreed fee (0 for gift only), payment and usage rights.
+1. **Creators**: name, socials, sizes, address, rates (all optional: a **UGC video rate** for content made for us, which a job's fee starts from; a **Reel / post rate**; and **rate notes** for anything else, like bundles or free content), and an optional link to a filming person in `content_creators`. A new creator can also be added from the creator picker (**+ Add a new creator**), which then opens the builder for them.
+2. **Jobs**: an owner, how many edited videos, whether they send the **raw footage** too (creators don't post: they hand over edited videos and usually the raw clips), the content due date, the agreed fee (0 for gift only) and payment. A title is optional: without one a job is named after the creator and the month ("Jess Lee · Dec 2026", with "(2)" for their second that month). Titles from before keep showing. Usage rights are no longer asked for or required; what was recorded stays in `usage_rights`.
 3. **The brief**: see "The brief builder" below.
 4. **Gifting**: one check, then one submission: an ApparelMagic order under WNDRR UGC and a Shippit order in New Orders, where the warehouse confirms it and prints the label. With the live switches off, the parcel is only recorded and raised by hand.
 5. **Content**: each deliverable (Video 1…N, Raw footage) with its versions. Approve, request changes (with feedback), reject (with a reason), replace a link that doesn't open, and upload approved videos to Meta Upload.
@@ -15,7 +15,7 @@ A job's status (Draft → Briefed → Gifting → Filming → Content received �
 
 ## Jobs (v2.7.1)
 
-**The list.** Columns: Creator / job, Progress, Next date, Flags, Next action. Quick filters count the jobs that match the search and owner: **Needs chasing** (content overdue, or a parcel late or stuck), **In transit** (the courier has it, not delivered), **Content due this week** (Monday to Sunday, Melbourne), **Ready for Meta** (approved videos not on Meta, usage rights confirmed). Completed and cancelled jobs only show with **Show completed**. Red flags sort first, then jobs that need us, then jobs waiting on someone else.
+**The list.** Columns: Creator / job, Progress, Next date, Flags, Next action. Quick filters count the jobs that match the search and owner: **Needs chasing** (content overdue, or a parcel late or stuck), **In transit** (the courier has it, not delivered), **Content due this week** (Monday to Sunday, Melbourne), **Ready for Meta** (approved videos not on Meta). Completed and cancelled jobs only show with **Show completed**. Red flags sort first, then jobs that need us, then jobs waiting on someone else.
 
 **The timeline.** Ordered → Shipped → Delivered → Content due → Content received → Approved → Uploaded to Meta. Each step is backed by a real record only:
 
@@ -32,17 +32,33 @@ A job's status (Draft → Briefed → Gifting → Filming → Content received �
 
 **Chase creator** opens a ready-to-copy message about whatever is late (missing content, requested changes, or the parcel), which can be edited. Copying records nothing; **Mark as chased** records who chased and when.
 
-**Upload to Meta** takes the approved video's file into Meta Upload through its own API (the same 8 MB pieces), links it to the content (`ugc_content.meta_upload_id`), and leaves sending it to Meta Upload, as for every other video: always a **paused draft**. The job then follows Meta Upload's status: waiting, sending, in Meta (with the ad ID), or failed. A video already in Meta Upload is finished there, never uploaded twice. Usage rights must be recorded first. Content marked "On Meta" by hand before v2.7.1 keeps showing as on Meta.
+**Upload to Meta** takes the approved video's file into Meta Upload through its own API (the same 8 MB pieces), links it to the content (`ugc_content.meta_upload_id`), and leaves sending it to Meta Upload, as for every other video: always a **paused draft**. The job then follows Meta Upload's status: waiting, sending, in Meta (with the ad ID), or failed. A video already in Meta Upload is finished there, never uploaded twice. Content marked "On Meta" by hand before v2.7.1 keeps showing as on Meta.
+
+### Content: one folder link
+
+The creator shares one Google Drive folder. **Creator's folder** on the job page takes its link once (`ugc_briefs.content_folder_url`); saving it marks nothing received and approves nothing. Each video and the raw footage then has **Mark received** (a content row with no link of its own: it opens the folder), and is reviewed on its own (approve, request changes, reject). **Got a separate link for one of them?** still takes a link per item, as before. Upload to Meta points at the folder for an item with no link of its own.
 
 ### The brief builder
 
-Two columns: the editor, and the creator view. Five sections can be ticked: Hooks, Script, Shots, Do & don't, Captions, with **Hooks only** and **Full brief** as shortcuts. A new job starts as Hooks only; jobs from before v2.7.1 share every section that has text (`brief_sections` is null for them). Unticked sections keep their text, but it isn't shared.
+**New brief** picks the creator and opens the builder; a draft (not sent, no gift, no content) opens straight back into it from the list, and **View / edit brief** is at the top of every job page. From top to bottom:
 
-**Things to mention** and **Things not to mention** are written by the team and go in whenever they have text, in any mode. Claude never writes them, and a price, date or offer may only come from them.
+1. **Build the brief**, with the draft status.
+2. **Assignment**: the creator (**Change**, until a gift or content exists), edited videos, raw footage Yes/No, content due and the agreed fee (AUD). The fee is suggested from their UGC video rate × videos and stays editable; once saved it never changes because a rate changed. Leaving it empty means not agreed yet (never $0). No due date is filled in for you.
+3. **The editor** with the **creator preview** beside it (below it on a small screen):
+   * **Creative angle**: Problem / solution, Product discovery, Product demonstration, Styling / outfit inspiration (from the WNDRR Content Creation Brief), or any other concept. Styling also saves the `STYLING` concept, so Meta Matching's list is untouched.
+   * **What we want**: a line or two for the team and Claude. It isn't shown to the creator.
+   * **Include in the brief**: Hooks, Script, Shots, Do's & don'ts, Captions, each on its own. A new brief starts with Hooks and Do's & don'ts. A section switched off keeps its text but isn't shared. Briefs from before v2.7.1 share every section that has text (`brief_sections` is null for them).
+   * **Do's & don'ts**: copied from the WNDRR defaults into every new brief ("Filled from WNDRR defaults"; `guidelines_source`). Changes apply to this brief only. **Reset to defaults** asks before replacing edits; older briefs keep their own and are offered **Fill from WNDRR defaults**.
+   * **Things to mention** / **Things not to mention**: shared only when filled in. Claude follows them and never rewrites them.
+   * **Brand notes & reference examples** (closed by default): copied from the defaults, shared only when ticked.
+4. **Products** underneath the whole builder: picked from the catalogue, with colour, size (the creator's sizes first) and quantity. Never required, never ordered from here. Once a gift is sent the products are fixed.
+5. **Save draft** (stays in the builder) and **Save and continue** (opens the job page). Neither sends, orders, ships or uploads anything. Errors show beside the field, and leaving with unsaved changes asks first.
 
-**Draft with AI** drafts only the ticked sections. Its draft is a suggestion beside the brief: **Use this** or **Discard**. (Sections that are still empty take the draft directly.) Nothing is saved until **Save draft**. If Claude fails: "Couldn't draft the brief. Your saved text is unchanged."
+**Default guidelines.** **Edit default guidelines** opens WNDRR's Do's, Don'ts, brand notes and reference examples (`ugc_brief_defaults`, one row, seeded from the Content Creation Brief without its submission or usage-rights wording). Anyone with UGC access can save them. They only reach briefs made afterwards; editing a brief never changes them.
 
-**Copy brief** copies exactly what the creator view shows (`public/ugcBrief.js` builds both). It doesn't mark the brief as sent: **Mark as sent** does. A brief with nothing shared can be neither copied nor sent. If saving fails, the text stays on screen with "Not saved".
+**Draft with AI** drafts the switched-on sections other than Do's & don'ts, from the angle, what we want, the products and the notes, with the brief's Do's & don'ts as rules. It is told not to invent claims, prices, offers or personal experiences. Its draft sits beside the brief: **Use this**, **Use all** or **Discard**; nothing changes until then, and nothing is saved until a save. If Claude fails, the text stays as it was. If the products change after a draft, the builder says the brief may need checking (**Checked** clears it).
+
+**Copy brief** copies exactly what the preview shows (`public/ugcBrief.js` builds both): the creator's first name, what they hand over, the due date, the switched-on sections, the notes, the included brand notes and references, and the products. Never the fee, owner, address, payment, angle or what we want. Copying doesn't mark the brief as sent: **Mark as sent** does, and needs something written for this brief (the standard Do's & don'ts and products alone aren't enough).
 
 ### Send gift
 
@@ -52,13 +68,13 @@ One check shows the delivery address (with **Edit address**), the products with 
 
 | | |
 |---|---|
-| `db/ugc.sql` | The six `ugc_*` tables. Additive and idempotent; `runMigrations` runs it on every boot, after `ONE_TIME_CHANGES_SQL`. |
+| `db/ugc.sql` | The seven `ugc_*` tables (`ugc_brief_defaults` holds the WNDRR default guidelines). Additive and idempotent; `runMigrations` runs it on every boot, after `ONE_TIME_CHANGES_SQL`. |
 | `src/lib/ugc/store.js` | All database reads and writes, with a field whitelist and validation per table. Writes only `ugc_*` tables. |
 | `src/lib/ugc/gifting.js` | Preview and send, by-hand parcel fields, tracking refresh. |
 | `src/lib/ugc/amOrders.js` | ApparelMagic: SKU lookup (GET) and **`createOrder`, the one ApparelMagic write**. |
 | `src/lib/ugc/shippit.js` | Shippit: **`createOrder`, the one Shippit write**, plus the tracking lookup (GET). |
 | `src/lib/ugc/address.js` | Australian address checks, satchel sizes, parcel weight. |
-| `src/lib/ugc/brief.js` | The Claude prompt (ticked sections only) and the parser for its suggestion. |
+| `src/lib/ugc/brief.js` | The Claude prompt (switched-on sections only; never the Do's & don'ts) and the parser for its suggestion. |
 | `src/lib/ugc/job.js` | Pure: a job's timeline, flags, next action, next date, quick filters and chase messages. The list and the job page both use it. |
 | `src/lib/ugc/tracking.js` | Pure: Shippit tracking states in plain words, and which mean shipped, delivered or a problem. |
 | `src/lib/ugc/sheetLink.js` | Reads a Google Sheets tab from its link for the import (CSV export, or the service account). GET only. |
@@ -136,7 +152,7 @@ None of this has been run against the real ApparelMagic or Shippit; the tests us
 
 ## Claude
 
-The brief uses the same client and settings as the copy assistant (`ANTHROPIC_API_KEY`, `COPY_AI_MODEL`, and `ANTHROPIC_WORKSPACE_ID` when set). It sends the creator's name, the concept, the products (name, colour, size, style code) and "what we want". **It never sends an address, email or phone number.** The prompt tells Claude to use only the facts given. Every brief says it was written by Claude, and someone reads it before it goes to the creator.
+The brief uses the same client and settings as the copy assistant (`ANTHROPIC_API_KEY`, `COPY_AI_MODEL`, and `ANTHROPIC_WORKSPACE_ID` when set). It sends the creator's name, the creative angle, the products (name, colour, size, style code), "what we want", the notes and the brief's Do's & don'ts. **It never sends an address, email or phone number.** The prompt tells Claude to use only the facts given. Every brief says it was written by Claude, and someone reads it before it goes to the creator.
 
 ## Results
 

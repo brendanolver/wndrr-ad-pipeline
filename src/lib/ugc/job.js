@@ -159,7 +159,22 @@ function describeMissing(items) {
   if (missing.some((i) => i.kind === 'raw')) parts.push('the raw footage');
   return parts.join(' and ');
 }
-const forThe = (title) => (/^the\s/i.test(trim(title)) ? trim(title) : `the ${trim(title)}`);
+// "for the December try-on", or "for WNDRR" when the brief has no title of its own.
+const forThe = (title) => (!trim(title) ? 'WNDRR' : /^the\s/i.test(trim(title)) ? trim(title) : `the ${trim(title)}`);
+
+// A brief's name on the page: its own title, or "<creator> · Dec 2026" (with "(2)" for a second brief for them that month).
+// month_seq is that number, from the store. short is the line under the creator's name in the list.
+function jobLabel(job) {
+  const title = trim(job.title);
+  const day = dayOf(job.created_at);
+  const month = day ? `${MONTHS[Number(day.slice(5, 7)) - 1]} ${day.slice(0, 4)}` : '';
+  const seq = Number(job.month_seq) > 1 ? ` (${Number(job.month_seq)})` : '';
+  return {
+    label: title || [trim(job.creator_name), month].filter(Boolean).join(' · ') + seq || 'Brief',
+    short: title || (month ? `${month} brief${seq}` : 'Brief'),
+    titled: Boolean(title),
+  };
+}
 
 function chaseMessages(job, c, sh, today) {
   const hi = `Hey ${firstName(job.creator_name)},`;
@@ -182,14 +197,11 @@ function chaseMessages(job, c, sh, today) {
 }
 
 // ---------- the job ----------
-const BRIEF_KEYS = ['hooks', 'script', 'shots', 'dos', 'donts', 'caption_ideas'];
-const briefHasText = (b) => Boolean(b) && BRIEF_KEYS.some((k) => Array.isArray(b[k]) && b[k].length > 0);
-
-function usageOf(job, today) {
-  if (!trim(job.usage_rights)) return 'missing';
-  const until = dayOf(job.usage_rights_until);
-  return until && until < today ? 'expired' : 'ok';
-}
+// Whether someone has started the brief itself: written hooks, script, shots or captions. The WNDRR Do's & don'ts a new brief is filled with
+// don't count, so a brief that only has those still says "Continue brief".
+const BRIEF_KEYS = ['hooks', 'script', 'shots', 'caption_ideas'];
+const filled = (v) => (typeof v === 'string' ? v.trim() : v && (trim(v.line) || trim(v.shot)));
+const briefHasText = (b) => Boolean(b) && BRIEF_KEYS.some((k) => Array.isArray(b[k]) && b[k].some(filled));
 
 const flag = (key, label, tone) => ({ key, label, tone });
 
@@ -204,7 +216,6 @@ function jobState(job, { shipments = [], content = [], today = melbourneToday() 
   const closed = cancelled || complete;
   const products = Array.isArray(job.products) ? job.products.length : Number(job.products) || 0;
   const hasBrief = briefHasText(job.brief);
-  const usage = usageOf(job, today);
   const overdueDays = due && c.outstanding > 0 && due < today ? daysFrom(due, today) : 0;
   const dueToday = Boolean(due) && c.outstanding > 0 && due === today;
 
@@ -249,9 +260,8 @@ function jobState(job, { shipments = [], content = [], today = melbourneToday() 
     if (c.link_problems) flags.push(flag('link_problem', 'Link needs attention', 'amber'));
     if (c.extras.some((i) => i.unmatched)) flags.push(flag('unmatched', 'Content to match', 'amber'));
     if (c.to_review) flags.push(flag('review_needed', 'Review needed', 'neutral'));
-    if (c.meta_ready.length && usage !== 'ok') flags.push(flag('usage_needed', usage === 'expired' ? 'Usage rights expired' : 'Usage rights needed', 'amber'));
     if (c.meta_failed) flags.push(flag('meta_failed', 'Meta upload failed', 'red'));
-    if (c.meta_ready.length && usage === 'ok') flags.push(flag('ready_for_meta', 'Ready for Meta', 'purple'));
+    if (c.meta_ready.length) flags.push(flag('ready_for_meta', 'Ready for Meta', 'purple'));
   }
 
   // Where it's up to, as one chip and a line under it.
@@ -279,10 +289,10 @@ function jobState(job, { shipments = [], content = [], today = melbourneToday() 
   else if (overdueDays) next = { key: 'chase', label: 'Chase' };
   else if (sh.any && !sh.all_delivered && (sh.late || sh.problem)) next = { key: 'track_parcel', label: 'Track parcel' };
   else if (c.to_review) next = { key: 'review', label: 'Review' };
-  else if (c.meta_to_upload.length && usage === 'ok') next = { key: 'upload_meta', label: 'Upload to Meta' };
-  else if (c.meta_ready.length && usage === 'ok') next = { key: 'finish_meta', label: 'Finish in Meta Upload' };
-  else if (c.meta_ready.length) next = { key: 'usage', label: 'Confirm usage' };
-  else if (!sh.any && (!hasBrief || !products || job.address_ok === false)) next = { key: 'finish_job', label: 'Finish job' };
+  else if (c.meta_to_upload.length) next = { key: 'upload_meta', label: 'Upload to Meta' };
+  else if (c.meta_ready.length) next = { key: 'finish_meta', label: 'Finish in Meta Upload' };
+  else if (!sh.any && !hasBrief && c.received === 0) next = { key: 'finish_brief', label: 'Continue brief' };
+  else if (!sh.any && (!products || job.address_ok === false)) next = { key: 'finish_job', label: 'Finish job' };
   else if (!sh.any) next = { key: 'send_gift', label: 'Send gift' };
   else if (sh.not_raised) next = { key: 'record_order', label: 'Record order' };
   else if (sh.no_shippit) next = { key: 'fix_shipping', label: 'Finish shipping' };
@@ -312,10 +322,10 @@ function jobState(job, { shipments = [], content = [], today = melbourneToday() 
     needs_chasing: !closed && (Boolean(overdueDays) || (sh.any && !sh.all_delivered && (sh.late || Boolean(sh.problem)))),
     in_transit: !closed && sh.any && sh.in_transit,
     due_this_week: !closed && c.outstanding > 0 && Boolean(due) && due >= monday && due <= sunday,
-    ready_for_meta: !closed && c.meta_ready.length > 0 && usage === 'ok',
+    ready_for_meta: !closed && c.meta_ready.length > 0,
   };
   const red = flags.some((f) => f.tone === 'red');
-  const acting = ['review', 'upload_meta', 'finish_meta', 'send_gift', 'finish_job', 'record_order', 'fix_shipping', 'usage', 'complete'].includes(next.key) || flags.some((f) => f.tone === 'amber');
+  const acting = ['review', 'upload_meta', 'finish_meta', 'send_gift', 'finish_brief', 'finish_job', 'record_order', 'fix_shipping', 'complete'].includes(next.key) || flags.some((f) => f.tone === 'amber');
   return {
     today,
     stage,
@@ -329,14 +339,15 @@ function jobState(job, { shipments = [], content = [], today = melbourneToday() 
     sort_date: (nextDate && nextDate.date) || due || '9999-12-31',
     content: c,
     shipping: sh,
-    usage,
     closed,
     has_brief: hasBrief,
+    // A saved draft reopens in the brief builder: not sent, no gift, no content yet.
+    is_draft: !closed && job.status === 'draft' && !job.brief_sent_at && !sh.any && !(content || []).length,
     overdue_days: overdueDays,
   };
 }
 
 module.exports = {
   TZ, dayOf, melbourneToday, fmtDay, weekOf, firstName,
-  expectedDeliverables, deliverableLabel, metaOf, contentState, shippingState, chaseMessages, describeMissing, usageOf, briefHasText, jobState,
+  expectedDeliverables, deliverableLabel, metaOf, contentState, shippingState, chaseMessages, describeMissing, briefHasText, jobLabel, jobState,
 };

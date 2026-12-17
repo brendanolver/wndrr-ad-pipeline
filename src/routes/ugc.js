@@ -23,7 +23,7 @@ const route = (fn) => async (req, res, next) => {
   try {
     await fn(req, res);
   } catch (err) {
-    if (err instanceof store.InputError) return res.status(err.status).json({ error: err.message });
+    if (err instanceof store.InputError) return res.status(err.status).json({ error: err.message, ...(err.field ? { field: err.field } : {}) });
     if (err instanceof copyAi.AiError) return res.status(err.code === 'not_configured' ? 503 : 502).json({ error: err.message });
     return next(err);
   }
@@ -104,6 +104,34 @@ router.get('/creators/:id/performance', route(async (req, res) => {
   res.json({ performance: await store.creatorPerformance(pool, id(req.params.id), req.query.days || 90) });
 }));
 
+// ---------- The WNDRR defaults every new brief copies (Do's & don'ts, brand notes, reference examples) ----------
+// Anyone with the UGC module can change them. Saving changes future briefs only: briefs already made keep their own copy.
+router.get('/brief-defaults', route(async (req, res) => {
+  res.json({ defaults: await store.getDefaults(pool) });
+}));
+router.put('/brief-defaults', route(async (req, res) => {
+  res.json({ defaults: await store.saveDefaults(pool, req.body || {}, uid(req)) });
+}));
+
+// Claude drafts the switched-on sections (never the Do's & don'ts) from what is on the builder now, saved or not: the creator, the angle, the
+// direction, the products, the notes and the brief's Do's & don'ts. It is a SUGGESTION: nothing is saved here, and nothing on the page changes
+// until a person accepts it.
+router.post('/brief-draft', route(async (req, res) => {
+  const b = req.body || {};
+  const want = ugcBrief.draftableOf(b.sections);
+  if (!want.length) throw new store.InputError("Switch on Hooks, Script, Shots or Captions for Claude to draft. It doesn't write the Do's & don'ts.");
+  const creator = await store.getCreator(pool, id(b.creator_id));
+  const products = (Array.isArray(b.products) ? b.products : []).slice(0, 20).map((p) => ({
+    style_code: String((p && p.style_code) || '').slice(0, 40), product_name: String((p && p.product_name) || '').slice(0, 255),
+    colour: p && p.colour ? String(p.colour).slice(0, 120) : null, size: p && p.size ? String(p.size).slice(0, 20) : null,
+  })).filter((p) => p.style_code || p.product_name);
+  const out = await ugcBrief.draftBrief({
+    brief: { angle: b.angle || null, concept: b.concept || null, direction: b.direction || null, videos_requested: Number(b.videos_requested) || 1, raw_footage: b.raw_footage === true },
+    creator, products, sections: want, mention: b.mention_notes, avoid: b.avoid_notes, guidelines: { dos: b.dos, donts: b.donts },
+  });
+  res.json(out);
+}));
+
 // ---------- Briefs ----------
 router.get('/briefs', route(async (req, res) => {
   res.json({ briefs: await store.listBriefs(pool, { creatorId: req.query.creator_id ? id(req.query.creator_id) : undefined, includeClosed: req.query.open !== '1' }) });
@@ -130,6 +158,10 @@ router.post('/briefs/:id/write-brief', route(async (req, res) => {
     mention: b.mention_notes !== undefined ? b.mention_notes : job.mention_notes, avoid: b.avoid_notes !== undefined ? b.avoid_notes : job.avoid_notes,
   });
   res.json(out);
+}));
+// The brief builder's Save draft / Save and continue: everything on the builder, products included, in one go. Never orders, ships, sends or uploads.
+router.put('/briefs/:id/builder', route(async (req, res) => {
+  res.json({ brief: await store.saveBuilder(pool, id(req.params.id), req.body || {}, uid(req)) });
 }));
 // Saves the brief as it is on the page: every section's text (ticked or not), which sections are shared, and the two notes.
 router.put('/briefs/:id/brief', route(async (req, res) => {

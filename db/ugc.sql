@@ -196,3 +196,46 @@ ALTER TABLE ugc_shipments ADD COLUMN IF NOT EXISTS shipped_on DATE;
 ALTER TABLE ugc_shipments ADD COLUMN IF NOT EXISTS expected_delivery_on DATE;
 ALTER TABLE ugc_shipments ADD COLUMN IF NOT EXISTS tracking_checked_at TIMESTAMPTZ;
 ALTER TABLE ugc_shipments ADD COLUMN IF NOT EXISTS tracking_error TEXT;
+
+-- ---------- The brief builder (docs/ugc-module.md, "The brief builder") ----------
+-- A brief no longer needs a title: the page shows "<creator> · <Mon YYYY>" until someone renames it. Existing titles are kept.
+ALTER TABLE ugc_briefs ALTER COLUMN title DROP NOT NULL;
+-- The creative angle from WNDRR's Content Creation Brief: problem_solution | product_discovery | product_demo | styling. Styling also saves the
+-- existing STYLING concept in the concept column; the other three have no concept of their own (the shared Meta Matching list is not changed).
+ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS angle VARCHAR(40);
+-- Where this brief's Do's & don'ts (brief.dos / brief.donts) came from: 'defaults' = copied from ugc_brief_defaults and not changed since,
+-- 'edited' = changed for this brief. NULL for briefs made before the defaults existed (their own text, never replaced).
+ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS guidelines_source VARCHAR(20);
+-- This brief's copy of the WNDRR brand and filming notes, and reference examples ([{ "url": "...", "label": "..." }]). Copied from the defaults when
+-- the brief is made, so a later change to the defaults never changes it. Shared with the creator only when its include box is ticked.
+ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS brand_notes TEXT;
+ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS include_brand_notes BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS reference_links JSONB;
+ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS include_references BOOLEAN NOT NULL DEFAULT false;
+-- Set when the products change after Claude drafted the brief: the page asks for the product references to be checked. Never rewrites the text.
+ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS products_changed_at TIMESTAMPTZ;
+-- The creator's folder (e.g. Google Drive), pasted once for the whole job. Each video and the raw footage is still received and reviewed on its own.
+ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS content_folder_url TEXT;
+-- Content received into that folder has no link of its own (url NULL means "in the job's folder").
+ALTER TABLE ugc_content ALTER COLUMN url DROP NOT NULL;
+-- The product picture from the catalogue search, for the brief's product list.
+ALTER TABLE ugc_brief_products ADD COLUMN IF NOT EXISTS image_url TEXT;
+
+-- The one saved set of WNDRR defaults every NEW brief copies: Do's & don'ts, brand notes and reference examples. Editing them changes future briefs
+-- only. First filled from WNDRR's Content Creation Brief (brand, what we want / don't want, filming and editing); ON CONFLICT keeps any later edit.
+CREATE TABLE IF NOT EXISTS ugc_brief_defaults (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  dos JSONB NOT NULL DEFAULT '[]',
+  donts JSONB NOT NULL DEFAULT '[]',
+  brand_notes TEXT,
+  reference_links JSONB NOT NULL DEFAULT '[]',
+  updated_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+INSERT INTO ugc_brief_defaults (id, dos, donts, brand_notes) VALUES (1,
+  $$["Hook viewers in the first 1–2 seconds.", "Film vertical (9:16) in bright natural light.", "Show the fit clearly: front, side, movement and details.", "Keep it relaxed and natural, in your own words.", "Keep it short: usually 8–15 seconds, with quick cuts."]$$,
+  $$["Start with a long intro, or an unboxing with no payoff.", "Use a hard-sell script or overly polished delivery.", "Invent or exaggerate product claims, or claim experiences you haven't had.", "Show competitor logos or branding.", "Use music you don't have the rights to."]$$,
+  $$WNDRR is a Melbourne-born men's streetwear brand known for oversized silhouettes, everyday styling and statement pieces. Content should feel confident, relaxed and grounded in real streetwear culture: authentic, casual, slightly edgy, never overproduced.
+Audience: men 18–44, mostly 18–34.
+Filming: vertical 9:16, at least 1080 × 1920. Mix talking to camera, full-body fit, detail shots and movement. Clear voice, no noisy locations. Readable captions, kept clear of the app's buttons.$$)
+ON CONFLICT (id) DO NOTHING;

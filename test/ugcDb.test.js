@@ -83,9 +83,12 @@ test.before(async () => {
 
 test.after(async () => { if (pool) await pool.end(); });
 
-test('migrations: the six UGC tables exist, and the module starts admins-only', { skip }, async () => {
+test('migrations: the seven UGC tables exist, and the module starts admins-only', { skip }, async () => {
   const tables = (await q("SELECT table_name FROM information_schema.tables WHERE table_name LIKE 'ugc\\_%' ORDER BY 1")).map((r) => r.table_name);
-  assert.deepEqual(tables, ['ugc_brief_products', 'ugc_briefs', 'ugc_content', 'ugc_creators', 'ugc_events', 'ugc_shipments']);
+  assert.deepEqual(tables, ['ugc_brief_defaults', 'ugc_brief_products', 'ugc_briefs', 'ugc_content', 'ugc_creators', 'ugc_events', 'ugc_shipments']);
+  const d = await store.getDefaults(pool);
+  assert.ok(d.dos.length && d.donts.length && d.brand_notes, 'the WNDRR defaults are seeded once');
+  assert.ok(![...d.dos, ...d.donts, d.brand_notes].some((t) => /trybe|usage rights|whitelist/i.test(t)), 'no submission process or usage-rights wording');
   const open = await q(`SELECT u.role FROM users u WHERE NOT EXISTS (SELECT 1 FROM user_module_restrictions r WHERE r.user_id = u.id AND r.module_key = 'ugc')`);
   assert.ok(open.length >= 1);
   assert.ok(open.every((u) => u.role === 'admin'), 'only admins can open UGC after the first boot');
@@ -118,8 +121,10 @@ test('creators: validated, unique email, and archived rather than deleted once t
 test('briefs: the fee comes from the creator rate, and statuses move forward on their own', { skip }, async () => {
   const b = await store.createBrief(pool, { creator_id: fx.creator.id, title: 'Summer try-on', videos_requested: 2, concept: 'UGC Try On' }, fx.admin);
   assert.equal(Number(b.fee), 500, '2 videos × $250');
+  // The builder shows the suggested fee; a fee box someone cleared means "not agreed yet", never the rate and never $0.
   const blank = await store.createBrief(pool, { creator_id: fx.creator.id, title: 'Blank fee', fee: '' }, fx.admin);
-  assert.equal(Number(blank.fee), 250, 'a blank fee box (as the form sends it) also takes the rate');
+  assert.equal(blank.fee, null, 'a cleared fee stays not set');
+  assert.equal(blank.payment_status, 'unpaid');
   await store.updateBrief(pool, blank.id, { status: 'cancelled' }, fx.admin);
   assert.equal(b.status, 'draft');
   fx.brief = b;
@@ -398,13 +403,15 @@ test('a sheet read through the Google account (rows, not CSV) previews the same 
 });
 
 // ---------- v2.7.1: jobs ----------
-test('jobs: a new job starts as hooks only; unticked sections keep their text; an empty brief is never sent; chases are recorded', { skip }, async () => {
+test("jobs: a new brief starts with hooks and Do's & don'ts; unticked sections keep their text; an empty brief is never sent; chases are recorded", { skip }, async () => {
   const j = await store.createBrief(pool, { creator_id: fx.creator.id, title: 'Hooks job', fee: '0', videos_requested: 2, raw_footage: true }, fx.admin);
-  assert.deepEqual(j.brief_sections, ['hooks']);
+  assert.deepEqual(j.brief_sections, ['hooks', 'dos_donts']);
+  assert.equal(j.guidelines_source, 'defaults');
+  assert.ok(j.brief.dos.length, 'the WNDRR Do\'s & don\'ts are copied in');
   assert.equal(j.payment_status, 'not_applicable', 'a $0 job is gift only');
   assert.equal(j.owner_id, fx.admin, 'the person who made it owns it');
   assert.equal(j.raw_footage, true);
-  await assert.rejects(() => store.markBriefSent(pool, j.id, fx.admin), (e) => e.status === 409, 'nothing to send yet');
+  await assert.rejects(() => store.markBriefSent(pool, j.id, fx.admin), (e) => e.status === 409, "the standard Do's & don'ts alone aren't a brief to send");
 
   const saved = await store.saveBriefText(pool, j.id, {
     brief: { hooks: ['One tee, two ways.'], script: [{ beat: 'Open', line: 'Show the tee.' }], shots: ['Front and back'] },
@@ -488,6 +495,133 @@ test('jobs: an approved video links to its Meta Upload row once, and shows Meta\
   const meta = b.state.content.items.find((i) => i.key === 'video-1').meta;
   assert.deepEqual([meta.state, meta.ad_id], ['uploaded', '120210000000777']);
   assert.notEqual(b.status, 'live', 'one video on Meta does not complete the job');
+});
+
+// ---------- the brief builder ----------
+test('builder: no title needed; the defaults are copied in, and defaults and briefs never change each other', { skip }, async () => {
+  const saved = await store.getDefaults(pool);
+  const before = (await q('SELECT COUNT(*)::int AS n FROM ugc_shipments'))[0].n;
+  const fetches = [];
+  const realFetch = global.fetch;
+  global.fetch = async (...a) => { fetches.push(a); throw new Error('no network in this test'); };
+  try {
+    const b = await store.createBrief(pool, { creator_id: fx.creator.id, videos_requested: 1 }, fx.admin);
+    assert.equal(b.title, null, 'no title is needed');
+    assert.match(b.label, /^Jess Lee · [A-Z][a-z]{2} \d{4}( \(\d+\))?$/, 'named after the creator and the month');
+    assert.equal(b.is_draft, true);
+    assert.equal(b.state.next_action.key, 'finish_brief');
+    assert.deepEqual(b.brief.dos, saved.dos);
+    assert.deepEqual(b.brief.donts, saved.donts);
+    assert.equal(b.brand_notes, saved.brand_notes, 'brand notes are copied, but not shared until ticked');
+    assert.equal(b.include_brand_notes, false);
+    assert.equal(b.due_date, null, 'no due date is invented');
+
+    // Editing this brief's guidelines leaves the defaults alone.
+    const edited = await store.saveBuilder(pool, b.id, { brief: { ...b.brief, dos: ['Only for this brief'] }, guidelines_source: 'edited' }, fx.admin);
+    assert.equal(edited.guidelines_source, 'edited');
+    assert.deepEqual(edited.brief.dos, ['Only for this brief']);
+    assert.deepEqual((await store.getDefaults(pool)).dos, saved.dos);
+
+    // New defaults reach the next brief only.
+    const other = await store.createBrief(pool, { creator_id: fx.creator.id }, fx.admin);
+    const nd = await store.saveDefaults(pool, { dos: ['New default do'], donts: saved.donts, brand_notes: saved.brand_notes, reference_links: [{ url: 'https://example.com/ref', label: 'Example' }] }, fx.admin);
+    assert.equal(nd.updated_by_name, 'UGC Test Admin');
+    assert.deepEqual((await store.getBrief(pool, other.id)).brief.dos, saved.dos, 'a brief made already keeps its own copy');
+    assert.deepEqual((await store.getBrief(pool, b.id)).brief.dos, ['Only for this brief']);
+    const next = await store.createBrief(pool, { creator_id: fx.creator.id }, fx.admin);
+    assert.deepEqual(next.brief.dos, ['New default do']);
+    assert.deepEqual(next.reference_links, [{ url: 'https://example.com/ref', label: 'Example' }]);
+    assert.equal(next.include_references, false);
+    await assert.rejects(() => store.saveDefaults(pool, { dos: [], donts: [], reference_links: [{ url: 'not a link' }] }, fx.admin), (e) => e.status === 400 && e.field === 'reference_links');
+
+    // Whatever the builder sends on the first save is kept as it is.
+    const own = await store.createBrief(pool, { creator_id: fx.creator.id, brief: { hooks: ['Mine'], dos: ['Mine too'] }, sections: ['hooks'], fee: '' }, fx.admin);
+    assert.equal(own.guidelines_source, null);
+    assert.deepEqual(own.brief.dos, ['Mine too']);
+    assert.deepEqual(own.brief_sections, ['hooks']);
+    assert.equal(own.fee, null, 'a cleared fee is not agreed yet, never $0');
+    for (const x of [b, other, next, own]) await store.updateBrief(pool, x.id, { status: 'cancelled' }, fx.admin);
+  } finally {
+    global.fetch = realFetch;
+    await store.saveDefaults(pool, saved, fx.admin);
+  }
+  assert.equal(fetches.length, 0, 'saving calls nobody');
+  assert.equal((await q('SELECT COUNT(*)::int AS n FROM ugc_shipments'))[0].n, before, 'saving never makes a parcel');
+});
+
+test('builder: one save holds the angle, sections, notes and products; products lock once the gift is sent; Claude drafts are flagged when products change', { skip }, async () => {
+  const b = await store.createBrief(pool, { creator_id: fx.creator.id, videos_requested: 1, products: [{ style_code: 'AB1234567CD', product_name: 'Boxy Tee', size: 'M', quantity: 1 }] }, fx.admin);
+  assert.equal(b.products.length, 1);
+  assert.ok(b.events.some((e) => /created with 1 product/.test(e.message)));
+  const pid = b.products[0].id;
+
+  let s = await store.saveBuilder(pool, b.id, {
+    angle: 'styling', direction: 'Two ways to wear it.', due_date: '2026-12-30', fee: '300', raw_footage: false,
+    sections: ['hooks', 'captions'], brief: { hooks: ['One tee, two looks.'], caption_ideas: ['Which one?'], dos: b.brief.dos, donts: b.brief.donts },
+    mention_notes: '280gsm cotton.', include_brand_notes: true,
+    products: [{ id: pid, style_code: 'AB1234567CD', size: 'L', quantity: 2 }, { style_code: 'CD7654321AB', product_name: 'Wide Pant', size: '32', quantity: 1 }],
+    model: 'claude-test',
+  }, fx.admin);
+  assert.equal(s.angle, 'styling');
+  assert.equal(s.concept, 'STYLING', 'the styling angle is also the STYLING concept');
+  assert.deepEqual(s.brief_sections, ['hooks', 'captions']);
+  assert.deepEqual(s.brief.dos, b.brief.dos, "Do's & don'ts switched off keep their text");
+  assert.equal(Number(s.fee), 300);
+  assert.equal(s.raw_footage, false);
+  assert.deepEqual(s.products.map((p) => [p.style_code, p.size, p.quantity]), [['AB1234567CD', 'L', 2], ['CD7654321AB', '32', 1]]);
+  assert.equal(s.products_changed_at, null, 'products saved with the draft are what it was drafted from');
+  assert.ok(s.brief_generated_at);
+  const model = store.creatorBriefModel(s);
+  const text = require('../public/ugcBrief').toText(model);
+  assert.match(text, /One tee, two looks\./);
+  assert.match(text, /CAPTIONS/);
+  assert.doesNotMatch(text, /\nDO\n/, "Do's & don'ts are switched off");
+  assert.doesNotMatch(text, /Two ways to wear it|\$300|300/, 'the direction and the fee stay internal');
+  assert.match(text, /BRAND NOTES/, 'ticked brand notes are shared');
+
+  s = await store.saveBuilder(pool, b.id, { products: [{ id: pid, style_code: 'AB1234567CD', size: 'XL', quantity: 2 }] }, fx.admin);
+  assert.ok(s.products_changed_at, 'products changed after a Claude draft: flagged for checking');
+  assert.equal(s.brief.hooks[0], 'One tee, two looks.', 'the brief itself is never rewritten');
+  s = await store.saveBuilder(pool, b.id, { products_checked: true }, fx.admin);
+  assert.equal(s.products_changed_at, null);
+
+  await assert.rejects(() => store.saveBuilder(pool, b.id, { fee: 'abc' }, fx.admin), (e) => e.status === 400 && e.field === 'fee');
+  await assert.rejects(() => store.saveBuilder(pool, b.id, { angle: 'nope' }, fx.admin), (e) => e.status === 400 && e.field === 'angle');
+
+  const spare = await store.createCreator(pool, { name: 'Sam Spare' });
+  const moved = await store.saveBuilder(pool, b.id, { creator_id: spare.id }, fx.admin);
+  assert.equal(moved.creator_id, spare.id, 'the creator can change before anything has happened');
+  await store.saveBuilder(pool, b.id, { creator_id: fx.creator.id }, fx.admin);
+
+  await q("INSERT INTO ugc_shipments (brief_id, status, customer_po, ship_to, lines) VALUES ($1, 'draft', 'TEST PO', '{}', '[]')", [b.id]);
+  await assert.rejects(() => store.saveBuilder(pool, b.id, { products: [] }, fx.admin), (e) => e.status === 409 && e.field === 'products');
+  await assert.rejects(() => store.saveBuilder(pool, b.id, { creator_id: spare.id }, fx.admin), (e) => e.status === 409 && e.field === 'creator_id');
+  s = await store.saveBuilder(pool, b.id, { mention_notes: 'Still editable.', products: s.products.map((p) => ({ id: p.id, style_code: p.style_code, size: p.size, quantity: p.quantity })) }, fx.admin);
+  assert.equal(s.mention_notes, 'Still editable.', 'the words stay editable after the gift, and an unchanged product list is fine');
+  fx.builderJob = s;
+});
+
+test('one folder link: each video and the raw footage are received and reviewed on their own; saving the folder approves nothing', { skip }, async () => {
+  const j = fx.builderJob;
+  await assert.rejects(() => store.addContent(pool, j.id, { deliverable: 'video-1', from_folder: true }, fx.admin), (e) => e.status === 400, 'no folder yet');
+  await assert.rejects(() => store.updateBrief(pool, j.id, { content_folder_url: 'drive folder' }, fx.admin), (e) => e.status === 400);
+  let b = await store.updateBrief(pool, j.id, { content_folder_url: 'https://drive.google.com/drive/folders/test-folder' }, fx.admin);
+  assert.equal(b.state.content.received, 0, 'saving the folder marks nothing received');
+  b = await store.updateBrief(pool, j.id, { raw_footage: true }, fx.admin);
+  b = await store.addContent(pool, j.id, { deliverable: 'video-1', from_folder: true, kind: 'video' }, fx.admin);
+  b = await store.addContent(pool, j.id, { deliverable: 'raw', from_folder: true, kind: 'video' }, fx.admin);
+  const items = Object.fromEntries(b.state.content.items.map((i) => [i.key, i]));
+  assert.equal(items['video-1'].current.url, null);
+  assert.equal(items.raw.current.url, null);
+  assert.deepEqual([items['video-1'].current.status, items.raw.current.status], ['received', 'received']);
+  b = await store.reviewContent(pool, j.id, items['video-1'].current.id, { status: 'approved' }, fx.admin);
+  const after = Object.fromEntries(b.state.content.items.map((i) => [i.key, i]));
+  assert.equal(after['video-1'].current.status, 'approved');
+  assert.equal(after.raw.current.status, 'received', 'approving one leaves the other to be reviewed');
+  assert.equal(b.state.next_action.key === 'upload_meta' || b.state.next_action.key === 'review', true);
+  b = await store.reviewContent(pool, j.id, after.raw.current.id, { status: 'changes_requested', feedback: 'Longer clips please' }, fx.admin);
+  assert.ok(b.events.some((e) => /folder/i.test(e.message)), 'the folder change is in the history');
+  await store.updateBrief(pool, j.id, { status: 'cancelled' }, fx.admin);
 });
 
 test('gifting (fakes): with stop_after_am the Shippit order is its own step; a failed tracking read keeps the last good one', { skip }, async () => {
