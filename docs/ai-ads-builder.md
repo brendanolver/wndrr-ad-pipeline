@@ -1,5 +1,20 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## Styling edits: held then worn, every moment once, gentle zooms (v2.9.1)
+
+WNDRR, 17 Dec 2026, feedback on the Ambassador Panel Heavy Weight Tee's Styling edit (job 77, following #345 the Shodo Stripe mirror
+try-on): "at the beginning cuts to new outfit, but then cuts back to holding the tee", "would be nice to have certain clips zoomed slightly
+(maybe 10-15%) to add variety to the footage", "i wouldnt have used the last clip twice, was just walking into frame putting the tee on
+(should only be used as the first initial styled clip)".
+
+- Video maker (wndrr-video-worker): Claude now says, for every shot of an edit template, whether the product is worn in the template's shot
+  and in the moment it picked. Before the edit is made, the plan is checked: a held shot filled with a worn moment (or the other way round),
+  or a moment shown twice (the same seconds, or going back to within 2 seconds of a shot already in the ad), and Claude plans again once to
+  fix them; anything still wrong plays on from the shot before. A shot that would play on into seconds another shot shows stops short, and
+  the same seconds never go in twice. AI NOTES says when this happened.
+- Styling only: every other shot of him wearing it (the 2nd, 4th...) is zoomed in 12% from the middle, never the hook shot. The ad's recipe
+  keeps each shot's zoom (`zooms`, kept by `cleanRecipe` here), so Song & hook makes it again the same way.
+
 ## Concrete Drop edits follow their edit template again (v2.9.0)
 
 WNDRR, 16 Dec 2026: Ambassador Panel Heavy Weight Tee's Concrete Drop "between 5 sec- 6 sec it oddly just shows the black one".

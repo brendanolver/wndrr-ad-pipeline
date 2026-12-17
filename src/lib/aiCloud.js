@@ -300,6 +300,11 @@ function cleanRecipe(r) {
     // v2.5.5: an ad from an edit template: where each shot starts in its clip (seconds), so Song & hook keeps the very same moments
     ...(Array.isArray(r.starts) && r.starts.length === shots.length && Array.isArray(r.lengths) && r.lengths.length === shots.length
       && r.starts.every((n) => Number(n) >= 0 && Number(n) < 600) ? { starts: r.starts.map((n) => Math.round(Number(n) * 100) / 100) } : {}),
+    // v2.9.1 (WNDRR, Ambassador Styling: "would be nice to have certain clips zoomed slightly (maybe 10-15%) to add variety"): how far each
+    // shot of an edit template's ad is zoomed in (1 = not zoomed, 1.12 = 12% closer), so Song & hook keeps them. Only when the ad has some.
+    ...(Array.isArray(r.zooms) && r.zooms.length === shots.length && Array.isArray(r.starts) && r.starts.length === shots.length
+      && r.zooms.every((n) => Number(n) >= 1 && Number(n) <= 1.3) && r.zooms.some((n) => Number(n) > 1)
+      ? { zooms: r.zooms.map((n) => Math.round(Number(n) * 1000) / 1000) } : {}),
   };
 }
 function cleanEngine(e) {

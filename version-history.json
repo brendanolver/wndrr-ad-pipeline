@@ -2,6 +2,14 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.9.1",
+      "date": "2026-12-17",
+      "title": "Styling edits: held then worn, every moment once, gentle zooms",
+      "changes": [
+        "An edit template ad's recipe keeps each shot's zoom (Styling zooms every other worn shot 12%), so Song & hook makes it again the same way"
+      ]
+    },
+    {
       "version": "2.9.0",
       "date": "2026-12-16",
       "title": "Concrete Drop edits follow their edit template again",
