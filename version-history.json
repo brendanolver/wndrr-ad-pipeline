@@ -2,6 +2,16 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.9.2",
+      "date": "2026-12-17",
+      "title": "Release guidance: standing approval and working alongside others",
+      "changes": [
+        "Completed changes are released to the live app without asking each time, then checked live and reported.",
+        "New rules for working alongside other people: own branch and worktree, never touch someone else's working copy, check main before starting and before releasing.",
+        "Deleting production data, creator messages, gift orders, shipments and ads still need their own request."
+      ]
+    },
+    {
       "version": "2.9.1",
       "date": "2026-12-17",
       "title": "Styling edits: held then worn, every moment once, gentle zooms",
