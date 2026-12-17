@@ -2,6 +2,18 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.9.3",
+      "date": "2026-12-18",
+      "title": "UGC: New brief opens the brief builder",
+      "changes": [
+        "New brief picks a creator and opens the builder straight away; no title needed (named after the creator and month).",
+        "Builder: assignment details, creative angle, What we want, section switches, WNDRR default Do's & don'ts, mention/avoid notes, brand notes and references, live creator preview that matches Copy brief, products below.",
+        "Default guidelines are edited separately and only reach new briefs.",
+        "Usage rights no longer asked for or required; one Google Drive folder link per job, with each item received and reviewed on its own.",
+        "Saving never orders, ships, sends or uploads anything."
+      ]
+    },
+    {
       "version": "2.9.2",
       "date": "2026-12-17",
       "title": "Release guidance: standing approval and working alongside others",
