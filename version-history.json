@@ -2,6 +2,17 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "3.0.1",
+      "date": "2026-12-18",
+      "title": "UGC: reference links always go to the creator; the email composer fits after connecting your mailbox",
+      "changes": [
+        "Reference examples no longer have a 'Share these with the creator' tick: every complete link goes to the creator in the brief, the Creator view, the copied text and new PDFs, including links saved before. A label shows as the link's text; the copied text gives the label and the full link.",
+        "Empty link rows are left out and no longer stop a save. A link that isn't complete shows its own message beside it and keeps what you typed.",
+        "Email brief: after connecting your mailbox the composer fits the window, with its heading, From line, Cancel and Send email always in view and only the middle scrolling. Labels read From, To, Subject, Message, with normal-weight text in the boxes.",
+        "Your email draft (To, Subject, Message) is kept through connecting your mailbox, the PDF preview and a reload of the tab. Only Send email sends; emails already sent are unchanged."
+      ]
+    },
+    {
       "version": "3.0.0",
       "date": "2026-12-18",
       "title": "Hook text: move it a little higher or lower",

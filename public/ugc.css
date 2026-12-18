@@ -382,8 +382,12 @@
 .ugc-brand summary .ugc-muted{margin-left:auto;}
 .ugc-brand-body{display:flex;flex-direction:column;gap:8px;margin-top:10px;}
 .ugc-brand-body textarea{width:100%;resize:vertical;}
-.ugc-refrow input[type=url]{flex:2;}
 .ugc-refrow input[type=text]{flex:1;}
+.ugc-refrow input[type=url],.ugc-refrow input[data-field=url]{flex:2;}
+/* v3.0.1: a link's message sits right under its own row */
+.ugc-refitem{display:flex;flex-direction:column;gap:4px;}
+.ugc-refrow input[aria-invalid=true]{border-color:var(--red);}
+.ugc-refs-note{font-size:12px;margin-top:6px;}
 .ugc-cv-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px;}
 .ugc-cv-paper{border:1px solid var(--border);border-radius:var(--r-lg);padding:14px 16px;background:var(--surface);}
 .ugc-cv-brand{font-size:11px;font-weight:800;letter-spacing:.2em;color:var(--text);}
@@ -785,6 +789,14 @@ html:has(.ugc-root .ugc-bbar){scroll-padding-bottom:72px;}
 .ugc-cv-foot{color:#000;}
 
 /* v2.9.6: Email brief */
+/* v3.0.1: the email composer always fits the window (zoom included): its heading and buttons stay put and only the middle scrolls. Before,
+   the whole box scrolled as one, so after connecting a mailbox it kept its old scroll and opened with the heading and From line cut off. */
+.ugc-modal.ugc-modal-email{display:flex;flex-direction:column;overflow:hidden;max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);}
+.ugc-modal-email > .modal-header,.ugc-modal-email > .ugc-modal-foot{flex:none;}
+.ugc-modal-email > .modal-body{flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;}
+.ugc-modal-email > .modal-body > *{flex-shrink:0;}
+.ugc-mail .ugc-label{text-transform:none;letter-spacing:0;font-size:12px;font-weight:600;color:var(--text-secondary);}
+.ugc-modal .ugc-mail :is(input,textarea){font-weight:400;} /* after the shared font:inherit, which brought the labels' bold into the fields */
 .ugc-mail{display:flex;flex-direction:column;gap:10px;}
 .ugc-mail .ux-field{display:flex;flex-direction:column;gap:4px;}
 .ugc-mail input[type=email],.ugc-mail input[type=text],.ugc-mail input[type=password],.ugc-mail textarea{width:100%;box-sizing:border-box;}

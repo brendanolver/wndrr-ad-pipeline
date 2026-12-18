@@ -51,7 +51,27 @@
   const steps = (a) => (Array.isArray(a) ? a.map((b) => ({ beat: clean(b && b.beat), line: clean(b && b.line) })).filter((b) => b.line) : []);
   // One point per line. A bullet someone typed ("- ", "• ", "1.") is dropped, so it isn't doubled.
   const points = (v) => String(v == null ? '' : v).replace(/\r\n?/g, '\n').split('\n').map((l) => l.replace(/^\s*(?:[-•*·]|\d+[.)])\s+/, '').trim()).filter(Boolean);
-  const refs = (a) => (Array.isArray(a) ? a.map((r) => ({ url: clean(r && r.url), label: clean(r && r.label) })).filter((r) => r.url) : []);
+  // v3.0.1: a reference link counts when it is a complete web link: http(s)://, a site name with a dot, no spaces. The builder, the copied text,
+  // the PDF and the server all use this one rule, so a link the builder accepts is the link the creator gets. Returns the link, or ''.
+  function refUrl(v) {
+    const t = String(v == null ? '' : v).trim();
+    if (!/^https?:\/\/\S+$/i.test(t)) return '';
+    try {
+      const u = new URL(t);
+      return (u.protocol === 'https:' || u.protocol === 'http:') && /^[^.\s]+(\.[^.\s]+)+$/.test(u.hostname) ? t : '';
+    } catch (_) { return ''; }
+  }
+  // What is wrong with one reference row, in words for beside its field: '' when it is fine or empty (an empty row is simply left out).
+  // field: 'url' or 'label', the box the message belongs beside.
+  function refProblem(r) {
+    const url = String((r && r.url) || '').trim();
+    const label = clean(r && r.label);
+    if (!url) return label ? { field: 'url', message: 'Add the link for this label, or clear the label.' } : null;
+    if (refUrl(url)) return null;
+    if (!/^https?:\/\//i.test(url)) return { field: 'url', message: 'Start the link with https://' };
+    return { field: 'url', message: "This isn't a complete web link. Check it, or copy it again from the browser." };
+  }
+  const refs = (a) => (Array.isArray(a) ? a.map((r) => ({ url: refUrl(r && r.url), label: clean(r && r.label) })).filter((r) => r.url) : []);
 
   function hasText(brief, key) {
     const b = brief || {};
@@ -78,7 +98,7 @@
 
   // model: { creatorName, deliverables ("1 edited video + raw footage"), due ("24 Dec"), raw (raw footage requested), brief, sections,
   //          include ("What to include", one point per line; `mention` is the same thing under its old name), avoid ("Things not to mention"),
-  //          brandNotes (only when included), references ([{ url, label }], only when included), products ([{ name, colour, size, quantity, style }]) }.
+  //          brandNotes (only when included), references ([{ url, label }]; v3.0.1: always shared, only complete links), products ([{ name, colour, size, quantity, style }]) }.
   //          A product's photo is found by its style code (the colour is part of it), so the preview, the PDF and the page show the same one.
   // Returns { head: [lines], blocks: [{ key, label, kind, items }], foot: [lines] }. Hooks and the brief's points come first, then the optional
   // script and captions, then the Do's & don'ts, references, brand notes and products. Empty parts are left out entirely.
@@ -127,7 +147,8 @@
     return {
       creatorName: j.creator_name, deliverables: deliverablesText(j.videos_requested, j.raw_footage), due: j.due_date ? dayText(j.due_date, today) : '', raw: Boolean(j.raw_footage),
       brief: j.brief || {}, sections: j.brief_sections, include: j.mention_notes, avoid: j.avoid_notes,
-      brandNotes: j.include_brand_notes ? j.brand_notes : '', references: j.include_references ? j.reference_links : [],
+      // v3.0.1: every saved reference link is shared, whatever the old "Share these with the creator" tick said (include_references is no longer read)
+      brandNotes: j.include_brand_notes ? j.brand_notes : '', references: j.reference_links || [],
       products: (j.products || []).map(productView),
     };
   }
@@ -171,5 +192,5 @@
     return { name, detail };
   }
 
-  return { SECTIONS, KEYS, DEFAULT_SECTIONS, RAW_LINE, ANGLES, angleOf, sentenceCase, sectionsOf, hasText, points, productText, build, toText, isEmpty, hasSpecifics, summary, dayText, deliverablesText, productView, jobModel };
+  return { SECTIONS, KEYS, DEFAULT_SECTIONS, RAW_LINE, ANGLES, angleOf, sentenceCase, sectionsOf, hasText, points, productText, build, toText, isEmpty, hasSpecifics, summary, dayText, deliverablesText, productView, jobModel, refUrl, refProblem };
 }));

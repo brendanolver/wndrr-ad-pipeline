@@ -28,7 +28,7 @@ const route = (fn) => async (req, res, next) => {
   try {
     await fn(req, res);
   } catch (err) {
-    if (err instanceof store.InputError) return res.status(err.status).json({ error: err.message, ...(err.field ? { field: err.field } : {}) });
+    if (err instanceof store.InputError) return res.status(err.status).json({ error: err.message, ...(err.field ? { field: err.field } : {}), ...(err.index != null ? { index: err.index } : {}) });
     if (err instanceof copyAi.AiError) return res.status(err.code === 'not_configured' ? 503 : 502).json({ error: err.message });
     if (err instanceof screenshotRead.ReadError) return res.status(err.status).json({ error: err.message });
     return next(err);

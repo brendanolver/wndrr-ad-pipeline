@@ -2,7 +2,7 @@
 // The creator brief as a PDF: what the creator preview shows, from the same blocks (public/ugcBrief.js build), in the same order and wording.
 // Black and white on A4: the approved WNDRR wordmark (public/brand/wndrr-wordmark.png, printed in black) small at the top, then the creator's
 // brief title, what is asked for and the due date, then each part. No cover page. A heading always starts on the same page as the start of its
-// content, and a point, a step or a product is never split across pages. References are clickable links. Product photos are embedded (the
+// content, and a point, a step or a product is never split across pages. References are clickable links (the label, when there is one, is the link's text). Product photos are embedded (the
 // same photo the page shows, found by style code), so a recipient who isn't signed in to anything sees them; with no usable picture the box
 // says "Image unavailable". Only creator-facing parts exist in the model, so the fee, payment, addresses, AI instructions and internal notes
 // can't appear.
@@ -67,13 +67,18 @@ function layout(doc, model, { photos = new Map() } = {}) {
   const drawLines = (lines, x, size = BODY, lead = LEAD) => {
     lines.forEach((ln) => {
       let cx = x;
+      let prev = null;
       ln.forEach((seg) => {
+        const before = cx;
         if (seg.gap) cx += textWidth(' ', 'F1', size);
         doc.text(seg.text, cx, y, { font: seg.font, size });
         if (seg.link) {
-          doc.line(cx, y + size * 0.98, cx + seg.width, y + size * 0.98, { width: 0.5 });
-          doc.link(seg.link, cx, y - 2, seg.width, size + 4);
+          // v3.0.1: a link of several words (a label) is underlined and clickable across the spaces between them too
+          const from = seg.gap && prev && prev.link === seg.link ? before : cx;
+          doc.line(from, y + size * 0.98, cx + seg.width, y + size * 0.98, { width: 0.5 });
+          doc.link(seg.link, from, y - 2, cx + seg.width - from, size + 4);
         }
+        prev = seg;
         cx += seg.width;
       });
       y += lead;
@@ -124,7 +129,8 @@ function layout(doc, model, { photos = new Map() } = {}) {
         items.forEach((t) => item([{ text: t, font: 'F1' }]));
       });
     } else if (bl.kind === 'links') {
-      const runs = (r) => [...(r.label ? [{ text: `${r.label}:`, font: 'F1' }] : []), { text: r.url, font: 'F1', link: /^https?:\/\//i.test(r.url) ? r.url : null }];
+      // v3.0.1: a labelled link shows its label as the clickable text; an unlabelled one shows the link itself (only complete links reach here)
+      const runs = (r) => [{ text: r.label || r.url, font: 'F1', link: r.url }];
       ensure(headH + itemHeight(runs(bl.items[0])));
       heading();
       bl.items.forEach((r) => item(runs(r)));

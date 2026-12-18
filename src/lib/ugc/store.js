@@ -16,7 +16,7 @@ const SHIPMENT_STATUSES = ['draft', 'am_ordered', 'shippit_created', 'in_transit
 
 // field: which form field the problem is with, so the page can say so beside it.
 class InputError extends Error {
-  constructor(message, status = 400, field = null) { super(message); this.status = status; this.field = field; }
+  constructor(message, status = 400, field = null, index = null) { super(message); this.status = status; this.field = field; this.index = index; }
 }
 
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -92,15 +92,18 @@ function lines(v, label, max = 12) {
   if (out.some((x) => x.length > 400)) throw new InputError(`${label}: each line is 400 characters at most.`);
   return out;
 }
-// Reference examples: [{ url, label }] as JSON for a JSONB column. A row with no link is dropped; a label alone is an error.
+// Reference examples: [{ url, label }] as JSON for a JSONB column. An empty row is dropped; a label alone, or a link that isn't a complete web
+// link (the same rule as the builder: ugcBrief.refProblem), is refused with the row's position (index, from 0) so the page can show it there.
 function refsJson(v) {
   if (v == null || v === '') return JSON.stringify([]);
   if (!Array.isArray(v)) throw new InputError('Reference examples must be a list.', 400, 'reference_links');
   const out = [];
   v.forEach((r, i) => {
+    const problem = ugcBrief.refProblem(r);
+    if (problem) throw new InputError(`Reference ${i + 1}: ${problem.message}`, 400, 'reference_links', i);
     const url = link(r && r.url, `Reference ${i + 1}`, 'reference_links');
     const label = str(r && r.label, 80, `Reference ${i + 1}'s label`);
-    if (!url) { if (label) throw new InputError(`Reference ${i + 1} needs a link.`, 400, 'reference_links'); return; }
+    if (!url) return;
     out.push({ url, label: label || '' });
   });
   if (out.length > 10) throw new InputError('Ten reference examples at most.', 400, 'reference_links');
@@ -538,7 +541,7 @@ async function saveBriefText(db, id, { brief, sections: shared, mention_notes: m
 function creatorBriefModel(job) {
   return {
     creatorName: job.creator_name, raw: Boolean(job.raw_footage), brief: job.brief || {}, sections: job.brief_sections, include: job.mention_notes, avoid: job.avoid_notes,
-    brandNotes: job.include_brand_notes ? job.brand_notes : null, references: job.include_references ? job.reference_links : null,
+    brandNotes: job.include_brand_notes ? job.brand_notes : null, references: job.reference_links || null, // v3.0.1: references always shared
     products: (job.products || []).map((p) => ({ name: p.product_name || p.style_code, colour: p.colour, size: p.size, quantity: p.quantity })),
   };
 }
@@ -960,7 +963,7 @@ module.exports = {
   listCreators, getCreator, validateCreator, createCreator, updateCreator, deleteCreator,
   listJobs, listBriefs, getBrief, createBrief, updateBrief, saveBuilder, saveBriefText, markBriefSent, recordChase, creatorBriefModel, advanceStatus,
   deleteBrief, restoreBrief, linkedRecords,
-  getDefaults, saveDefaults,
+  getDefaults, saveDefaults, refsJson,
   addProduct, updateProduct, removeProduct,
   addContent, reviewContent, linkMetaUpload, listPeople,
   nextCustomerPo, insertShipment, claimShipment, getShipment, updateShipment,

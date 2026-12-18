@@ -671,7 +671,7 @@
     return {
       creatorName: d.creator.name, deliverables: deliverablesText(d.videos, d.raw), due: d.due ? fmtDay(d.due) : '', raw: d.raw,
       brief: d.brief, sections: d.sections, include: d.include, avoid: d.avoid,
-      brandNotes: d.includeBrand ? d.brandNotes : '', references: d.includeRefs ? d.refs : [],
+      brandNotes: d.includeBrand ? d.brandNotes : '', references: d.refs, // v3.0.1: every complete link is shared (ugcBrief.refUrl)
       products: d.products.map(productView),
     };
   }
@@ -770,7 +770,7 @@
       angle: '', concept: '', direction: '',
       brief: textOf({ dos: defaults.dos, donts: defaults.donts }), sections: [...B.DEFAULT_SECTIONS], include: '', avoid: '',
       guidelines: 'defaults', brandNotes: defaults.brand_notes || '', includeBrand: false, showBrand: false,
-      refs: arr(defaults.reference_links).map((r) => ({ url: r.url || '', label: r.label || '' })), includeRefs: false,
+      refs: arr(defaults.reference_links).map((r) => ({ url: r.url || '', label: r.label || '' })),
       showScript: false, showCaptions: false,
       products: [], productsChanged: false, aiDrafted: false, locked: false, model: null, status: 'draft', sentAt: null,
     };
@@ -794,7 +794,7 @@
       angle, concept: angle ? '' : j.concept || '', direction: j.direction || '',
       brief, sections, include: j.mention_notes || '', avoid: j.avoid_notes || '',
       guidelines: j.guidelines_source || null, brandNotes: j.brand_notes || '', includeBrand: Boolean(j.include_brand_notes), showBrand: Boolean(j.include_brand_notes),
-      refs: arr(j.reference_links).map((r) => ({ url: r.url || '', label: r.label || '' })), includeRefs: Boolean(j.include_references),
+      refs: arr(j.reference_links).map((r) => ({ url: r.url || '', label: r.label || '' })),
       showScript: sections.includes('script') || B.hasText(brief, 'script'), showCaptions: sections.includes('captions') || B.hasText(brief, 'captions'),
       products: (j.products || []).map((p) => ({ id: p.id, style_code: p.style_code, product_name: p.product_name, colour: p.colour, size: p.size || '', quantity: p.quantity, image_url: p.image_url || null })),
       productsChanged: Boolean(j.products_changed_at), aiDrafted: Boolean(j.brief_generated_at), locked: shipped, lockNote: productLock(j.shipments),
@@ -950,11 +950,14 @@
       </div>` : ''}`;
   }
 
+  // v3.0.1: every complete link goes to the creator (there is no "share" tick any more); a link to fix is counted apart
   function refsSummary(d) {
-    const n = d.refs.filter((r) => r.url.trim()).length;
-    if (!n) return 'No links added';
-    return `${plural(n, 'link')} · ${d.includeRefs ? 'shared' : 'not shared'}`;
+    const n = d.refs.filter((r) => B.refUrl(r.url)).length;
+    const fix = d.refs.filter((r) => B.refProblem(r)).length;
+    return [n ? plural(n, 'link') : fix ? '' : 'No links added', fix ? `${fix} to fix` : ''].filter(Boolean).join(' · ');
   }
+  // A reference row's message, beside the box it is about. Kept in S.fieldErrors as ref:<row>.
+  const refErr = (i) => { const m = S.fieldErrors && S.fieldErrors[`ref:${i}`]; return m ? `<div class="ugc-field-error ugc-ref-error" id="ugc-ref-err-${i}" role="alert">${esc(m)}</div>` : ''; };
   function renderRefsCard() {
     const d = S.draft;
     const open = S.fold.refs;
@@ -962,9 +965,9 @@
     return `<div class="ugc-fold-row" data-act="b-fold" data-fold="refs" role="button" tabindex="0" aria-expanded="${open}"><strong>Reference examples</strong><span class="ugc-muted" id="ugc-refs-sum">${esc(refsSummary(d))}</span>
         <span class="ugc-fold-acts"><button type="button" class="ugc-linkbtn ugc-linkbtn-plain" data-act="b-ref-add">+ Add</button><span class="ugc-chev${open ? ' open' : ''}" aria-hidden="true"></span></span></div>
       ${open ? `<div class="ugc-fold-body">
-        <div class="ugc-listed">${refs.map((r, i) => `<div class="ugc-listrow ugc-refrow"><input type="url" data-ref="${i}" data-field="url" value="${esc(r.url)}" placeholder="https://…" aria-label="Reference ${i + 1} link"><input type="text" data-ref="${i}" data-field="label" value="${esc(r.label)}" placeholder="Label (optional)" maxlength="80" aria-label="Reference ${i + 1} label"><button type="button" class="ugc-x" data-act="b-ref-remove" data-i="${i}" aria-label="Remove reference ${i + 1}">×</button></div>`).join('')}
+        <div class="ugc-listed">${refs.map((r, i) => { const bad = Boolean(S.fieldErrors && S.fieldErrors[`ref:${i}`]); return `<div class="ugc-refitem"><div class="ugc-listrow ugc-refrow"><input type="text" inputmode="url" autocomplete="off" spellcheck="false" data-ref="${i}" data-field="url" value="${esc(r.url)}" placeholder="https://…" aria-label="Reference ${i + 1} link"${bad ? ` aria-invalid="true" aria-describedby="ugc-ref-err-${i}"` : ''}><input type="text" data-ref="${i}" data-field="label" value="${esc(r.label)}" placeholder="Label (optional)" maxlength="80" aria-label="Reference ${i + 1} label"><button type="button" class="ugc-x" data-act="b-ref-remove" data-i="${i}" aria-label="Remove reference ${i + 1}">×</button></div>${refErr(i)}</div>`; }).join('')}
           <button type="button" class="ugc-addline" data-act="b-ref-add">+ Add link</button></div>${fieldErr('reference_links')}
-        <label class="ugc-check"><input type="checkbox" data-b="includeRefs"${d.includeRefs ? ' checked' : ''}> Share these with the creator</label>
+        <div class="ugc-muted ugc-refs-note">Every link here goes to the creator, in the brief, the copied text and the PDF. A label shows as the link's text. Empty rows are left out.</div>
       </div>` : ''}`;
   }
 
@@ -976,7 +979,7 @@
         const col = (label, items) => (items.length ? `<div class="ugc-cv-dd-col"><h5>${label}</h5><ul>${items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>` : '');
         body = `<div class="ugc-cv-dd">${col('Do', bl.dos)}${col("Don't", bl.donts)}</div>`;
       } else if (bl.kind === 'lines') body = bl.items.map((t) => `<p>${esc(t)}</p>`).join('');
-      else if (bl.kind === 'links') body = `<ul>${bl.items.map((r) => `<li>${r.label ? `${esc(r.label)}: ` : ''}<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.url)}</a></li>`).join('')}</ul>`;
+      else if (bl.kind === 'links') body = `<ul>${bl.items.map((r) => `<li><a href="${esc(r.url)}" target="_blank" rel="noopener"${r.label ? ` title="${esc(r.url)}"` : ''}>${esc(r.label || r.url)}</a></li>`).join('')}</ul>`; // v3.0.1: the label is the link's text
       else if (bl.kind === 'products') body = `<div class="ugc-cv-prods">${bl.items.map((p) => `<div class="ugc-cv-prod">${photo(p.style, 'lg')}<span>${esc(p.text)}</span></div>`).join('')}</div>`;
       else body = `<ul>${bl.items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`;
       return `<div class="ugc-cv-block ugc-cv-${bl.key}"><h4>${esc(bl.label)}</h4>${body}</div>`;
@@ -1097,12 +1100,9 @@
     if (!Number.isInteger(v) || v < 1 || v > 20) errs.videos_requested = 'Between 1 and 20 edited videos.';
     const fee = String(d.fee).replace(/[$,\s]/g, '');
     if (fee !== '' && (!Number.isFinite(Number(fee)) || Number(fee) < 0)) errs.fee = "Type the fee as a number, like 250, or 0 for gift only. Leave it empty if it isn't agreed yet.";
-    d.refs.forEach((r) => {
-      const url = r.url.trim();
-      if (!url && r.label.trim()) errs.reference_links = 'Each reference needs a link.';
-      else if (url && !/^https?:\/\/\S+$/i.test(url)) errs.reference_links = 'Reference links start with https://';
-    });
-    if (errs.reference_links) S.fold.refs = true;
+    // v3.0.1: each link is checked on its own row, and the message sits beside it; an empty row is left out, never an error
+    d.refs.forEach((r, i) => { const p = B.refProblem(r); if (p) errs[`ref:${i}`] = p.message; });
+    if (Object.keys(errs).some((k) => k.startsWith('ref:'))) S.fold.refs = true;
     return errs;
   }
 
@@ -1112,7 +1112,7 @@
       creator_id: d.creator.id, videos_requested: Number(d.videos), raw_footage: d.raw, due_date: d.due || null, fee: String(d.fee).replace(/[$,\s]/g, ''),
       angle: d.angle || null, concept: a ? a.concept || null : d.concept || null, direction: d.direction,
       brief: d.brief, sections: d.sections, mention_notes: d.include, avoid_notes: d.avoid, guidelines_source: d.guidelines,
-      brand_notes: d.brandNotes, include_brand_notes: d.includeBrand, include_references: d.includeRefs,
+      brand_notes: d.brandNotes, include_brand_notes: d.includeBrand, include_references: true, // v3.0.1: references are always shared
       reference_links: d.refs.filter((r) => r.url.trim() || r.label.trim()).map((r) => ({ url: r.url.trim(), label: r.label.trim() })),
       products: d.products.map((p) => ({ id: p.id || undefined, style_code: p.style_code, product_name: p.product_name, colour: p.colour, size: p.size, quantity: Number(p.quantity) || 1, image_url: p.image_url || undefined })),
       products_changed: d.productsChanged, model: d.model || undefined,
@@ -1150,7 +1150,9 @@
       return true;
     } catch (err) {
       const field = err.data && err.data.field;
-      S.fieldErrors = { [field || '_']: err.message || 'Something went wrong.' };
+      const row = field === 'reference_links' && Number.isInteger(err.data.index) ? `ref:${err.data.index}` : null; // v3.0.1: beside that link
+      S.fieldErrors = { [row || field || '_']: err.message || 'Something went wrong.' };
+      if (row) S.fold.refs = true;
       S.saveState = { error: true };
       refreshBuilderBits({ editor: true, assign: true, products: true });
       toast(`The brief wasn't saved: ${err.message || 'something went wrong'}. Your changes are still here.`, true);
@@ -1273,9 +1275,9 @@
         ${m.error ? `<div class="ugc-warn" role="alert">${esc(m.error)}</div>` : ''}
         <div class="ugc-two"><label class="ux-field">Do<textarea name="dos" rows="7" placeholder="One per line">${esc(x.dos.join('\n'))}</textarea></label><label class="ux-field">Don't<textarea name="donts" rows="7" placeholder="One per line">${esc(x.donts.join('\n'))}</textarea></label></div>
         <label class="ux-field">Brand notes<textarea name="brand_notes" rows="4" maxlength="4000">${esc(x.brand_notes)}</textarea></label>
-        <div class="ux-field"><span class="ugc-field-name">Reference examples</span><div class="ugc-listed">${refs.map((r, i) => `<div class="ugc-listrow ugc-refrow"><input type="url" name="ref_url" value="${esc(r.url)}" placeholder="https://…" aria-label="Reference ${i + 1} link"><input type="text" name="ref_label" value="${esc(r.label)}" placeholder="Label (optional)" maxlength="80" aria-label="Reference ${i + 1} label"><button type="button" class="ugc-x" data-act="def-ref-remove" data-i="${i}" aria-label="Remove">×</button></div>`).join('')}
+        <div class="ux-field"><span class="ugc-field-name">Reference examples</span><div class="ugc-listed">${refs.map((r, i) => { const bad = m.refErr && m.refErr.i === i; return `<div class="ugc-refitem"><div class="ugc-listrow ugc-refrow"><input type="text" inputmode="url" autocomplete="off" spellcheck="false" name="ref_url" data-field="url" value="${esc(r.url)}" placeholder="https://…" aria-label="Reference ${i + 1} link"${bad ? ` aria-invalid="true" aria-describedby="ugc-def-ref-err"` : ''}><input type="text" name="ref_label" value="${esc(r.label)}" placeholder="Label (optional)" maxlength="80" aria-label="Reference ${i + 1} label"><button type="button" class="ugc-x" data-act="def-ref-remove" data-i="${i}" aria-label="Remove">×</button></div>${bad ? `<div class="ugc-field-error ugc-ref-error" id="ugc-def-ref-err" role="alert">${esc(m.refErr.message)}</div>` : ''}</div>`; }).join('')}
           <button type="button" class="ugc-addline" data-act="def-ref-add">+ Add reference</button></div></div>
-        <div class="ugc-muted">${x.updated_by_name ? `Last saved ${esc(when(x.updated_at))} by ${esc(x.updated_by_name)}.` : "WNDRR's starting guidelines, from the Content Creation Brief."} A new brief shares the brand notes and references only when someone ticks them.</div>
+        <div class="ugc-muted">${x.updated_by_name ? `Last saved ${esc(when(x.updated_at))} by ${esc(x.updated_by_name)}.` : "WNDRR's starting guidelines, from the Content Creation Brief."} A new brief shares the brand notes only when someone ticks them. Reference examples always go to the creator.</div>
         <div class="ugc-actions"><button type="button" class="btn btn-ghost btn-sm" data-act="modal-close">Cancel</button><button type="submit" class="btn ugc-btn-black btn-sm">Save defaults</button></div>
       </form></div>`, 'mid');
   }
@@ -1291,8 +1293,13 @@
   async function saveDefaults(form) {
     const m = S.modal;
     readDefaultsForm(form);
+    // v3.0.1: empty rows are left out; a link that isn't complete is shown beside its own row, as typed
+    m.refErr = null; m.error = null;
+    const rows = m.d.reference_links.map((r, i) => ({ r, i })).filter(({ r }) => r.url || r.label);
+    const bad = rows.map(({ r, i }) => ({ i, p: B.refProblem(r) })).find((x) => x.p);
+    if (bad) { m.refErr = { i: bad.i, message: bad.p.message }; renderDefaultsModal(); return; }
     try {
-      const { defaults } = await call('/brief-defaults', 'PUT', { dos: m.d.dos, donts: m.d.donts, brand_notes: m.d.brand_notes, reference_links: m.d.reference_links.filter((r) => r.url || r.label) });
+      const { defaults } = await call('/brief-defaults', 'PUT', { dos: m.d.dos, donts: m.d.donts, brand_notes: m.d.brand_notes, reference_links: rows.map(({ r }) => r) });
       S.defaults = defaults;
       hideModal();
       toast('Default guidelines saved. Briefs already made keep their own.');
@@ -1328,6 +1335,8 @@
       el.addEventListener('click', onModalClick);
       el.addEventListener('submit', onModalSubmit);
       el.addEventListener('change', onModalChange);
+      // v3.0.1: the email composer's draft is kept as it is typed, so it is there after the PDF preview or a reload of this tab
+      el.addEventListener('input', (e) => { if (/^mail_(to|subject|intro)$/.test(e.target.name || '')) readEmailForm(); });
     }
     return el;
   }
@@ -2550,7 +2559,7 @@
     if (fromBuilder && S.draft && (S.dirty || !S.draft.id)) { if (!(await saveBrief())) return; }
     const id = S.job && S.job.id;
     if (!id) return;
-    S.emailDrafts = S.emailDrafts || {};
+    if (S.emailDraftsKey !== mailDraftsKey()) { S.emailDrafts = keptMailDrafts(); S.emailDraftsKey = mailDraftsKey(); }
     S.modal = { kind: 'email', briefId: id, step: 'loading', sendKey: newSendKey() };
     renderEmailModal();
     try {
@@ -2571,7 +2580,14 @@
     const v = (n) => { const el = document.querySelector(`#ugc-modal [name="${n}"]`); return el ? el.value : null; };
     ['to', 'subject', 'intro'].forEach((k) => { const x = v(`mail_${k}`); if (x != null) m.draft[k] = x; });
     S.emailDrafts[m.briefId] = { ...m.draft };
+    keepMailDrafts();
   }
+  // v3.0.1: unsent email drafts (To, Subject, Message; never the password) last for this browser tab, through a reload or the PDF preview
+  // opening in the same tab. A sent email's draft is dropped.
+  // Kept per signed-in person, so someone else signing in on this tab doesn't get them.
+  const mailDraftsKey = () => { const u = typeof state !== 'undefined' && state && state.currentUser; return `wndrr-ugc-mail-drafts:${u && u.id ? u.id : 'anon'}`; };
+  function keepMailDrafts() { try { sessionStorage.setItem(S.emailDraftsKey || mailDraftsKey(), JSON.stringify(S.emailDrafts || {})); } catch (_) { /* private mode: in memory only */ } }
+  function keptMailDrafts() { try { const x = JSON.parse(sessionStorage.getItem(mailDraftsKey()) || '{}'); return x && typeof x === 'object' ? x : {}; } catch (_) { return {}; } }
   function emailHistoryHtml(emails, briefId, { limit = 3 } = {}) {
     const list = (emails || []).slice(0, limit);
     if (!list.length) return '';
@@ -2630,9 +2646,13 @@
       ${emailHistoryHtml(j.emails, m.briefId) ? `<div class="ugc-label">Sent before</div>${emailHistoryHtml(j.emails, m.briefId)}` : ''}`;
     const foot = `<span class="ugc-muted">${sending ? 'Sending from your mailbox…' : 'Only Send email sends it. The brief is marked as sent once the mail server accepts it.'}</span>
       <div class="ugc-actions">${close}<button type="button" class="btn btn-primary btn-sm" data-act="mail-send"${ready ? '' : ' disabled'}${why ? ` title="${esc(why)}"` : ''}>${sending ? 'Sending…' : 'Send email'}</button></div>`;
-    const keepTop = (document.querySelector('#ugc-modal .modal-body') || {}).scrollTop || 0;
+    // v3.0.1: only the middle scrolls (ugc.css .ugc-modal-email). A redraw keeps the reader's place, except after connecting a mailbox or a
+    // failed send, when it goes back to the top so the From line, or the message about what happened, is in view.
+    const keepTop = m.toTop ? 0 : (document.querySelector('#ugc-modal .modal-body') || {}).scrollTop || 0;
+    m.toTop = false;
     showModal(`${modalHead('Email brief', `To ${j.creator_name || 'the creator'}`)}<div class="modal-body ugc-mail">${body}</div><div class="ugc-modal-foot">${foot}</div>`, 'mid', 'ugc-modal-email');
-    const b2 = document.querySelector('#ugc-modal .modal-body'); if (b2 && keepTop) b2.scrollTop = keepTop;
+    const box = document.querySelector('#ugc-modal .ugc-modal'); if (box) box.scrollTop = 0; // the box itself never scrolls now
+    const b2 = document.querySelector('#ugc-modal .modal-body'); if (b2) b2.scrollTop = keepTop;
   }
   async function connectMailbox() {
     const m = S.modal;
@@ -2644,6 +2664,7 @@
     renderEmailModal();
     try {
       m.prep.mailbox = (await call('/mailbox', 'POST', { password })).mailbox;
+      m.toTop = true; // connected: back to the top of the composer, with its From line
     } catch (err) { m.connectError = err.message; }
     m.connecting = false;
     renderEmailModal();
@@ -2660,7 +2681,7 @@
       S.job = out.brief;
       if (S.draft && S.draft.id === out.brief.id) { S.draft.sentAt = out.brief.brief_sent_at; S.draft.status = out.brief.status; }
       const e = out.email;
-      if (e.status === 'accepted' || e.status === 'confirmed') { delete S.emailDrafts[m.briefId]; m.result = e; m.step = 'done'; render(); renderEmailModal(); return; }
+      if (e.status === 'accepted' || e.status === 'confirmed') { delete S.emailDrafts[m.briefId]; keepMailDrafts(); m.result = e; m.step = 'done'; render(); renderEmailModal(); return; }
       m.sendKey = newSendKey();
       m.step = 'compose';
       if (e.status === 'unsure') m.prep.open = e; else m.sendError = e.error || "It wasn't sent.";
@@ -2670,6 +2691,7 @@
       else { m.sendError = err.message; if (err.data && err.data.field === 'mailbox') { try { m.prep.mailbox = (await call('/mailbox')).mailbox; } catch (_) { /* keep */ } } }
       m.sendKey = newSendKey();
     }
+    m.toTop = true; // not sent: the message about it is at the top
     render();
     renderEmailModal();
   }
@@ -2897,6 +2919,7 @@
         const i = Number(t.dataset.ref);
         while (d.refs.length <= i) d.refs.push({ url: '', label: '' });
         d.refs[i][t.dataset.field] = t.value;
+        if (S.fieldErrors && S.fieldErrors[`ref:${i}`]) showRefError(i, false); // fixed or emptied: the message goes as it is typed
         touched();
         return;
       }
@@ -2912,9 +2935,30 @@
     }
   }
 
+  // v3.0.1: a link row's message, shown or cleared in place (the boxes aren't redrawn, so typing and focus carry on). add: also show a new
+  // problem (when the box is left); otherwise only an existing message is updated or cleared.
+  function showRefError(i, add) {
+    const d = S.draft;
+    if (!d || !d.refs[i]) return;
+    S.fieldErrors = S.fieldErrors || {};
+    const p = B.refProblem(d.refs[i]);
+    const key = `ref:${i}`;
+    if (!p && !S.fieldErrors[key]) return;
+    if (p && !add && !S.fieldErrors[key]) return;
+    S.fieldErrors = { ...S.fieldErrors };
+    if (p) S.fieldErrors[key] = p.message; else delete S.fieldErrors[key];
+    if (!Object.keys(S.fieldErrors).length && S.saveState && S.saveState.error) S.saveState = null;
+    const box = document.querySelector(`#ugc-root [data-ref="${i}"][data-field="url"]`);
+    const item = box && box.closest('.ugc-refitem');
+    if (!item) return;
+    const old = item.querySelector('.ugc-ref-error');
+    if (old) old.remove();
+    if (p) { item.insertAdjacentHTML('beforeend', refErr(i)); box.setAttribute('aria-invalid', 'true'); box.setAttribute('aria-describedby', `ugc-ref-err-${i}`); } else { box.removeAttribute('aria-invalid'); box.removeAttribute('aria-describedby'); }
+  }
   function onChange(e) {
     const t = e.target;
     if (pickerChange(t)) return;
+    if (S.view === 'brief' && S.draft && t.dataset.ref !== undefined) { showRefError(Number(t.dataset.ref), true); return; } // left the box
     const act = t.dataset.act;
     if (act === 'toggle-closed') { S.showClosed = t.checked; S.page = 1; run(async () => { await loadJobs(); render(); }); return; }
     if (act === 'owner') { S.owner = t.value; S.page = 1; render(); return; }
@@ -2929,7 +2973,7 @@
         refreshBuilderBits({ editor: true });
         return;
       }
-      if (t.dataset.b === 'includeBrand' || t.dataset.b === 'includeRefs') { d[t.dataset.b] = t.checked; touched(); refreshBuilderBits({ editor: true }); return; }
+      if (t.dataset.b === 'includeBrand') { d[t.dataset.b] = t.checked; touched(); refreshBuilderBits({ editor: true }); return; }
       if (t.dataset.bp !== undefined) {
         const p = d.products[Number(t.dataset.bp)];
         if (!p) return;
@@ -3092,10 +3136,9 @@
       case 'b-ref-add':
         if (d) {
           e.stopPropagation();
-          if (!S.fold.refs) { S.fold.refs = true; if (!d.refs.some((r) => r.url || r.label)) { d.includeRefs = true; refreshBuilderBits({ editor: true }); focusLast('[data-ref][data-field="url"]'); break; } }
+          if (!S.fold.refs) { S.fold.refs = true; if (!d.refs.some((r) => r.url || r.label)) { refreshBuilderBits({ editor: true }); focusLast('[data-ref][data-field="url"]'); break; } }
           if (!d.refs.length) d.refs.push({ url: '', label: '' });
           d.refs.push({ url: '', label: '' });
-          d.includeRefs = true;
           touched(); refreshBuilderBits({ editor: true }); focusLast('[data-ref][data-field="url"]');
         }
         break;
@@ -3130,7 +3173,16 @@
           toast('Brief restored.');
         });
         break;
-      case 'b-ref-remove': if (d) { d.refs.splice(Number(t.dataset.i), 1); touched(); refreshBuilderBits({ editor: true }); } break;
+      case 'b-ref-remove': if (d) {
+        // v3.0.1: the row's link leaves the preview and everything made after; the other rows' messages move with their rows
+        const gone = Number(t.dataset.i);
+        d.refs.splice(gone, 1);
+        const errs = { ...S.fieldErrors };
+        Object.keys(errs).filter((k) => k.startsWith('ref:')).forEach((k) => delete errs[k]);
+        Object.entries(S.fieldErrors || {}).forEach(([k, v]) => { if (!k.startsWith('ref:')) return; const n = Number(k.slice(4)); if (n !== gone) errs[`ref:${n > gone ? n - 1 : n}`] = v; });
+        S.fieldErrors = errs;
+        touched(); refreshBuilderBits({ editor: true });
+      } break;
       case 'b-product-search': openPicker('builder'); break;
       case 'b-products-ok': if (d) { d.productsChanged = false; touched(); refreshBuilderBits({ editor: true }); } break;
       case 'list-add':
@@ -3233,6 +3285,7 @@
     if ((act === 'def-ref-add' || act === 'def-ref-remove') && m && m.kind === 'defaults') {
       readDefaultsForm(t.closest('form'));
       if (act === 'def-ref-add') m.d.reference_links.push({ url: '', label: '' }); else m.d.reference_links.splice(Number(t.dataset.i), 1);
+      m.refErr = null;
       renderDefaultsModal();
     }
     if (act === 'copy-text') copyText(t.dataset.text);
