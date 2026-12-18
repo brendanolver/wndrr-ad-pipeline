@@ -236,7 +236,7 @@ test('Meta column (v2.7.3, v2.8.8 words): No edits yet, No ads picked, Upload to
   assert.match(ui.prodMetaHtml(row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true, meta_status: 'failed', meta_error: 'Token' }] }])), /cpd-meta-btn retry[\s\S]*Upload failed – Retry/);
   // picked after the first upload: only the new ones count, the ones in Meta are never sent again
   const more = row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true, meta_status: 'done', meta_ad_id: '7' }, { id: 12, picked: true }, { id: 13, picked: true }, { id: 14 }] }]);
-  assert.match(ui.prodMetaHtml(more), /Upload to Meta \(2\)<\/button><small class="cpd-sub cpd-up" title="1 ad of this concept in Meta already, as paused drafts\. They're never sent again\.">Uploaded \(1\)<\/small>$/);
+  assert.match(ui.prodMetaHtml(more), /Upload to Meta \(2\)<\/button><small class="cpd-sub cpd-up" title="1 ad of this concept in Meta already\. They're never sent again\.">Uploaded \(1\)<\/small>$/);
   assert.ok(!more.fullyUploaded && more.uploaded, 'not green until every picked ad is in Meta');
   assert.ok(row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true, meta_status: 'done' }, { id: 12 }] }]).fullyUploaded, 'unpicked ads don\'t stop it being done');
   assert.match(ui.prodMetaHtml(row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true, meta_status: 'done' }, { id: 12, picked: true, meta_status: 'queued' }] }])), /Uploading…<\/span><small class="cpd-sub cpd-up"[^>]*>Uploaded \(1\)<\/small>$/);

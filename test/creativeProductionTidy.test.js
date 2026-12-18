@@ -67,13 +67,13 @@ test('the panel under a concept: the ads, then Edit & regenerate and (on a produ
   assert.match(aib, /toggleEarlier: `aicToggleEarlier\(\$\{id\}\)`, send: true \}\)/, 'product concepts get Send to Meta');
   assert.match(dc, /aicRunsHtml\(jobs, \{ earlierOpen: dcState\.showEarlier\.has\(c\.id\), toggleEarlier: `dcToggleEarlier\(\$\{c\.id\}\)` \}\)/, 'Overall Drop Creative: no Send, as before');
   assert.match(aib, /onclick="aicRedo\(\$\{job\.id\}, this\)">Make again with these changes<\/button>/, 'the same redo as before');
-  assert.match(aib, /onclick="aimOpen\(\)"\$\{sendable \? '' : ' disabled'\}/, 'the same Send window (paused drafts) as before');
+  assert.match(aib, /onclick="aimOpen\(\)"\$\{sendable \? '' : ' disabled'\}/, 'the same Send window as before');
   assert.match(aib, /onclick="aimUnpickAll\(\)">Clear picks<\/button>/);
   assert.match(aibCss, /\.aic-panel\.has-side\{display:grid;grid-template-columns:minmax\(0,1fr\) 288px;/);
   assert.match(aibCss, /@media \(max-width:1180px\)\{\.aic-panel\.has-side\{grid-template-columns:minmax\(0,1fr\);\}/, 'side cards go under the ads on a narrow screen');
 });
 
-test('ad cards: one size, 9:16, purple when picked, green "In Meta · paused" when sent; ✕, play and earlier batches kept', () => {
+test('ad cards: one size, 9:16, purple when picked, green "In Meta" when sent; ✕, play and earlier batches kept', () => {
   assert.match(aib, /<div class="aib-tile\$\{sent \? ' in-meta' : v\.picked \? ' picked' : ''\}">/);
   assert.match(aibCss, /\.dpv-ads \.aib-grid\{grid-template-columns:repeat\(auto-fill,140px\);/);
   assert.match(aibCss, /\.aib-thumb\{[^}]*aspect-ratio:9\/16;/);

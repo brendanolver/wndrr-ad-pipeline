@@ -4748,7 +4748,7 @@ const MODULE_LABELS = {
   'final-approval': 'Final Approval', board: 'Board', admin: 'Styles & Categories',
   'reference-library': 'Reference Library', drops: 'Upcoming Drops', promotions: 'Promotions',
   settings: 'Settings', 'ai-builder': 'AI Ads Builder page (AI ads on Upcoming Drops come with Upcoming Drops)',
-  'meta-upload': 'Meta Upload (drag in any video, send it to Meta as a paused ad)',
+  'meta-upload': 'Meta Upload (drag in any video, send it to Meta as an ad, switched on)',
   ugc: 'UGC (creators, their addresses, gifting and content)',
 };
 // Only the three roles the brief actually wants offered going forward --

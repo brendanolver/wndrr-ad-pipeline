@@ -789,7 +789,9 @@ The video maker copies the look of example ads in Dropbox `WNDRR/AI ADS BUILDER/
 
 **Production → AI Ads Builder.** Turns raw footage in Dropbox into finished ad videos the team can watch and pick from.
 
-## Send picked ads to Meta as paused drafts (v2.0.9)
+## Send picked ads to Meta (v2.0.9; switched on since v2.9.7)
+
+**v2.9.7 (18 Dec 2026, at the owner's request): ads go into Meta switched on, not paused.** Every upload (this window, Meta Upload, and UGC videos, which are sent from Meta Upload) makes the ad `ACTIVE`, and a new ad set the app makes is `ACTIVE` too, so the ads run once Meta has reviewed them. The app still never switches on or off anything already in Meta: an existing ad set or the campaign keeps its own setting, and the window warns when the campaign or the chosen ad set is switched off ("…won't run until someone switches it on in Ads Manager"). Budgets are never touched. Sent ads now show **In Meta** (not "In Meta · paused"): ads sent before v2.9.7 went in paused, and anyone can change an ad's status in Ads Manager since, so the app doesn't claim either. The rest of this section describes v2.0.9 as built, with "paused" now meaning "switched on".
 
 On a drop product's page, once ads are picked, **Send N picked ads to Meta** shows in the AI ads strip at the top of Creative Production and beside the concept's ads (v2.1.9; from v2.1.6 it was a dark bar stuck to the bottom of the screen, before that inside the AI Ads section). Pick as many ads as you like, across every concept on the product (**Pick all N** picks a whole batch), and one press sends them all; **Clear picks** unpicks them. It turns the picked videos into **paused** ads in the Creative Library campaign, named in the team's template, so they only need a last look and switching on in Ads Manager.
 
@@ -804,7 +806,7 @@ Each picked tile then shows where it's up to: **Waiting**, **Uploading**, **Meta
 
 **Safety.**
 
-* Everything is made **paused**. The write client refuses to send anything that isn't `PAUSED` before it calls Meta, and it has no way to switch anything on, change a budget or delete (`test/aiMeta.test.js` checks this).
+* New ads and new ad sets are made **switched on** (`ACTIVE`, since v2.9.7; `PAUSED` before). The write client sends a status only when it creates an ad (`POST /act_<id>/ads`) or an ad set (`POST /act_<id>/adsets`), and refuses a status sent anywhere else before it calls Meta, so it can't switch on or off an existing ad, ad set or campaign. It can't change a budget or delete (`test/aiMeta.test.js` checks this).
 * It uses its own key, `META_WRITE_TOKEN`. The read key (`META_ACCESS_TOKEN`, `ads_read` only) and the read client `src/lib/metaAds.js` are unchanged and still read-only.
 * Meta's error messages are shown without the key or any links in them.
 * If the app restarts while an ad is being made, that video is marked failed with "Check Ads Manager before sending it again", so a restart can't make a duplicate ad. Videos still uploading or waiting start again by themselves.
@@ -904,7 +906,7 @@ The v2.0.5 folder-based AI Ads section on product pages is replaced by this. The
 
 ## Who does what
 
-* **The app (this repo)** queues jobs, shows the footage folders and the finished videos, and records which ads were picked. It never renders video. Since v2.0.9 it can send picked ads to Meta as paused ads (see Send to Meta above); nothing else in it writes to Meta.
+* **The app (this repo)** queues jobs, shows the footage folders and the finished videos, and records which ads were picked. It never renders video. Since v2.0.9 it can send picked ads to Meta (switched on since v2.9.7; see Send to Meta above); nothing else in it writes to Meta.
 * **The Video Engine on a Mac** (a separate project on the Mac that has Dropbox and the footage) does the work: it cuts the clips, asks Claude to sort them and plan the concepts, renders 5 videos per concept, saves the full-size files to Dropbox (`WNDRR/AI ADS BUILDER/2. ADS OUT/<folder>`) and sends a small preview of each video back here.
 
 The Mac only ever calls out to the app (no ports to open). It checks in every 20 seconds.
@@ -914,7 +916,7 @@ The Mac only ever calls out to the app (no ports to open). It checks in every 20
 1. In Dropbox, put a product's raw clips in a folder inside `WNDRR/AI ADS BUILDER/1. FOOTAGE IN`, named after the product. It shows up on the page within a minute.
 2. Press **Make ads**. The form lists the team's concepts with hooks, best match to the folder name first (clear matches are ticked). Ticked concepts are made first and their hooks used word for word. "Let the AI add its own concepts" adds the formats the footage supports plus one new idea. Notes go to the AI as written.
 3. The folder shows **Waiting for the Mac**, then **Making…** with the current step, then **N ads ready**.
-4. Watch the previews and tick **Pick** on the ones to use. On a drop product page, picked ads can then be sent to Meta as paused ads (v2.0.9, above).
+4. Watch the previews and tick **Pick** on the ones to use. On a drop product page, picked ads can then be sent to Meta, switched on (v2.9.7, above).
 
 **Make again** plans the folder from scratch with different songs. The earlier videos stay on the page under "Show earlier runs", and their files move to `2. ADS OUT/_earlier runs` in Dropbox.
 

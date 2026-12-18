@@ -2,6 +2,17 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.9.7",
+      "date": "2026-12-18",
+      "title": "Meta uploads go into Meta switched on, not paused",
+      "changes": [
+        "Every upload (Meta Upload, AI ads on Upcoming Drops and Production, and UGC videos) makes the ad switched on, so it runs once Meta has reviewed it",
+        "A new ad set the app makes for the upload is switched on too. Ad sets and campaigns already in Meta are never switched on or off by the app, and budgets are never touched",
+        "The send window says ads go in switched on, and warns when the chosen ad set or the campaign is switched off in Meta, since the ads won't run until it's switched on in Ads Manager",
+        "Sent ads now show In Meta instead of In Meta · paused"
+      ]
+    },
+    {
       "version": "2.9.6",
       "date": "2026-12-18",
       "title": "UGC: email briefs as a PDF from your own mailbox, warehouse wording and product photos",

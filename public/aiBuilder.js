@@ -240,7 +240,7 @@ function aibAdsSection(d) {
       <h2 class="aib-h2">Ads</h2>
       <span class="aib-muted">${picked} picked</span>
     </div>
-    <div class="aib-banner">Tick the ads you want. Uploading the picked ads to Meta as paused draft ads is the next update. Until then the full-size files are in Dropbox: <b>AI ADS BUILDER / 2. ADS OUT</b>.</div>
+    <div class="aib-banner">Tick the ads you want. Uploading the picked ads to Meta is the next update. Until then the full-size files are in Dropbox: <b>AI ADS BUILDER / 2. ADS OUT</b>.</div>
     ${latest.map((j) => aibJobHtml(j, earlier.filter((e) => e.folder_name === j.folder_name))).join('')}`;
 }
 
@@ -289,7 +289,7 @@ const aibShown = (job) => ((job && job.videos) || []).filter((v) => !v.hidden_at
 const aibHidden = (job) => ((job && job.videos) || []).filter((v) => v.hidden_at);
 
 // v2.1.9: every card the same size (a 9:16 picture, the hook, the song); a picked ad has the purple edge and tick,
-// one in Meta (or on its way) a green "In Meta · paused" instead of Pick, so the two never look alike.
+// one in Meta (or on its way) a green "In Meta" (v2.9.7; "In Meta · paused" before) instead of Pick, so the two never look alike.
 const AIB_PLAY_SVG = '<svg viewBox="0 0 24 24" width="10" height="10" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>';
 const AIB_CHECK_SVG = '<svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const AIB_PLUS_SVG = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
@@ -564,7 +564,7 @@ function aicFeedbackHtml(job) {
 }
 
 // v2.1.9: Send to Meta beside a product concept's ads (instead of the black bar at the bottom of the screen). One press sends
-// every picked ad on the product, from any concept, as paused drafts after the check window, exactly as before.
+// every picked ad on the product, from any concept, after the check window (switched on since v2.9.7).
 function aicSendHtml(jobs) {
   const d = aibpState.data;
   if (!d) return '';
@@ -575,9 +575,9 @@ function aicSendHtml(jobs) {
   const sending = aimAllProductVideos(d).filter(aimBusyVideo).length;
   const inMetaHere = jobs.reduce((n, j) => n + (j.videos || []).filter((v) => v.meta_status === 'done').length, 0);
   const text = sendable
-    ? `<b>${here}</b> picked here${elsewhere ? ` and <b>${elsewhere}</b> on other concepts` : ''}. They go together, as paused drafts, and you check everything first.`
-    : 'Tick <b>Pick</b> on the ads you want, here or on other concepts. They go to Meta together, as paused drafts.';
-  const status = [inMetaHere ? `${inMetaHere} from this concept in Meta (paused)` : '', sending ? `${sending} sending now` : ''].filter(Boolean).join(' · ');
+    ? `<b>${here}</b> picked here${elsewhere ? ` and <b>${elsewhere}</b> on other concepts` : ''}. They go together, switched on, and you check everything first.`
+    : 'Tick <b>Pick</b> on the ads you want, here or on other concepts. They go to Meta together, switched on.';
+  const status = [inMetaHere ? `${inMetaHere} from this concept in Meta` : '', sending ? `${sending} sending now` : ''].filter(Boolean).join(' · ');
   return `<div class="aic-card aic-send">
     <div class="aic-card-title">Send to Meta</div>
     <p class="aic-card-text">${text}</p>
@@ -1267,11 +1267,12 @@ document.getElementById('aib-player-close').addEventListener('click', aibClosePl
 document.getElementById('aib-player').addEventListener('click', (e) => { if (e.target.id === 'aib-player') aibClosePlayer(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.getElementById('aib-player').hidden) aibClosePlayer(); });
 
-// ---------- v2.0.9: Send picked ads to Meta (PAUSED drafts in the Creative Library) ----------
+// ---------- v2.0.9: Send picked ads to Meta (ads in the Creative Library: switched on since v2.9.7, paused drafts before) ----------
 // The bar in AI Ads opens a preview of every picked ad: its name in the team's Meta template, who's in the video (filled in
 // from earlier ads of the same footage, v2.1.3, else typed by a person: red until filled), Product Type, text (shown in full, with "Write new text"), headline, description, link and
 // button, all editable, and the Creative Library ad set to put them in (the drop's own one suggested). Confirm queues
-// them; the app uploads each video and makes the ad, always paused. Nothing here can switch an ad on.
+// them; the app uploads each video and makes the ad, switched on (v2.9.7), so it runs once Meta has reviewed it if its ad set and the
+// campaign are on. Nothing here switches on or off an ad set or campaign already in Meta: the window says when one is off.
 // v2.4.6: mode 'upload' = the same window opened from the Meta Upload page (public/metaUpload.js), for videos dragged in there.
 const aimState = { mode: 'drop', items: [], data: null, loading: false, error: null, errorCode: null, adset: '', newName: '', sending: false, problems: {} };
 const aimBusyVideo = (v) => v.meta_status === 'queued' || v.meta_status === 'working';
@@ -1287,7 +1288,7 @@ function aimTileChip(v) {
   if (v.meta_status === 'done') {
     const warn = Array.isArray(v.meta_warnings) && v.meta_warnings.length
       ? `<span class="aib-chip wait" title="${aibAttr(v.meta_warnings.join(' '))}">Check in Ads Manager</span>` : '';
-    return `<a class="aib-chip done aim-chip" href="https://adsmanager.facebook.com/adsmanager/manage/ads?selected_ad_ids=${encodeURIComponent(v.meta_ad_id || '')}" target="_blank" rel="noopener" title="${aibAttr(`${v.meta_ad_name || ''} · ${v.meta_adset_name || ''}`)}">In Meta · paused</a>${warn}`;
+    return `<a class="aib-chip done aim-chip" href="https://adsmanager.facebook.com/adsmanager/manage/ads?selected_ad_ids=${encodeURIComponent(v.meta_ad_id || '')}" target="_blank" rel="noopener" title="${aibAttr(`${v.meta_ad_name || ''} · ${v.meta_adset_name || ''}`)}">In Meta</a>${warn}`;
   }
   if (v.meta_status === 'queued') return '<span class="aib-chip wait aim-chip">Waiting to send to Meta</span>';
   if (v.meta_status === 'working') return `<span class="aib-chip busy aim-chip">${escapeHtml(AIM_STEPS[v.meta_step] || 'Sending to Meta…')}</span>`;
@@ -1297,7 +1298,7 @@ function aimTileChip(v) {
 
 // v2.1.9: Send to Meta sits on the right of the strip at the top of the Creative Production card (no more black bar at the
 // bottom of the screen) and beside each concept's ads. Pick as many ads as you like, across every concept on the product:
-// one press sends them all, as paused drafts, after the check window.
+// one press sends them all, switched on, after the check window.
 function aimDockRender() {
   const dock = document.getElementById('aim-dock');
   if (!dock) return;
@@ -1307,7 +1308,7 @@ function aimDockRender() {
   if (!sendable && !sending) { dock.hidden = true; dock.innerHTML = ''; return; }
   dock.innerHTML = (sending ? `<span class="aim-dock-status"><span class="aibp-spin" aria-hidden="true"></span>Sending ${sending} to Meta…</span>` : '')
     + (sendable ? `<button type="button" class="aim-dock-clear" onclick="aimUnpickAll()">Clear picks</button>
-       <button type="button" class="btn btn-primary btn-sm aim-dock-send" onclick="aimOpen()" title="They go into the Creative Library as paused drafts. You check everything first.">Send ${sendable} picked ad${sendable === 1 ? '' : 's'} to Meta</button>` : '');
+       <button type="button" class="btn btn-primary btn-sm aim-dock-send" onclick="aimOpen()" title="They go into the Creative Library switched on, and run once Meta has reviewed them. You check everything first.">Send ${sendable} picked ad${sendable === 1 ? '' : 's'} to Meta</button>` : '');
   dock.hidden = false;
 }
 
@@ -1534,6 +1535,13 @@ function aimRender() {
   const others = d.adsets.filter((s) => s.id !== d.suggested_adset_id);
   const opt = (s, label = '') => `<option value="${aibAttr(s.id)}" ${aimState.adset === s.id ? 'selected' : ''}>${escapeHtml(s.name)}${s.ad_count != null ? ` (${s.ad_count} ads)` : ''}${label}</option>`;
   const already = d.items.filter((it) => it.already).length;
+  // v2.9.7: ads go in switched on. They only run if their ad set and the campaign are on too; the app never switches those on.
+  const chosenSet = aimState.adset && aimState.adset !== 'new' ? d.adsets.find((s) => s.id === aimState.adset) : null;
+  const offNote = d.campaign.on === false
+    ? `The campaign <b>${escapeHtml(d.campaign.name)}</b> is switched off in Meta, so these ads won't run until someone switches it on in Ads Manager.`
+    : chosenSet && chosenSet.on === false
+      ? `The ad set <b>${escapeHtml(chosenSet.name)}</b> is switched off in Meta, so these ads won't run until someone switches it on in Ads Manager. A new ad set goes in switched on.`
+      : '';
   // v2.3.8: an ad whose video has a hook starts with the hook, then the product and its colours, then www.wndrr.com.
   const hookAds = (d.hook_copy && d.hook_copy.ads) || 0;
   const allHook = hookAds > 0 && hookAds >= d.items.length;
@@ -1548,7 +1556,7 @@ function aimRender() {
   body.innerHTML = `
     <div class="aic-product">${product}</div>
     <div class="aim-facts">
-      <div>Into <b>${escapeHtml(d.campaign.name)}</b>, every ad <b>paused</b>.</div>
+      <div>Into <b>${escapeHtml(d.campaign.name)}</b>, every ad <b>switched on</b>: it runs once Meta has reviewed it${aimState.adset === 'new' ? ', and the new ad set goes in switched on too' : ''}.</div>
       <div class="aib-muted">From the Page <b>${escapeHtml(d.page.name || d.page.id || '?')}</b>${d.instagram.id ? ` and Instagram <b>${escapeHtml(d.instagram.username ? `@${d.instagram.username}` : d.instagram.id)}</b>` : ' (no Instagram account found: attach it in Ads Manager)'}. Display link <b>${escapeHtml(d.display_link || 'wndrr.com')}</b>. Only <b>Relevant comments</b> on; every other Advantage+ enhancement off.</div>
     </div>
     <label class="aim-label">Ad set
@@ -1560,6 +1568,7 @@ function aimRender() {
     </label>
     ${aimState.adset === 'new' ? `<label class="aim-label">New ad set name <span class="aib-muted">(keep the #batch number: every ad name starts with it)</span>
       <input type="text" class="aic-input" value="${aibAttr(aimState.newName)}" oninput="aimTypeNewName(this.value)"></label>` : ''}
+    ${offNote ? `<div class="aib-banner warn">${offNote}</div>` : ''}
     ${batch ? '' : '<div class="aib-banner warn">This ad set has no #batch number in its name, so pick another or add one.</div>'}
     <div class="aib-muted">${copyNote}${d.link_note ? ` Link: ${escapeHtml(d.link_note)}` : ''}${already ? ` ${already} picked ${aimState.mode === 'upload' ? 'video' : 'ad'}${already === 1 ? ' is' : 's are'} already in Meta and left out.` : ''}</div>
     <datalist id="aim-creators">${(d.creators || []).map((c) => `<option value="${aibAttr(c)}">${c === '*' ? 'no one on camera' : ''}</option>`).join('')}</datalist>
@@ -1567,7 +1576,7 @@ function aimRender() {
     <div class="aib-form-actions">
       <span class="aim-need-note" id="aim-need-note"></span>
       <button type="button" class="btn btn-ghost btn-sm" onclick="aimClose()">Cancel</button>
-      <button type="button" class="btn btn-primary btn-sm" id="aim-send" onclick="aimSend()">${aimState.sending ? 'Sending…' : `Create ${aimState.items.length} paused ad${aimState.items.length === 1 ? '' : 's'}`}</button>
+      <button type="button" class="btn btn-primary btn-sm" id="aim-send" onclick="aimSend()">${aimState.sending ? 'Sending…' : `Create ${aimState.items.length} ad${aimState.items.length === 1 ? '' : 's'}, switched on`}</button>
     </div>`;
   body.querySelectorAll('textarea[data-aim-fit]').forEach(aimFit);
   aimRefreshSend();
@@ -1637,7 +1646,7 @@ async function aimSend() {
       method: 'POST',
       body: JSON.stringify(upload ? { adset, ads } : { drop_id: aibpState.dropId, product_code: aibpState.product.product_code, adset, ads }),
     });
-    toast(`Sending ${r.queued} ad${r.queued === 1 ? '' : 's'} to Meta, into “${r.adset.name}” (paused). Each takes a minute or two.`);
+    toast(`Sending ${r.queued} ad${r.queued === 1 ? '' : 's'} to Meta, into “${r.adset.name}”, switched on. Each takes a minute or two, then Meta reviews it.`);
     aimClose();
     if (upload) muLoad();
     else loadProductAiAds(aibpState.dropId, aibpState.product);

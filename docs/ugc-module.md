@@ -32,7 +32,7 @@ A job's status (Draft → Briefed → Gifting → Filming → Content received �
 
 **Chase creator** opens a ready-to-copy message about whatever is late (missing content, requested changes, or the parcel), which can be edited. Copying records nothing; **Mark as chased** records who chased and when.
 
-**Upload to Meta** takes the approved video's file into Meta Upload through its own API (the same 8 MB pieces), links it to the content (`ugc_content.meta_upload_id`), and leaves sending it to Meta Upload, as for every other video: always a **paused draft**. The job then follows Meta Upload's status: waiting, sending, in Meta (with the ad ID), or failed. A video already in Meta Upload is finished there, never uploaded twice. Content marked "On Meta" by hand before v2.7.1 keeps showing as on Meta.
+**Upload to Meta** takes the approved video's file into Meta Upload through its own API (the same 8 MB pieces), links it to the content (`ugc_content.meta_upload_id`), and leaves sending it to Meta Upload, as for every other video: it goes in **switched on** (v2.9.7; a paused draft before), and runs once Meta has reviewed it. The job then follows Meta Upload's status: waiting, sending, in Meta (with the ad ID), or failed. A video already in Meta Upload is finished there, never uploaded twice. Content marked "On Meta" by hand before v2.7.1 keeps showing as on Meta.
 
 ### Content: one folder link
 

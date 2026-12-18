@@ -399,7 +399,7 @@
   // ---------- content ----------
   function metaLine(item) {
     const m = item.meta;
-    if (m.state === 'uploaded') return `<div class="ugc-metaline">${chip(m.by_hand ? 'On Meta' : 'In Meta · paused draft', 'purple')}${m.ad_id ? `<span class="ugc-muted">Ad ${esc(m.ad_id)}</span>` : ''}${m.by_hand ? '<span class="ugc-muted">recorded by hand</span>' : ''}</div>`;
+    if (m.state === 'uploaded') return `<div class="ugc-metaline">${chip(m.by_hand ? 'On Meta' : 'In Meta', 'purple')}${m.ad_id ? `<span class="ugc-muted">Ad ${esc(m.ad_id)}</span>` : ''}${m.by_hand ? '<span class="ugc-muted">recorded by hand</span>' : ''}</div>`;
     if (m.state === 'uploading') return `<div class="ugc-metaline">${chip('Sending to Meta', 'blue')}</div>`;
     if (m.state === 'waiting') return `<div class="ugc-metaline">${chip('In Meta Upload, not sent yet', 'neutral')}<button type="button" class="btn btn-ghost btn-sm" data-act="to-meta-upload">Finish in Meta Upload</button></div>`;
     if (m.state === 'failed') return `<div class="ugc-metaline">${chip('Meta upload failed', 'red')}${m.error ? `<span class="ugc-red">${esc(m.error)}</span>` : ''}<button type="button" class="btn btn-ghost btn-sm" data-act="to-meta-upload">Retry in Meta Upload</button></div>`;
@@ -521,7 +521,7 @@
         <select name="kind" aria-label="Content type"><option value="video">Video</option><option value="image">Image</option></select>
         <button type="submit" class="btn btn-primary btn-sm">Add link</button>
       </form></details>
-      ${ready ? `<div class="ugc-meta-bar"><button type="button" class="btn btn-primary btn-sm" data-act="meta-first">Upload to Meta</button><span class="ugc-muted">${esc(plural(ready, 'approved video'))} ready. It goes to Meta as a paused draft: nothing goes live.</span></div>` : metaStatus ? `<div class="ugc-muted ugc-meta-status">Meta: ${esc(metaStatus)}</div>` : ''}
+      ${ready ? `<div class="ugc-meta-bar"><button type="button" class="btn btn-primary btn-sm" data-act="meta-first">Upload to Meta</button><span class="ugc-muted">${esc(plural(ready, 'approved video'))} ready. It goes into Meta switched on, and runs once Meta has reviewed it.</span></div>` : metaStatus ? `<div class="ugc-muted ugc-meta-status">Meta: ${esc(metaStatus)}</div>` : ''}
     </section>`;
   }
 
@@ -2684,12 +2684,12 @@
           <li>Download the video from the creator's ${m.fromFolder ? 'folder' : 'link'}.${m.url ? ` <a href="${esc(m.url)}" target="_blank" rel="noopener">Open the ${m.fromFolder ? 'folder' : 'link'} ↗</a>` : ''}</li>
           <li>Drop the file here (MP4 or MOV, up to 1 GB).
             <label class="ugc-drop" id="ugc-drop"><input type="file" accept=".mp4,.mov,.m4v,video/mp4,video/quicktime" data-act="meta-file" hidden><span>Drop the video here, or <u>choose a file</u></span></label></li>
-          <li>Then finish in Meta Upload: pick the product and concept, check the copy and send it. It goes to Meta as a <strong>paused draft</strong>: nothing goes live.</li>
+          <li>Then finish in Meta Upload: pick the product and concept, check the copy and send it. It goes into Meta <strong>switched on</strong>, and runs once Meta has reviewed it.</li>
         </ol>
         ${m.error ? `<div class="ugc-warn">${esc(m.error)}</div>` : ''}
         <div class="ugc-actions"><button type="button" class="btn btn-ghost btn-sm" data-act="modal-close">Cancel</button></div>`
       : m.step === 'uploading' ? `<div>Uploading <strong>${esc(m.fileName)}</strong></div><div class="ugc-bar"><span style="width:${m.progress}%"></span></div><div class="ugc-muted">${m.progress}% · keep this open until it finishes.</div>`
-        : `<div class="ugc-done-head ugc-done-green"><span class="ugc-done-icon">${TICK}</span><div><strong>On Meta Upload.</strong> <span class="ugc-muted">Finish it there: pick the product and concept, check the copy and send it as a paused draft. This brief shows when it reaches Meta.</span></div></div>
+        : `<div class="ugc-done-head ugc-done-green"><span class="ugc-done-icon">${TICK}</span><div><strong>On Meta Upload.</strong> <span class="ugc-muted">Finish it there: pick the product and concept, check the copy and send it. It goes in switched on. This brief shows when it reaches Meta.</span></div></div>
           <div class="ugc-actions"><button type="button" class="btn btn-ghost btn-sm" data-act="modal-close">Close</button><button type="button" class="btn btn-primary btn-sm" data-act="to-meta-upload">Open Meta Upload</button></div>`;
     showModal(`${modalHead(`Upload ${m.label} to Meta`)}<div class="modal-body ugc-meta-up">${body}</div>`, 'mid');
     const drop = document.getElementById('ugc-drop');

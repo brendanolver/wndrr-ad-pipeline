@@ -2,7 +2,7 @@
 // is one workspace. Left: the concept's generated ads (newest first; All / Latest Batch / Picked / Uploaded; thumbnails only, 10 at a time).
 // Middle: the selected ad, big, with Pick this ad and Download (the full-size file from Dropbox). Right: Edit & Regenerate (hook, font,
 // weight, variations, music, editing instructions, Generate new version) and Edit Details (what the app knows about that ad). Under them:
-// the concept's picked ads and Upload to Meta (the existing Send to Meta window, as paused drafts).
+// the concept's picked ads and Upload to Meta (the existing Send to Meta window; switched on since v2.9.7).
 // Selecting an ad never picks it. Only the selected ad's video is loaded. A refresh every few seconds (aiBuilder.js) updates the list, the
 // counts and the bar without touching the player or a box being typed in.
 // Uses aibpState, aicJobsFor, aibPick, aimOpen, aicBusy (aiBuilder.js), prodRetry, prodMakeLoadFonts, prodDropboxUrl (production.js).
@@ -328,7 +328,7 @@ function awItemHtml(assetId, x, sel, latest) {
   const on = sel && sel.v.id === v.id;
   const thumb = v.has_thumb ? `<img src="/api/ai-builder/videos/${v.id}/thumb" alt="" loading="lazy" decoding="async">` : '<span class="aw-nothumb"></span>';
   let status = '';
-  if (awInMeta(v)) status = '<span class="aw-chip done" title="In Meta as a paused draft">In Meta</span>';
+  if (awInMeta(v)) status = '<span class="aw-chip done" title="In Meta">In Meta</span>';
   else if (awSending(v)) status = '<span class="aw-chip wait">Uploading…</span>';
   else if (v.meta_status === 'failed') status = `<span class="aw-chip fail" title="${awEsc(v.meta_error || '')}">Upload failed</span>`;
   const isLatest = latest && x.job.id === latest.id;
@@ -394,7 +394,7 @@ function awPvActsHtml(assetId, a) {
   if (!a) return '';
   const v = a.v;
   let pick;
-  if (awInMeta(v)) pick = `<a class="aw-btn aw-pick done" href="https://adsmanager.facebook.com/adsmanager/manage/ads?selected_ad_ids=${encodeURIComponent(v.meta_ad_id || '')}" target="_blank" rel="noopener" title="In Meta as a paused draft. Opens Ads Manager.">${AW_SVG.check}In Meta · paused</a>`;
+  if (awInMeta(v)) pick = `<a class="aw-btn aw-pick done" href="https://adsmanager.facebook.com/adsmanager/manage/ads?selected_ad_ids=${encodeURIComponent(v.meta_ad_id || '')}" target="_blank" rel="noopener" title="In Meta. Opens Ads Manager.">${AW_SVG.check}In Meta</a>`;
   else if (awSending(v)) pick = '<button type="button" class="aw-btn aw-pick" disabled>Uploading to Meta…</button>';
   else pick = `<button type="button" class="aw-btn aw-pick${v.picked ? ' picked' : ''}" aria-pressed="${Boolean(v.picked)}" onclick="awPick(${assetId}, ${v.id}, ${!v.picked})" title="${v.picked ? 'Picked for Meta. Click to unpick (it stays reviewed).' : 'Marks it reviewed and picks it to upload to Meta'}">${AW_SVG.check}${v.picked ? 'Picked' : 'Pick This Ad'}</button>`;
   // v2.8.6: Mark as Reviewed (without picking it). v2.8.7: opening an edit reviews it, so this is mostly Mark as Unreviewed (like Mark as
@@ -633,11 +633,11 @@ function awBarHtml(assetId) {
   const sending = shown.filter(awSending).length;
   const sub = eligible.length
     ? `${awPlural(eligible.length, 'ad')} ready to upload${inMeta ? ` · ${inMeta} already in Meta` : ''}${sending ? ` · ${sending} uploading` : ''}`
-    : sending ? `${awPlural(sending, 'ad')} uploading to Meta…` : inMeta ? `${inMeta} in Meta as paused drafts. Pick more to upload.` : 'Select the best ads to upload to Meta';
+    : sending ? `${awPlural(sending, 'ad')} uploading to Meta…` : inMeta ? `${inMeta} in Meta. Pick more to upload.` : 'Select the best ads to upload to Meta';
   return `<span class="aw-bar-ic">${AW_SVG.stack}</span>
     <span class="aw-bar-text"><b>${awPlural(picked.length, 'ad')} picked</b><span>${sending ? '<span class="aibp-spin" aria-hidden="true"></span>' : ''}${awEsc(sub)}</span></span>
     <button type="button" class="aw-btn aw-ghost aw-clear" onclick="awClear(${assetId}, this)"${eligible.length ? '' : ' disabled'} title="Unpick this concept's ads that aren't in Meta (other concepts' picks stay)">Clear selection</button>
-    <button type="button" class="aw-btn aw-meta" onclick="awUploadMeta(${assetId})"${eligible.length ? '' : ' disabled'} title="Opens Send to Meta with this concept's picked ads that aren't in Meta yet. They go in as paused drafts and you check everything first.">${AW_META}Upload to Meta (${eligible.length})</button>`;
+    <button type="button" class="aw-btn aw-meta" onclick="awUploadMeta(${assetId})"${eligible.length ? '' : ' disabled'} title="Opens Send to Meta with this concept's picked ads that aren't in Meta yet. They go in switched on, and you check everything first.">${AW_META}Upload to Meta (${eligible.length})</button>`;
 }
 
 // ---------- What the buttons do ----------

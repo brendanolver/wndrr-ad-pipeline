@@ -57,7 +57,7 @@ function metaOf(x) {
   if (!x) return { state: 'none' };
   if (x.status === 'sent_to_meta') return { state: 'uploaded', by_hand: true, ad_id: x.meta_ad_id || null, label: 'On Meta (recorded by hand)' };
   if (!x.meta_upload_id || (x.mu_hidden && x.mu_meta_status !== 'done')) return { state: 'none' };
-  if (x.mu_meta_status === 'done') return { state: 'uploaded', ad_id: x.mu_meta_ad_id || null, label: 'In Meta as a paused draft' };
+  if (x.mu_meta_status === 'done') return { state: 'uploaded', ad_id: x.mu_meta_ad_id || null, label: 'In Meta' };
   if (x.mu_meta_status === 'queued' || x.mu_meta_status === 'working') return { state: 'uploading', label: 'Sending to Meta' };
   if (x.mu_meta_status === 'failed') return { state: 'failed', error: x.mu_meta_error || null, label: 'Meta upload failed' };
   if (x.mu_upload_status !== 'ready') return { state: 'file_incomplete', label: "The file didn't finish uploading" };

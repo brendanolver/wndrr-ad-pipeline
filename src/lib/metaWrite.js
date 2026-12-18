@@ -1,12 +1,16 @@
-// Meta WRITES for AI Ads (v2.0.9): turns picked AI-made videos into PAUSED draft ads in the Creative Library campaign.
+// Meta WRITES for AI Ads (v2.0.9): turns picked AI-made videos into ads in the Creative Library campaign.
+// Since v2.9.7 a new ad, and a new ad set the app makes for it, go in switched on (ACTIVE): they run once Meta has reviewed the ad.
+// Before that, everything went in PAUSED.
 //
 // Kept apart from lib/metaAds.js on purpose: that client is read-only (test/noWritesGuard.test.js) and uses META_ACCESS_TOKEN,
 // which only has ads_read. This one uses its own token, META_WRITE_TOKEN (a system user token with ads_management), and can only:
 //   * read the Creative Library campaign, its ad sets and its newest ad (to copy the Page, Instagram account and tracking tags),
-//   * create an ad set inside that campaign (copying the settings of its newest ad set), always PAUSED,
-//   * upload a video from a download link, and create an ad creative and an ad, the ad always PAUSED.
+//   * create an ad set inside that campaign (copying the settings of its newest ad set), switched on,
+//   * upload a video from a download link, and create an ad creative and an ad, switched on.
 // The one Advantage+ creative enhancement it switches on is "Relevant comments" (ENHANCEMENTS_ON), as the team does.
-// It never activates, edits, deletes or spends: there is no code path that sends a status other than PAUSED (the guard test checks this).
+// It never edits or deletes anything already in Meta: a status is only ever sent when creating an ad or an ad set, never to an
+// existing campaign, ad set or ad, so nothing already in Meta is switched on or off (the guard test checks this). The campaign's
+// own on/off and budget are never touched.
 // The token is added to each request here and never logged, stored or returned.
 
 const GRAPH_API_VERSION = 'v21.0';
@@ -17,8 +21,10 @@ const accountId = () => String(process.env.META_AD_ACCOUNT_ID || '').replace(/^a
 const configured = () => Boolean(token() && accountId());
 const accountPath = () => `/act_${accountId()}`;
 
-// The status every object this module creates gets. Nothing else is ever sent.
-const PAUSED = 'PAUSED';
+// The status every ad and ad set this module creates gets (v2.9.7: on). It is only ever sent when creating one.
+const NEW_STATUS = 'ACTIVE';
+// The only two paths a status may be sent to: creating an ad set, creating an ad.
+const CREATE_PATHS = () => [`${accountPath()}/adsets`, `${accountPath()}/ads`];
 
 // Advantage+ creative enhancements (Meta's names). The team keeps only "Relevant comments" (inline_comment) on and every
 // other one off (v2.1.2). Meta changes this list between versions, so a key it no longer accepts is dropped and the creative
@@ -68,8 +74,8 @@ async function call(method, path, params = {}, { fetchImpl = fetch, step = null 
     if (v === undefined || v === null) return;
     enc[k] = typeof v === 'object' ? JSON.stringify(v) : String(v);
   });
-  if (method === 'POST' && Object.prototype.hasOwnProperty.call(enc, 'status') && enc.status !== PAUSED) {
-    throw new MetaWriteError('Refused: this app only ever makes paused ads.', { status: 400, step });
+  if (method === 'POST' && Object.prototype.hasOwnProperty.call(enc, 'status') && (enc.status !== NEW_STATUS || !CREATE_PATHS().includes(path))) {
+    throw new MetaWriteError("Refused: this app only sets a status when it creates an ad or an ad set, and never changes one already in Meta.", { status: 400, step });
   }
   const url = `https://graph.facebook.com/${GRAPH_API_VERSION}${path}`;
   let res;
@@ -142,7 +148,7 @@ async function productAd(campaignId, headline, opts = {}) {
 
 async function adSets(campaignId, opts = {}) {
   const r = await get(`/${campaignId}/adsets`, {
-    fields: 'id,name,effective_status,created_time,optimization_goal,billing_event,promoted_object,targeting,destination_type,attribution_spec,ads.limit(0).summary(true)',
+    fields: 'id,name,status,effective_status,created_time,optimization_goal,billing_event,promoted_object,targeting,destination_type,attribution_spec,ads.limit(0).summary(true)',
     limit: 200,
   }, opts);
   return (r.data || [])
@@ -195,7 +201,7 @@ async function adDefaults(campaignId, opts = {}) {
   return out;
 }
 
-// ---------- Writing (always paused) ----------
+// ---------- Writing (new ads and ad sets, switched on) ----------
 
 // Settings Meta returns on an ad set that it won't take back when creating one.
 function cleanTargeting(t) {
@@ -205,14 +211,14 @@ function cleanTargeting(t) {
   return copy;
 }
 
-// A new ad set in the campaign, PAUSED, with the newest ad set's settings (pixel, purchase optimisation, country, Advantage+ audience).
+// A new ad set in the campaign, switched on, with the newest ad set's settings (pixel, purchase optimisation, country, Advantage+ audience).
 // The campaign has the budget (CBO), so the ad set gets none.
 async function createAdSet(campaignId, name, template, opts = {}) {
   if (!template) throw new MetaWriteError('The Creative Library has no ad set to copy the settings from. Make the first one in Ads Manager.', { status: 409 });
   const params = {
     name,
     campaign_id: campaignId,
-    status: PAUSED,
+    status: NEW_STATUS,
     optimization_goal: template.optimization_goal,
     billing_event: template.billing_event,
     promoted_object: template.promoted_object,
@@ -328,7 +334,7 @@ async function createAd(adSetId, creativeId, name, opts = {}) {
     name: String(name).slice(0, 400),
     adset_id: adSetId,
     creative: { creative_id: creativeId },
-    status: PAUSED,
+    status: NEW_STATUS,
   }, { ...opts, step: 'ad' });
   return r.id;
 }
@@ -339,7 +345,7 @@ function adsManagerLink(adId) {
 }
 
 module.exports = {
-  GRAPH_API_VERSION, PAUSED, ENHANCEMENTS_OFF, ENHANCEMENTS_ON, MetaWriteError,
+  GRAPH_API_VERSION, NEW_STATUS, ENHANCEMENTS_OFF, ENHANCEMENTS_ON, MetaWriteError,
   configured, notConfigured, accountId,
   findCreativeLibrary, adSets, usedBatchNumbers, adDefaults, productAd,
   createAdSet, uploadVideo, waitForVideo, createCreative, creativeParams, rejectedEnhancement, enhancementCheck, enhancementsLeftOn, createAd, adsManagerLink,

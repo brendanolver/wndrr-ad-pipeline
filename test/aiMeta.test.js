@@ -1,4 +1,4 @@
-// v2.0.9: AI Ads → Meta. Picked AI-made videos become PAUSED draft ads in the Creative Library.
+// v2.0.9: AI Ads → Meta. Picked AI-made videos become ads in the Creative Library (switched on since v2.9.7; paused before).
 // Meta is stood in for by a fake fetch: nothing here reaches Meta, Dropbox or a database.
 process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgres://unused:unused@localhost:5432/unused';
 const test = require('node:test');
@@ -140,22 +140,27 @@ test('not set up: a plain message, and nothing is sent', async () => {
   });
 });
 
-test('an ad is always created PAUSED, and asking for anything else is refused before Meta is called', async () => {
+test('v2.9.7: an ad is created switched on; a status sent anywhere but a new ad or ad set (switching on or off something already in Meta) is refused before Meta is called', async () => {
   await metaEnv(async () => {
     const { calls, fetchImpl } = fakeMeta(() => ({ id: 'ad_1' }));
     assert.equal(await meta.createAd('adset_9', 'cr_7', '#348_name', { fetchImpl }), 'ad_1');
     assert.equal(calls.length, 1);
     assert.equal(calls[0].method, 'POST');
     assert.equal(calls[0].path, '/act_2336887073101033/ads');
-    assert.equal(calls[0].params.status, 'PAUSED');
+    assert.equal(calls[0].params.status, 'ACTIVE');
     assert.deepEqual(JSON.parse(calls[0].params.creative), { creative_id: 'cr_7' });
     assert.equal(calls[0].params.access_token, TOKEN, 'the write token is used');
-    await assert.rejects(meta._call('POST', '/act_1/ads', { status: 'ACTIVE' }, { fetchImpl }), /only ever makes paused ads/);
-    assert.equal(calls.length, 1, 'the refused call never reached Meta');
+    const refused = /only sets a status when it creates an ad or an ad set/;
+    for (const path of ['/ad_123', '/adset_9', '/camp_1', '/act_2336887073101033/campaigns', '/act_1/ads']) {
+      await assert.rejects(meta._call('POST', path, { status: 'ACTIVE' }, { fetchImpl }), refused, path);
+    }
+    await assert.rejects(meta._call('POST', '/act_2336887073101033/ads', { status: 'PAUSED' }, { fetchImpl }), refused, 'only the one status');
+    await assert.rejects(meta._call('POST', '/act_2336887073101033/adsets', { status: 'DELETED' }, { fetchImpl }), refused);
+    assert.equal(calls.length, 1, 'no refused call reached Meta');
   });
 });
 
-test('a new ad set copies the newest ad set\'s settings, is PAUSED, and has no budget (the campaign has it)', async () => {
+test('a new ad set copies the newest ad set\'s settings, goes in switched on (v2.9.7), and has no budget (the campaign has it)', async () => {
   await metaEnv(async () => {
     const { calls, fetchImpl } = fakeMeta(() => ({ id: 'as_1' }));
     const template = {
@@ -165,7 +170,8 @@ test('a new ad set copies the newest ad set\'s settings, is PAUSED, and has no b
     };
     await meta.createAdSet('camp_1', '2027-B February #349 Drop 1 Creatives', template, { fetchImpl });
     const p = calls[0].params;
-    assert.equal(p.status, 'PAUSED');
+    assert.equal(calls[0].path, '/act_2336887073101033/adsets');
+    assert.equal(p.status, 'ACTIVE');
     assert.equal(p.campaign_id, 'camp_1');
     assert.equal(p.optimization_goal, 'VALUE');
     assert.equal(JSON.parse(p.promoted_object).pixel_id, '523862621752408');
@@ -353,15 +359,17 @@ test("Meta's real \"standard enhancements … deprecated\" refusal is recognised
 
 // ---------- guards and wiring ----------
 
-test('guard: the write client can only make paused things, switches on only Relevant comments, and never deletes', () => {
+test('guard: the write client switches on only what it creates (never an existing ad, ad set or campaign), switches on only Relevant comments, and never deletes', () => {
   const src = read('src/lib/metaWrite.js');
   assert.deepEqual(meta.ENHANCEMENTS_ON, ['inline_comment'], 'the only enhancement switched on is Relevant comments');
   assert.ok(!meta.ENHANCEMENTS_OFF.includes('inline_comment'));
   assert.equal((src.match(/'OPT_IN'/g) || []).length, 2, 'OPT_IN is only set from ENHANCEMENTS_ON (and read back to check it)');
-  assert.doesNotMatch(src, /['"]ACTIVE['"]/, 'no ACTIVE status anywhere');
+  assert.equal(meta.NEW_STATUS, 'ACTIVE');
+  assert.equal((src.match(/['"]ACTIVE['"]/g) || []).length, 1, 'ACTIVE is written once: the NEW_STATUS constant');
   assert.doesNotMatch(src, /method:\s*['"](DELETE|PUT|PATCH)['"]/);
   const statuses = [...src.matchAll(/\bstatus:\s*([A-Za-z_'"]+)/g)].map((m) => m[1]).filter((s) => !/^\d/.test(s));
-  assert.ok(statuses.length >= 2 && statuses.every((s) => s === 'PAUSED'), `statuses sent: ${statuses.join(', ')}`);
+  assert.ok(statuses.length >= 2 && statuses.every((s) => s === 'NEW_STATUS'), `statuses sent: ${statuses.join(', ')}`);
+  assert.match(src, /enc\.status !== NEW_STATUS \|\| !CREATE_PATHS\(\)\.includes\(path\)/, 'the runtime guard: a status only on the two create paths');
   assert.match(src, /process\.env\.META_WRITE_TOKEN/);
   assert.doesNotMatch(src, /process\.env\.META_ACCESS_TOKEN/, 'the read-only key is never used for writes');
   assert.doesNotMatch(src, /console\.(log|error)\([^)]*token/i, 'the token is never logged');
@@ -393,7 +401,7 @@ test('page: the Send to Meta bar (v2.1.6: stuck to the bottom of the screen) and
   assert.match(js, /'\/ai-meta\/preview'/);
   assert.match(js, /'\/ai-meta\/send'/);
   assert.match(js, /aimInMetaOrSending\(v\) \? aimTileChip\(v\)/);
-  assert.match(js, /In Meta · paused/);
+  assert.match(js, /\}`\)\}">In Meta<\/a>\$\{warn\}/, 'a sent ad shows In Meta (v2.9.7; it no longer says paused)');
   // v2.1.2: who's in the video (red until typed, blocks sending), Product Type, full ad text, new text, description, button
   assert.match(js, /Who's in the video\?/);
   assert.match(js, /aimMissingCreators\(\)/);
@@ -562,4 +570,23 @@ test('send: an ad with no creator is refused with a plain reason, before anythin
     assert.equal(r.status, 400);
     assert.match(r.body.problems[0].problems.join(' '), /who's in the video/);
   }));
+});
+
+test('v2.9.7: the send window says ads go in switched on, and warns when the campaign or the chosen ad set is off in Meta (the app never switches those on)', () => {
+  const write = read('src/lib/metaWrite.js');
+  assert.match(write, /fields: 'id,name,status,effective_status,created_time,/, 'ad sets are read with their own on/off switch');
+  for (const f of ['src/routes/aiMeta.js', 'src/routes/metaUpload.js']) {
+    const r = read(f);
+    assert.match(r, /const onOff = \(status\) => \(status === 'ACTIVE' \? true : status \? false : null\);/, f);
+    assert.match(r, /campaign: \{ id: campaign\.id, name: campaign\.name, on: onOff\(campaign\.status\) \}/, f);
+    assert.match(r, /batch: am\.batchFromAdSetName\(s\.name\), on: onOff\(s\.status\) \}/, f);
+  }
+  const js = read('public/aiBuilder.js');
+  assert.match(js, /every ad <b>switched on<\/b>: it runs once Meta has reviewed it/);
+  assert.match(js, /d\.campaign\.on === false/);
+  assert.match(js, /chosenSet && chosenSet\.on === false/);
+  assert.match(js, /so these ads won't run until someone switches it on in Ads Manager/);
+  assert.match(js, /`Create \$\{aimState\.items\.length\} ad\$\{aimState\.items\.length === 1 \? '' : 's'\}, switched on`/);
+  assert.doesNotMatch(js, /paused ad\$|every ad <b>paused/);
+  assert.doesNotMatch(read('public/index.html'), /Send to Meta \(paused\)|as a paused ad/);
 });

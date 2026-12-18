@@ -3,7 +3,7 @@
 //   Footage: the concept's own Dropbox folder (AI ADS BUILDER › 1. FOOTAGE IN › drop › product › concept), from the drop's listing the app
 //            keeps (src/lib/footageIndex.js; looked at every 10 minutes, on Sync now, and just before Make edits).
 //   Ads:     the cloud video maker's sets for the concept (queued, editing, made, failed), the same ones the panel under the row shows.
-//   Meta:    the concept's ads that were picked and sent to Meta (paused drafts), as Send to Meta records them.
+//   Meta:    the concept's ads that were picked and sent to Meta (switched on since v2.9.7), as Send to Meta records them.
 // Above the table: four summary cards (click one to show only those concepts), a filter, tick boxes with Select all ready, Make edits
 // (the drop's Make my ads, for the ticked concepts) and Upload to Meta (the existing Send to Meta window, for the ticked concepts' picked
 // ads). Filmed, Edited and Uploaded to Meta move on by themselves (src/lib/productionStatus.js); a still image keeps its Uploaded tick.
@@ -228,9 +228,9 @@ function prodMetaHtml(r) {
   if (!r.id || !prodData()) return '';
   const inMeta = r.inMeta.length;
   // v2.8.8: ads in Meta already and more picked, going or failed: the green Uploaded (X) under the button (was Partially uploaded X of Y)
-  const partly = inMeta && r.metaTotal > inMeta ? `<small class="cpd-sub cpd-up" title="${prodAttr(`${prodPlural(inMeta, 'ad')} of this concept in Meta already, as paused drafts. They're never sent again.`)}">Uploaded (${inMeta})</small>` : '';
+  const partly = inMeta && r.metaTotal > inMeta ? `<small class="cpd-sub cpd-up" title="${prodAttr(`${prodPlural(inMeta, 'ad')} of this concept in Meta already. They're never sent again.`)}">Uploaded (${inMeta})</small>` : '';
   if (r.sending.length) {
-    return `<span class="cpd-meta-state sending" title="${prodAttr(`Sending ${prodPlural(r.sending.length, 'ad')} to Meta as paused drafts`)}"><span class="aibp-spin" aria-hidden="true"></span>Uploading…</span>${partly || `<small class="cpd-sub">${prodPlural(r.sending.length, 'ad')}</small>`}`;
+    return `<span class="cpd-meta-state sending" title="${prodAttr(`Sending ${prodPlural(r.sending.length, 'ad')} to Meta`)}"><span class="aibp-spin" aria-hidden="true"></span>Uploading…</span>${partly || `<small class="cpd-sub">${prodPlural(r.sending.length, 'ad')}</small>`}`;
   }
   if (r.metaFailed.length) {
     const why = r.metaFailed.map((v) => v.meta_error).filter(Boolean)[0] || 'try again';
@@ -239,14 +239,14 @@ function prodMetaHtml(r) {
   }
   if (r.picked.length) {
     // only picked ads that aren't in Meta yet: the ones already there are never sent twice
-    return `<button type="button" class="cpd-meta-btn" onclick="prodUpload([${r.id}])" title="Upload the picked ads that aren't in Meta yet, as paused drafts (you check everything first)">${PROD_META_SVG}Upload to Meta (${r.picked.length})</button>${partly || '<small class="cpd-sub">Ready to upload</small>'}`;
+    return `<button type="button" class="cpd-meta-btn" onclick="prodUpload([${r.id}])" title="Upload the picked ads that aren't in Meta yet, switched on (you check everything first)">${PROD_META_SVG}Upload to Meta (${r.picked.length})</button>${partly || '<small class="cpd-sub">Ready to upload</small>'}`;
   }
   if (inMeta || r.uploadedByHand) {
     const first = r.inMeta.find((v) => v.meta_ad_id);
     const link = first ? `https://adsmanager.facebook.com/adsmanager/manage/ads?selected_ad_ids=${encodeURIComponent(r.inMeta.map((v) => v.meta_ad_id).filter(Boolean).join(','))}` : '';
     const label = `<span class="cpd-tick">${PROD_CHECK_SVG}</span>Uploaded${inMeta ? ` (${inMeta})` : ''}`;
     return link
-      ? `<a class="cpd-meta-state done" href="${prodAttr(link)}" target="_blank" rel="noopener" title="In Meta as paused drafts. Opens Ads Manager.">${label}</a>`
+      ? `<a class="cpd-meta-state done" href="${prodAttr(link)}" target="_blank" rel="noopener" title="In Meta. Opens Ads Manager.">${label}</a>`
       : `<span class="cpd-meta-state done" title="Marked as uploaded to Meta">${label}</span>`;
   }
   // v2.7.3: says why there's nothing to upload yet
@@ -423,7 +423,7 @@ function prodRenderBar(rows) {
   if (up) {
     up.disabled = !toUpload || !d;
     up.innerHTML = `${PROD_META_SVG}Upload to Meta (${toUpload})`;
-    up.title = toUpload ? `Opens Send to Meta with ${prodPlural(toUpload, 'picked ad')} from the ticked concepts (none already in Meta). Paused drafts; you check everything first.`
+    up.title = toUpload ? `Opens Send to Meta with ${prodPlural(toUpload, 'picked ad')} from the ticked concepts (none already in Meta). They go in switched on; you check everything first.`
       : selected.length ? 'The ticked concepts have no picked ads waiting for Meta' : 'Tick the concepts to upload, or press Select Ready to Upload';
   }
   const clear = document.getElementById('cpd-clear');

@@ -1,6 +1,6 @@
 // Meta Upload page (v2.4.6). Drag in any video; it goes to Dropbox in pieces (AI ADS BUILDER/META UPLOADS), then the same
 // Send to Meta window as Upcoming Drops (aimRender in aiBuilder.js, mode 'upload') fills in the team's template and queues
-// it as a paused draft. Server: src/routes/metaUpload.js.
+// it as an ad, switched on (v2.9.7; a paused draft before). Server: src/routes/metaUpload.js.
 const MU_NO_PRODUCT = 'No product (brand or general ad)';
 const muState = {
   loaded: false,
@@ -178,7 +178,7 @@ function muDockRender() {
   const picked = muPicked().length;
   const sending = muState.videos.filter(muBusy).length;
   dock.innerHTML = (sending ? `<span class="aim-dock-status"><span class="aibp-spin" aria-hidden="true"></span>Sending ${sending} to Meta…</span>` : '')
-    + `<button type="button" class="btn btn-primary btn-sm" onclick="muOpenSend()" ${picked ? '' : 'disabled'} title="They go into the Creative Library as paused drafts. You check everything first.">Send ${picked || ''} to Meta</button>`;
+    + `<button type="button" class="btn btn-primary btn-sm" onclick="muOpenSend()" ${picked ? '' : 'disabled'} title="They go into the Creative Library switched on, and run once Meta has reviewed them. You check everything first.">Send ${picked || ''} to Meta</button>`;
 }
 
 function muItemHtml(v) {

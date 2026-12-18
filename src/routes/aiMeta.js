@@ -1,14 +1,15 @@
 // AI Ads → Meta (v2.0.9): /api/ai-meta, behind the Editing module.
-// Picked AI-made videos on an Upcoming Drops product become PAUSED draft ads in the Creative Library campaign:
+// Picked AI-made videos on an Upcoming Drops product become ads in the Creative Library campaign (switched on since v2.9.7; paused before):
 //   POST /preview     what would be made: each ad's name (the team's Meta template), text, headline, description, link and
 //                     button, the Product Type and creator lists, the Creative Library's ad sets with the drop's own one
 //                     suggested, and the Page / Instagram account used. Who is in the video is filled in from the newest
 //                     ad already sent from the same footage (v2.1.3), else left for a person to type.
 //   POST /write-copy  new ad text for one video, written by the app's copy assistant (same rules and library as Ad Setup)
-//   POST /send        checks every ad, finds or makes the ad set (paused), and queues the videos
+//   POST /send        checks every ad, finds or makes the ad set (a new one goes in on), and queues the videos
 // The queue (below) sends one video at a time: Meta downloads the full-size file from a 4-hour Dropbox link, processes it,
 // then the app makes the creative (Relevant comments on and every other Advantage+ creative enhancement off, the Instagram
-// account attached, the team's tracking tags, display link wndrr.com) and the ad, always paused. Nothing here switches an ad on, changes a live ad or spends money.
+// account attached, the team's tracking tags, display link wndrr.com) and the ad, switched on: it runs once Meta has reviewed it, if its ad set and the
+// campaign are on. Nothing here changes an ad, ad set or campaign already in Meta, or a budget.
 const express = require('express');
 const { pool } = require('../db');
 const ab = require('../lib/aiBuilder');
@@ -28,6 +29,8 @@ const { computeDropDisplayNames } = require('./drops');
 const productPageUrl = require('../lib/productPageUrl');
 
 const router = express.Router();
+// A Meta object's own on/off switch (`status`), or null when Meta didn't say.
+const onOff = (status) => (status === 'ACTIVE' ? true : status ? false : null);
 const MAX_ADS = 30;
 
 function route(handler) {
@@ -256,8 +259,10 @@ router.post('/preview', route(async (req, res) => {
   });
 
   res.json({
-    campaign: { id: campaign.id, name: campaign.name },
-    adsets: sets.slice(0, 60).map((s) => ({ id: s.id, name: s.name, ad_count: s.ad_count, created_time: s.created_time, batch: am.batchFromAdSetName(s.name) })),
+    // v2.9.7: new ads go in switched on; whether the campaign and each ad set are on in Meta (their own switch), so the window can
+    // say when an ad won't run yet. null = Meta didn't say.
+    campaign: { id: campaign.id, name: campaign.name, on: onOff(campaign.status) },
+    adsets: sets.slice(0, 60).map((s) => ({ id: s.id, name: s.name, ad_count: s.ad_count, created_time: s.created_time, batch: am.batchFromAdSetName(s.name), on: onOff(s.status) })),
     suggested_adset_id: suggested ? suggested.id : null,
     new_adset_name: am.newAdSetName({ dropName: info.drop.label, launchDate: info.drop.launch_date, batchNumber: nextBatch }),
     page: { id: defaults.page_id, name: defaults.page_name },
@@ -320,7 +325,7 @@ async function writeCopyOptions({ dropId, productCode, video, previous: asked })
   return out.options.map((o) => o.text);
 }
 
-// ---------- Make them (paused) ----------
+// ---------- Make them (switched on) ----------
 router.post('/send', route(async (req, res) => {
   const { dropId, productCode } = productKey(req.body || {});
   if (!meta.configured()) throw meta.notConfigured();

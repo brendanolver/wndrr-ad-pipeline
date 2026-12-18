@@ -10,7 +10,8 @@
 //   POST   /videos/:id/read-text  Claude reads the words on screen from a few stills of the video's first seconds (v2.4.7)
 //   DELETE /videos/:id          takes it off the page (the file stays in Dropbox)
 //   POST   /preview, /write-copy, /send   the same check window as Upcoming Drops (src/routes/aiMeta.js): the team's Meta
-//                               template filled in, then queued as PAUSED drafts in the Creative Library campaign.
+//                               template filled in, then queued as ads in the Creative Library campaign
+//                               (switched on since v2.9.7; paused drafts before).
 const express = require('express');
 const { pool } = require('../db');
 const ab = require('../lib/aiBuilder');
@@ -28,6 +29,8 @@ const aim = require('./aiMeta');
 
 const { route, fail, idList, MAX_ADS, busyOrDone } = aim;
 const router = express.Router();
+// A Meta object's own on/off switch (`status`), or null when Meta didn't say.
+const onOff = (status) => (status === 'ACTIVE' ? true : status ? false : null);
 
 const COLUMNS = `u.id, u.file_name, u.size, u.file_path, u.upload_status, u.uploaded_bytes, (u.thumb IS NOT NULL) AS has_thumb,
   u.seconds, u.width, u.height, u.drop_id, u.product_code, u.no_product, u.concept_name, u.hook, u.created_at,
@@ -360,8 +363,10 @@ router.post('/preview', route(async (req, res) => {
   const suggested = firstDrop ? am.suggestAdSet(sets, firstDrop.label) : null;
   res.json({
     mode: 'upload',
-    campaign: { id: campaign.id, name: campaign.name },
-    adsets: sets.slice(0, 60).map((s) => ({ id: s.id, name: s.name, ad_count: s.ad_count, created_time: s.created_time, batch: am.batchFromAdSetName(s.name) })),
+    // v2.9.7: new ads go in switched on; whether the campaign and each ad set are on in Meta (their own switch), so the window can
+    // say when an ad won't run yet. null = Meta didn't say.
+    campaign: { id: campaign.id, name: campaign.name, on: onOff(campaign.status) },
+    adsets: sets.slice(0, 60).map((s) => ({ id: s.id, name: s.name, ad_count: s.ad_count, created_time: s.created_time, batch: am.batchFromAdSetName(s.name), on: onOff(s.status) })),
     suggested_adset_id: suggested ? suggested.id : null,
     new_adset_name: firstDrop
       ? am.newAdSetName({ dropName: firstDrop.label, launchDate: firstDrop.launch_date, batchNumber: nextBatch })
