@@ -1543,12 +1543,14 @@ function aimRender() {
   const opt = (s, label = '') => `<option value="${aibAttr(s.id)}" ${aimState.adset === s.id ? 'selected' : ''}>${escapeHtml(s.name)}${s.ad_count != null ? ` (${s.ad_count} ads)` : ''}${label}</option>`;
   const already = d.items.filter((it) => it.already).length;
   // v2.9.7: ads go in switched on. They only run if their ad set and the campaign are on too; the app never switches those on.
+  // v2.9.9 (WNDRR: "the ad set is to never be switched on, only the ad"): a new ad set goes in switched off, so it says so.
   const chosenSet = aimState.adset && aimState.adset !== 'new' ? d.adsets.find((s) => s.id === aimState.adset) : null;
-  const offNote = d.campaign.on === false
-    ? `The campaign <b>${escapeHtml(d.campaign.name)}</b> is switched off in Meta, so these ads won't run until someone switches it on in Ads Manager.`
-    : chosenSet && chosenSet.on === false
-      ? `The ad set <b>${escapeHtml(chosenSet.name)}</b> is switched off in Meta, so these ads won't run until someone switches it on in Ads Manager. A new ad set goes in switched on.`
-      : '';
+  const offNote = [
+    d.campaign.on === false ? `The campaign <b>${escapeHtml(d.campaign.name)}</b> is switched off in Meta.` : '',
+    aimState.adset === 'new' ? 'The new ad set goes in <b>switched off</b>.'
+      : chosenSet && chosenSet.on === false ? `The ad set <b>${escapeHtml(chosenSet.name)}</b> is switched off in Meta.` : '',
+  ].filter(Boolean);
+  const offText = offNote.length ? `${offNote.join(' ')} These ads won't run until someone switches ${offNote.length > 1 ? 'both' : 'it'} on in Ads Manager.` : '';
   // v2.3.8: an ad whose video has a hook starts with the hook, then the product and its colours, then www.wndrr.com.
   const hookAds = (d.hook_copy && d.hook_copy.ads) || 0;
   const allHook = hookAds > 0 && hookAds >= d.items.length;
@@ -1563,7 +1565,7 @@ function aimRender() {
   body.innerHTML = `
     <div class="aic-product">${product}</div>
     <div class="aim-facts">
-      <div>Into <b>${escapeHtml(d.campaign.name)}</b>, every ad <b>switched on</b>: it runs once Meta has reviewed it${aimState.adset === 'new' ? ', and the new ad set goes in switched on too' : ''}.</div>
+      <div>Into <b>${escapeHtml(d.campaign.name)}</b>, every ad <b>switched on</b>: it runs once Meta has reviewed it${aimState.adset === 'new' ? ' and the new ad set is switched on' : ''}.</div>
       <div class="aib-muted">From the Page <b>${escapeHtml(d.page.name || d.page.id || '?')}</b>${d.instagram.id ? ` and Instagram <b>${escapeHtml(d.instagram.username ? `@${d.instagram.username}` : d.instagram.id)}</b>` : ' (no Instagram account found: attach it in Ads Manager)'}. Display link <b>${escapeHtml(d.display_link || 'wndrr.com')}</b>. Only <b>Relevant comments</b> on; every other Advantage+ enhancement off.</div>
     </div>
     <label class="aim-label">Ad set
@@ -1575,7 +1577,7 @@ function aimRender() {
     </label>
     ${aimState.adset === 'new' ? `<label class="aim-label">New ad set name <span class="aib-muted">(keep the #batch number: every ad name starts with it)</span>
       <input type="text" class="aic-input" value="${aibAttr(aimState.newName)}" oninput="aimTypeNewName(this.value)"></label>` : ''}
-    ${offNote ? `<div class="aib-banner warn">${offNote}</div>` : ''}
+    ${offText ? `<div class="aib-banner warn">${offText}</div>` : ''}
     ${batch ? '' : '<div class="aib-banner warn">This ad set has no #batch number in its name, so pick another or add one.</div>'}
     <div class="aib-muted">${copyNote}${d.link_note ? ` Link: ${escapeHtml(d.link_note)}` : ''}${already ? ` ${already} picked ${aimState.mode === 'upload' ? 'video' : 'ad'}${already === 1 ? ' is' : 's are'} already in Meta and left out.` : ''}</div>
     <datalist id="aim-creators">${(d.creators || []).map((c) => `<option value="${aibAttr(c)}">${c === '*' ? 'no one on camera' : ''}</option>`).join('')}</datalist>
@@ -1653,7 +1655,7 @@ async function aimSend() {
       method: 'POST',
       body: JSON.stringify(upload ? { adset, ads } : { drop_id: aibpState.dropId, product_code: aibpState.product.product_code, adset, ads }),
     });
-    toast(`Sending ${r.queued} ad${r.queued === 1 ? '' : 's'} to Meta, into “${r.adset.name}”, switched on. Each takes a minute or two, then Meta reviews it.`);
+    toast(`Sending ${r.queued} ad${r.queued === 1 ? '' : 's'} to Meta, into ${r.adset.new ? 'the new ad set ' : ''}“${r.adset.name}”, switched on. Each takes a minute or two, then Meta reviews it.${r.adset.new ? ' The new ad set is switched off: switch it on in Ads Manager when they should run.' : ''}`);
     aimClose();
     if (upload) muLoad();
     else loadProductAiAds(aibpState.dropId, aibpState.product);

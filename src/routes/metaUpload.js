@@ -427,7 +427,7 @@ router.post('/send', route(async (req, res) => {
     queued += r.rowCount;
   }
   aim.kick();
-  res.json({ queued, campaign: { id: campaign.id, name: campaign.name }, adset: { id: adSet.id, name: adSet.name } });
+  res.json({ queued, campaign: { id: campaign.id, name: campaign.name }, adset: { id: adSet.id, name: adSet.name, new: !chosen.id } }); // new: made now, switched off (v2.9.9)
 }));
 
 module.exports = { router };

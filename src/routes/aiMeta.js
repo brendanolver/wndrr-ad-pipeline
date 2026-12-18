@@ -5,7 +5,7 @@
 //                     suggested, and the Page / Instagram account used. Who is in the video is filled in from the newest
 //                     ad already sent from the same footage (v2.1.3), else left for a person to type.
 //   POST /write-copy  new ad text for one video, written by the app's copy assistant (same rules and library as Ad Setup)
-//   POST /send        checks every ad, finds or makes the ad set (a new one goes in on), and queues the videos
+//   POST /send        checks every ad, finds or makes the ad set (a new one goes in switched off: v2.9.9), and queues the videos
 // The queue (below) sends one video at a time: Meta downloads the full-size file from a 4-hour Dropbox link, processes it,
 // then the app makes the creative (Relevant comments on and every other Advantage+ creative enhancement off, the Instagram
 // account attached, the team's tracking tags, display link wndrr.com) and the ad, switched on: it runs once Meta has reviewed it, if its ad set and the
@@ -362,7 +362,7 @@ router.post('/send', route(async (req, res) => {
     queued += r.rowCount;
   }
   kick();
-  res.json({ queued, campaign: { id: campaign.id, name: campaign.name }, adset: { id: adSet.id, name: adSet.name } });
+  res.json({ queued, campaign: { id: campaign.id, name: campaign.name }, adset: { id: adSet.id, name: adSet.name, new: !chosen.id } }); // new: made now, switched off (v2.9.9)
 }));
 
 // The ad set: one of the Creative Library's, or a new one in the team's style (it must carry a #batch number).

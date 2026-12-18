@@ -150,17 +150,20 @@ test('v2.9.7: an ad is created switched on; a status sent anywhere but a new ad 
     assert.equal(calls[0].params.status, 'ACTIVE');
     assert.deepEqual(JSON.parse(calls[0].params.creative), { creative_id: 'cr_7' });
     assert.equal(calls[0].params.access_token, TOKEN, 'the write token is used');
-    const refused = /only sets a status when it creates an ad or an ad set/;
+    const refused = /only sets a status when it creates an ad \(on\) or an ad set \(off\)/;
     for (const path of ['/ad_123', '/adset_9', '/camp_1', '/act_2336887073101033/campaigns', '/act_1/ads']) {
       await assert.rejects(meta._call('POST', path, { status: 'ACTIVE' }, { fetchImpl }), refused, path);
+      await assert.rejects(meta._call('POST', path, { status: 'PAUSED' }, { fetchImpl }), refused, path);
     }
-    await assert.rejects(meta._call('POST', '/act_2336887073101033/ads', { status: 'PAUSED' }, { fetchImpl }), refused, 'only the one status');
+    await assert.rejects(meta._call('POST', '/act_2336887073101033/ads', { status: 'PAUSED' }, { fetchImpl }), refused, 'a new ad: only on');
+    // v2.9.9 (WNDRR, 18 Dec 2026: "the ad set is to never be switched on, only the ad")
+    await assert.rejects(meta._call('POST', '/act_2336887073101033/adsets', { status: 'ACTIVE' }, { fetchImpl }), refused, 'a new ad set is never switched on');
     await assert.rejects(meta._call('POST', '/act_2336887073101033/adsets', { status: 'DELETED' }, { fetchImpl }), refused);
     assert.equal(calls.length, 1, 'no refused call reached Meta');
   });
 });
 
-test('a new ad set copies the newest ad set\'s settings, goes in switched on (v2.9.7), and has no budget (the campaign has it)', async () => {
+test('a new ad set copies the newest ad set\'s settings, goes in switched off (never on: v2.9.9), and has no budget (the campaign has it)', async () => {
   await metaEnv(async () => {
     const { calls, fetchImpl } = fakeMeta(() => ({ id: 'as_1' }));
     const template = {
@@ -171,7 +174,7 @@ test('a new ad set copies the newest ad set\'s settings, goes in switched on (v2
     await meta.createAdSet('camp_1', '2027-B February #349 Drop 1 Creatives', template, { fetchImpl });
     const p = calls[0].params;
     assert.equal(calls[0].path, '/act_2336887073101033/adsets');
-    assert.equal(p.status, 'ACTIVE');
+    assert.equal(p.status, 'PAUSED');
     assert.equal(p.campaign_id, 'camp_1');
     assert.equal(p.optimization_goal, 'VALUE');
     assert.equal(JSON.parse(p.promoted_object).pixel_id, '523862621752408');
@@ -359,17 +362,21 @@ test("Meta's real \"standard enhancements … deprecated\" refusal is recognised
 
 // ---------- guards and wiring ----------
 
-test('guard: the write client switches on only what it creates (never an existing ad, ad set or campaign), switches on only Relevant comments, and never deletes', () => {
+test('guard: the write client switches on only the ads it creates (never an ad set, or anything already in Meta), switches on only Relevant comments, and never deletes', () => {
   const src = read('src/lib/metaWrite.js');
   assert.deepEqual(meta.ENHANCEMENTS_ON, ['inline_comment'], 'the only enhancement switched on is Relevant comments');
   assert.ok(!meta.ENHANCEMENTS_OFF.includes('inline_comment'));
   assert.equal((src.match(/'OPT_IN'/g) || []).length, 2, 'OPT_IN is only set from ENHANCEMENTS_ON (and read back to check it)');
-  assert.equal(meta.NEW_STATUS, 'ACTIVE');
-  assert.equal((src.match(/['"]ACTIVE['"]/g) || []).length, 1, 'ACTIVE is written once: the NEW_STATUS constant');
+  assert.equal(meta.NEW_AD_STATUS, 'ACTIVE');
+  assert.equal(meta.NEW_ADSET_STATUS, 'PAUSED', 'a new ad set is never switched on (v2.9.9)');
+  assert.equal((src.match(/['"]ACTIVE['"]/g) || []).length, 1, 'ACTIVE is written once: the NEW_AD_STATUS constant');
   assert.doesNotMatch(src, /method:\s*['"](DELETE|PUT|PATCH)['"]/);
   const statuses = [...src.matchAll(/\bstatus:\s*([A-Za-z_'"]+)/g)].map((m) => m[1]).filter((s) => !/^\d/.test(s));
-  assert.ok(statuses.length >= 2 && statuses.every((s) => s === 'NEW_STATUS'), `statuses sent: ${statuses.join(', ')}`);
-  assert.match(src, /enc\.status !== NEW_STATUS \|\| !CREATE_PATHS\(\)\.includes\(path\)/, 'the runtime guard: a status only on the two create paths');
+  assert.deepEqual(statuses.sort(), ['NEW_ADSET_STATUS', 'NEW_AD_STATUS'], `statuses sent: ${statuses.join(', ')}`);
+  assert.match(src, /createAdSet[\s\S]{0,600}status: NEW_ADSET_STATUS,/, 'the ad set gets the off status');
+  assert.match(src, /creative: \{ creative_id: creativeId \},\n\s*status: NEW_AD_STATUS,/, 'the ad gets the on status');
+  assert.match(src, /\[`\$\{accountPath\(\)\}\/adsets`\]: NEW_ADSET_STATUS, \[`\$\{accountPath\(\)\}\/ads`\]: NEW_AD_STATUS/, 'the runtime guard: each create path takes only its own status');
+  assert.match(src, /enc\.status !== STATUS_FOR_PATH\(\)\[path\]/);
   assert.match(src, /process\.env\.META_WRITE_TOKEN/);
   assert.doesNotMatch(src, /process\.env\.META_ACCESS_TOKEN/, 'the read-only key is never used for writes');
   assert.doesNotMatch(src, /console\.(log|error)\([^)]*token/i, 'the token is never logged');
@@ -583,9 +590,22 @@ test('v2.9.7: the send window says ads go in switched on, and warns when the cam
   }
   const js = read('public/aiBuilder.js');
   assert.match(js, /every ad <b>switched on<\/b>: it runs once Meta has reviewed it/);
-  assert.match(js, /d\.campaign\.on === false/);
-  assert.match(js, /chosenSet && chosenSet\.on === false/);
-  assert.match(js, /so these ads won't run until someone switches it on in Ads Manager/);
+  // v2.9.9: the warning, run as written (a new ad set always goes in switched off; WNDRR: "the ad set is to never be switched on, only the ad")
+  const start = js.indexOf('  const chosenSet = aimState.adset');
+  const end = js.indexOf('\n', js.indexOf('  const offText = '));
+  const warn = (adset, { campaignOn = true, setOn = true } = {}) => {
+    const ctx = { escapeHtml: (x) => x, aimState: { adset }, d: { campaign: { name: 'Creative Library', on: campaignOn }, adsets: [{ id: 'as1', name: 'Drop 2 Creatives', on: setOn }] } };
+    require('vm').runInNewContext(`${js.slice(start, end)}\nthis.out = offText;`, ctx);
+    return ctx.out;
+  };
+  assert.equal(warn('as1'), '', 'an ad set and campaign that are on: no warning');
+  assert.equal(warn('new'), "The new ad set goes in <b>switched off</b>. These ads won't run until someone switches it on in Ads Manager.");
+  assert.equal(warn('as1', { setOn: false }), "The ad set <b>Drop 2 Creatives</b> is switched off in Meta. These ads won't run until someone switches it on in Ads Manager.");
+  assert.equal(warn('as1', { campaignOn: false }), "The campaign <b>Creative Library</b> is switched off in Meta. These ads won't run until someone switches it on in Ads Manager.");
+  assert.equal(warn('new', { campaignOn: false }), "The campaign <b>Creative Library</b> is switched off in Meta. The new ad set goes in <b>switched off</b>. These ads won't run until someone switches both on in Ads Manager.");
+  assert.doesNotMatch(js, /new ad set goes in switched on/);
+  assert.match(js, /The new ad set is switched off: switch it on in Ads Manager when they should run\./, 'the message after sending says so too');
+  for (const f of ['src/routes/aiMeta.js', 'src/routes/metaUpload.js']) assert.match(read(f), /adset: \{ id: adSet\.id, name: adSet\.name, new: !chosen\.id \}/, f);
   assert.match(js, /`Create \$\{aimState\.items\.length\} ad\$\{aimState\.items\.length === 1 \? '' : 's'\}, switched on`/);
   assert.doesNotMatch(js, /paused ad\$|every ad <b>paused/);
   assert.doesNotMatch(read('public/index.html'), /Send to Meta \(paused\)|as a paused ad/);

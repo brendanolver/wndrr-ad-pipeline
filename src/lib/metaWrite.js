@@ -1,16 +1,17 @@
 // Meta WRITES for AI Ads (v2.0.9): turns picked AI-made videos into ads in the Creative Library campaign.
-// Since v2.9.7 a new ad, and a new ad set the app makes for it, go in switched on (ACTIVE): they run once Meta has reviewed the ad.
-// Before that, everything went in PAUSED.
+// Since v2.9.7 a new ad goes in switched on (ACTIVE): it runs once Meta has reviewed it, if its ad set and the campaign are on.
+// A new ad set the app makes for it always goes in switched off (PAUSED): WNDRR, 18 Dec 2026, "the ad set is to never be switched on,
+// only the ad" (v2.9.9). Before v2.9.7, everything went in PAUSED.
 //
 // Kept apart from lib/metaAds.js on purpose: that client is read-only (test/noWritesGuard.test.js) and uses META_ACCESS_TOKEN,
 // which only has ads_read. This one uses its own token, META_WRITE_TOKEN (a system user token with ads_management), and can only:
 //   * read the Creative Library campaign, its ad sets and its newest ad (to copy the Page, Instagram account and tracking tags),
-//   * create an ad set inside that campaign (copying the settings of its newest ad set), switched on,
+//   * create an ad set inside that campaign (copying the settings of its newest ad set), always switched off,
 //   * upload a video from a download link, and create an ad creative and an ad, switched on.
 // The one Advantage+ creative enhancement it switches on is "Relevant comments" (ENHANCEMENTS_ON), as the team does.
-// It never edits or deletes anything already in Meta: a status is only ever sent when creating an ad or an ad set, never to an
-// existing campaign, ad set or ad, so nothing already in Meta is switched on or off (the guard test checks this). The campaign's
-// own on/off and budget are never touched.
+// It never edits or deletes anything already in Meta: a status is only ever sent when creating an ad (on) or an ad set (off), never to
+// an existing campaign, ad set or ad, so nothing already in Meta is switched on or off, and no ad set is ever switched on (the guard
+// test checks this). The campaign's own on/off and budget are never touched.
 // The token is added to each request here and never logged, stored or returned.
 
 const GRAPH_API_VERSION = 'v21.0';
@@ -21,10 +22,11 @@ const accountId = () => String(process.env.META_AD_ACCOUNT_ID || '').replace(/^a
 const configured = () => Boolean(token() && accountId());
 const accountPath = () => `/act_${accountId()}`;
 
-// The status every ad and ad set this module creates gets (v2.9.7: on). It is only ever sent when creating one.
-const NEW_STATUS = 'ACTIVE';
-// The only two paths a status may be sent to: creating an ad set, creating an ad.
-const CREATE_PATHS = () => [`${accountPath()}/adsets`, `${accountPath()}/ads`];
+// The status a new ad gets (v2.9.7: on), and a new ad set (always off: v2.9.9). Each is only ever sent when creating one.
+const NEW_AD_STATUS = 'ACTIVE';
+const NEW_ADSET_STATUS = 'PAUSED';
+// The only status each path may be sent: creating an ad set (off), creating an ad (on). Nothing else gets a status.
+const STATUS_FOR_PATH = () => ({ [`${accountPath()}/adsets`]: NEW_ADSET_STATUS, [`${accountPath()}/ads`]: NEW_AD_STATUS });
 
 // Advantage+ creative enhancements (Meta's names). The team keeps only "Relevant comments" (inline_comment) on and every
 // other one off (v2.1.2). Meta changes this list between versions, so a key it no longer accepts is dropped and the creative
@@ -74,8 +76,8 @@ async function call(method, path, params = {}, { fetchImpl = fetch, step = null 
     if (v === undefined || v === null) return;
     enc[k] = typeof v === 'object' ? JSON.stringify(v) : String(v);
   });
-  if (method === 'POST' && Object.prototype.hasOwnProperty.call(enc, 'status') && (enc.status !== NEW_STATUS || !CREATE_PATHS().includes(path))) {
-    throw new MetaWriteError("Refused: this app only sets a status when it creates an ad or an ad set, and never changes one already in Meta.", { status: 400, step });
+  if (method === 'POST' && Object.prototype.hasOwnProperty.call(enc, 'status') && enc.status !== STATUS_FOR_PATH()[path]) {
+    throw new MetaWriteError("Refused: this app only sets a status when it creates an ad (on) or an ad set (off), and never changes one already in Meta.", { status: 400, step });
   }
   const url = `https://graph.facebook.com/${GRAPH_API_VERSION}${path}`;
   let res;
@@ -201,7 +203,7 @@ async function adDefaults(campaignId, opts = {}) {
   return out;
 }
 
-// ---------- Writing (new ads and ad sets, switched on) ----------
+// ---------- Writing (new ads switched on, new ad sets switched off) ----------
 
 // Settings Meta returns on an ad set that it won't take back when creating one.
 function cleanTargeting(t) {
@@ -211,14 +213,14 @@ function cleanTargeting(t) {
   return copy;
 }
 
-// A new ad set in the campaign, switched on, with the newest ad set's settings (pixel, purchase optimisation, country, Advantage+ audience).
+// A new ad set in the campaign, switched off (v2.9.9: never on; someone switches it on in Ads Manager), with the newest ad set's settings (pixel, purchase optimisation, country, Advantage+ audience).
 // The campaign has the budget (CBO), so the ad set gets none.
 async function createAdSet(campaignId, name, template, opts = {}) {
   if (!template) throw new MetaWriteError('The Creative Library has no ad set to copy the settings from. Make the first one in Ads Manager.', { status: 409 });
   const params = {
     name,
     campaign_id: campaignId,
-    status: NEW_STATUS,
+    status: NEW_ADSET_STATUS,
     optimization_goal: template.optimization_goal,
     billing_event: template.billing_event,
     promoted_object: template.promoted_object,
@@ -334,7 +336,7 @@ async function createAd(adSetId, creativeId, name, opts = {}) {
     name: String(name).slice(0, 400),
     adset_id: adSetId,
     creative: { creative_id: creativeId },
-    status: NEW_STATUS,
+    status: NEW_AD_STATUS,
   }, { ...opts, step: 'ad' });
   return r.id;
 }
@@ -345,7 +347,7 @@ function adsManagerLink(adId) {
 }
 
 module.exports = {
-  GRAPH_API_VERSION, NEW_STATUS, ENHANCEMENTS_OFF, ENHANCEMENTS_ON, MetaWriteError,
+  GRAPH_API_VERSION, NEW_AD_STATUS, NEW_ADSET_STATUS, ENHANCEMENTS_OFF, ENHANCEMENTS_ON, MetaWriteError,
   configured, notConfigured, accountId,
   findCreativeLibrary, adSets, usedBatchNumbers, adDefaults, productAd,
   createAdSet, uploadVideo, waitForVideo, createCreative, creativeParams, rejectedEnhancement, enhancementCheck, enhancementsLeftOn, createAd, adsManagerLink,
