@@ -12,8 +12,8 @@
   const CONTENT_LABEL = { received: 'Ready to review', approved: 'Approved', changes_requested: 'Changes requested', rejected: 'Rejected', sent_to_meta: 'On Meta' };
   const CONTENT_TONE = { received: 'blue', approved: 'green', changes_requested: 'amber', rejected: 'neutral', sent_to_meta: 'purple' };
   const PICK_LABEL = { urgent: 'Urgent: pick today', no_rush: 'No rush' };
-  const SHIP_LABEL = { draft: 'Recorded, not ordered', am_ordered: 'Ordered in ApparelMagic', shippit_created: 'In Shippit, waiting for the warehouse', in_transit: 'In transit', delivered: 'Delivered', needs_attention: 'Needs checking', cancelled: 'Cancelled' };
-  const SHIP_TONE = { draft: 'neutral', am_ordered: 'blue', shippit_created: 'blue', in_transit: 'blue', delivered: 'green', needs_attention: 'red', cancelled: 'neutral' };
+  // Shippit states that mean the warehouse printed the label (lib/ugc/tracking.js LABEL_PRINTED). A printed label is still not shipped.
+  const LABEL_PRINTED = new Set(['ready_for_pickup', 'untrackable']);
   const AU_STATES = ['NSW', 'VIC', 'QLD', 'SA', 'WA', 'TAS', 'NT', 'ACT'];
   const TOP_SIZES = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL'];
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -159,6 +159,9 @@
           : '<button type="button" class="btn btn-ghost" data-act="to-creators">Creators</button><button type="button" class="btn btn-primary" data-act="new-brief">+ New brief</button>';
     }
     el.innerHTML = S.view === 'creators' ? renderCreators() : S.view === 'deleted' ? renderDeleted() : inBuilder ? renderBuilder() : inJob ? renderJob() : renderJobs();
+    // Stock beside each product, read once a page opens (and again after every product change).
+    if (inJob && !(S.stock && S.stock.key === stockKeyOf('job')) && S.job.products.length && !(S.job.shipments || []).some((x) => x.status !== 'cancelled')) loadStock('job');
+    if (inBuilder && !(S.stock && S.stock.key === 'builder') && S.draft.products.length && !S.draft.locked) loadStock('builder');
   }
 
   // ===================== overview =====================
@@ -285,7 +288,8 @@
     const n = j.state.next_action.key;
     const products = (j.products || []).length;
     if (n === 'chase') return { act: 'chase', label: 'Chase creator' };
-    if (n === 'send_gift') return { act: 'send-gift', label: 'Send gift…' };
+    if (n === 'send_gift') return { act: 'send-gift', label: 'Review gift' };
+    if (n === 'check_order') return { act: 'check-order-first', label: 'Check order' };
     if (n === 'review') return { act: 'go-content', label: 'Review content' };
     if (n === 'upload_meta') return { act: 'meta-first', label: 'Upload to Meta' };
     if (n === 'finish_meta') return { act: 'to-meta-upload', label: 'Finish in Meta Upload' };
@@ -296,11 +300,12 @@
       if (sh.tracking_url) return { href: sh.tracking_url, label: 'Track parcel ↗' };
       return { act: 'go-gift', label: 'Check the parcel' };
     }
-    if (n === 'finish_brief') return { act: 'edit-brief', label: 'Continue brief' };
+    if (n === 'finish_brief') return { act: 'edit-brief', label: 'View / edit brief' };
     if (n === 'fix_shipping' || n === 'record_order') return { act: 'go-gift', label: n === 'record_order' ? 'Record the order' : 'Check the parcel' };
     if (n === 'finish_job') {
       if (!j.state.has_brief) return { act: 'edit-brief', label: 'Build the brief' };
       if (!products) return { act: 'go-gift', label: 'Add products' };
+      if (j.address_ok === false && S.creator) return { act: 'edit-creator', label: 'Add their address' };
       if (j.address_ok === false) return { act: 'edit-creator', label: 'Add their address' };
     }
     return null;
@@ -320,7 +325,7 @@
           <div class="ugc-meta">${j.instagram_handle ? `@${esc(j.instagram_handle)} · ` : ''}${esc(deliverablesLabel(j))}${owner}</div>
         </div>
         <div class="ugc-head-actions">
-          <button type="button" class="btn ugc-btn-strong" data-act="edit-brief">View / edit brief</button>
+          ${p && p.act === 'edit-brief' ? '' : '<button type="button" class="btn btn-ghost ugc-btn-outline" data-act="edit-brief">View / edit brief</button>'}
           ${!p ? '' : p.href ? `<a class="btn btn-primary" href="${esc(p.href)}" target="_blank" rel="noopener">${esc(p.label)}</a>` : `<button type="button" class="btn btn-primary" data-act="${p.act}">${esc(p.label)}</button>`}
           ${j.deleted_at ? '' : rowMenu(j)}
         </div>
@@ -328,7 +333,7 @@
       ${j.deleted_at ? `<div class="ugc-alert ugc-alert-amber"><span class="ugc-alert-text">This brief was deleted ${esc(when(j.deleted_at))}${j.deleted_by_name ? ` by ${esc(j.deleted_by_name)}` : ''}. It's hidden from the lists until you restore it.</span><button type="button" class="btn btn-sm btn-ghost ugc-btn-outline" data-act="brief-restore" data-id="${j.id}">Restore</button></div>` : ''}
       ${renderProgress(j)}
       <div class="ugc-jobgrid">
-        <div class="ugc-jobmain">${renderContent(j)}${renderGift(j)}${renderHistory(j)}</div>
+        <div class="ugc-jobmain">${s.shipping.ordered ? `${renderContent(j)}${renderGift(j)}` : `${renderGift(j)}${renderContent(j)}`}${renderHistory(j)}</div>
         <div class="ugc-jobside">${renderCreatorCard(j)}${renderBriefCard(j)}${renderDetails(j)}</div>
       </div>`;
   }
@@ -336,7 +341,7 @@
   function renderProgress(j) {
     const s = j.state;
     const sh = s.shipping;
-    const ms = s.milestones.map((m) => `<li class="ugc-ms ugc-ms-${m.status}">
+    const ms = s.milestones.map((m) => `<li class="ugc-ms ugc-ms-${m.status}${m.deadline ? ' ugc-ms-deadline' : ''}">
         <span class="ugc-ms-dot">${m.status === 'done' ? TICK : ''}</span>
         <span class="ugc-ms-label">${esc(m.label)}</span>
         ${m.date ? `<span class="ugc-ms-sub">${esc(fmtDay(m.date))}</span>` : ''}
@@ -423,8 +428,8 @@
     if (!x) {
       const due = j.due_date ? (j.state.overdue_days ? ` · was due ${fmtDay(j.due_date)}` : ` · due ${fmtDay(j.due_date)}`) : '';
       return `<div class="ugc-item ugc-item-missing"><div class="ugc-thumb ugc-thumb-empty">${PLAY}</div>
-        <div class="ugc-item-main"><div class="ugc-item-title"><strong>${esc(item.label)}</strong> <span class="ugc-muted">— Waiting for creator${esc(due)}</span></div></div>
-        <div class="ugc-item-acts">${j.content_folder_url ? `<button type="button" class="btn btn-ghost btn-sm ugc-btn-outline" data-act="mark-received" data-deliverable="${esc(item.key)}">Mark received</button><button type="button" class="btn btn-ghost btn-sm" data-act="add-for" data-deliverable="${esc(item.key)}">Add a link</button>` : `<button type="button" class="btn btn-ghost btn-sm" data-act="add-for" data-deliverable="${esc(item.key)}">Add it</button>`}</div></div>`;
+        <div class="ugc-item-main"><div class="ugc-item-title"><strong>${esc(item.label)}</strong> <span class="ugc-muted">· Not received${esc(due)}</span></div>${item.kind === 'raw' ? '<div class="ugc-muted">Raw footage: kept for editing, never sent to Meta.</div>' : ''}</div>
+        <div class="ugc-item-acts">${j.content_folder_url ? `<button type="button" class="btn btn-ghost btn-sm ugc-btn-outline" data-act="mark-received" data-deliverable="${esc(item.key)}">Mark received</button>` : ''}<button type="button" class="btn btn-ghost btn-sm" data-act="add-for" data-deliverable="${esc(item.key)}">Add link</button></div></div>`;
     }
     const st = x.status;
     const canMeta = item.for_meta && st === 'approved' && ['none', 'waiting', 'failed', 'file_incomplete'].includes(item.meta.state);
@@ -459,18 +464,31 @@
     </div>`;
   }
 
-  // The creator's folder (a Google Drive folder, usually): pasted once for the whole job. Each video and the raw footage is then marked received
-  // from it and reviewed on its own. Saving the folder doesn't receive or approve anything.
+  // The creator's folder (a Google Drive folder, usually): the main place their content arrives, pasted once for the whole brief. Each video and the
+  // raw footage is then marked received from it and reviewed on its own. Saving the folder doesn't mark anything received or approved.
   function folderHtml(j) {
     const f = j.content_folder_url;
     if (S.folderEdit || !f) {
       return `<form class="ugc-folder ugc-folder-edit" data-form="folder">
         <label class="ux-field ugc-folder-field"><span class="ugc-label">Creator's folder</span><input type="url" name="content_folder_url" value="${esc(f || '')}" placeholder="Paste their Google Drive folder link" maxlength="2000"></label>
-        <div class="ugc-actions">${f ? '<button type="button" class="btn btn-ghost btn-sm" data-act="folder-cancel">Cancel</button>' : ''}<button type="submit" class="btn btn-primary btn-sm">Save folder</button></div>
-        <div class="ugc-muted ugc-folder-help">Paste it once. Then mark each video and the raw footage received as it lands there: each one is still reviewed on its own.</div></form>`;
+        <div class="ugc-actions">${f ? '<button type="button" class="btn btn-ghost btn-sm" data-act="folder-cancel">Cancel</button>' : ''}<button type="submit" class="btn btn-primary btn-sm">Save folder</button></div></form>`;
     }
-    return `<div class="ugc-folder"><span class="ugc-label">Creator's folder</span><a href="${esc(f)}" target="_blank" rel="noopener">Open ${esc(source(f) || 'folder')} ↗</a><button type="button" class="ugc-linkbtn" data-act="folder-edit">Change</button>
-      <span class="ugc-muted ugc-folder-help">Mark each one received as it lands, then review it.</span></div>`;
+    const by = j.content_folder_set_at ? `Added${j.content_folder_set_by_name ? ` by ${j.content_folder_set_by_name}` : ''} ${when(j.content_folder_set_at)}` : '';
+    return `<div class="ugc-folder">
+      <div class="ugc-folder-text"><span class="ugc-label">Creator's folder</span><span>${esc(source(f) || 'Folder')}</span>${by ? `<span class="ugc-muted">${esc(by)}</span>` : ''}</div>
+      <div class="ugc-folder-acts"><a class="btn btn-sm ugc-btn-black" href="${esc(f)}" target="_blank" rel="noopener">Open folder ↗</a><button type="button" class="ugc-linkbtn" data-act="folder-edit">Change link</button></div>
+    </div>`;
+  }
+
+  // "0 of 1 edited videos received · Raw footage pending": edited videos and raw footage counted apart (raw footage is never an ad).
+  function contentCounts(c) {
+    const vids = c.items.filter((i) => i.kind !== 'raw');
+    const raw = c.items.find((i) => i.kind === 'raw');
+    const got = vids.filter((i) => i.current).length;
+    const ok = vids.filter((i) => i.current && ['approved', 'sent_to_meta'].includes(i.current.status)).length;
+    const parts = [`${got} of ${vids.length} edited ${vids.length === 1 ? 'video' : 'videos'} received${ok ? ` · ${ok} approved` : ''}`];
+    if (raw) parts.push(raw.current ? `Raw footage ${['approved', 'sent_to_meta'].includes(raw.current.status) ? 'approved' : 'received'}` : 'Raw footage pending');
+    return parts.join(' · ');
   }
 
   function renderContent(j) {
@@ -480,58 +498,83 @@
     const pickKey = S.addFor && keys.includes(S.addFor) ? S.addFor : firstMissing;
     const ready = c.meta_to_upload.length;
     const waiting = c.meta_ready.length - ready;
-    const approvedAny = c.items.concat(c.extras).some((i) => i.current && ['approved', 'sent_to_meta'].includes(i.current.status));
-    const metaReason = !approvedAny ? 'Approve content first.' : ready ? `${plural(ready, 'approved video')} not on Meta yet.` : waiting ? `${plural(waiting, 'video')} in Meta Upload, waiting to be sent from there.` : 'Everything approved is on its way to Meta, or already there.';
-    return `<section class="aib-card ugc-section" id="ugc-content">
-      <div class="ugc-card-head"><h3 class="ugc-card-title">Content</h3>${c.total ? `<span class="ugc-muted">${c.received} of ${c.total} received · ${c.approved} approved</span>` : ''}</div>
+    const approvedAny = c.items.concat(c.extras).some((i) => i.for_meta !== false && i.current && ['approved', 'sent_to_meta'].includes(i.current.status));
+    const metaStatus = ready ? '' : waiting ? `${plural(waiting, 'video')} in Meta Upload, waiting to be sent from there.` : approvedAny ? 'Approved videos are on Meta or on their way.' : '';
+    const anything = c.items.some((i) => i.current) || c.extras.length;
+    return `<section class="aib-card ugc-section${anything ? ' ugc-content-has' : ' ugc-content-empty'}" id="ugc-content">
+      <div class="ugc-card-head"><h3 class="ugc-card-title">Content</h3><span class="ugc-muted">${esc(contentCounts(c))}</span></div>
       ${folderHtml(j)}
-      ${j.content_folder_url ? `<details class="ugc-sep-link"${S.addFor ? ' open' : ''}><summary>Got a separate link for one of them?</summary>` : '<div class="ugc-muted ugc-card-help">Or add each video with its own link:</div>'}
-      <form class="ugc-add-content" data-form="content-add">
-        <input type="text" name="title" placeholder="${S.addFor ? 'New version (title optional)' : 'Title'}" maxlength="255">
-        <input type="url" name="url" placeholder="Dropbox, Drive or WeTransfer link" required>
-        <select name="deliverable" aria-label="Which deliverable">${c.items.map((i) => `<option value="${esc(i.key)}"${i.key === pickKey ? ' selected' : ''}>${esc(i.label)}${i.current ? ' (new version)' : ''}</option>`).join('')}<option value=""${pickKey ? '' : ' selected'}>Something extra</option></select>
-        <select name="kind" aria-label="Content type"><option value="video">Video</option><option value="image">Image</option></select>
-        <button type="submit" class="btn btn-primary btn-sm">Add content</button>
-      </form>${j.content_folder_url ? '</details>' : ''}
       <div class="ugc-items">${c.items.map((i) => renderItem(j, i)).join('')}</div>
       ${c.extras.length ? `<div class="ugc-label ugc-extras-head">Not matched to a deliverable</div><div class="ugc-items">${c.extras.map((i) => renderItem(j, i)).join('')}</div>` : ''}
-      <div class="ugc-meta-bar"><button type="button" class="btn btn-primary btn-sm" data-act="meta-first"${ready ? '' : ' disabled'}>Upload to Meta</button><span class="ugc-muted">${esc(metaReason)} It goes to Meta as a paused draft: nothing goes live.</span></div>
+      <details class="ugc-sep-link"${S.addFor ? ' open' : ''}><summary>Add an individual link</summary>
+      <form class="ugc-add-content" data-form="content-add">
+        <input type="url" name="url" placeholder="Dropbox, Drive or WeTransfer link" required aria-label="Link">
+        <select name="deliverable" aria-label="Which deliverable">${c.items.map((i) => `<option value="${esc(i.key)}"${i.key === pickKey ? ' selected' : ''}>${esc(i.label)}${i.current ? ' (new version)' : ''}</option>`).join('')}<option value=""${pickKey ? '' : ' selected'}>Something extra</option></select>
+        <input type="text" name="title" placeholder="Title (optional)" maxlength="255" aria-label="Title">
+        <select name="kind" aria-label="Content type"><option value="video">Video</option><option value="image">Image</option></select>
+        <button type="submit" class="btn btn-primary btn-sm">Add link</button>
+      </form></details>
+      ${ready ? `<div class="ugc-meta-bar"><button type="button" class="btn btn-primary btn-sm" data-act="meta-first">Upload to Meta</button><span class="ugc-muted">${esc(plural(ready, 'approved video'))} ready. It goes to Meta as a paused draft: nothing goes live.</span></div>` : metaStatus ? `<div class="ugc-muted ugc-meta-status">Meta: ${esc(metaStatus)}</div>` : ''}
     </section>`;
   }
 
-  // ---------- products and gift ----------
+  // ---------- products, delivery and the parcel ----------
+  // A parcel's status as the page says it. Ordered only once ApparelMagic confirmed the order; a Shippit order or a printed label isn't shipped:
+  // Shipped needs a dispatch date or a courier scan, Delivered a confirmed delivery.
+  function shipStatus(s) {
+    if (s.status === 'cancelled') return ['Cancelled', 'neutral'];
+    if (s.status === 'delivered') return ['Delivered', 'green'];
+    if (s.status === 'in_transit') return ['Shipped', 'blue'];
+    if (s.status === 'needs_attention') return ['Needs attention', 'red'];
+    if (s.am_order_id && !s.am_order_confirmed_at) return ['Checking order', 'amber'];
+    if (s.status === 'shippit_created') return [LABEL_PRINTED.has(s.tracking_state) ? 'Label printed, not shipped yet' : 'Ordered · in Shippit', 'blue'];
+    if (s.status === 'am_ordered') return ['Ordered', 'blue'];
+    return ['Not ordered · recorded only', 'neutral'];
+  }
+  const labelState = (s) => (!s.tracking_number ? '' : LABEL_PRINTED.has(s.tracking_state) || ['in_transit', 'delivered'].includes(s.status) ? 'Label printed' : 'Label not printed yet (the warehouse prints it in Shippit)');
+
   function renderShipment(s) {
     const st = S.status;
+    const [label, tone] = shipStatus(s);
+    const confirmed = Boolean(s.am_order_id && s.am_order_confirmed_at);
+    const sender = canSend();
     const acts = [];
-    if (canSend() && st.apparelmagic.mode === 'live' && s.status === 'draft' && !s.am_order_id) {
+    if (sender && st.apparelmagic.mode === 'live' && s.status === 'draft' && !s.am_order_id) {
       acts.push(`<select class="ugc-pick-select" data-pick-for="${s.id}" aria-label="How soon the warehouse picks it">${!s.pick_priority ? '<option value="">How soon to pick it?</option>' : ''}${Object.entries(PICK_LABEL).map(([k, v]) => `<option value="${k}"${s.pick_priority === k ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>`);
       acts.push(`<button type="button" class="btn btn-primary btn-sm" data-act="ship-am" data-id="${s.id}">Place the ApparelMagic order</button>`);
     }
-    if (canSend() && st.shippit.mode === 'live' && s.am_order_id && !s.tracking_number && ['am_ordered', 'draft'].includes(s.status)) acts.push(`<button type="button" class="btn btn-primary btn-sm" data-act="ship-shippit" data-id="${s.id}">Create the Shippit order</button>`);
+    if (st.apparelmagic.can_read && s.status !== 'cancelled' && !confirmed && (s.am_order_id || s.status === 'needs_attention')) acts.push(`<button type="button" class="btn btn-primary btn-sm" data-act="ship-check" data-id="${s.id}">Check order</button>`);
+    if (sender && s.status === 'needs_attention' && !s.am_order_id && !s.tracking_number && s.po_checked_none_at) acts.push(`<button type="button" class="btn btn-ghost btn-sm ugc-btn-outline" data-act="ship-release" data-id="${s.id}">No order found: allow ordering again</button>`);
+    if (sender && st.shippit.mode === 'live' && confirmed && !s.tracking_number && s.status === 'am_ordered') acts.push(`<button type="button" class="btn btn-primary btn-sm" data-act="ship-shippit" data-id="${s.id}">Create the Shippit order</button>`);
+    if (sender && s.status === 'needs_attention' && confirmed && !s.tracking_number) acts.push(`<button type="button" class="btn btn-ghost btn-sm ugc-btn-outline" data-act="ship-release-shipping" data-id="${s.id}">Not in Shippit: allow the Shippit step again</button>`);
     if (s.tracking_url) acts.push(`<a class="btn btn-ghost btn-sm ugc-btn-outline" href="${esc(s.tracking_url)}" target="_blank" rel="noopener">Track parcel ↗</a>`);
     if (s.tracking_number && st.shippit.can_track) acts.push(`<button type="button" class="btn btn-ghost btn-sm ugc-btn-outline" data-act="ship-track" data-id="${s.id}">Refresh tracking</button>`);
     acts.push(`<button type="button" class="btn btn-ghost btn-sm" data-act="ship-record" data-id="${s.id}">${S.recordFor === s.id ? 'Close' : 'Record by hand'}</button>`);
+    const maxDay = today();
     const record = S.recordFor === s.id ? `
       <form class="ugc-grid ugc-record" data-form="ship-record" data-id="${s.id}">
-        <label class="ux-field">ApparelMagic order no.<input type="text" name="am_order_id" value="${esc(s.am_order_id || '')}" inputmode="numeric" maxlength="40"></label>
+        <label class="ux-field">ApparelMagic order no.<input type="text" name="am_order_id" value="${esc(s.am_order_id || '')}" inputmode="numeric" maxlength="40"${confirmed ? ' readonly title="Confirmed in ApparelMagic: it can\'t be changed here"' : ''}></label>
         <label class="ux-field">Tracking number<input type="text" name="tracking_number" value="${esc(s.tracking_number || '')}" maxlength="60"></label>
         <label class="ux-field">Tracking link<input type="text" name="tracking_url" value="${esc(s.tracking_url || '')}" maxlength="2000"></label>
-        <label class="ux-field">Status<select name="status">${options(st.statuses.shipment, s.status, SHIP_LABEL)}</select></label>
-        <label class="ux-field">Shipped on<input type="date" name="shipped_on" value="${esc(isoDay(s.shipped_on))}"></label>
+        <label class="ux-field">Dispatched on<input type="date" name="shipped_on" value="${esc(isoDay(s.shipped_on))}" max="${esc(maxDay)}"></label>
         <label class="ux-field">Expected arrival<input type="date" name="expected_delivery_on" value="${esc(isoDay(s.expected_delivery_on))}"></label>
-        <label class="ux-field">Delivered on<input type="date" name="delivered_on" value="${esc(isoDay(s.delivered_on))}"></label>
+        <label class="ux-field">Delivered on<input type="date" name="delivered_on" value="${esc(isoDay(s.delivered_on))}" max="${esc(maxDay)}"></label>
+        <label class="ugc-check ugc-span2"><input type="checkbox" name="cancelled"${s.status === 'cancelled' ? ' checked' : ''}> This parcel was cancelled</label>
+        <div class="ugc-muted ugc-span2">An order number is checked in ApparelMagic before the parcel shows as ordered. It shows as shipped only with a dispatch date or a courier scan.</div>
         <div class="ugc-actions ugc-span2"><button type="submit" class="btn btn-primary btn-sm">Save parcel</button></div>
       </form>` : '';
-    const lines = (s.lines || []).map((l) => `${esc(l.product_name)}${l.size ? ` (${esc(l.size)})` : ''} × ${esc(l.quantity)}`).join(', ');
+    const lines = (s.lines || []).map((l) => `${esc(nice(l.product_name))}${l.size ? ` (${esc(l.size)})` : ''} × ${esc(l.quantity)}`).join(', ');
     const trackingLabel = s.tracking_label || (s.tracking_state ? s.tracking_state.replace(/_/g, ' ') : '');
+    const amText = s.am_order_id ? `ApparelMagic #${esc(s.am_order_id)}${confirmed ? (s.am_order_date ? ` · created ${esc(fmtDay(s.am_order_date))}` : '') : ' · not confirmed yet'}` : '';
     return `<div class="ugc-ship" id="ugc-ship-${s.id}">
-      <div class="ugc-ship-head"><strong>${esc(s.customer_po)}</strong> ${chip(SHIP_LABEL[s.status] || s.status, SHIP_TONE[s.status])}
-        ${s.am_order_id ? `<span class="ugc-muted">ApparelMagic #${esc(s.am_order_id)}</span>` : ''}
+      <div class="ugc-ship-head"><strong>${esc(s.customer_po)}</strong> ${chip(label, tone)}
+        ${amText ? `<span class="ugc-muted">${amText}</span>` : ''}
         ${s.tracking_number ? `<span class="ugc-muted">Tracking ${esc(s.tracking_number)}${trackingLabel ? ` · ${esc(trackingLabel)}` : ''}</span>` : ''}
         ${s.delivered_on ? `<span class="ugc-muted">Delivered ${esc(fmtDay(s.delivered_on))}</span>` : s.expected_delivery_on ? `<span class="ugc-muted">Expected ${esc(fmtDay(s.expected_delivery_on))}</span>` : ''}
       </div>
       <div class="ugc-muted">${lines}${s.parcel_grams ? ` · ${(s.parcel_grams / 1000).toFixed(2)} kg` : ''}${s.pick_priority ? ` · ${esc(PICK_LABEL[s.pick_priority] || s.pick_priority)}` : ''}</div>
-      ${s.status === 'draft' && !s.am_order_id ? `<div class="ugc-muted">Recorded only: nothing was sent to ApparelMagic or Shippit. ${st.apparelmagic.mode === 'live' ? 'Placing the order first checks ApparelMagic for an order with this Customer PO, so one raised by hand is never doubled.' : 'Raise the order by hand under WNDRR UGC with this Customer PO, then type its number here.'}</div>` : ''}
+      ${labelState(s) && !['in_transit', 'delivered', 'cancelled'].includes(s.status) ? `<div class="ugc-muted">${esc(labelState(s))}</div>` : ''}
+      ${s.status === 'draft' && !s.am_order_id ? `<div class="ugc-muted">Recorded only: nothing was sent to ApparelMagic or Shippit. ${st.apparelmagic.mode === 'live' ? 'Placing the order first checks ApparelMagic for an order with this Customer PO, so one raised by hand is never doubled.' : 'Raise the order by hand under WNDRR UGC with this Customer PO, then type its number here: it is checked in ApparelMagic.'}</div>` : ''}
       ${s.card_message ? `<div class="ugc-muted ugc-card-note">Card: ${esc(s.card_message)}</div>` : ''}
       ${s.last_error ? `<div class="ugc-warn">${esc(s.last_error)}</div>` : ''}
       ${s.tracking_error ? `<div class="ugc-caution">Couldn't refresh tracking: ${esc(s.tracking_error)}</div>` : ''}
@@ -540,23 +583,23 @@
     </div>`;
   }
 
+  // Products & delivery: the products (with stock), where the gift goes, Review gift once there is something to send, then the parcel.
   function renderGift(j) {
     const live = (j.shipments || []).filter((s) => s.status !== 'cancelled');
     const locked = live.length > 0;
-    const rows = j.products.map((p) => `
-      <tr>
-        <td><strong>${esc(p.product_name || p.style_code)}</strong><div class="ugc-muted">${esc(p.style_code)}${p.colour ? ` · ${esc(p.colour)}` : ''}</div></td>
-        <td>${locked ? esc(p.size || '') : `<input type="text" class="ugc-small" value="${esc(p.size || '')}" maxlength="20" data-act="product-size" data-id="${p.id}" placeholder="Size">`}</td>
-        <td>${locked ? esc(p.quantity) : `<input type="number" class="ugc-small" min="1" max="10" value="${esc(p.quantity)}" data-act="product-qty" data-id="${p.id}">`}</td>
-        <td class="ugc-right">${locked ? '' : `<button type="button" class="btn btn-ghost btn-sm" data-act="product-remove" data-id="${p.id}">Remove</button>`}</td>
-      </tr>`).join('');
-    const sendBtn = !live.length && j.products.length && !j.state.closed ? `<button type="button" class="btn btn-primary btn-sm" data-act="send-gift">Send gift…</button>` : '';
+    const c = S.creator;
+    const review = !locked && j.products.length && !j.state.closed && !j.deleted_at;
+    const headPrimary = (primaryAction(j) || {}).act === 'send-gift';
+    const where = c ? [c.suburb, c.state, c.postcode].filter(Boolean).join(' ') : '';
+    const delivery = locked ? '' : j.address_ok === false
+      ? `<div class="ugc-pdeliver ugc-red">No delivery address yet: it's needed before the gift can be sent. <button type="button" class="ugc-linkbtn" data-act="edit-creator">Add their address</button></div>`
+      : `<div class="ugc-pdeliver ugc-muted">Delivers to ${esc(c && c.name ? c.name : j.creator_name)}${where ? `, ${esc(where)}` : ''} · <button type="button" class="ugc-linkbtn" data-act="edit-creator">Edit address</button></div>`;
     return `<section class="aib-card ugc-section" id="ugc-gift">
-      <div class="ugc-card-head"><h3 class="ugc-card-title">Products & gift</h3>${sendBtn}</div>
-      ${j.products.length ? `<table class="ugc-table ugc-table-tight"><thead><tr><th>Product</th><th>Size</th><th>Qty</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : '<div class="ugc-muted">No products yet. Search below for what the creator is sent and features.</div>'}
-      ${locked ? '<div class="ugc-muted ugc-card-help">The gift has been sent, so its products are fixed. A second parcel can be recorded from a new brief.</div>' : `<div class="ugc-search">
-        <input type="search" id="ugc-product-q" placeholder="Search a product by name or style code…" autocomplete="off">
-        <div id="ugc-product-results" class="ugc-results"></div></div>`}
+      <div class="ugc-card-head"><h3 class="ugc-card-title">Products & delivery</h3>${review ? `<button type="button" class="btn btn-sm ${headPrimary ? 'btn-ghost ugc-btn-outline' : 'ugc-btn-black'}" data-act="send-gift">Review gift</button>` : ''}</div>
+      ${mentionHtml()}
+      ${productListHtml('job', { locked, empty: 'No products yet: search for them, or add them from a screenshot.' })}
+      ${locked ? '<div class="ugc-muted ugc-card-help">The gift has been sent, so its products are fixed.</div>' : ''}
+      ${delivery}
       ${live.length ? `<div class="ugc-label ugc-parcels-head">${live.length === 1 ? 'Parcel' : 'Parcels'}</div>` : ''}
       ${(j.shipments || []).map(renderShipment).join('')}
     </section>`;
@@ -588,7 +631,7 @@
 
   // The creator-facing brief for a saved brief (the brief page's Brief card and the Creator view). The builder uses draftModel, from what is on screen.
   const deliverablesText = (videos, raw) => `${plural(Number(videos) || 1, 'edited video')}${raw ? ' + raw footage' : ''}`;
-  const productView = (p) => ({ name: p.product_name || p.style_code, colour: p.colour, size: p.size, quantity: p.quantity, image: p.image_url || null });
+  const productView = (p) => ({ name: p.product_name ? B.sentenceCase(p.product_name) : p.style_code, colour: p.colour ? B.sentenceCase(p.colour) : p.colour, size: p.size, quantity: p.quantity, image: p.image_url || null });
   function jobModel(j) {
     return {
       creatorName: j.creator_name, deliverables: deliverablesText(j.videos_requested, j.raw_footage), due: j.due_date ? fmtDay(j.due_date) : '', raw: Boolean(j.raw_footage),
@@ -606,19 +649,23 @@
     };
   }
 
+  // The brief in a line: its angle, what it asks for, and whether it is still a draft or was sent (sending is separate from the gift).
   function renderBriefCard(j) {
     const model = jobModel(j);
-    const sum = B.summary(model);
     const empty = B.isEmpty(model);
+    const b = j.brief || {};
+    const hooks = (b.hooks || []).filter((x) => String(x || '').trim()).length;
+    const points = B.points(j.mention_notes).length;
+    const script = (b.script || []).filter((x) => x && String(x.line || '').trim()).length;
+    const parts = [hooks ? plural(hooks, 'hook') : '', points ? `${plural(points, 'point')} to include` : '', script ? 'script' : ''].filter(Boolean);
+    const angle = conceptLabel(j);
+    const state = j.brief_sent_at ? chip(`Sent ${fmtDay(isoDay(j.brief_sent_at))}`, 'green') : chip(empty ? 'Not started' : 'Draft', 'neutral');
     return `<section class="aib-card ugc-side">
-      <h3 class="ugc-card-title">Brief</h3>
-      <div class="ugc-brief-mode"><strong>${esc(sum.name)}</strong></div>
-      ${sum.detail ? `<div class="ugc-muted">${esc(sum.detail)}</div>` : ''}
-      <div class="ugc-muted ugc-brief-sent">${j.brief_sent_at ? `Sent ${esc(when(j.brief_sent_at))}${j.brief_sent_by_name ? ` by ${esc(j.brief_sent_by_name)}` : ''}` : 'Not sent yet'}</div>
-      <div class="ugc-actions ugc-actions-left">
-        <button type="button" class="btn btn-ghost btn-sm ugc-btn-outline" data-act="edit-brief">${empty ? 'Build the brief' : 'View / edit brief'}</button>
-        ${empty ? '' : '<button type="button" class="btn btn-ghost btn-sm ugc-btn-outline" data-act="view-brief">Creator view</button>'}
-      </div>
+      <div class="ugc-card-head"><h3 class="ugc-card-title">Brief</h3>${state}</div>
+      <div class="ugc-brief-mode"><strong>${esc(angle || (empty ? 'Nothing written yet' : 'No angle chosen'))}</strong></div>
+      ${parts.length ? `<div class="ugc-muted">${esc(parts.join(' · '))}</div>` : ''}
+      ${j.brief_sent_at && j.brief_sent_by_name ? `<div class="ugc-muted ugc-brief-sent">Sent by ${esc(j.brief_sent_by_name)} ${esc(when(j.brief_sent_at))}</div>` : ''}
+      ${empty ? '' : '<div class="ugc-actions ugc-actions-left"><button type="button" class="btn btn-ghost btn-sm ugc-btn-outline" data-act="view-brief">Creator view</button></div>'}
     </section>`;
   }
 
@@ -682,7 +729,7 @@
     S.defaults = (await call('/brief-defaults')).defaults;
   }
   function resetBuilderState() {
-    S.dirty = false; S.ai = null; S.saveState = null; S.fieldErrors = {}; S.productSearch = false; S.copyNote = null;
+    S.dirty = false; S.ai = null; S.saveState = null; S.fieldErrors = {}; S.productSearch = false; S.copyNote = null; S.pick = null; S.stock = null;
     S.fold = { guide: false, refs: false, aiNotes: false };
   }
 
@@ -936,17 +983,10 @@
 
   function renderBuilderProducts() {
     const d = S.draft;
-    const rows = d.products.map((p, i) => `<tr>
-        <td><div class="ugc-prod">${p.image_url ? `<img src="${esc(p.image_url)}" alt="" loading="lazy">` : '<div class="ugc-noimg"></div>'}<div><strong>${esc(p.product_name || p.style_code)}</strong><div class="ugc-muted">${esc(p.style_code)}</div></div></div></td>
-        <td>${esc(p.colour || '–')}</td>
-        <td>${d.locked ? esc(p.size || '') : p.sizes && p.sizes.length ? `<select data-bp="${i}" data-field="size" aria-label="Size"><option value="">Size…</option>${options(p.sizes.includes(p.size) || !p.size ? p.sizes : [...p.sizes, p.size], p.size)}</select>` : `<input type="text" class="ugc-small" data-bp="${i}" data-field="size" value="${esc(p.size || '')}" maxlength="20" placeholder="Size" aria-label="Size">`}</td>
-        <td>${d.locked ? esc(p.quantity) : `<input type="number" class="ugc-small" min="1" max="10" data-bp="${i}" data-field="quantity" value="${esc(p.quantity)}" aria-label="Quantity">`}</td>
-        <td class="ugc-right">${d.locked ? '' : `<button type="button" class="btn btn-ghost btn-sm" data-act="b-product-remove" data-i="${i}">Remove</button>`}</td>
-      </tr>`).join('');
-    return `<div class="ugc-card-head"><h2 class="ugc-h2">Products</h2>
-        ${d.locked ? '' : '<button type="button" class="ugc-linkbtn ugc-linkbtn-plain" data-act="b-product-search">+ Add product</button>'}</div>
-      ${d.products.length ? `<table class="ugc-table ugc-table-tight"><thead><tr><th>Product</th><th>Colour</th><th>Size</th><th>Qty</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : '<div class="ugc-muted ugc-bprod-empty">No products added yet.</div>'}
-      ${d.locked ? '<div class="ugc-muted ugc-card-help">The gift has been sent, so the products can\'t change.</div>' : S.productSearch ? '<div class="ugc-search"><input type="search" id="ugc-product-q" placeholder="Search a product by name or style code…" autocomplete="off" aria-label="Search products"><div id="ugc-product-results" class="ugc-results"></div></div>' : ''}
+    return `<div class="ugc-card-head"><h2 class="ugc-h2">Products</h2><span class="ugc-muted">${d.locked ? 'Sent: fixed' : 'Sizes and stock from ApparelMagic'}</span></div>
+      ${mentionHtml()}
+      ${productListHtml('builder', { locked: d.locked, empty: 'No products added yet.' })}
+      ${d.locked ? '<div class="ugc-muted ugc-card-help">The gift has been sent, so the products can\'t change.</div>' : ''}
       ${fieldErr('products')}`;
   }
 
@@ -963,7 +1003,7 @@
   function bbarHtml() {
     const general = S.fieldErrors && S.fieldErrors._;
     const busy = S.saveState && S.saveState.saving;
-    return `<div class="ugc-bbar-text"><strong>Next: products & delivery</strong>${general ? `<div class="ugc-field-error" role="alert">${esc(general)}</div>` : ''}</div>
+    return `<div class="ugc-bbar-text"><span class="ugc-save-state">${saveStateHtml()}</span>${general ? `<div class="ugc-field-error" role="alert">${esc(general)}</div>` : ''}</div>
       <div class="ugc-bbar-acts">
         <button type="button" class="btn ugc-btn-grey" data-act="brief-save"${busy ? ' disabled' : ''}>Save draft</button>
         <button type="button" class="btn ugc-btn-black" data-act="brief-continue"${busy ? ' disabled' : ''}>Save and continue →</button></div>`;
@@ -978,7 +1018,7 @@
       <div class="ugc-bhead">
         <div><div class="ugc-crumbs"><a href="#" data-act="to-jobs">UGC</a><span>/</span><a href="#" data-act="open-creator" data-id="${d.creator.id}">${esc(d.creator.name)}</a>${saved && !j.is_draft ? `<span>/</span><a href="#" data-act="to-job">${esc(j.short_label || j.label)}</a>` : ''}</div>
           <h1>Build the brief ${status}</h1></div>
-        <div class="ugc-head-actions"><span class="ugc-save-state">${saveStateHtml()}</span>${saved ? dotsMenu('Brief actions', `<button type="button" class="ugc-danger" data-act="brief-delete" data-id="${d.id}">Delete brief</button>`) : ''}</div>
+        <div class="ugc-head-actions">${saved ? dotsMenu('Brief actions', `<button type="button" class="ugc-danger" data-act="brief-delete" data-id="${d.id}">Delete brief</button>`) : ''}</div>
       </div>
       <section class="aib-card ugc-assign" id="ugc-assign" aria-label="Creator and assignment">${renderAssign()}</section>
       <div class="ugc-builder">
@@ -1262,11 +1302,10 @@
     }
     return el;
   }
-  function showModal(html, size) {
+  function showModal(html, size, cls) {
     const el = modalEl();
     const box = el.querySelector('.ugc-modal');
-    box.classList.toggle('ugc-modal-wide', size === 'wide');
-    box.classList.toggle('ugc-modal-mid', size === 'mid');
+    box.className = `modal ux-modal ugc-modal${size === 'wide' ? ' ugc-modal-wide' : size === 'mid' ? ' ugc-modal-mid' : ''}${cls ? ` ${cls}` : ''}`;
     box.innerHTML = html;
     openModal('ugc-modal');
   }
@@ -1497,9 +1536,636 @@
     toast(`Changed to ${creator.name}. The brief, products and fee stay as they were. Save to keep it.`);
   }
 
+  // ---------- product picker: Search products and Add from screenshot (the builder, the brief page and the gift check) ----------
+  // One selection, as on Tuesday's Ambassador Portal: a product shows every size with its available stock in warehouse 1002, the creator's saved
+  // size is selected only when it is in stock (never swapped for another), and Add is only possible for stock ApparelMagic confirmed.
+  // A screenshot is read into lines a person checks one by one: reading never adds, orders or sends anything.
+  const normSku = (v) => String(v || '').toUpperCase().replace(/\s+/g, '');
+  const skuKey = (style, size) => `${normSku(style)}${normSku(size)}`;
+  const nice = (v) => (v ? B.sentenceCase(String(v)) : '');
+  const nameOf = (x) => (x && x.product_name ? nice(x.product_name) : String((x && x.style_code) || ''));
+  const SIZE_WORDS = { SMALL: 'S', MEDIUM: 'M', LARGE: 'L', XLARGE: 'XL', 'X-LARGE': 'XL', '2XL': 'XXL', '3XL': 'XXXL', '2XS': 'XXS', 'ONE SIZE': 'OS', ONESIZE: 'OS' };
+  const sizeCanon = (v) => { const s = String(v || '').trim().toUpperCase().replace(/\s+/g, ' '); return SIZE_WORDS[s] || s.replace(/^W(?=\d)/, ''); };
+  const MAX_LINE_QTY = 10;
+
+  function pickCreator() { return S.view === 'brief' && S.draft ? S.draft.creator : S.creator; }
+  function pickLines(ctx) {
+    if (ctx === 'builder') return (S.draft ? S.draft.products : []).map((p, i) => ({ key: `b${i}`, i, id: p.id || null, style_code: p.style_code, size: p.size || '', quantity: Number(p.quantity) || 1, product_name: p.product_name, colour: p.colour, image_url: p.image_url }));
+    return ((S.job && S.job.products) || []).map((p) => ({ key: `p${p.id}`, id: p.id, style_code: p.style_code, size: p.size || '', quantity: Number(p.quantity) || 1, product_name: p.product_name, colour: p.colour, image_url: p.image_url }));
+  }
+  // How many of this SKU the selection already has, leaving out the line being replaced and (for a screenshot line) the other lines being added.
+  function alreadyHave(style, size, { exceptKey = null, shotLine = null } = {}) {
+    let n = pickLines(S.pick.ctx).filter((l) => l.key !== exceptKey && skuKey(l.style_code, l.size) === skuKey(style, size)).reduce((a, l) => a + l.quantity, 0);
+    const shot = S.pick.shot;
+    if (shot && shot.lines) shot.lines.forEach((l, i) => { if (i !== shotLine && l.include && l.opt && l.size != null && skuKey(l.opt.style_code, l.size) === skuKey(style, size)) n += Number(l.qty) || 0; });
+    return n;
+  }
+  // What can still be added of one size: its stock less what the selection already has, and ten of one product at most.
+  function roomFor(o, size, opts) {
+    const row = o && o.sizes.find((s) => s.size === size);
+    if (!row || !row.can_add) return { row, room: 0, have: alreadyHave(o ? o.style_code : '', size, opts) };
+    const have = alreadyHave(o.style_code, size, opts);
+    return { row, room: Math.max(0, Math.min(row.available - have, MAX_LINE_QTY - have)), have };
+  }
+
+  function openPicker(ctx, { replaceKey = null, shot = false } = {}) {
+    S.pick = { ctx, mode: replaceKey ? 'replace' : 'add', replaceKey, q: '', results: null, opt: null, size: null, qty: 1, loading: false, error: null, colours: null, shot: shot ? newShot() : null };
+    if (replaceKey) {
+      const line = pickLines(ctx).find((l) => l.key === replaceKey);
+      if (line) { S.pick.size = line.size; S.pick.qty = line.quantity; loadOptions(line.style_code, { keepSize: line.size, keepQty: line.quantity }); }
+    }
+    redrawPicker(true);
+    setTimeout(() => { const q = document.getElementById('ugc-product-q'); if (q && !shot) q.focus(); }, 30);
+  }
+  function closePicker() { S.pick = null; redrawPicker(true); }
+
+  // Where the picker is drawn: the builder's Products card, the brief page's Products & delivery card, or the gift check.
+  function redrawPicker(whole) {
+    const p = S.pick;
+    if (!whole) { const body = document.getElementById('ugc-pk-body'); if (body && p) { body.innerHTML = pickerBodyHtml(); return; } }
+    if (S.modal && S.modal.kind === 'gift' && S.modal.step === 'check') { renderGiftModal(); return; }
+    if (S.view === 'brief' && S.draft) { refreshBuilderBits({ products: true }); return; }
+    if (S.view === 'job') render();
+  }
+
+  async function loadOptions(style, { fresh = false, keepSize = null, keepQty = null } = {}) {
+    const p = S.pick;
+    if (!p) return;
+    p.loading = true; p.error = null; p.opt = null; p.colours = null; p.results = null;
+    const box = document.getElementById('ugc-product-results'); if (box) box.innerHTML = '';
+    redrawPicker();
+    try {
+      const c = pickCreator();
+      const { product } = await call(`/products/options?style=${encodeURIComponent(style)}${c && c.id ? `&creator_id=${c.id}` : ''}${fresh ? '&fresh=1' : ''}`);
+      if (S.pick !== p) return;
+      if (p.mode === 'replace' && keepSize != null && !product.known && product.sizes.every((x) => x.state === 'not_found')) {
+        p.notice = `${product.style_code} isn't in ApparelMagic, so it can't be gifted. Search for a replacement.`;
+        return;
+      }
+      p.opt = product;
+      const keepOk = keepSize != null && product.sizes.some((s) => s.size === keepSize && s.can_add);
+      p.size = keepOk ? keepSize : product.preselect;
+      const { room } = roomFor(product, p.size, { exceptKey: p.replaceKey });
+      p.qty = Math.max(1, Math.min(keepQty || 1, room || 1));
+      loadColours(product);
+    } catch (err) {
+      if (S.pick !== p) return;
+      p.error = `Couldn't load this product: ${err.message || 'something went wrong'}.`;
+    } finally {
+      if (S.pick === p) { p.loading = false; redrawPicker(); }
+    }
+  }
+  // Other colours of the same product (a WNDRR style code names one colour): the catalogue rows with the same name.
+  async function loadColours(o) {
+    const p = S.pick;
+    if (!o.product_name) return;
+    try {
+      const { products } = await call(`/products?q=${encodeURIComponent(o.product_name)}`);
+      if (S.pick !== p || !p.opt || p.opt.style_code !== o.style_code) return;
+      p.colours = products.filter((x) => String(x.product_name || '').toLowerCase() === String(o.product_name).toLowerCase() && x.style_code !== o.style_code).slice(0, 12);
+      if (p.colours.length) redrawPicker();
+    } catch (_) { /* other colours are a convenience */ }
+  }
+
+  function usualNote(o, selected) {
+    const u = o.usual || {};
+    const who = first((pickCreator() || {}).name);
+    if (!o.known && o.sizes.every((x) => x.state === 'not_found')) return '';
+    if (o.one_size) return 'One size.';
+    if (u.state === 'ok') return selected === u.size ? `${who}'s usual ${u.group} size, ${u.size}, is selected.` : `${who}'s usual ${u.group} size is ${u.size}.`;
+    if (u.state === 'out_of_stock') return `${who}'s usual ${u.group} size, ${u.size}, is out of stock. Choose another size only if it suits them.`;
+    if (u.state === 'unknown') return `Stock for ${who}'s usual ${u.group} size, ${u.size}, couldn't be checked. Retry, or choose another size.`;
+    if (u.state === 'not_made') return `This product isn't made in ${who}'s usual ${u.group} size (${u.saved}). Choose a size.`;
+    if (u.state === 'none_saved') return `No ${u.group} size saved for ${who}. Choose a size.`;
+    return 'Choose a size.';
+  }
+
+  // The size grid with stock, the quantity and the notes, for the picker's product and for each screenshot line (line = its index).
+  function sizeGridHtml(o, sel, line) {
+    const data = line == null ? '' : ` data-line="${line}"`;
+    const u = o.usual || {};
+    const cells = o.one_size ? '' : `<div class="ugc-sizes" role="group" aria-label="Size">${o.sizes.map((s) => {
+      const on = sel.size === s.size;
+      const usual = u.size && u.size === s.size;
+      const count = s.state === 'known' ? String(s.available) : s.state === 'not_found' ? '–' : '?';
+      return `<button type="button" class="ugc-size${on ? ' on' : ''}${usual ? ' usual' : ''}${s.can_add ? '' : ' off'}" data-act="pk-size" data-size="${esc(s.size)}"${data} aria-pressed="${on}"${s.can_add ? '' : ' disabled'} title="${esc(s.label)}${usual ? ` · usual ${u.group} size` : ''}"><b>${esc(s.size)}</b><small>${esc(count)}</small>${usual ? '<i>usual</i>' : ''}</button>`;
+    }).join('')}</div>`;
+    return cells;
+  }
+  function qtyHtml(o, sel, line, opts) {
+    const data = line == null ? '' : ` data-line="${line}"`;
+    const { row, room, have } = roomFor(o, sel.size, opts);
+    if (sel.size == null || !row) return '';
+    const max = Math.max(1, room);
+    const status = !row.can_add ? row.label : room <= 0 ? `${have} already in the gift: that's all ${row.available > have ? 'one product can have' : 'the stock'}.` : `${row.label}${have ? ` · ${have} already in the gift` : ''}`;
+    return `<div class="ugc-qty"><span class="ugc-label">Qty</span>
+      <button type="button" class="ugc-qbtn" data-act="pk-qty" data-d="-1"${data}${sel.qty <= 1 ? ' disabled' : ''} aria-label="One fewer">−</button>
+      <input type="number" min="1" max="${max}" value="${esc(sel.qty)}" data-act="pk-qty-in"${data} aria-label="Quantity" class="ugc-small">
+      <button type="button" class="ugc-qbtn" data-act="pk-qty" data-d="1"${data}${sel.qty >= room ? ' disabled' : ''} aria-label="One more">+</button>
+      <span class="ugc-qty-note${!row.can_add || room <= 0 ? ' ugc-red' : row.available <= 3 ? ' ugc-amber' : ''}">${esc(status)}</span></div>`;
+  }
+  // Whether this selection can be added, and if not, why (shown beside the Add button).
+  function addBlocker(o, sel, opts) {
+    if (!o) return 'Choose a product.';
+    if (!o.can_check) return "Stock can't be checked here (ApparelMagic isn't connected).";
+    if (o.sizes.every((s) => s.state === 'unknown')) return 'Unable to check stock right now. Retry.';
+    if (sel.size == null) return 'Choose a size.';
+    const { row, room } = roomFor(o, sel.size, opts);
+    if (!row) return 'Choose a size.';
+    if (row.state === 'unknown') return 'Unable to check stock for this size. Retry.';
+    if (row.state === 'not_found') return "ApparelMagic doesn't have this size.";
+    if (!row.can_add) return 'Out of stock.';
+    if (room <= 0) return 'Nothing more can be added of this size.';
+    if (sel.qty > room) return `Only ${room} can be added.`;
+    return null;
+  }
+
+  function pickerHtml() {
+    const p = S.pick;
+    if (!p) return '';
+    const replacing = p.mode === 'replace' ? pickLines(p.ctx).find((l) => l.key === p.replaceKey) : null;
+    return `<div class="ugc-picker" id="ugc-picker" data-drop="pk">
+      <div class="ugc-picker-head">
+        <strong>${replacing ? `Change ${esc(nameOf(replacing))}${replacing.size ? ` (${esc(replacing.size)})` : ''}` : 'Add products'}</strong>
+        <div class="ugc-pk-tabs" role="tablist">
+          <button type="button" role="tab" class="ugc-pk-tab${p.shot ? '' : ' on'}" aria-selected="${!p.shot}" data-act="pk-tab-search">Search products</button>
+          ${replacing ? '' : `<button type="button" role="tab" class="ugc-pk-tab${p.shot ? ' on' : ''}" aria-selected="${Boolean(p.shot)}" data-act="pk-tab-shot">Add from screenshot</button>`}
+        </div>
+        <button type="button" class="ugc-linkbtn" data-act="pk-close">Close</button>
+      </div>
+      ${p.shot ? '' : `<div class="ugc-search"><input type="search" id="ugc-product-q" value="${esc(p.q || '')}" placeholder="Search by product name, colour or style code…" autocomplete="off" aria-label="Search products"><div id="ugc-product-results" class="ugc-results">${resultsHtml(p.results)}</div></div>`}
+      <div id="ugc-pk-body">${pickerBodyHtml()}</div>
+    </div>`;
+  }
+  function resultsHtml(list) {
+    if (!list) return '';
+    if (!list.length) return '<div class="ugc-muted ugc-result-empty">No products found. Try fewer words, or the style code.</div>';
+    return list.map((r) => `<button type="button" class="ugc-result" data-act="pk-choose" data-style="${esc(r.style_code)}">
+        ${r.image_url ? `<img src="${esc(r.image_url)}" alt="" loading="lazy">` : '<span class="ugc-noimg"></span>'}
+        <span class="ugc-result-text"><strong>${esc(nice(r.product_name))}</strong><span class="ugc-muted">${r.colour ? `${esc(nice(r.colour))} · ` : ''}${esc(r.style_code)}</span></span></button>`).join('');
+  }
+  function pickerBodyHtml() {
+    const p = S.pick;
+    if (!p) return '';
+    if (p.shot) return shotHtml();
+    if (p.loading) return '<div class="ugc-muted ugc-pk-wait">Checking sizes and stock…</div>';
+    if (p.error) return `<div class="ugc-warn">${esc(p.error)}</div>`;
+    const o = p.opt;
+    if (!o) return p.notice ? `<div class="ugc-pk-note">${esc(p.notice)}</div>` : '';
+    const opts = { exceptKey: p.replaceKey };
+    const block = addBlocker(o, p, opts);
+    const unknown = o.sizes.some((s) => s.state === 'unknown');
+    return `<div class="ugc-pk-card">
+      <div class="ugc-pk-prod">${o.image_url ? `<img src="${esc(o.image_url)}" alt="">` : '<span class="ugc-noimg"></span>'}
+        <div><strong>${esc(nameOf(o))}</strong><div class="ugc-muted">${o.colour ? `${esc(nice(o.colour))} · ` : ''}${esc(o.style_code)}</div>
+        ${!o.known ? `<div class="ugc-amber">${o.sizes.some((x) => x.state !== 'not_found') ? 'Not in the ApparelMagic catalogue: check it is the right product.' : "Not in ApparelMagic, so it can't be gifted. Search for another product."}</div>` : ''}
+        ${p.colours && p.colours.length ? `<div class="ugc-pk-colours"><span class="ugc-muted">Other colours:</span> ${p.colours.map((c) => `<button type="button" class="ugc-linkbtn" data-act="pk-choose" data-style="${esc(c.style_code)}">${esc(nice(c.colour) || c.style_code)}</button>`).join(' ')}</div>` : ''}</div></div>
+      ${sizeGridHtml(o, p, null)}
+      <div class="ugc-pk-note">${esc(usualNote(o, p.size))}</div>
+      ${qtyHtml(o, p, null, opts)}
+      <div class="ugc-pk-foot">
+        <span class="ugc-muted">${o.can_check ? `Available stock in the gift warehouse, checked ${esc(timeOnly(o.checked_at))}.` : ''} ${unknown ? '' : `<button type="button" class="ugc-linkbtn" data-act="pk-refresh">Check again</button>`}</span>
+        ${unknown ? '<button type="button" class="btn btn-ghost btn-sm ugc-btn-outline" data-act="pk-refresh">Retry stock</button>' : ''}
+        ${block ? `<span class="ugc-pk-why">${esc(block)}</span>` : ''}
+        <button type="button" class="btn ugc-btn-black btn-sm" data-act="pk-add"${block || p.adding ? ' disabled' : ''}>${p.mode === 'replace' ? 'Use this instead' : p.ctx === 'builder' ? 'Add product' : 'Add to gift'}</button>
+      </div>
+    </div>`;
+  }
+
+  // Adds (or swaps in) the picked product. The builder keeps it on the page until the brief is saved; the brief page and the gift check save it
+  // straight away (the server checks stock again). A swap that changes a product named in the brief only flags the brief for a review.
+  async function pickAdd() {
+    const p = S.pick;
+    const o = p && p.opt;
+    if (!o || addBlocker(o, p, { exceptKey: p.replaceKey })) return;
+    const line = { style_code: o.style_code, product_name: o.product_name || o.style_code, colour: o.colour || null, size: p.size || '', quantity: Number(p.qty) || 1, image_url: o.image_url || null };
+    const old = p.mode === 'replace' ? pickLines(p.ctx).find((l) => l.key === p.replaceKey) : null;
+    await addLines([line], { replace: old });
+    if (old && normSku(old.style_code) !== normSku(line.style_code)) flagBriefMention(old);
+    if (S.pick === p) { if (p.mode === 'replace') closePicker(); else { S.pick.opt = null; S.pick.size = null; S.pick.qty = 1; redrawPicker(true); } }
+  }
+
+  // lines: [{ style_code, product_name, colour, size, quantity, image_url }]. One line per SKU: a repeat tops up the line already there.
+  async function addLines(lines, { replace = null, quiet = false } = {}) {
+    const p = S.pick;
+    if (p.ctx === 'builder') {
+      const d = S.draft;
+      if (replace) {
+        const cur = d.products[replace.i];
+        const sameStyle = cur && normSku(cur.style_code) === normSku(lines[0].style_code);
+        d.products.splice(replace.i, 1, { ...(sameStyle ? { id: cur.id } : {}), ...lines[0] });
+      } else {
+        lines.forEach((l) => {
+          const same = d.products.find((x) => skuKey(x.style_code, x.size) === skuKey(l.style_code, l.size));
+          if (same) same.quantity = Math.min(MAX_LINE_QTY, Number(same.quantity) + Number(l.quantity));
+          else d.products.push({ ...l });
+        });
+      }
+      productsTouched();
+      loadStock('builder');
+      if (!quiet) toast(replace ? 'Product changed. Save the brief to keep it.' : `${plural(lines.length, 'product')} added. Save the brief to keep ${lines.length === 1 ? 'it' : 'them'}.`);
+      return;
+    }
+    const bid = S.job.id;
+    let job = null;
+    if (replace) {
+      if (normSku(replace.style_code) === normSku(lines[0].style_code)) {
+        job = (await call(`/briefs/${bid}/products/${replace.id}`, 'PATCH', { size: lines[0].size, quantity: lines[0].quantity })).brief;
+      } else {
+        job = (await call(`/briefs/${bid}/products`, 'POST', lines[0])).brief;
+        job = (await call(`/briefs/${bid}/products/${replace.id}`, 'DELETE')).brief;
+      }
+    } else {
+      for (const l of lines) job = (await call(`/briefs/${bid}/products`, 'POST', l)).brief;
+    }
+    await afterProductChange(job);
+    if (!quiet) toast(replace ? 'Product changed.' : `${plural(lines.length, 'product')} added.`);
+  }
+  async function afterProductChange(job) {
+    if (job) S.job = job;
+    if (S.modal && S.modal.kind === 'gift') { readGiftForm(); await checkGift(); }
+    else render();
+    loadStock('job');
+  }
+  // A product the brief text names was swapped out or removed: say the brief may need a look. The brief itself is never rewritten.
+  function flagBriefMention(old) {
+    const name = String(old.product_name || '').trim();
+    if (!name) return;
+    const j = S.job || {};
+    const d = S.draft;
+    const b = d ? d.brief : j.brief || {};
+    const texts = [b.hooks, b.caption_ideas, (b.script || []).map((x) => (x && x.line) || x), d ? d.include : j.mention_notes, d ? d.direction : j.direction].flat().filter(Boolean).join('\n').toLowerCase();
+    if (texts.includes(name.toLowerCase())) S.briefMention = `The brief mentions ${nice(name)}, which is no longer in the gift. It may need a review.`;
+  }
+
+  // ---------- stock beside each product (read fresh; the list never waits for it) ----------
+  const stockKeyOf = (ctx) => (ctx === 'builder' ? 'builder' : `job${S.job ? S.job.id : ''}`);
+  async function loadStock(ctx) {
+    const c = ctx === 'builder' ? 'builder' : 'job';
+    const lines = pickLines(c);
+    const key = stockKeyOf(c);
+    if (!lines.length || (c === 'job' && !S.job)) { S.stock = { key, lines: {} }; return; }
+    S.stock = { key, lines: (S.stock && S.stock.key === key ? S.stock.lines : {}), loading: true };
+    paintStock(c);
+    try {
+      const r = c === 'builder'
+        ? await call('/products/stock', 'POST', { lines: lines.map((l) => ({ style_code: l.style_code, size: l.size, quantity: l.quantity, product_name: l.product_name })) })
+        : await call(`/briefs/${S.job.id}/products/stock`, 'POST', {});
+      if (!S.stock || S.stock.key !== key) return;
+      const map = {};
+      r.lines.forEach((l, i) => { map[c === 'builder' ? `b${i}` : `p${l.id}`] = l; });
+      S.stock = { key, lines: map, can_check: r.can_check, at: r.checked_at };
+    } catch (err) {
+      if (!S.stock || S.stock.key !== key) return;
+      S.stock = { key, lines: {}, error: err.message || "Stock couldn't be checked." };
+    }
+    paintStock(c);
+  }
+  // Redraws each product row in place, so a picker or a search being typed is left alone.
+  function paintStock(c) {
+    const ctx = c === 'builder' ? 'builder' : 'job';
+    if (ctx === 'builder' ? S.view !== 'brief' : S.view !== 'job') return;
+    const locked = ctx === 'builder' ? Boolean(S.draft && S.draft.locked) : ((S.job && S.job.shipments) || []).some((x) => x.status !== 'cancelled');
+    pickLines(ctx).forEach((l) => { const el = document.getElementById(`ugc-pl-${ctx}-${l.key}`); if (el) el.outerHTML = productRowHtml(ctx, l, { locked }); });
+  }
+  function stockFromCache(ctx, key) {
+    const s = S.stock;
+    if (!s || s.key !== stockKeyOf(ctx)) return null;
+    if (s.lines && s.lines[key]) return s.lines[key];
+    if (s.loading) return { status: 'checking' };
+    if (s.error) return { status: 'unknown', message: `Unable to check stock: ${s.error}` };
+    return null;
+  }
+  // st: a stock reading for one line ({ status, available, label, message }) as the chip beside it, and the problem that blocks it, if any.
+  function stockView(st) {
+    if (!st) return { cell: '', problem: null };
+    if (st.status === 'ok') return { cell: `<span class="ugc-stock${st.available != null && st.available <= 3 ? ' ugc-amber' : ''}">${esc(st.label || (st.available != null ? `${st.available} available` : 'In stock'))}</span>`, problem: null };
+    if (st.status === 'unchecked') return { cell: '<span class="ugc-stock">Stock not checked</span>', problem: null };
+    if (st.status === 'checking') return { cell: '<span class="ugc-stock">Checking stock…</span>', problem: null };
+    const label = { unknown: 'Unable to check stock', insufficient: `Only ${st.available} available`, not_found: 'Not made in this size', out_of_stock: 'Out of stock' }[st.status] || 'Check stock';
+    return { cell: chip(label, st.status === 'unknown' ? 'amber' : 'red'), problem: st.message || label, unknown: st.status === 'unknown' };
+  }
+
+  // ---------- the product list: the same on the builder, the brief page and the gift check ----------
+  // Image, name, colour and style code, size, quantity and stock. Change opens the picker on that line (another size, quantity, colour or
+  // product); a line stock blocks says why beside it, with what can be done.
+  function productRowHtml(ctx, l, { locked = false, stockOf = null } = {}) {
+    const sv = stockView(stockOf ? stockOf(l) : stockFromCache(ctx, l.key));
+    const btn = (act, label) => `<button type="button" class="ugc-linkbtn" data-act="${act}" data-ctx="${ctx}" data-key="${esc(l.key)}">${label}</button>`;
+    const acts = locked ? '' : `${btn('pk-change', 'Change')}${btn('pline-remove', 'Remove')}`;
+    const retry = sv.unknown ? `<button type="button" class="ugc-linkbtn" data-act="${ctx === 'gift' ? 'gift-refresh' : 'stock-retry'}">Retry</button>` : '';
+    const fix = sv.problem && !locked ? `<span class="ugc-pline-fix">${retry}${btn('pk-change', 'Replace')}${btn('pline-remove', 'Remove')}</span>` : '';
+    return `<div class="ugc-pline${sv.problem ? ' ugc-pline-bad' : ''}" id="ugc-pl-${ctx}-${esc(l.key)}">
+      ${l.image_url ? `<img src="${esc(l.image_url)}" alt="" loading="lazy">` : '<span class="ugc-noimg"></span>'}
+      <div class="ugc-pline-main"><strong>${esc(nameOf(l))}</strong>
+        <div class="ugc-muted">${l.colour ? `${esc(nice(l.colour))} · ` : ''}${esc(l.style_code)}</div>
+        ${sv.problem ? `<div class="ugc-pline-problem"><span>${esc(sv.problem)}</span>${fix}</div>` : acts ? `<div class="ugc-pline-acts">${acts}</div>` : ''}</div>
+      <div class="ugc-pline-size">${l.size ? `<span class="ugc-muted">Size</span> <b>${esc(l.size)}</b>` : '<span class="ugc-muted">One size</span>'}</div>
+      <div class="ugc-pline-qty"><span class="ugc-muted">Qty</span> <b>${esc(l.quantity)}</b></div>
+      <div class="ugc-pline-stock">${sv.cell}</div>
+    </div>`;
+  }
+  function productListHtml(ctx, { locked = false, stockOf = null, empty = 'No products yet.' } = {}) {
+    const list = pickLines(ctx);
+    const picking = S.pick && S.pick.ctx === ctx;
+    const adders = locked || picking ? '' : `<div class="ugc-padd"><button type="button" class="btn btn-ghost btn-sm ugc-btn-outline" data-act="pk-open" data-ctx="${ctx}">Search products</button><button type="button" class="btn btn-ghost btn-sm ugc-btn-outline" data-act="pk-open" data-ctx="${ctx}" data-shot="1">Add from screenshot</button></div>`;
+    return `${list.length ? `<div class="ugc-plines">${list.map((l) => productRowHtml(ctx, l, { locked, stockOf })).join('')}</div>` : `<div class="ugc-muted ugc-pempty">${esc(empty)}</div>`}
+      ${picking && !locked ? pickerHtml() : adders}`;
+  }
+  async function removeLine(ctx, key) {
+    const line = pickLines(ctx).find((l) => l.key === key);
+    if (!line) return;
+    if (S.pick && S.pick.ctx === ctx && S.pick.replaceKey) S.pick = null;
+    if (ctx === 'builder') {
+      S.draft.products.splice(line.i, 1);
+      S.stock = null;
+      flagBriefMention(line);
+      productsTouched();
+      loadStock('builder');
+      return;
+    }
+    if (S.busy) return;
+    S.busy = true;
+    try {
+      const job = (await call(`/briefs/${S.job.id}/products/${line.id}`, 'DELETE')).brief;
+      flagBriefMention(line);
+      await afterProductChange(job);
+      toast(`${nameOf(line)} removed.`);
+    } catch (err) { fail(err); } finally { S.busy = false; }
+  }
+  const mentionHtml = () => (S.briefMention ? `<div class="ugc-caution ugc-mention"><span>${esc(S.briefMention)}</span><button type="button" class="ugc-linkbtn" data-act="mention-ok">OK</button></div>` : '');
+
+  // ---------- Add from screenshot ----------
+  function newShot() { return { step: 'input', images: [], text: '', error: null, lines: null, adding: false }; }
+  function shrinkImage(file) {
+    return new Promise((resolve, reject) => {
+      if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) { reject(new Error('Screenshots must be PNG, JPEG, WebP or GIF images.')); return; }
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        let scale = Math.min(1, 2000 / Math.max(img.width, img.height));
+        let out = null;
+        for (let i = 0; i < 5; i++) {
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(img.width * scale)); c.height = Math.max(1, Math.round(img.height * scale));
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          let data = c.toDataURL('image/png');
+          let type = 'image/png';
+          if (data.length > 1500000) { data = c.toDataURL('image/jpeg', 0.85); type = 'image/jpeg'; }
+          out = { media_type: type, data: data.split(',')[1], url: data };
+          if (out.data.length <= 2200000) break; // four of these stay under the server's 9 MB total
+          scale *= 0.7;
+        }
+        URL.revokeObjectURL(url);
+        resolve(out);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("That file couldn't be opened as an image.")); };
+      img.src = url;
+    });
+  }
+  async function addShotFiles(files) {
+    const p = S.pick;
+    if (!p) return;
+    if (!p.shot) p.shot = newShot();
+    const sh = p.shot;
+    sh.step = 'input';
+    sh.error = null;
+    for (const f of [...files].filter((x) => x && /^image\//.test(x.type))) {
+      if (sh.images.length >= 4) { sh.error = 'Up to 4 screenshots at a time.'; break; }
+      try { sh.images.push(await shrinkImage(f)); } catch (err) { sh.error = err.message; }
+    }
+    redrawPicker(true);
+  }
+  async function readShot() {
+    const p = S.pick;
+    const sh = p && p.shot;
+    if (!sh || (!sh.images.length && !sh.text.trim())) { if (sh) { sh.error = 'Add a screenshot (or paste the list) first.'; redrawPicker(); } return; }
+    sh.step = 'reading'; sh.error = null;
+    redrawPicker();
+    try {
+      const r = await call('/products/read', 'POST', { images: sh.images.map((i) => ({ media_type: i.media_type, data: i.data })), text: sh.text });
+      if (S.pick !== p) return;
+      sh.lines = r.lines.map((l) => ({ ...l, choice: l.confidence !== 'none' && l.candidates[0] ? l.candidates[0].style_code : '', opt: null, size: null, qty: l.read.quantity || 1, include: false, loading: false, err: null, added: false }));
+      sh.step = 'review';
+      redrawPicker();
+      const todo = sh.lines.map((l, i) => i).filter((i) => sh.lines[i].choice);
+      const worker = async () => { while (todo.length) { const i = todo.shift(); await loadShotLine(i, true); } };
+      await Promise.all([worker(), worker()]);
+    } catch (err) {
+      if (S.pick !== p) return;
+      sh.step = sh.lines ? 'review' : 'input';
+      sh.error = `${err.message || "The screenshot couldn't be read."}`;
+      redrawPicker();
+    }
+  }
+  // One screenshot line's chosen product: its sizes and stock, the creator's saved size selected when it is in stock. A size or quantity read from
+  // the screenshot is only a suggestion: a different size is shown as a note, never selected over the saved one.
+  async function loadShotLine(i, first0, fresh = false) {
+    const p = S.pick;
+    const sh = p && p.shot;
+    const l = sh && sh.lines[i];
+    if (!l || !l.choice) return;
+    l.loading = true; l.err = null; l.opt = null;
+    redrawPicker();
+    try {
+      const c = pickCreator();
+      const { product } = await call(`/products/options?style=${encodeURIComponent(l.choice)}${c && c.id ? `&creator_id=${c.id}` : ''}${fresh ? '&fresh=1' : ''}`);
+      if (S.pick !== p) return;
+      l.opt = product;
+      l.size = product.preselect;
+      const { room } = roomFor(product, l.size, { shotLine: i });
+      l.qty = Math.max(1, Math.min(Number(l.read.quantity) || 1, room || 1));
+      if (first0) l.include = ['exact', 'likely'].includes(l.confidence) && l.size != null && room > 0;
+    } catch (err) {
+      l.err = `Couldn't load this product: ${err.message || 'something went wrong'}.`;
+    } finally {
+      l.loading = false;
+      if (S.pick === p) redrawPicker();
+    }
+  }
+  const CONF = { exact: ['Style code match', 'green'], likely: ['Likely match', 'blue'], check: ['Check this', 'amber'], none: ['No match', 'red'] };
+  function shotLineHtml(l, i) {
+    if (l.added) return `<div class="ugc-shot-line ugc-shot-added"><span class="ugc-muted">“${esc(l.read.text || l.read.product || '')}”</span> ${chip('Added', 'green')}</div>`;
+    const o = l.opt;
+    const seen = l.read.size || l.size_from_code;
+    const sizeNote = o && seen && !o.one_size && sizeCanon(seen) !== sizeCanon(l.size || '')
+      ? `The screenshot shows size ${seen}${o.usual && o.usual.size ? `; ${first((pickCreator() || {}).name)}'s usual ${o.usual.group} size is ${o.usual.size}` : ''}. Choose the size to send.` : '';
+    const wanted = Number(l.read.quantity) || 1;
+    const room = o && l.size != null ? roomFor(o, l.size, { shotLine: i }).room : null;
+    const qtyNote = o && room != null && wanted > room && room > 0 ? `The screenshot asks for ${wanted}; ${room} can be added.` : '';
+    const dupe = o && l.size != null ? pickLines(S.pick.ctx).filter((x) => skuKey(x.style_code, x.size) === skuKey(o.style_code, l.size)).reduce((n, x) => n + x.quantity, 0) : 0;
+    const block = o ? addBlocker(o, l, { shotLine: i }) : null;
+    return `<div class="ugc-shot-line${l.confidence === 'none' ? ' ugc-shot-none' : ''}">
+      <label class="ugc-shot-inc"><input type="checkbox" data-act="sh-inc" data-line="${i}"${l.include ? ' checked' : ''}${!o || block ? ' disabled' : ''} aria-label="Add this line"></label>
+      <div class="ugc-shot-main">
+        <div class="ugc-shot-read"><span>“${esc(l.read.text || l.read.product || '')}”</span> <span class="ugc-muted">· ${esc(wanted)} wanted</span> ${chip(CONF[l.confidence][0], CONF[l.confidence][1])}</div>
+        ${l.note ? `<div class="ugc-shot-note">${esc(l.note)}</div>` : ''}
+        <div class="ugc-shot-pick">
+          <select data-act="sh-choice" data-line="${i}" aria-label="Product for this line"><option value=""${l.choice ? '' : ' selected'}>${l.candidates.length ? 'None of these (skip)' : 'No match'}</option>${l.candidates.map((c) => `<option value="${esc(c.style_code)}"${c.style_code === l.choice ? ' selected' : ''}>${esc(nice(c.product_name))}${c.colour ? ` · ${esc(nice(c.colour))}` : ''} · ${esc(c.style_code)}</option>`).join('')}</select>
+          <button type="button" class="ugc-linkbtn" data-act="sh-search" data-line="${i}">Search instead</button>
+        </div>
+        ${l.loading ? '<div class="ugc-muted">Checking sizes and stock…</div>' : ''}
+        ${l.err ? `<div class="ugc-warn">${esc(l.err)} <button type="button" class="ugc-linkbtn" data-act="sh-retry" data-line="${i}">Retry</button></div>` : ''}
+        ${o ? `<div class="ugc-shot-prod">${o.image_url ? `<img src="${esc(o.image_url)}" alt="">` : '<span class="ugc-noimg"></span>'}<div><strong>${esc(nameOf(o))}</strong><div class="ugc-muted">${o.colour ? `${esc(nice(o.colour))} · ` : ''}${esc(o.style_code)}</div></div></div>
+          ${sizeGridHtml(o, l, i)}
+          <div class="ugc-pk-note">${esc(usualNote(o, l.size))}</div>
+          ${sizeNote ? `<div class="ugc-pk-note ugc-amber">${esc(sizeNote)}</div>` : ''}
+          ${qtyHtml(o, l, i, { shotLine: i })}
+          ${qtyNote ? `<div class="ugc-pk-note ugc-amber">${esc(qtyNote)}</div>` : ''}
+          ${dupe ? `<div class="ugc-pk-note">Already in the gift × ${dupe}: adding tops that line up.</div>` : ''}
+          ${o.sizes.some((s) => s.state === 'unknown') ? `<button type="button" class="ugc-linkbtn" data-act="sh-retry" data-line="${i}">Retry stock</button>` : ''}
+          ${block && l.size != null ? `<div class="ugc-pk-why">${esc(block)}</div>` : ''}` : ''}
+      </div>
+    </div>`;
+  }
+  function shotHtml() {
+    const sh = S.pick.shot;
+    const imgs = sh.images.map((im, i) => `<div class="ugc-shot-thumb"><img src="${esc(im.url)}" alt="Screenshot ${i + 1}">${sh.step === 'input' ? `<button type="button" class="ugc-shot-x" data-act="sh-remove" data-i="${i}" aria-label="Remove screenshot ${i + 1}">×</button>` : ''}</div>`).join('');
+    if (sh.step === 'input' || sh.step === 'reading') {
+      return `<div class="ugc-shot">
+        <div class="ugc-shot-drop" data-drop="pk">
+          <div><strong>Paste a screenshot</strong> (⌘V), drop it here, or <label class="ugc-linkbtn ugc-file">choose a file<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple data-act="sh-file" hidden></label>.</div>
+          <div class="ugc-muted">A DM, a cart, a wishlist or a list: up to 4 screenshots. Each line is matched to the catalogue for you to check. Reading it never adds, orders or sends anything.</div>
+          ${imgs ? `<div class="ugc-shot-thumbs">${imgs}</div>` : ''}
+        </div>
+        <details class="ugc-shot-textbox"${sh.text ? ' open' : ''}><summary>Or paste the list as text</summary><textarea rows="3" maxlength="8000" data-act="sh-text" placeholder="One product per line">${esc(sh.text)}</textarea></details>
+        ${sh.error ? `<div class="ugc-warn">${esc(sh.error)}</div>` : ''}
+        <div class="ugc-pk-foot">${sh.step === 'reading' ? '<span class="ugc-muted">Reading the screenshot and matching it to the catalogue…</span>' : ''}
+          <button type="button" class="btn ugc-btn-black btn-sm" data-act="sh-read"${sh.step === 'reading' || (!sh.images.length && !sh.text.trim()) ? ' disabled' : ''}>${sh.step === 'reading' ? 'Reading…' : 'Read products'}</button></div>
+      </div>`;
+    }
+    const lines = sh.lines || [];
+    const picked = lines.filter((l) => l.include && !l.added);
+    const unmatched = lines.filter((l) => !l.added && l.confidence === 'none').length;
+    return `<div class="ugc-shot ugc-shot-review">
+      <div class="ugc-shot-side"><div class="ugc-shot-thumbs ugc-shot-thumbs-big">${imgs || (sh.text ? `<pre class="ugc-shot-pasted">${esc(sh.text)}</pre>` : '')}</div>
+        <button type="button" class="ugc-linkbtn" data-act="sh-again">Use another screenshot</button></div>
+      <div class="ugc-shot-lines">
+        <div class="ugc-muted">${lines.length ? `${plural(lines.length, 'line')} read${unmatched ? ` · ${unmatched} not matched` : ''}. Check each one: only ticked lines are added. Quantities and sizes in the screenshot are suggestions.` : 'No products were found in the screenshot. Search for them instead.'}</div>
+        ${sh.error ? `<div class="ugc-warn">${esc(sh.error)}</div>` : ''}
+        ${lines.map(shotLineHtml).join('')}
+        <div class="ugc-pk-foot"><button type="button" class="btn ugc-btn-black btn-sm" data-act="sh-add"${picked.length && !sh.adding ? '' : ' disabled'}>${sh.adding ? 'Adding…' : `Add ${plural(picked.length, 'product')}`}</button></div>
+      </div>
+    </div>`;
+  }
+  async function addShotLines() {
+    const p = S.pick;
+    const sh = p && p.shot;
+    if (!sh || sh.adding) return;
+    const todo = sh.lines.map((l, i) => ({ l, i })).filter(({ l }) => l.include && !l.added && l.opt && !addBlocker(l.opt, l, { shotLine: -1 }));
+    if (!todo.length) return;
+    sh.adding = true; sh.error = null;
+    redrawPicker();
+    let added = 0;
+    try {
+      for (const { l } of todo) {
+        await addLines([{ style_code: l.opt.style_code, product_name: l.opt.product_name || l.opt.style_code, colour: l.opt.colour || null, size: l.size || '', quantity: Number(l.qty) || 1, image_url: l.opt.image_url || null }], { quiet: true });
+        l.added = true; l.include = false; added += 1;
+      }
+      toast(`${plural(added, 'product')} added${p.ctx === 'builder' ? '. Save the brief to keep them' : ''}.`);
+    } catch (err) {
+      if (added) toast(`${plural(added, 'product')} added.`);
+      sh.error = `${err.message || 'A product couldn\'t be added.'} The lines not added yet are still here.`;
+    } finally {
+      sh.adding = false;
+      if (S.pick === p) redrawPicker(true);
+    }
+  }
+
+  // Picker clicks, from the page or the gift check. Returns true when it handled the click.
+  function pickerClick(t, act) {
+    const p = S.pick;
+    if (act === 'pk-open') { openPicker(t.dataset.ctx, { shot: t.dataset.shot === '1' }); return true; }
+    if (act === 'pk-change') { openPicker(t.dataset.ctx, { replaceKey: t.dataset.key }); return true; }
+    if (act === 'stock-retry') { loadStock(S.view === 'brief' && S.draft ? 'builder' : 'job'); return true; }
+    if (act === 'pline-remove') { removeLine(t.dataset.ctx, t.dataset.key); return true; }
+    if (act === 'mention-ok') { S.briefMention = null; document.querySelectorAll('.ugc-mention').forEach((el) => el.remove()); return true; }
+    if (!p) return false;
+    const line = t.dataset.line != null ? Number(t.dataset.line) : null;
+    const target = line != null && p.shot && p.shot.lines ? p.shot.lines[line] : p;
+    switch (act) {
+      case 'pk-close': closePicker(); return true;
+      case 'pk-tab-search': p.shot = null; redrawPicker(true); setTimeout(() => { const q = document.getElementById('ugc-product-q'); if (q) q.focus(); }, 30); return true;
+      case 'pk-tab-shot': if (!p.shot) p.shot = newShot(); redrawPicker(true); return true;
+      case 'pk-choose': loadOptions(t.dataset.style); return true;
+      case 'pk-refresh': if (p.opt) loadOptions(p.opt.style_code, { fresh: true, keepSize: p.size, keepQty: p.qty }); return true;
+      case 'pk-size': if (target) { target.size = t.dataset.size; const o = line != null ? target.opt : p.opt; const { room } = roomFor(o, target.size, line != null ? { shotLine: line } : { exceptKey: p.replaceKey }); target.qty = Math.max(1, Math.min(Number(target.qty) || 1, room || 1)); if (line != null && room > 0) target.include = true; redrawPicker(); } return true;
+      case 'pk-qty': if (target) { target.qty = Math.max(1, (Number(target.qty) || 1) + Number(t.dataset.d)); redrawPicker(); } return true;
+      case 'pk-add':
+        if (p.adding) return true;
+        p.adding = true;
+        redrawPicker();
+        pickAdd().catch((err) => {
+          fail(err);
+          if (S.pick === p && p.opt) loadOptions(p.opt.style_code, { fresh: true, keepSize: p.size, keepQty: p.qty });
+        }).finally(() => { p.adding = false; if (S.pick === p) redrawPicker(); });
+        return true;
+      case 'sh-read': readShot(); return true;
+      case 'sh-remove': p.shot.images.splice(Number(t.dataset.i), 1); redrawPicker(); return true;
+      case 'sh-again': p.shot = newShot(); redrawPicker(true); return true;
+      case 'sh-retry': loadShotLine(line, false, true); return true;
+      case 'sh-add': addShotLines(); return true;
+      case 'sh-search': { const l = p.shot.lines[line]; p.shot = null; p.q = (l && (l.read.style_code || l.read.product)) || ''; redrawPicker(true); const q = document.getElementById('ugc-product-q'); if (q) { q.focus(); runSearch(p.q); } return true; }
+      default: return false;
+    }
+  }
+  function pickerChange(t) {
+    const p = S.pick;
+    if (!p) return false;
+    const act = t.dataset.act;
+    const line = t.dataset.line != null ? Number(t.dataset.line) : null;
+    if (act === 'sh-file') { addShotFiles(t.files); return true; }
+    if (act === 'sh-choice') { const l = p.shot.lines[line]; l.choice = t.value; l.opt = null; l.size = null; l.include = false; if (l.choice) loadShotLine(line, false); else redrawPicker(); return true; }
+    if (act === 'sh-inc') { p.shot.lines[line].include = t.checked; redrawPicker(); return true; }
+    if (act === 'pk-qty-in') { const target = line != null ? p.shot.lines[line] : p; target.qty = Math.max(1, Math.floor(Number(t.value) || 1)); redrawPicker(); return true; }
+    return false;
+  }
+  function pickerInput(t) {
+    const p = S.pick;
+    if (!p) return false;
+    if (t.dataset.act === 'sh-text') { p.shot.text = t.value; const b = document.querySelector('[data-act="sh-read"]'); if (b) b.disabled = !p.shot.images.length && !t.value.trim(); return true; }
+    if (t.id !== 'ugc-product-q') return false;
+    p.q = t.value;
+    clearTimeout(S.searchTimer);
+    S.searchTimer = setTimeout(() => runSearch(t.value), 250);
+    return true;
+  }
+  async function runSearch(qIn) {
+    const p = S.pick;
+    const q = String(qIn || '').trim();
+    const box = () => document.getElementById('ugc-product-results');
+    if (q.length < 2) { p.results = null; if (box()) box().innerHTML = ''; return; }
+    try {
+      const { products } = await call(`/products?q=${encodeURIComponent(q)}`);
+      const input = document.getElementById('ugc-product-q');
+      if (S.pick !== p || !input || input.value.trim() !== q) return;
+      p.results = products;
+      if (box()) box().innerHTML = resultsHtml(products);
+    } catch (err) { fail(err); }
+  }
+  // A pasted image (⌘V) anywhere while the picker is open, or one dropped on it, goes to Add from screenshot.
+  function pickerPaste(e) {
+    if (!S.pick || !e.clipboardData) return;
+    const files = [...e.clipboardData.items].filter((i) => i.kind === 'file' && /^image\//.test(i.type)).map((i) => i.getAsFile()).filter(Boolean);
+    if (!files.length) return;
+    e.preventDefault();
+    addShotFiles(files);
+  }
+  function pickerDrop(e) {
+    if (!S.pick || !e.target.closest || !e.target.closest('[data-drop="pk"]')) return;
+    if (e.type === 'dragover') { e.preventDefault(); return; }
+    e.preventDefault();
+    if (e.dataTransfer && e.dataTransfer.files.length) addShotFiles(e.dataTransfer.files);
+  }
+
   // ---------- send gift: one check, one submission ----------
+  // The gift check is where the gift is reviewed and edited (the same product list and picker as the brief), then sent by one press.
+  // That press carries a key made when the check opens, so a double click, a refresh or a retry after a timeout finds the parcel it already
+  // made instead of making a second order.
+  const newSendKey = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : `k${Date.now().toString(36)}${Math.random().toString(36).slice(2, 14)}`);
   async function openGift() {
-    S.modal = { kind: 'gift', step: 'loading', pick: null, card: '' };
+    S.pick = null;
+    S.modal = { kind: 'gift', step: 'loading', pick: null, card: '', sendKey: newSendKey() };
     renderGiftModal();
     await checkGift();
   }
@@ -1518,6 +2184,7 @@
   }
   function readGiftForm() {
     const m = S.modal;
+    if (!m || m.kind !== 'gift') return;
     const box = document.querySelector('#ugc-modal [data-gift-form]');
     if (!box) return;
     const picked = box.querySelector('input[name="pick_priority"]:checked');
@@ -1526,31 +2193,61 @@
     if (card) m.card = card.value;
   }
 
+  function giftShell(title, sub, body, foot) {
+    return `${modalHead(title, sub)}<div class="modal-body ugc-gift" data-gift-form>${body}</div>${foot ? `<div class="ugc-modal-foot">${foot}</div>` : ''}`;
+  }
+  // Setup for admins: why gifting only records, from the read-only setup check.
+  function setupHtml(m) {
+    const g = m.setup;
+    if (!g) return '';
+    if (g.loading) return '<div class="ugc-muted">Checking the gifting setup…</div>';
+    if (g.error) return `<div class="ugc-warn">${esc(g.error)}</div>`;
+    const tone = { ok: 'green', off: 'neutral', problem: 'red', unknown: 'amber' };
+    const word = { ok: 'OK', off: 'Off', problem: 'Problem', unknown: 'Not proven' };
+    return `<ul class="ugc-setup">${g.items.map((i) => `<li>${chip(word[i.state] || i.state, tone[i.state])}<span><strong>${esc(i.label)}</strong><span class="ugc-muted"> ${esc(i.detail || '')}</span></span></li>`).join('')}</ul>
+      ${g.unproven && g.unproven.length ? `<div class="ugc-muted">Proven only by the first real send: ${esc(g.unproven.join('; '))}</div>` : ''}`;
+  }
+
   function renderGiftModal() {
     const m = S.modal;
     if (!m || m.kind !== 'gift') return;
-    if (m.step === 'loading') { showModal(`${modalHead('Send gift', 'Check the parcel, then send it to the warehouse.')}<div class="modal-body"><div class="ugc-muted">Checking the address, the products and the stock…</div></div>`, 'mid'); return; }
-    if (m.step === 'sending') { showModal(`${modalHead('Sending the gift')}<div class="modal-body">${progressHtml(m.progress)}<div class="ugc-muted">Keep this open until it finishes.</div></div>`, 'mid'); return; }
-    if (m.step === 'done') { showModal(giftDoneHtml(m), 'wide'); return; }
+    const oldBody = document.querySelector('#ugc-modal .modal-body');
+    const keepTop = m.lastStep === 'check' && m.step === 'check' && oldBody ? oldBody.scrollTop : 0;
+    m.lastStep = m.step;
+    const close = '<button type="button" class="btn btn-ghost btn-sm" data-act="modal-close">Close</button>';
+    if (m.step === 'loading') { showModal(giftShell('Review gift', 'Checking the address, the products and the stock…', '<div class="ugc-muted">Checking…</div>', close), 'mid', 'ugc-modal-gift'); return; }
+    if (m.step === 'sending') { showModal(giftShell('Sending the gift', null, `${progressHtml(m.progress)}<div class="ugc-muted">Keep this open until it finishes.</div>`, ''), 'mid', 'ugc-modal-gift'); return; }
+    if (m.step === 'unsure') {
+      showModal(giftShell('Checking whether the gift was sent', null, `<div class="ugc-caution">${esc(m.unsure || "The server didn't answer, so it isn't known yet whether the gift was sent.")} Don't send it again until this is checked: the next step looks for the parcel this press made.</div>`,
+        `${close}<button type="button" class="btn btn-primary btn-sm" data-act="gift-attempt">Check again</button>`), 'mid', 'ugc-modal-gift');
+      return;
+    }
+    if (m.step === 'done') { showModal(giftDoneHtml(m), 'wide', 'ugc-modal-gift'); return; }
     const p = m.preview;
-    if (!p) { showModal(`${modalHead('Send gift')}<div class="modal-body"><div class="ugc-warn">${esc(m.error || 'The gift could not be checked.')}</div><div class="ugc-actions"><button type="button" class="btn btn-ghost btn-sm" data-act="modal-close">Close</button><button type="button" class="btn btn-primary btn-sm" data-act="gift-refresh">Try again</button></div></div>`, 'mid'); return; }
+    if (!p) { showModal(giftShell('Review gift', null, `<div class="ugc-warn">${esc(m.error || 'The gift could not be checked.')}</div>`, `${close}<button type="button" class="btn btn-primary btn-sm" data-act="gift-refresh">Try again</button>`), 'mid', 'ugc-modal-gift'); return; }
     const amLive = p.modes.apparelmagic.mode === 'live';
     const shLive = p.modes.shippit.mode === 'live';
     const a = p.ship_to;
     const items = p.lines.reduce((n, l) => n + Number(l.quantity || 0), 0);
-    const blockers = [...(p.modes.apparelmagic.blockers || []), ...(p.modes.shippit.blockers || [])];
-    const stockCell = (l) => (l.available == null ? '<span class="ugc-chip">Not checked</span>' : l.available < l.quantity ? chip(l.available ? `Only ${l.available}` : 'None available', 'red') : chip(`${l.available} available`, 'green'));
+    const switchBlockers = [...(p.modes.apparelmagic.blockers || []), ...(p.modes.shippit.blockers || [])];
+    // Stock problems sit beside their products; everything else that stops the gift is listed once at the top. Weight notes never block.
+    const stockMsgs = new Set(p.lines.map((l) => l.stock_message).filter(Boolean));
+    const blocking = p.problems.filter((x) => !stockMsgs.has(x));
+    const stockBad = p.lines.filter((l) => l.stock_message && l.stock_status !== 'ok').length;
+    const lineStock = (l) => { const x = p.lines.find((y) => y.product_id === l.id); return x ? { status: x.stock_status, available: x.available, message: x.stock_message } : { status: 'unchecked' }; };
     const offNote = !amLive
-      ? `<div class="ugc-caution"><strong>Gift ordering isn't switched on yet.</strong> This only records the parcel: nothing goes to ApparelMagic or Shippit. You raise the order under WNDRR UGC (Customer PO ${esc(p.customer_po)}) and the Shippit order by hand, then type their numbers on the parcel.</div>`
-      : !shLive ? '<div class="ugc-caution"><strong>Shippit isn\'t switched on yet.</strong> This places the ApparelMagic order; you create the Shippit order by hand.</div>' : '';
-    showModal(`
-      ${modalHead('Send gift', 'Check the parcel, then send it to the warehouse.')}
-      <div class="modal-body ugc-gift" data-gift-form>
-        ${m.error ? `<div class="ugc-warn">${esc(m.error)}</div>` : ''}
+      ? `<div class="ugc-caution ugc-off"><div><strong>Gift ordering is switched off.</strong> Sending now only records the parcel here: nothing reaches ApparelMagic, Shippit or the warehouse until you raise both orders by hand.</div>
+          ${canSend() ? `<button type="button" class="ugc-linkbtn" data-act="gift-setup">${m.setup ? 'Check the setup again' : 'Why? Check the setup'}</button>` : ''}${setupHtml(m)}</div>`
+      : !shLive ? '<div class="ugc-caution"><strong>Shippit is switched off for UGC.</strong> Sending places the ApparelMagic order; you create the Shippit order by hand.</div>' : '';
+    const body = `
+        ${m.error ? `<div class="ugc-warn" role="alert">${esc(m.error)}</div>` : ''}
         ${offNote}
-        <div class="ugc-gift-customer"><span><strong>ApparelMagic customer:</strong> ${esc(p.modes.apparelmagic.customer || 'WNDRR UGC')}</span>${p.can_send ? chip(amLive ? 'Ready to send' : 'Ready to record', amLive ? 'green' : 'neutral') : chip("Can't send yet", 'red')}</div>
-        ${p.problems.length ? `<div class="ugc-warn"><strong>Fix these first:</strong><ul>${p.problems.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
-        ${blockers.length ? `<div class="ugc-caution"><strong>A live switch is on but not ready:</strong><ul>${blockers.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
+        ${switchBlockers.length ? `<div class="ugc-warn"><strong>Gifting is switched on but not ready:</strong><ul>${switchBlockers.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
+        ${blocking.length ? `<div class="ugc-warn"><strong>Before it can be sent:</strong><ul>${blocking.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
+        ${mentionHtml()}
+        <div class="ugc-gift-row"><span class="ugc-label">Products</span><span class="ugc-muted">${p.modes.apparelmagic.can_read ? `Available stock checked ${esc(timeOnly(p.checked_at))}` : "Stock can't be checked: ApparelMagic isn't connected"} · <button type="button" class="ugc-linkbtn" data-act="gift-refresh">Check again</button></span></div>
+        ${productListHtml('gift', { stockOf: lineStock, empty: 'No products yet.' })}
+        ${stockBad ? `<div class="ugc-red ugc-pk-note">${esc(plural(stockBad, 'product'))} can't be sent as ${stockBad === 1 ? 'it is' : 'they are'}: change or remove ${stockBad === 1 ? 'it' : 'them'}. Nothing is sent short or backordered.</div>` : ''}
         <div class="ugc-two">
           <div class="ugc-box"><div class="ugc-label">Delivery address</div>
             <div><strong>${esc(a.name)}</strong></div><div>${esc(a.address_line1 || '')}</div>${a.address_line2 ? `<div>${esc(a.address_line2)}</div>` : ''}
@@ -1558,96 +2255,152 @@
             <div class="ugc-muted">${p.email ? 'Email ✓' : 'No email'} · ${a.phone ? 'Phone ✓' : 'No phone'}</div>
             <button type="button" class="btn btn-ghost btn-sm ugc-btn-outline" data-act="gift-address">Edit address</button></div>
           <div class="ugc-box"><div class="ugc-label">Parcel</div>
-            <div><strong>${plural(items, 'item')} · ${(p.parcel.grams / 1000).toFixed(2)} kg</strong></div>
-            <div class="ugc-muted">${p.parcel.satchel ? `${esc(p.parcel.satchel)} satchel · ` : ''}Express</div>
-            <div class="ugc-muted">${shLive ? "The Shippit order lands in New Orders: the warehouse confirms it there and prints the label." : 'Shippit order made by hand.'}</div>
-            <div class="ugc-muted">Customer PO ${esc(p.customer_po)}</div></div>
+            <div><strong>${plural(items, 'item')}${p.parcel.note ? ` · ${esc(p.parcel.note)}` : ''}</strong></div>
+            <div class="ugc-muted">Express · Customer PO ${esc(p.customer_po)} · ApparelMagic customer ${esc(p.modes.apparelmagic.customer || 'WNDRR UGC')}</div>
+            <div class="ugc-muted">${shLive ? 'The Shippit order lands in New Orders: the warehouse confirms it there and prints the label.' : 'Shippit order made by hand.'}</div></div>
         </div>
-        ${p.warnings.length ? `<div class="ugc-caution"><ul>${p.warnings.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
-        <div class="ugc-gift-row"><span class="ugc-label">Products</span><span class="ugc-muted">${p.modes.apparelmagic.can_read ? `Stock checked ${esc(timeOnly(p.checked_at))}` : "Stock not checked: ApparelMagic isn't connected"} · <a href="#" data-act="gift-refresh">Refresh</a></span></div>
-        <table class="ugc-table ugc-table-tight ugc-box-table"><thead><tr><th>Product</th><th>SKU</th><th>Size</th><th>Qty</th><th>Available</th></tr></thead><tbody>
-          ${p.lines.map((l) => `<tr><td>${esc(l.product_name)}${l.colour ? ` / ${esc(l.colour)}` : ''}</td><td class="ugc-muted">${esc(l.sku_alt)}</td><td>${esc(l.size || '')}</td><td>${esc(l.quantity)}</td><td>${stockCell(l)}</td></tr>`).join('')}
-        </tbody></table>
+        ${p.warnings.length ? `<ul class="ugc-notes">${p.warnings.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
         <div class="ugc-label">Warehouse priority</div>
         <div class="ugc-two ugc-radios">
-          <label class="ugc-radio${m.pick === 'urgent' ? ' on' : ''}"><input type="radio" name="pick_priority" value="urgent"${m.pick === 'urgent' ? ' checked' : ''}><span><strong>Urgent: pick today</strong><span class="ugc-muted">A request for the warehouse</span></span></label>
+          <label class="ugc-radio${m.pick === 'urgent' ? ' on' : ''}"><input type="radio" name="pick_priority" value="urgent"${m.pick === 'urgent' ? ' checked' : ''}><span><strong>Urgent: pick today</strong><span class="ugc-muted">A request, not a guaranteed dispatch date</span></span></label>
           <label class="ugc-radio${m.pick === 'no_rush' ? ' on' : ''}"><input type="radio" name="pick_priority" value="no_rush"${m.pick === 'no_rush' ? ' checked' : ''}><span><strong>No rush</strong></span></label>
         </div>
-        <div class="ugc-muted">Urgent is a request, not a guaranteed dispatch date. It's printed in the order's Notes, which the warehouse picks from.</div>
         <label class="ux-field"><span class="ugc-label">Handwritten card message (optional)</span><textarea name="card_message" rows="2" maxlength="1000" data-count="ugc-card-count">${esc(m.card || '')}</textarea></label>
-        <div class="ugc-muted ugc-gift-row"><span>Included in the warehouse instructions so the team can handwrite it.</span><span id="ugc-card-count">${(m.card || '').length} / 1000</span></div>
+        <div class="ugc-muted ugc-gift-row"><span>The priority and the card go in the order's Notes, which the warehouse picks from.</span><span id="ugc-card-count">${(m.card || '').length} / 1000</span></div>
         <details class="ugc-payloads"><summary>What would be sent</summary>
           <div class="ugc-muted">ApparelMagic (the token is added on the server and never shown)</div><pre>${esc(JSON.stringify(p.am_payload, null, 2))}</pre>
           ${p.shippit_payload ? `<div class="ugc-muted">Shippit</div><pre>${esc(JSON.stringify(p.shippit_payload, null, 2))}</pre>` : ''}
-        </details>
-        <div class="ugc-gift-foot">
-          <span class="ugc-muted">${amLive ? `Creates one ApparelMagic order${shLive ? ' and one Shippit order' : ''}.` : 'Records the parcel only.'}</span>
-          <div class="ugc-actions"><button type="button" class="btn btn-ghost btn-sm" data-act="modal-close">Cancel</button>
-          ${canSend() ? `<button type="button" class="btn btn-primary btn-sm" data-act="gift-send"${p.can_send ? '' : ' disabled'}>${amLive ? 'Send gift' : 'Record only'}</button>` : '<span class="ugc-muted">Only an admin or a lead can send gifts.</span>'}</div>
-        </div>
-      </div>`, 'wide');
+        </details>`;
+    const ready = p.can_send && !(S.pick && S.pick.ctx === 'gift');
+    const foot = `<span class="ugc-muted">${!p.can_send ? "Can't be sent yet" : amLive ? `Creates one ApparelMagic order${shLive ? ' and one Shippit order' : ''} under WNDRR UGC.` : 'Records the parcel only: nothing is ordered.'}</span>
+      <div class="ugc-actions"><button type="button" class="btn btn-ghost btn-sm" data-act="modal-close">Cancel</button>
+      ${canSend() ? `<button type="button" class="btn btn-primary btn-sm" data-act="gift-send"${ready ? '' : ' disabled'}${S.pick && S.pick.ctx === 'gift' ? ' title="Finish adding products first"' : ''}>${amLive ? 'Send gift' : 'Record only (not ordered)'}</button>` : '<span class="ugc-muted">Only an admin or a lead can send gifts.</span>'}</div>`;
+    showModal(giftShell('Review gift', `${p.can_send ? (amLive ? 'Ready to send' : 'Ready to record') : 'Not ready yet'} · ${esc(a.name || '')}`, body, foot), 'wide', 'ugc-modal-gift');
+    if (keepTop) { const b = document.querySelector('#ugc-modal .modal-body'); if (b) b.scrollTop = keepTop; }
   }
 
   function progressHtml(steps) {
     return `<ol class="ugc-steps">${steps.map((s) => `<li class="ugc-step ugc-step-${s.state}"><span class="ugc-step-dot">${s.state === 'done' ? TICK : s.state === 'failed' ? '!' : ''}</span>${esc(s.label)}${s.state === 'working' ? '…' : ''}</li>`).join('')}</ol>`;
   }
 
+  // The parcel this press made, if any. null: none. Throws when the server can't be asked either.
+  async function findAttempt(m) {
+    const r = await call(`/briefs/${S.job.id}/gift/attempt?key=${encodeURIComponent(m.sendKey)}`);
+    S.job = r.brief;
+    return r.shipment ? { brief: r.brief, shipment_id: r.shipment.id, replayed: true } : null;
+  }
+  async function checkAttempt() {
+    const m = S.modal;
+    try {
+      const found = await findAttempt(m);
+      if (found) { await afterSend(m, found); return; }
+      m.step = 'check';
+      m.unsure = null;
+      await checkGift();
+      m.error = 'Nothing was sent: no parcel was made by that press. You can send it now; the same press can never make two orders.';
+      renderGiftModal();
+    } catch (err) {
+      m.unsure = `Still no answer (${err.message || 'the connection failed'}).`;
+      renderGiftModal();
+    }
+  }
+
   async function sendGift() {
     readGiftForm();
     const m = S.modal;
+    if (m.sending) return;
     const p = m.preview;
     const amLive = p.modes.apparelmagic.mode === 'live';
     const shLive = p.modes.shippit.mode === 'live';
     if (amLive && !m.pick) { m.error = 'Choose whether the warehouse should pick it today (Urgent) or whenever they can (No rush).'; renderGiftModal(); return; }
     m.progress = amLive
       ? [{ key: 'am', label: 'Checking stock and creating the ApparelMagic order', state: 'working' }, ...(shLive ? [{ key: 'sh', label: 'Creating the Shippit order', state: 'waiting' }] : [])]
-      : [{ key: 'am', label: 'Recording the parcel', state: 'working' }];
+      : [{ key: 'am', label: 'Recording the parcel (nothing is ordered)', state: 'working' }];
     m.step = 'sending';
+    m.sending = true;
     renderGiftModal();
     let out;
     try {
-      out = await call(`/briefs/${S.job.id}/gift/send`, 'POST', { fingerprint: p.fingerprint, pick_priority: m.pick || undefined, card_message: m.card || undefined, stop_after_am: true });
+      out = await call(`/briefs/${S.job.id}/gift/send`, 'POST', { fingerprint: p.fingerprint, pick_priority: m.pick || undefined, card_message: m.card || undefined, stop_after_am: true, send_key: m.sendKey });
     } catch (err) {
-      // Nothing was recorded (a changed parcel, a problem found on the final check): back to the check, with what to fix.
-      m.step = 'check';
-      m.error = err.message || 'Something went wrong. Nothing was sent.';
-      await checkGift();
-      m.error = err.message || m.error;
-      renderGiftModal();
-      return;
+      m.sending = false;
+      if (err.status && err.status < 500 && err.status !== 408) {
+        // Refused, and nothing was made (a changed parcel, stock that ran out, a parcel already sent): back to the check, with what to fix.
+        m.step = 'check';
+        await checkGift();
+        m.error = err.message || 'Something went wrong. Nothing was sent.';
+        renderGiftModal();
+        render();
+        return;
+      }
+      // No clear answer (a timeout, a dropped connection, a server error). Before anything else: did this press make a parcel?
+      try {
+        out = await findAttempt(m);
+      } catch (_) {
+        m.step = 'unsure';
+        m.unsure = `The server didn't answer (${err.message || 'the connection failed'}), so it isn't known yet whether the gift was sent.`;
+        renderGiftModal();
+        return;
+      }
+      if (!out) {
+        m.step = 'check';
+        await checkGift();
+        m.error = `The server didn't answer (${err.message || 'the connection failed'}), and no parcel was made by that press, so nothing was sent. You can send it again: the same press can never make two orders.`;
+        renderGiftModal();
+        return;
+      }
     }
+    await afterSend(m, out);
+  }
+
+  // After the parcel exists: the Shippit order, as its own step, so a Shippit problem never touches the ApparelMagic order.
+  async function afterSend(m, out) {
+    const p = m.preview;
+    const amLive = p.modes.apparelmagic.mode === 'live';
+    const shLive = p.modes.shippit.mode === 'live';
+    m.sending = false;
     S.job = out.brief;
     m.shipmentId = out.shipment_id;
+    if (!m.progress) m.progress = [{ key: 'am', label: 'ApparelMagic order', state: 'working' }, ...(shLive ? [{ key: 'sh', label: 'Shippit order', state: 'waiting' }] : [])];
     let s = (S.job.shipments || []).find((x) => x.id === out.shipment_id);
-    m.progress[0].state = s && s.am_order_id ? 'done' : !amLive && s ? 'done' : 'failed';
-    if (amLive && shLive && s && s.status === 'am_ordered' && !s.tracking_number) {
+    m.progress[0].state = s && s.am_order_confirmed_at ? 'done' : !amLive && s ? 'done' : 'failed';
+    if (amLive && shLive && s && s.status === 'am_ordered' && s.am_order_confirmed_at && !s.tracking_number) {
       m.progress[1].state = 'working';
+      m.step = 'sending';
       renderGiftModal();
-      try {
-        S.job = (await call(`/briefs/${S.job.id}/shipments/${s.id}/shippit`, 'POST', {})).brief;
-      } catch (err) {
-        S.job = (await call(`/briefs/${S.job.id}`)).brief;
-        m.shippitError = err.message;
-      }
+      await shippitStep(m, s);
       s = (S.job.shipments || []).find((x) => x.id === out.shipment_id);
-      m.progress[1].state = s && s.tracking_number ? 'done' : 'failed';
     }
+    if (m.progress[1]) m.progress[1].state = s && s.tracking_number ? 'done' : m.progress[0].state === 'done' ? 'failed' : 'waiting';
     m.step = 'done';
     renderGiftModal();
     render();
   }
-
-  async function retryShippit() {
-    const m = S.modal;
-    const s = (S.job.shipments || []).find((x) => x.id === m.shipmentId);
-    if (!s) return;
+  async function shippitStep(m, s) {
     try {
       S.job = (await call(`/briefs/${S.job.id}/shipments/${s.id}/shippit`, 'POST', {})).brief;
       m.shippitError = null;
     } catch (err) {
-      S.job = (await call(`/briefs/${S.job.id}`)).brief;
       m.shippitError = err.message;
+      try { S.job = (await call(`/briefs/${S.job.id}`)).brief; } catch (_) { /* the page shows the last known state */ }
     }
+  }
+  // Shipping only: the ApparelMagic order is kept and never placed again.
+  async function retryShippit() {
+    const m = S.modal;
+    const s = (S.job.shipments || []).find((x) => x.id === m.shipmentId);
+    if (!s) return;
+    await shippitStep(m, s);
+    const now = (S.job.shipments || []).find((x) => x.id === m.shipmentId);
+    if (m.progress && m.progress[1]) m.progress[1].state = now && now.tracking_number ? 'done' : 'failed';
+    renderGiftModal();
+    render();
+  }
+  async function checkGiftOrder() {
+    const m = S.modal;
+    const r = await call(`/briefs/${S.job.id}/shipments/${m.shipmentId}/check-order`, 'POST', {});
+    S.job = r.brief;
+    toast(checkOrderMessage(r.state));
     renderGiftModal();
     render();
   }
@@ -1657,31 +2410,61 @@
     const p = m.preview;
     const amLive = p.modes.apparelmagic.mode === 'live';
     const shLive = p.modes.shippit.mode === 'live';
+    const confirmed = Boolean(s.am_order_id && s.am_order_confirmed_at);
     const items = (s.lines || []).reduce((n, l) => n + Number(l.quantity || 0), 0);
-    const foot = '<div class="ugc-actions"><button type="button" class="btn btn-ghost btn-sm" data-act="gift-to-jobs">Back to all briefs</button><button type="button" class="btn btn-primary btn-sm" data-act="modal-close">View the brief</button></div>';
-    const lines = `<div class="ugc-muted">${(s.lines || []).map((l) => `${esc(l.product_name)}${l.size ? ` (${esc(l.size)})` : ''} × ${esc(l.quantity)}`).join(', ')} · to ${esc((s.ship_to || {}).name || '')}${s.created_at ? ` · ${esc(when(s.created_at))}` : ''}</div>`;
+    const foot = '<button type="button" class="btn btn-ghost btn-sm" data-act="gift-to-jobs">Back to all briefs</button><button type="button" class="btn btn-primary btn-sm" data-act="modal-close">View the brief</button>';
+    const lines = `<div class="ugc-muted">${(s.lines || []).map((l) => `${esc(nice(l.product_name))}${l.size ? ` (${esc(l.size)})` : ''} × ${esc(l.quantity)}`).join(', ')} · to ${esc((s.ship_to || {}).name || '')}</div>`;
     let title;
     let sub;
     let tone = 'green';
-    if (s.tracking_number) { title = 'Gift sent to the warehouse'; sub = 'The order is ready to pick, pack and post.'; }
-    else if (s.am_order_id && s.status !== 'needs_attention') { title = shLive ? 'Stock ordered — shipping needs attention' : 'Stock ordered'; sub = shLive ? (m.shippitError || s.last_error || "The Shippit order wasn't made. Try that step again: the ApparelMagic order is kept and won't be placed twice.") : `Shippit is switched off for UGC: create the Shippit order by hand (order "WNDRR UGC ${s.am_order_id}"), then type its tracking number on the parcel.`; tone = 'amber'; }
-    else if (s.status === 'needs_attention') { title = 'Check before trying again'; sub = s.last_error || 'The order may or may not exist. Look for it before doing anything else.'; tone = 'red'; }
-    else if (!amLive) { title = 'Recorded, not sent'; sub = `Nothing went to ApparelMagic or Shippit. Raise the order under WNDRR UGC with Customer PO ${s.customer_po}${s.pick_priority || s.card_message ? ' and put the priority and card in its Notes' : ''}, then create the Shippit order and type both numbers on the parcel.`; tone = 'neutral'; }
+    if (confirmed && s.tracking_number) { title = 'Gift sent to the warehouse'; sub = `ApparelMagic order #${s.am_order_id} is confirmed and the Shippit order is in New Orders. It isn't shipped yet: that shows once the courier scans it.`; }
+    else if (confirmed && s.status !== 'needs_attention') { title = shLive ? 'Order created — shipping needs attention' : 'Order created'; sub = shLive ? `${m.shippitError || s.last_error || "The Shippit order wasn't made."} Retry the shipping step: the ApparelMagic order is kept and won't be placed twice.` : `Shippit is switched off for UGC: create the Shippit order by hand (reference "WNDRR UGC ${s.am_order_id}"), then type its tracking number on the parcel.`; tone = 'amber'; }
+    else if (s.status === 'needs_attention') { title = 'Check before trying again'; sub = s.last_error || 'It isn\'t clear whether the order exists. Check the order before doing anything else: nothing is sent again until it is known.'; tone = 'red'; }
+    else if (!amLive && s.id) { title = 'Recorded only — not ordered'; sub = `Nothing went to ApparelMagic, Shippit or the warehouse. Raise the order under WNDRR UGC with Customer PO ${s.customer_po}${s.pick_priority || s.card_message ? ' (with the priority and card in its Notes)' : ''}, create the Shippit order, then type both numbers on the parcel.`; tone = 'neutral'; }
     else { title = 'Nothing was ordered'; sub = s.last_error || 'ApparelMagic refused the order. Nothing was created.'; tone = 'red'; }
-    const cards = s.am_order_id ? `<div class="ugc-three">
-        <div class="ugc-box"><div class="ugc-label">ApparelMagic</div><div class="ugc-big">#${esc(s.am_order_id)}</div><div>Customer: WNDRR UGC</div>${chip('Order created', 'green')}<button type="button" class="btn btn-ghost btn-sm ugc-btn-outline" data-act="copy-text" data-text="${esc(s.am_order_id)}">Copy order number</button></div>
-        <div class="ugc-box"><div class="ugc-label">Shippit</div>${s.tracking_number ? `<div class="ugc-big">${esc(s.tracking_number)}</div><div>Tracking number created</div>${chip('In New Orders', 'blue')}<div class="ugc-muted">The warehouse confirms it in Shippit and prints the label.</div>${s.tracking_url ? `<a class="btn btn-ghost btn-sm ugc-btn-outline" href="${esc(s.tracking_url)}" target="_blank" rel="noopener">Track parcel ↗</a>` : ''}` : `<div class="ugc-big">—</div>${chip(shLive ? 'Not made' : 'By hand', shLive ? 'red' : 'neutral')}${shLive && canSend() ? '<button type="button" class="btn btn-primary btn-sm" data-act="gift-retry-shippit">Try the Shippit order again</button>' : ''}`}</div>
-        <div class="ugc-box"><div class="ugc-label">Warehouse</div><div class="ugc-big">Awaiting pick</div>${chip(PICK_LABEL[s.pick_priority] || 'No priority', s.pick_priority === 'urgent' ? 'amber' : 'neutral')}<div>${plural(items, 'item')} · ${esc((s.ship_to || {}).name || '')}</div><div class="ugc-muted">${s.card_message ? 'Card message included' : 'No card message'}</div></div>
+    const label = !s.tracking_number ? chip('No Shippit order yet', 'neutral') : LABEL_PRINTED.has(s.tracking_state) ? chip('Printed', 'green') : chip('Not printed yet', 'amber');
+    const cards = s.am_order_id ? `<div class="ugc-four">
+        <div class="ugc-box"><div class="ugc-label">ApparelMagic</div><div class="ugc-big">#${esc(s.am_order_id)}</div><div class="ugc-muted">WNDRR UGC${s.am_order_date ? ` · created ${esc(fmtDay(s.am_order_date))}` : ''}</div>${confirmed ? chip('Order confirmed', 'green') : chip('Not confirmed', 'amber')}<button type="button" class="ugc-linkbtn" data-act="copy-text" data-text="${esc(s.am_order_id)}">Copy order number</button></div>
+        <div class="ugc-box"><div class="ugc-label">Shippit</div>${s.tracking_number ? `<div class="ugc-big">${esc(s.tracking_number)}</div>${chip('In New Orders', 'blue')}${s.tracking_url ? `<a class="ugc-linkbtn" href="${esc(s.tracking_url)}" target="_blank" rel="noopener">Tracking link ↗</a>` : ''}` : `<div class="ugc-big">—</div>${chip(shLive ? 'Not made' : 'By hand', shLive ? 'red' : 'neutral')}${shLive && confirmed && canSend() && s.status === 'am_ordered' ? '<button type="button" class="btn btn-primary btn-sm" data-act="gift-retry-shippit">Retry shipping only</button>' : ''}`}</div>
+        <div class="ugc-box"><div class="ugc-label">Label</div>${label}<div class="ugc-muted">The warehouse prints it in Shippit, from New Orders. It shows here once Shippit tracking says so.</div></div>
+        <div class="ugc-box"><div class="ugc-label">Warehouse</div>${chip(PICK_LABEL[s.pick_priority] || 'No priority', s.pick_priority === 'urgent' ? 'amber' : 'neutral')}<div>${plural(items, 'item')}</div><div class="ugc-muted">${s.card_message ? 'Card message in the Notes' : 'No card message'}</div></div>
       </div>` : '';
-    return `${modalHead(title)}
-      <div class="modal-body ugc-gift-done">
-        <div class="ugc-done-head ugc-done-${tone}"><span class="ugc-done-icon">${tone === 'green' ? TICK : '!'}</span><div><div>${esc(sub)}</div>${lines}</div></div>
+    const check = s.status === 'needs_attention' && S.status.apparelmagic.can_read ? '<button type="button" class="btn btn-primary btn-sm" data-act="gift-check-order">Check order</button>' : '';
+    const body = `<div class="ugc-done-head ugc-done-${tone}"><span class="ugc-done-icon">${tone === 'green' ? TICK : '!'}</span><div><div>${esc(sub)}</div>${lines}</div></div>
         ${m.progress ? progressHtml(m.progress) : ''}
         ${cards}
-        ${s.am_order_id ? `<div class="ugc-box ugc-gift-next"><div>A label being ready doesn't mean the parcel has shipped. Tracking starts once the courier collects it.</div><div><span class="ugc-label">Expected arrival</span> <strong>Not available yet</strong></div></div>` : ''}
-        <div class="ugc-box"><strong>What happens next</strong><div class="ugc-muted">${s.am_order_id ? 'The warehouse picks and packs the gift. Parcel updates show on the brief as they come through.' : 'Once the orders are raised, type their numbers on the parcel (Record by hand) and the brief follows the parcel from there.'}</div></div>
-        ${foot}
-      </div>`;
+        ${check ? `<div class="ugc-actions ugc-actions-left">${check}</div>` : ''}
+        <div class="ugc-box"><strong>Next</strong><div class="ugc-muted">${confirmed ? `The warehouse confirms the Shippit order, prints the label, picks and packs the gift. The brief shows it as shipped once the courier scans it, and delivered once that's confirmed.` : s.id && !amLive ? 'Once both orders are raised, type their numbers on the parcel (Record by hand): the order number is checked in ApparelMagic.' : 'Nothing is in the warehouse yet.'}</div></div>`;
+    return giftShell(title, null, body, foot);
+  }
+
+  // What a "Check order" found, in a sentence.
+  function checkOrderMessage(state) {
+    return {
+      confirmed: 'Order confirmed in ApparelMagic.',
+      unchecked: "ApparelMagic couldn't be asked just now: the order stays unconfirmed. Try again shortly.",
+      unreachable: "ApparelMagic couldn't be asked just now. Try again shortly.",
+      several: 'ApparelMagic has more than one order for this parcel: see the parcel.',
+      none: 'No order found in ApparelMagic for this parcel.',
+    }[state] || 'Checked.';
+  }
+  async function checkParcelOrder(id) {
+    const r = await call(`/briefs/${S.job.id}/shipments/${id}/check-order`, 'POST', {});
+    await refreshJob(r.brief);
+    toast(checkOrderMessage(r.state), !['confirmed'].includes(r.state));
+  }
+  async function checkFirstOrder() {
+    const s = (S.job.shipments || []).find((x) => x.status !== 'cancelled' && ((x.am_order_id && !x.am_order_confirmed_at) || x.status === 'needs_attention'));
+    if (!s) { scrollToId('ugc-gift'); return; }
+    await checkParcelOrder(s.id);
+    scrollToId(`ugc-ship-${s.id}`);
+  }
+  async function loadSetup() {
+    const m = S.modal;
+    m.setup = { loading: true };
+    renderGiftModal();
+    try { m.setup = await call('/gifting/setup'); } catch (err) { m.setup = { error: `Couldn't check the setup: ${err.message}` }; }
+    if (S.modal === m) renderGiftModal();
   }
 
   // ---------- chase ----------
@@ -1821,7 +2604,8 @@
     const same = S.job && S.job.id === brief.id;
     S.job = brief;
     if (!keepView || !(S.view === 'job' || S.view === 'brief')) S.view = 'job';
-    if (!same) { S.openForm = null; S.addFor = null; S.recordFor = null; S.editDetails = false; S.results = null; }
+    if (!same) { S.openForm = null; S.addFor = null; S.recordFor = null; S.editDetails = false; S.results = null; S.briefMention = null; }
+    S.pick = null; S.stock = null;
     const [creatorRes] = await Promise.all([call(`/creators/${brief.creator_id}`).catch(() => null), loadConcepts()]);
     S.creator = creatorRes ? creatorRes.creator : null;
     if (!quiet) { render(); window.scrollTo({ top: 0 }); }
@@ -1850,7 +2634,7 @@
     window.scrollTo({ top: 0 });
   }
   async function toJobs() {
-    S.view = 'jobs'; S.job = null;
+    S.view = 'jobs'; S.job = null; S.pick = null; S.stock = null; S.briefMention = null;
     await Promise.all([loadJobs(), loadStatus()]);
     render();
     window.scrollTo({ top: 0 });
@@ -1880,6 +2664,7 @@
     else if (key === 'finish_brief') await openBuilder();
     else if (key === 'finish_job') { const p = primaryAction(j); if (p && p.act === 'edit-brief') await openBuilder(); else if (p && p.act === 'edit-creator') await openCreator(j.creator_id); else scrollToId('ugc-gift'); }
     else if (key === 'record_order' || key === 'fix_shipping') scrollToId('ugc-gift');
+    else if (key === 'check_order') await checkFirstOrder();
   }
 
   // ===================== events =====================
@@ -1900,6 +2685,7 @@
 
   function onInput(e) {
     const t = e.target;
+    if (pickerInput(t)) return;
     if (t.id === 'ugc-job-search') {
       S.search = t.value; S.page = 1;
       clearTimeout(S.searchTimer);
@@ -1949,44 +2735,11 @@
       }
       if (t.dataset.note) { d[t.dataset.note] = t.value; touched(); return; }
     }
-    if (t.id !== 'ugc-product-q') return;
-    clearTimeout(S.searchTimer);
-    const q = t.value.trim();
-    if (q.length < 2) { renderResults(null); return; }
-    S.searchTimer = setTimeout(async () => {
-      try {
-        const { products } = await call(`/products?q=${encodeURIComponent(q)}`);
-        if (document.getElementById('ugc-product-q') && document.getElementById('ugc-product-q').value.trim() === q) renderResults(products);
-      } catch (err) { fail(err); }
-    }, 250);
-  }
-
-  function defaultSize(sizes) {
-    const c = S.view === 'brief' && S.draft ? S.draft.creator : S.creator;
-    if (!c || !sizes || !sizes.length) return '';
-    const waist = sizes.every((s) => /^\d+$/.test(s));
-    const want = waist ? c.bottom_waist_size : c.top_size || c.bottom_alpha_size;
-    return want && sizes.includes(want) ? want : '';
-  }
-  function renderResults(list) {
-    const el = document.getElementById('ugc-product-results');
-    if (!el) return;
-    if (!list) { el.innerHTML = ''; return; }
-    if (!list.length) { el.innerHTML = '<div class="ugc-muted ugc-result-empty">No products found.</div>'; return; }
-    el.innerHTML = list.map((p, i) => `
-      <div class="ugc-result">
-        ${p.image_url ? `<img src="${esc(p.image_url)}" alt="" loading="lazy">` : '<div class="ugc-noimg"></div>'}
-        <div class="ugc-result-text"><strong>${esc(p.product_name)}</strong><div class="ugc-muted">${esc(p.style_code)}${p.colour ? ` · ${esc(p.colour)}` : ''}</div></div>
-        ${p.sizes && p.sizes.length
-          ? `<select data-size-for="${i}"><option value="">Size…</option>${options(p.sizes, defaultSize(p.sizes))}</select>`
-          : `<input type="text" class="ugc-small" data-size-for="${i}" placeholder="Size" maxlength="20">`}
-        <button type="button" class="btn btn-primary btn-sm" data-act="product-add" data-i="${i}">Add</button>
-      </div>`).join('');
-    S.results = list;
   }
 
   function onChange(e) {
     const t = e.target;
+    if (pickerChange(t)) return;
     const act = t.dataset.act;
     if (act === 'toggle-closed') { S.showClosed = t.checked; S.page = 1; run(async () => { await loadJobs(); render(); }); return; }
     if (act === 'owner') { S.owner = t.value; S.page = 1; render(); return; }
@@ -2011,8 +2764,6 @@
       }
     }
     if (act === 'match') { run(async () => refreshJob((await call(`/briefs/${S.job.id}/content/${t.dataset.id}`, 'PATCH', { deliverable: t.value })).brief)); return; }
-    if (act === 'product-size') run(async () => refreshJob((await call(`/briefs/${S.job.id}/products/${t.dataset.id}`, 'PATCH', { size: t.value })).brief));
-    if (act === 'product-qty') run(async () => refreshJob((await call(`/briefs/${S.job.id}/products/${t.dataset.id}`, 'PATCH', { quantity: Number(t.value) })).brief));
   }
 
   function onClick(e) {
@@ -2023,6 +2774,7 @@
     if (t.tagName === 'A' && !t.target) e.preventDefault();
     if (t.disabled) return;
     const d = S.draft;
+    if (pickerClick(t, act)) return;
     switch (act) {
       case 'to-jobs':
         if (S.view === 'brief') { run(async () => { if (await leaveBuilder()) await toJobs(); }); break; }
@@ -2083,20 +2835,22 @@
       case 'form-close': S.openForm = null; render(); break;
       case 'copy-text': copyText(t.dataset.text); break;
       case 'to-meta-upload': hideModal(); if (typeof switchTab === 'function') switchTab('meta-upload'); break;
-      case 'product-add': {
-        const p = (S.results || [])[Number(t.dataset.i)];
-        const sizeEl = root().querySelector(`[data-size-for="${t.dataset.i}"]`);
-        if (!p) break;
-        if (S.view === 'brief' && d) {
-          d.products.push({ style_code: p.style_code, product_name: p.product_name, colour: p.colour, size: sizeEl ? sizeEl.value : '', quantity: 1, image_url: p.image_url || null, sizes: p.sizes || null });
-          S.productSearch = false; S.results = null;
-          productsTouched();
-          break;
-        }
-        run(async () => refreshJob((await call(`/briefs/${S.job.id}/products`, 'POST', { style_code: p.style_code, product_name: p.product_name, colour: p.colour, size: sizeEl ? sizeEl.value : '', quantity: 1 })).brief));
+      case 'ship-check': run(() => checkParcelOrder(id)); break;
+      case 'check-order-first': run(checkFirstOrder); break;
+      case 'ship-release':
+        run(async () => {
+          if (!(await confirmDialog('A fresh search of ApparelMagic found no order for this parcel. Allow it to be ordered again? Only do this if you also checked ApparelMagic yourself.', { okLabel: 'Allow ordering again' }))) return;
+          await refreshJob((await call(`/briefs/${S.job.id}/shipments/${id}/release`, 'POST', {})).brief);
+          toast('The parcel can be ordered again.');
+        });
         break;
-      }
-      case 'product-remove': run(async () => refreshJob((await call(`/briefs/${S.job.id}/products/${id}`, 'DELETE')).brief)); break;
+      case 'ship-release-shipping':
+        run(async () => {
+          if (!(await confirmDialog("Only if you checked Shippit and this parcel isn't there: allow the Shippit step to run again? The ApparelMagic order is kept.", { okLabel: 'Allow the Shippit step' }))) return;
+          await refreshJob((await call(`/briefs/${S.job.id}/shipments/${id}/release-shipping`, 'POST', {})).brief);
+          toast('The Shippit step can run again.');
+        });
+        break;
       case 'ship-record': S.recordFor = S.recordFor === id ? null : id; render(); break;
       case 'ship-am':
         run(async () => {
@@ -2201,8 +2955,7 @@
         });
         break;
       case 'b-ref-remove': if (d) { d.refs.splice(Number(t.dataset.i), 1); touched(); refreshBuilderBits({ editor: true }); } break;
-      case 'b-product-search': { S.productSearch = true; refreshBuilderBits({ products: true }); const q = document.getElementById('ugc-product-q'); if (q) q.focus(); break; }
-      case 'b-product-remove': if (d) { d.products.splice(Number(t.dataset.i), 1); productsTouched(); } break;
+      case 'b-product-search': openPicker('builder'); break;
       case 'b-products-ok': if (d) { d.productsChanged = false; touched(); refreshBuilderBits({ editor: true }); } break;
       case 'list-add':
         if (d) { d.brief[t.dataset.list] = [...d.brief[t.dataset.list].filter((x, i, a) => x || i < a.length), '']; if (d.brief[t.dataset.list].length === 1) d.brief[t.dataset.list].push(''); touched(); refreshBuilderBits({ editor: true }); focusLast(`input[data-list="${t.dataset.list}"]`); }
@@ -2251,7 +3004,15 @@
         toast(res.brief.content_folder_url ? 'Folder saved. Nothing is marked received or approved until you do it.' : 'Folder removed.');
       });
     } else if (kind === 'ship-record') {
-      run(async () => { const res = await call(`/briefs/${S.job.id}/shipments/${form.dataset.id}`, 'PATCH', data); S.recordFor = null; await refreshJob(res.brief); toast('Parcel saved.'); });
+      run(async () => {
+        const box = form.querySelector('[name=cancelled]');
+        data.cancelled = Boolean(box && box.checked);
+        const res = await call(`/briefs/${S.job.id}/shipments/${form.dataset.id}`, 'PATCH', data);
+        S.recordFor = null;
+        await refreshJob(res.brief);
+        const s = (res.brief.shipments || []).find((x) => String(x.id) === String(form.dataset.id));
+        toast(s && s.am_order_id && !s.am_order_confirmed_at ? "Saved. The order number couldn't be confirmed in ApparelMagic yet, so the parcel shows Checking order." : 'Parcel saved.');
+      });
     }
   }
 
@@ -2260,6 +3021,7 @@
   function closeModalOrBack() {
     const m = S.modal;
     if (m && m.kind === 'gift' && m.step === 'sending') return; // never closed half way through sending
+    if (m && m.kind === 'gift') { S.pick = null; hideModal(); render(); return; }
     if (m && m.kind === 'meta' && m.step === 'uploading') return;
     const then = m && m.kind === 'creator' && m.thenBrief;
     if (then) { run(() => openCreatorPicker(then.mode)); return; }
@@ -2269,6 +3031,7 @@
 
   function onModalChange(e) {
     const t = e.target;
+    if (S.modal && S.modal.kind === 'gift' && pickerChange(t)) return;
     if (t.name === 'pick_priority' && S.modal && S.modal.kind === 'gift') { readGiftForm(); document.querySelectorAll('#ugc-modal .ugc-radio').forEach((r) => r.classList.toggle('on', r.querySelector('input').checked)); return; }
     if (t.dataset.act === 'meta-file' && t.files[0]) uploadToMeta(t.files[0]);
   }
@@ -2281,6 +3044,7 @@
     if (t.disabled) return;
     const act = t.dataset.act;
     const m = S.modal;
+    if (m && m.kind === 'gift' && m.step === 'check' && pickerClick(t, act)) return;
     if (act === 'modal-close') closeModalOrBack();
     if (act === 'import-back' && m && m.kind === 'import') { m.step = 'input'; renderImportModal(); }
     if (act === 'import-go' && m && m.kind === 'import') run(runImport);
@@ -2312,6 +3076,9 @@
     if (act === 'gift-refresh' && m && m.kind === 'gift') { readGiftForm(); run(checkGift); }
     if (act === 'gift-send' && m && m.kind === 'gift') run(sendGift);
     if (act === 'gift-retry-shippit' && m && m.kind === 'gift') run(retryShippit);
+    if (act === 'gift-attempt' && m && m.kind === 'gift') run(checkAttempt);
+    if (act === 'gift-check-order' && m && m.kind === 'gift') run(checkGiftOrder);
+    if (act === 'gift-setup' && m && m.kind === 'gift') { readGiftForm(); run(loadSetup); }
     if (act === 'gift-to-jobs') { hideModal(); run(toJobs); }
     if (act === 'gift-address' && m && m.kind === 'gift') { readGiftForm(); run(() => openCreator(S.job.creator_id, { thenGift: m })); }
     if (act === 'chase-pick' && m && m.kind === 'chase') { m.i = Number(t.dataset.i); m.text = m.opts[m.i].text; renderChaseModal(); }
@@ -2383,5 +3150,10 @@
     if (t && t.dataset && t.dataset.count) { const el = document.getElementById(t.dataset.count); if (el) el.textContent = `${t.value.length} / 1000`; }
     if (t && t.id === 'ugc-chase-text' && S.modal && S.modal.kind === 'chase') S.modal.text = t.value;
     if (t && t.id === 'ugc-pick-q' && S.modal && S.modal.kind === 'pick-creator') { S.modal.q = t.value; const l = document.getElementById('ugc-pick-list'); if (l) l.innerHTML = pickerRows(); }
+    if (t && S.modal && S.modal.kind === 'gift' && t.closest && t.closest('#ugc-modal')) pickerInput(t);
   });
+  // A screenshot pasted (⌘V) or dropped while the product picker is open goes to Add from screenshot.
+  document.addEventListener('paste', pickerPaste);
+  document.addEventListener('dragover', pickerDrop);
+  document.addEventListener('drop', pickerDrop);
 })();

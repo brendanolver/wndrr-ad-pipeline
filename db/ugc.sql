@@ -247,3 +247,24 @@ ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
 ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS deleted_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
 -- Raw footage is always asked for in a NEW brief. Existing briefs keep what they agreed.
 ALTER TABLE ugc_briefs ALTER COLUMN raw_footage SET DEFAULT true;
+
+-- v2.9.5: a parcel only counts as Ordered once ApparelMagic itself confirms the order: read back after the app places it, or looked up when a
+-- person types its number. am_order_confirmed_at is when that check passed and am_order_date the order's own date in ApparelMagic. An order
+-- number that couldn't be checked yet stays "Checking order". Parcels the app ordered before v2.9.5 were read back then (ordered_at), so they keep it.
+ALTER TABLE ugc_shipments ADD COLUMN IF NOT EXISTS am_order_confirmed_at TIMESTAMPTZ;
+ALTER TABLE ugc_shipments ADD COLUMN IF NOT EXISTS am_order_date DATE;
+UPDATE ugc_shipments SET am_order_confirmed_at = ordered_at WHERE am_order_confirmed_at IS NULL AND ordered_at IS NOT NULL AND am_order_id IS NOT NULL;
+-- One Send gift press = one parcel: the page's key for that press, so a double click, a refresh or a retry after a timeout finds the parcel it
+-- already made instead of making another.
+ALTER TABLE ugc_shipments ADD COLUMN IF NOT EXISTS send_key VARCHAR(64);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ugc_shipments_send_key ON ugc_shipments (send_key) WHERE send_key IS NOT NULL;
+-- After an unclear answer, the last look in ApparelMagic for the parcel's Customer PO that cleanly found no order: only then can a person free
+-- the parcel to be ordered again.
+ALTER TABLE ugc_shipments ADD COLUMN IF NOT EXISTS po_checked_none_at TIMESTAMPTZ;
+-- Who saved the creator's folder link, and when.
+ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS content_folder_set_at TIMESTAMPTZ;
+ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS content_folder_set_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
+-- A folder saved before v2.9.5 takes its who and when from the history's "folder link saved" entry.
+UPDATE ugc_briefs b SET content_folder_set_at = e.created_at, content_folder_set_by_user_id = e.user_id
+  FROM (SELECT DISTINCT ON (brief_id) brief_id, created_at, user_id FROM ugc_events WHERE kind = 'content_folder' AND message LIKE '%saved%' ORDER BY brief_id, created_at DESC) e
+ WHERE e.brief_id = b.id AND b.content_folder_url IS NOT NULL AND b.content_folder_set_at IS NULL;

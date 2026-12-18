@@ -138,6 +138,20 @@ function availableFrom(rows, skuId) {
 // A FRESH look at stock for every line (never a cached copy), in the warehouse it is picked from, as Tuesday does just before an order is
 // created: sku_warehouse?sku_id=&warehouse_id=1002. Lines for the same SKU count together. Unknown stock stops the order, like none.
 // lines: [{ sku_id, sku_alt, product_name, quantity }]. Returns { ok, problems, available: { sku_id: n|null } }.
+// One SKU's stock in warehouse 1002, read fresh: { ok: true, available: n | null } (null = ApparelMagic has no figure for it there, which never
+// counts as stock), or { ok: false } when ApparelMagic couldn't be asked. Read-only.
+async function readAvailable(skuId, { get = apparelmagic.rawRequest } = {}) {
+  let res;
+  try {
+    res = await get('sku_warehouse', { sku_id: trim(skuId), warehouse_id: WAREHOUSE_ID, 'pagination[page_size]': 10 });
+  } catch (_) {
+    return { ok: false };
+  }
+  const rows = res && res.status === 200 && res.data && Array.isArray(res.data.response) ? res.data.response : null;
+  if (!rows) return { ok: false };
+  return { ok: true, available: availableFrom(rows, skuId) };
+}
+
 async function checkStock(lines, { get = apparelmagic.rawRequest } = {}) {
   const want = new Map();
   for (const l of lines) {
@@ -150,15 +164,9 @@ async function checkStock(lines, { get = apparelmagic.rawRequest } = {}) {
   const problems = [];
   const available = {};
   for (const [id, w] of want) {
-    let res;
-    try {
-      res = await get('sku_warehouse', { sku_id: id, warehouse_id: WAREHOUSE_ID, 'pagination[page_size]': 10 });
-    } catch (_) {
-      return { ok: false, problems: ["ApparelMagic couldn't be asked for stock just now. Nothing was ordered: try again in a minute."], available };
-    }
-    const rows = res && res.status === 200 && res.data && Array.isArray(res.data.response) ? res.data.response : null;
-    if (!rows) return { ok: false, problems: ["ApparelMagic couldn't be asked for stock just now. Nothing was ordered: try again in a minute."], available };
-    const n = availableFrom(rows, id);
+    const read = await readAvailable(id, { get });
+    if (!read.ok) return { ok: false, unreachable: true, problems: ["ApparelMagic couldn't be asked for stock just now. Nothing was ordered: try again in a minute."], available };
+    const n = read.available;
     available[id] = n;
     if (n === null) problems.push(`${w.label}: ApparelMagic has no stock figure for it in warehouse ${WAREHOUSE_ID}, so it can't be ordered.`);
     else if (n === 0) problems.push(`${w.label} is out of stock.`);
@@ -359,7 +367,7 @@ async function createOrder(s, payload, { fetchImpl = fetch } = {}) {
 }
 
 module.exports = {
-  settings, publicStatus, skuAlt, lookupSku, checkStock, availableFrom, checkOrderCustomer, findOrdersByPo, readBackOrder, compareCreatedOrder,
+  settings, publicStatus, skuAlt, lookupSku, checkStock, readAvailable, availableFrom, checkOrderCustomer, findOrdersByPo, readBackOrder, compareCreatedOrder,
   buildOrderPayload, createdOrderId, createOrder, addDaysIso,
   customerPoFor, poDate, warehouseNotes, normaliseCardMessage, readPickPriority,
   PICK_PRIORITIES, PICK_PRIORITY_LABELS, PICK_PRIORITY_REQUIRED, MAX_CARD_NOTE_LENGTH,

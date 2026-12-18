@@ -7,7 +7,8 @@ const { jobState, jobLabel, weekOf, fmtDay, expectedDeliverables } = require('..
 const TODAY = '2026-12-15'; // a Tuesday
 const job = (extra = {}) => ({ id: 1, title: 'December try-on', creator_name: 'Alex Sample', status: 'briefed', videos_requested: 2, raw_footage: true,
   due_date: '2026-12-22', brief: { hooks: ['One tee, two ways.'] }, products: 1, address_ok: true, ...extra });
-const parcel = (extra = {}) => ({ id: 1, status: 'shippit_created', am_order_id: '900101', tracking_number: 'PPTEST1', created_at: '2026-12-03T00:00:00Z', ordered_at: '2026-12-03T00:00:00Z', ...extra });
+const parcel = (extra = {}) => ({ id: 1, status: 'shippit_created', am_order_id: '900101', tracking_number: 'PPTEST1', created_at: '2026-12-03T00:00:00Z', ordered_at: '2026-12-03T00:00:00Z',
+  am_order_confirmed_at: '2026-12-03T00:00:00Z', am_order_date: '2026-12-03', ...extra });
 const item = (deliverable, status = 'received', extra = {}) => ({ id: Math.floor(Math.random() * 1e6), deliverable, kind: 'video', status, url: 'https://example.com/v.mp4', created_at: '2026-12-10T00:00:00Z', ...extra });
 const ms = (st, key) => st.milestones.find((m) => m.key === key);
 
@@ -22,7 +23,8 @@ test('deliverables: edited videos, plus raw footage when they send it', () => {
 test('a new brief: nothing invented on the timeline, and the next step is to finish it', () => {
   const st = jobState(job({ status: 'draft', brief: { dos: ['Natural light'], donts: ['Filters'] }, products: 0 }), { today: TODAY });
   assert.equal(ms(st, 'ordered').status, 'current');
-  assert.equal(ms(st, 'ordered').sub, 'Gift not sent');
+  assert.equal(ms(st, 'ordered').label, 'Not ordered', 'never "Ordered" before ApparelMagic confirms an order');
+  assert.equal(ms(st, 'ordered').sub, 'No products yet');
   assert.equal(ms(st, 'shipped').date, undefined, 'no shipped date without a real one');
   assert.equal(ms(st, 'delivered').status, 'todo');
   assert.equal(st.next_action.key, 'finish_brief', "only the standard Do's & don'ts: the brief still needs writing");
@@ -37,6 +39,10 @@ test('a new brief: nothing invented on the timeline, and the next step is to fin
   assert.equal(jobState(job({ status: 'cancelled' }), { today: TODAY }).next_action.label, 'View brief');
   const ready = jobState(job(), { today: TODAY });
   assert.equal(ready.next_action.key, 'send_gift');
+  assert.equal(ready.next_action.label, 'Review gift');
+  assert.equal(ms(ready, 'ordered').label, 'Ready to order');
+  assert.equal(ms(ready, 'ordered').status, 'current', 'current, not done');
+  assert.equal(jobState(job({ brief_sent_at: '2026-12-10T00:00:00Z' }), { today: TODAY }).stage.sub, 'Ready to order', 'the brief was sent; the gift is a separate thing');
   assert.equal(ready.is_draft, false, 'a brief that has been sent is no longer a draft');
   assert.equal(jobState(job({ status: 'draft' }), { shipments: [parcel()], today: TODAY }).is_draft, false, 'nor is one with a gift');
 });
@@ -59,7 +65,7 @@ test('in transit: shipped on the first courier scan; no expected date is shown a
   assert.equal(st.filters.needs_chasing, false);
   const waiting = jobState(job(), { shipments: [parcel()], today: TODAY });
   assert.equal(ms(waiting, 'shipped').status, 'current', 'a label in Shippit is not shipped');
-  assert.equal(ms(waiting, 'shipped').sub, 'Waiting for the courier');
+  assert.equal(ms(waiting, 'shipped').sub, 'Waiting for the warehouse');
   assert.equal(waiting.filters.in_transit, false);
 });
 
@@ -148,8 +154,10 @@ test('Meta: approved videos are ready to upload; one already in Meta Upload is f
 test('a gift that was only recorded stays apart from a real order', () => {
   const st = jobState(job(), { shipments: [parcel({ status: 'draft', am_order_id: null, tracking_number: null })], today: TODAY });
   assert.equal(ms(st, 'ordered').status, 'attention');
-  assert.equal(ms(st, 'ordered').sub, 'Recorded, not ordered');
-  assert.equal(st.stage.label, 'Gift recorded');
+  assert.equal(ms(st, 'ordered').label, 'Not ordered');
+  assert.equal(ms(st, 'ordered').sub, 'Recorded only');
+  assert.equal(st.stage.label, 'Not ordered');
+  assert.equal(st.shipping.ordered, false);
   assert.equal(st.next_action.key, 'record_order');
   assert.ok(st.flags.some((f) => f.key === 'order_not_raised'));
   const noShippit = jobState(job(), { shipments: [parcel({ status: 'am_ordered', tracking_number: null })], today: TODAY });
@@ -183,4 +191,47 @@ test('a video sent back for changes is still owed: the due date, due this week a
   const done = jobState(j, { ...base, content: [item('video-1', 'approved')] });
   assert.equal(ms(done, 'content_due').status, 'done');
   assert.equal(done.filters.due_this_week, false);
+});
+
+test('Ordered needs ApparelMagic to confirm the order: a typed number that was not checked yet is "Checking order"', () => {
+  const typed = jobState(job(), { shipments: [parcel({ status: 'draft', am_order_confirmed_at: null, am_order_date: null, tracking_number: null })], today: TODAY });
+  assert.equal(typed.shipping.ordered, false);
+  assert.equal(typed.shipping.checking, true);
+  assert.equal(ms(typed, 'ordered').label, 'Checking order');
+  assert.equal(ms(typed, 'ordered').status, 'attention');
+  assert.equal(typed.next_action.key, 'check_order');
+  assert.ok(typed.flags.some((f) => f.key === 'checking_order'));
+  assert.equal(typed.stage.label, 'Checking order');
+  const confirmed = jobState(job(), { shipments: [parcel({ status: 'am_ordered', tracking_number: null, am_order_date: '2026-12-02' })], today: TODAY });
+  assert.equal(ms(confirmed, 'ordered').label, 'Ordered');
+  assert.equal(ms(confirmed, 'ordered').date, '2026-12-02', "ApparelMagic's own date for the order");
+  const unclear = jobState(job(), { shipments: [parcel({ status: 'needs_attention', am_order_id: null, am_order_confirmed_at: null, tracking_number: null })], today: TODAY });
+  assert.equal(ms(unclear, 'ordered').label, 'Needs attention');
+  assert.equal(unclear.stage.label, 'Needs attention');
+});
+
+test('a Shippit order or a printed label is not shipped; dispatch or a courier scan is', () => {
+  const inShippit = jobState(job(), { shipments: [parcel({ tracking_state: 'order_placed' })], today: TODAY });
+  assert.equal(ms(inShippit, 'shipped').status, 'current');
+  assert.equal(ms(inShippit, 'shipped').sub, 'Label not printed yet');
+  assert.equal(inShippit.shipping.label_printed, false);
+  const labelled = jobState(job(), { shipments: [parcel({ tracking_state: 'ready_for_pickup' })], today: TODAY });
+  assert.equal(ms(labelled, 'shipped').status, 'current', 'a printed label is still not shipped');
+  assert.equal(ms(labelled, 'shipped').sub, 'Label printed, waiting for the courier');
+  assert.equal(labelled.shipping.label_printed, true);
+  const dispatched = jobState(job(), { shipments: [parcel({ status: 'in_transit', shipped_on: '2026-12-05' })], today: TODAY });
+  assert.equal(ms(dispatched, 'shipped').status, 'done');
+  const notYet = jobState(job(), { shipments: [parcel({ tracking_number: null, status: 'am_ordered' })], today: TODAY });
+  assert.equal(notYet.shipping.label_printed, null, 'no Shippit order: nothing to say about a label');
+  assert.equal(jobState(job(), { shipments: [parcel()], today: TODAY }).shipping.label_printed, null, 'tracking not read yet: not known');
+});
+
+test('content due is a deadline: never the current step, and met once everything is in', () => {
+  const delivered = jobState(job({ raw_footage: false, videos_requested: 1 }), { shipments: [parcel({ status: 'delivered', delivered_on: '2026-12-09' })], today: TODAY });
+  assert.equal(ms(delivered, 'content_due').deadline, true);
+  assert.notEqual(ms(delivered, 'content_due').status, 'current');
+  assert.equal(ms(delivered, 'received').status, 'current', 'the next real step is the content arriving');
+  const met = jobState(job({ raw_footage: false, videos_requested: 1 }), { shipments: [parcel({ status: 'delivered', delivered_on: '2026-12-09' })], content: [item('video-1', 'received')], today: TODAY });
+  assert.equal(ms(met, 'content_due').status, 'done');
+  assert.equal(ms(met, 'content_due').sub, 'Met');
 });

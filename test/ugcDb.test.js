@@ -720,3 +720,120 @@ test('gifting (fakes): with stop_after_am the Shippit order is its own step; a f
   assert.equal(r.shipment.delivered_on, '2026-12-18');
   assert.equal(r.shipment.tracking_error, null);
 });
+
+// ---------- v2.9.5: one press, one parcel; typed order numbers are checked; a recorded parcel is never "ordered" ----------
+
+const jobState = () => require('../src/lib/ugc/job');
+async function recordedGift(title, sendKey) {
+  const off = { amSettings: am.settings({ AM_SUBDOMAIN: 'wndrr', AM_TOKEN: 't' }, TEST_CUSTOMER), shippitSettings: shippit.settings({}), lookup, amGet: fakeAm(), today: TODAY };
+  const b = await store.createBrief(pool, { creator_id: fx.creator.id, title }, fx.admin);
+  await store.addProduct(pool, b.id, { style_code: 'AB1234567CD', product_name: 'Boxy Tee', size: 'M', quantity: 1 });
+  const p = await gifting.preview(pool, b.id, off);
+  const f = fakeFetch(500, {});
+  const out = await gifting.send(pool, b.id, { ...off, fingerprint: p.fingerprint, userId: fx.admin, fetchImpl: f, pickPriority: 'no_rush', sendKey });
+  assert.equal(f.calls.length, 0);
+  return { b, s: out.brief.shipments[0], off, p, out };
+}
+
+test('gift guards: the same press twice makes one parcel, a brief has one gift, and its products then stay put', { skip }, async () => {
+  const b0 = await store.createBrief(pool, { creator_id: fx.creator.id, title: 'Merge test' }, fx.admin);
+  await store.addProduct(pool, b0.id, { style_code: 'AB1234567CD', size: 'm', quantity: 4 });
+  const merged = await store.addProduct(pool, b0.id, { style_code: 'AB1234567CD', size: 'M', quantity: 3 });
+  assert.deepEqual(merged.products.map((x) => Number(x.quantity)), [7], 'the same SKU again adds to its line');
+  await assert.rejects(() => store.addProduct(pool, b0.id, { style_code: 'AB1234567CD', size: 'M', quantity: 4 }), (e) => e.status === 400 && /ten of one product/.test(e.message));
+
+  const { b, s, off, p } = await recordedGift('Guard gift', 'guard-key-0001');
+  const again = await gifting.send(pool, b.id, { ...off, fingerprint: p.fingerprint, userId: fx.admin, pickPriority: 'no_rush', sendKey: 'guard-key-0001' });
+  assert.equal(again.replayed, true);
+  assert.equal(again.shipment_id, s.id);
+  assert.equal((await gifting.findAttempt(pool, b.id, 'guard-key-0001')).id, s.id, 'a timed-out page can ask what its press did');
+  assert.equal(await gifting.findAttempt(pool, b.id, 'not a key!'), null);
+  await assert.rejects(() => gifting.send(pool, b.id, { ...off, fingerprint: p.fingerprint, userId: fx.admin, pickPriority: 'no_rush', sendKey: 'guard-key-0002' }), (e) => e.status === 409 && /already been sent/.test(e.message));
+  assert.equal((await q("SELECT COUNT(*)::int AS n FROM ugc_shipments WHERE brief_id = $1", [b.id]))[0].n, 1);
+  await assert.rejects(() => store.addProduct(pool, b.id, { style_code: 'AB1234567CD', size: 'L' }), (e) => e.status === 409);
+  const pid = (await store.getBrief(pool, b.id)).products[0].id;
+  await assert.rejects(() => store.updateProduct(pool, b.id, pid, { quantity: 2 }), (e) => e.status === 409);
+  await assert.rejects(() => store.removeProduct(pool, b.id, pid), (e) => e.status === 409);
+
+  const sh = jobState().shippingState([await store.getShipment(pool, b.id, s.id)], TODAY);
+  assert.equal(sh.ordered, false, 'recorded here, not ordered anywhere');
+});
+
+test('typed order numbers: checked in ApparelMagic first; an unreadable one shows Checking order, never Ordered', { skip }, async () => {
+  const { b, s } = await recordedGift('Typed order gift', 'typed-key-0001');
+  const amS = am.settings({ AM_SUBDOMAIN: 'wndrr', AM_TOKEN: 't' }, TEST_CUSTOMER);
+  const orders = {
+    8100: { order_id: '8100', customer_id: '77', customer_po: s.customer_po, date: '12/15/2026' },
+    8200: { order_id: '8200', customer_id: '99', customer_po: 'SOMEONE ELSE', date: '12/01/2026' },
+  };
+  const amGet = fakeAm({ orders });
+  const opts = { userId: fx.admin, amSettings: amS, amGet, today: TODAY };
+  await assert.rejects(() => gifting.recordByHand(pool, b.id, s.id, { am_order_id: '8300' }, opts), (e) => e.status === 400 && /has no order 8300/.test(e.message));
+  await assert.rejects(() => gifting.recordByHand(pool, b.id, s.id, { am_order_id: '8200' }, opts), (e) => e.status === 400 && /under customer 99/.test(e.message));
+  assert.equal((await store.getShipment(pool, b.id, s.id)).am_order_id, null, 'a refused number changes nothing');
+
+  const down = async (endpoint, params) => { if (/^orders\//.test(endpoint)) throw new Error('offline'); return amGet(endpoint, params); };
+  let r = await gifting.recordByHand(pool, b.id, s.id, { am_order_id: '8100' }, { ...opts, amGet: down });
+  assert.equal(r.am_order_id, '8100');
+  assert.equal(r.am_order_confirmed_at, null);
+  assert.equal(r.status, 'draft');
+  assert.match(r.last_error, /Couldn't check order 8100/);
+  let sh = jobState().shippingState([r], TODAY);
+  assert.equal(sh.ordered, false, 'a number nobody could check is not an order');
+  assert.equal(sh.checking, true);
+
+  assert.equal((await gifting.checkOrder(pool, b.id, s.id, opts)).state, 'confirmed');
+  r = await store.getShipment(pool, b.id, s.id);
+  assert.equal(r.status, 'am_ordered');
+  assert.ok(r.am_order_confirmed_at);
+  assert.equal(r.am_order_date, '2026-12-15', "ApparelMagic's own date for the order");
+  sh = jobState().shippingState([r], TODAY);
+  assert.equal(sh.ordered, true);
+  assert.equal(sh.all_shipped, false, 'ordered is not shipped');
+  assert.equal(sh.ordered_on, '2026-12-15');
+  await assert.rejects(() => gifting.recordByHand(pool, b.id, s.id, { am_order_id: '' }, opts), (e) => e.status === 409, 'a confirmed order stays');
+
+  const other = await recordedGift('Second typed gift', 'typed-key-0002');
+  await assert.rejects(() => gifting.recordByHand(pool, other.b.id, other.s.id, { am_order_id: '8100' }, opts), (e) => e.status === 409 && /already on parcel/.test(e.message));
+
+  await assert.rejects(() => gifting.recordByHand(pool, b.id, s.id, { shipped_on: '2026-12-16' }, opts), (e) => e.status === 400 && /future/.test(e.message));
+  r = await gifting.recordByHand(pool, b.id, s.id, { shipped_on: TODAY }, opts);
+  assert.equal(r.status, 'in_transit');
+  r = await gifting.recordByHand(pool, b.id, s.id, { cancelled: true }, opts);
+  assert.equal(r.status, 'cancelled');
+  r = await gifting.recordByHand(pool, b.id, s.id, { cancelled: false }, opts);
+  assert.equal(r.status, 'in_transit', 'undoing a cancel goes back to what the dates say');
+});
+
+test('check order: found by Customer PO, several flagged, none frees the parcel only after a fresh search', { skip }, async () => {
+  const amS = am.settings({ AM_SUBDOMAIN: 'wndrr', AM_TOKEN: 't' }, TEST_CUSTOMER);
+  const opts = (amGet) => ({ userId: fx.admin, amSettings: amS, amGet });
+  const parked = async (title, key) => {
+    const g = await recordedGift(title, key);
+    await q("UPDATE ugc_shipments SET status = 'needs_attention', updated_at = now() - interval '5 minutes' WHERE id = $1", [g.s.id]);
+    return g;
+  };
+
+  const a = await parked('Unclear gift', 'check-key-0001');
+  await assert.rejects(() => gifting.releaseParcel(pool, a.b.id, a.s.id, { userId: fx.admin }), (e) => e.status === 409, 'not before ApparelMagic is searched');
+  assert.equal((await gifting.checkOrder(pool, a.b.id, a.s.id, opts(fakeAm({ byPo: [] })))).state, 'none');
+  const freed = await gifting.releaseParcel(pool, a.b.id, a.s.id, { userId: fx.admin });
+  assert.equal(freed.status, 'draft');
+
+  const two = await parked('Doubled gift', 'check-key-0002');
+  const byPo = [{ order_id: '8501', customer_po: two.s.customer_po }, { order_id: '8502', customer_po: two.s.customer_po }];
+  assert.equal((await gifting.checkOrder(pool, two.b.id, two.s.id, opts(fakeAm({ byPo })))).state, 'several');
+  assert.match((await store.getShipment(pool, two.b.id, two.s.id)).last_error, /8501, 8502/);
+
+  const one = await parked('Found gift', 'check-key-0003');
+  const orders = { 8600: { order_id: '8600', customer_id: '77', customer_po: one.s.customer_po, date: '2026-12-15' } };
+  assert.equal((await gifting.checkOrder(pool, one.b.id, one.s.id, opts(fakeAm({ byPo: [{ order_id: '8600', customer_po: one.s.customer_po }], orders })))).state, 'confirmed');
+  const s = await store.getShipment(pool, one.b.id, one.s.id);
+  assert.deepEqual([s.status, s.am_order_id], ['am_ordered', '8600']);
+
+  // Ordered, but Shippit's answer was lost: shipping only can be tried again, after a pause.
+  await q("UPDATE ugc_shipments SET status = 'needs_attention', updated_at = now() WHERE id = $1", [one.s.id]);
+  await assert.rejects(() => gifting.releaseShipping(pool, one.b.id, one.s.id, { userId: fx.admin }), (e) => e.status === 409);
+  await q("UPDATE ugc_shipments SET updated_at = now() - interval '3 minutes' WHERE id = $1", [one.s.id]);
+  assert.equal((await gifting.releaseShipping(pool, one.b.id, one.s.id, { userId: fx.admin })).status, 'am_ordered');
+});

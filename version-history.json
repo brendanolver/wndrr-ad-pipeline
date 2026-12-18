@@ -2,6 +2,20 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.9.5",
+      "date": "2026-12-18",
+      "title": "UGC: product picker with live stock, add from screenshot, and honest gift statuses",
+      "changes": [
+        "Products are chosen the way the Ambassador Portal does it: search or add from a screenshot, every size with its available stock in warehouse 1002, the creator's saved size selected (never swapped silently), and quantities capped by stock. The same picker is used in the brief builder, Products & delivery and the gift check.",
+        "Add from screenshot reads the product lines with Claude, matches them only to the real ApparelMagic catalogue, shows the screenshot beside the matches, and adds nothing until you choose. Text in a screenshot is never treated as an instruction, and reading one never orders anything.",
+        "Stock is checked again when products are saved and before a gift is sent: short, out-of-stock and not-made sizes are refused, and 'Unable to check stock' (with Retry) is kept separate from 'Out of stock'.",
+        "The gift check can change sizes, quantities, products and colours, remove lines and add products; its heading and buttons stay in reach at any size. Why? Check the setup shows what is switched on for gift ordering, read-only.",
+        "Statuses only say what has happened: Not ordered or Ready to order until ApparelMagic confirms the order (typed order numbers are checked first, or show Checking order), Shipped only on dispatch or tracking, and a recorded parcel is never shown as ordered. One press makes one parcel, even after a double click, refresh or timeout; shipping can be retried on its own.",
+        "The brief page puts Products & delivery above Content before ordering, has one View / edit brief button, a clearer progress line with Content due as a deadline, and a brief card with the angle and draft or sent. Content starts with the creator's folder (Open folder, Change link, who added it), then each item with Mark received or Add link.",
+        "Visual polish: black primary buttons, consistent inputs, sentence case for product names, slimmer builder bar with one saved indicator."
+      ]
+    },
+    {
       "version": "2.9.4",
       "date": "2026-12-18",
       "title": "UGC: a simpler brief builder, and briefs can be deleted and restored",

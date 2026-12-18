@@ -112,7 +112,9 @@ function shippingState(shipments, today) {
   const isDelivered = (s) => s.status === 'delivered' || Boolean(s.delivered_on);
   const isShipped = (s) => isDelivered(s) || s.status === 'in_transit' || Boolean(s.shipped_on) || tracking.hasShipped(s.tracking_state);
   const undelivered = live.filter((s) => !isDelivered(s));
-  const ordered = live.every((s) => Boolean(s.am_order_id));
+  // Ordered only once ApparelMagic itself confirmed the order (read back after the app placed it, or looked up when its number was typed).
+  const confirmed = (s) => Boolean(s.am_order_id) && Boolean(s.am_order_confirmed_at);
+  const ordered = live.every(confirmed);
   const allShipped = live.every(isShipped);
   const allDelivered = undelivered.length === 0;
   const expected = maxDay(undelivered.map((s) => dayOf(s.expected_delivery_on)));
@@ -123,11 +125,20 @@ function shippingState(shipments, today) {
     any: true,
     parcels: live.length,
     ordered,
-    ordered_on: ordered ? minDay(live.map((s) => dayOf(s.ordered_at || s.created_at))) : null,
+    ordered_on: ordered ? minDay(live.map((s) => dayOf(s.am_order_date) || dayOf(s.am_order_confirmed_at))) : null,
     am_order_ids: live.map((s) => s.am_order_id).filter(Boolean),
     not_raised: live.some((s) => !s.am_order_id && s.status !== 'needs_attention'),
+    // An order number not confirmed by ApparelMagic yet (it couldn't be reached when it was typed): "Checking order", never Ordered.
+    checking: live.some((s) => s.am_order_id && !s.am_order_confirmed_at && s.status !== 'needs_attention'),
     attention: live.some((s) => s.status === 'needs_attention'),
-    no_shippit: live.some((s) => s.am_order_id && !s.tracking_number && s.status === 'am_ordered'),
+    no_shippit: live.some((s) => confirmed(s) && !s.tracking_number && s.status === 'am_ordered'),
+    // Shippit's tracking shows the label printed (the warehouse prints it in Shippit); false until it does, null with no Shippit order.
+    // null with no Shippit order, or before its tracking has been read.
+    label_printed: (() => {
+      const withT = live.filter((s) => s.tracking_number);
+      if (!withT.length || withT.some((s) => !s.tracking_state)) return null;
+      return withT.every((s) => tracking.labelPrinted(s.tracking_state));
+    })(),
     all_shipped: allShipped,
     shipped_on: allShipped ? maxDay(live.map((s) => dayOf(s.shipped_on))) : null,
     in_transit: live.some((s) => isShipped(s) && !isDelivered(s)),
@@ -219,29 +230,33 @@ function jobState(job, { shipments = [], content = [], today = melbourneToday() 
   const overdueDays = due && c.outstanding > 0 && due < today ? daysFrom(due, today) : 0;
   const dueToday = Boolean(due) && c.outstanding > 0 && due === today;
 
-  // The timeline. status: done | current | late | attention | todo.
+  // The timeline. status: done | current | late | attention | todo. A step is only done with evidence for it; the first step not done is
+  // current (never styled as done). Content due is a deadline, not a step: it is never current, and it is "met" once everything is in.
+  const readyToOrder = products > 0 && job.address_ok !== false;
   const m = [];
-  if (!sh.any) m.push({ key: 'ordered', label: 'Ordered', status: 'todo', sub: 'Gift not sent' });
-  else if (!sh.ordered) m.push({ key: 'ordered', label: 'Ordered', status: 'attention', sub: sh.attention ? 'Needs checking' : 'Recorded, not ordered' });
+  if (!sh.any) m.push({ key: 'ordered', label: readyToOrder ? 'Ready to order' : 'Not ordered', status: 'todo', sub: readyToOrder ? null : !products ? 'No products yet' : 'Address missing' });
+  else if (!sh.ordered && sh.attention) m.push({ key: 'ordered', label: 'Needs attention', status: 'attention', sub: 'Order not confirmed' });
+  else if (!sh.ordered && sh.checking) m.push({ key: 'ordered', label: 'Checking order', status: 'attention', sub: 'Not confirmed by ApparelMagic yet' });
+  else if (!sh.ordered) m.push({ key: 'ordered', label: 'Not ordered', status: 'attention', sub: 'Recorded only' });
   else m.push({ key: 'ordered', label: 'Ordered', status: sh.attention || sh.no_shippit ? 'attention' : 'done', date: sh.ordered_on, sub: sh.attention ? 'Shipping needs attention' : sh.no_shippit ? 'Shippit order not made' : null });
   m.push(sh.all_shipped
     ? { key: 'shipped', label: 'Shipped', status: 'done', date: sh.shipped_on }
-    : { key: 'shipped', label: 'Shipped', status: 'todo', sub: sh.any && sh.ordered ? 'Waiting for the courier' : null });
+    : { key: 'shipped', label: 'Shipped', status: 'todo', sub: !(sh.any && sh.ordered) ? null : sh.label_printed === true ? 'Label printed, waiting for the courier' : sh.label_printed === false ? 'Label not printed yet' : 'Waiting for the warehouse' });
   if (sh.any && sh.all_delivered) m.push({ key: 'delivered', label: 'Delivered', status: 'done', date: sh.delivered_on });
   else {
     const sub = !sh.any ? null : sh.expected_on ? `Expected ${fmtDay(sh.expected_on, today)}` : sh.in_transit ? 'Expected arrival not available yet' : null;
     m.push({ key: 'delivered', label: 'Delivered', status: sh.late || sh.problem ? 'late' : 'todo', sub: sh.problem || (sh.parcels > 1 && sh.delivered_parcels ? `${sh.delivered_parcels} of ${sh.parcels} parcels` : sub) });
   }
   m.push({
-    key: 'content_due', label: 'Content due', date: due,
+    key: 'content_due', label: 'Content due', date: due, deadline: true,
     status: c.outstanding === 0 ? 'done' : overdueDays ? 'late' : 'todo',
-    sub: !due ? 'No date set' : overdueDays ? `${plural(overdueDays, 'day')} overdue` : dueToday ? 'Due today' : null,
+    sub: !due ? 'No date set' : c.outstanding === 0 ? 'Met' : overdueDays ? `${plural(overdueDays, 'day')} overdue` : dueToday ? 'Due today' : null,
   });
   m.push({ key: 'received', label: 'Content received', status: c.received === c.total ? 'done' : 'todo', sub: `${c.received} of ${c.total} received` });
   m.push({ key: 'approved', label: 'Approved', status: c.approved === c.total ? 'done' : 'todo', sub: `${c.approved} of ${c.total}` });
   m.push({ key: 'uploaded', label: 'Uploaded to Meta', status: c.videos && c.uploaded === c.videos ? 'done' : 'todo', sub: `${c.uploaded} of ${c.videos}` });
   if (!closed) {
-    const first = m.find((x) => x.status !== 'done');
+    const first = m.find((x) => x.status !== 'done' && !x.deadline);
     if (first && first.status === 'todo') first.status = 'current';
   }
 
@@ -254,6 +269,7 @@ function jobState(job, { shipments = [], content = [], today = melbourneToday() 
     if (sh.any && sh.attention) flags.push(flag('shipping_attention', 'Parcel needs checking', 'red'));
     if (dueToday) flags.push(flag('due_today', 'Due today', 'amber'));
     if (c.changes) flags.push(flag('changes_requested', 'Changes requested', 'amber'));
+    if (sh.any && sh.checking) flags.push(flag('checking_order', 'Checking order', 'amber'));
     if (sh.any && sh.not_raised) flags.push(flag('order_not_raised', 'Order not raised', 'amber'));
     if (sh.any && sh.no_shippit && !sh.attention) flags.push(flag('no_shippit', 'Shippit order not made', 'amber'));
     if (!sh.any && job.address_ok === false) flags.push(flag('address_missing', 'Address missing', 'amber'));
@@ -276,10 +292,12 @@ function jobState(job, { shipments = [], content = [], today = melbourneToday() 
   else if (c.received > 0) stage = { label: 'Content received', tone: 'blue', sub: `${c.received} of ${c.total} received` };
   else if (sh.any && sh.all_delivered) stage = { label: 'Delivered', tone: 'green', sub: due ? `Content due ${fmtDay(due, today)}` : 'Waiting for content' };
   else if (sh.any && sh.in_transit) stage = { label: 'Shipped', tone: 'blue', sub: sh.tracking_number ? 'Tracking available' : 'In transit' };
-  else if (sh.any && sh.ordered) stage = { label: 'Ordered', tone: 'blue', sub: sh.attention ? 'Shipping needs attention' : sh.no_shippit ? 'Shippit order not made' : 'Waiting for the warehouse' };
-  else if (sh.any) stage = { label: 'Gift recorded', tone: 'neutral', sub: sh.attention ? 'Needs checking' : 'Order not raised' };
-  else if (!hasBrief) stage = { label: 'Draft brief', tone: 'neutral', sub: 'Gift not sent' };
-  else if (job.brief_sent_at) stage = { label: 'Briefed', tone: 'neutral', sub: 'Gift not sent' };
+  else if (sh.any && sh.ordered) stage = { label: 'Ordered', tone: 'blue', sub: sh.attention ? 'Shipping needs attention' : sh.no_shippit ? 'Shippit order not made' : sh.label_printed ? 'Label printed' : 'Waiting for the warehouse' };
+  else if (sh.any && sh.attention) stage = { label: 'Needs attention', tone: 'red', sub: 'Order not confirmed' };
+  else if (sh.any && sh.checking) stage = { label: 'Checking order', tone: 'amber', sub: 'Not confirmed by ApparelMagic yet' };
+  else if (sh.any) stage = { label: 'Not ordered', tone: 'neutral', sub: 'Gift recorded only' };
+  else if (!hasBrief) stage = { label: 'Draft brief', tone: 'neutral', sub: 'Not ordered' };
+  else if (job.brief_sent_at) stage = { label: 'Briefed', tone: 'neutral', sub: products && job.address_ok !== false ? 'Ready to order' : 'Not ordered' };
   else stage = { label: 'Brief ready', tone: 'neutral', sub: 'Brief not sent yet' };
 
   // The one next thing to do.
@@ -293,7 +311,8 @@ function jobState(job, { shipments = [], content = [], today = melbourneToday() 
   else if (c.meta_ready.length) next = { key: 'finish_meta', label: 'Finish in Meta Upload' };
   else if (!sh.any && !hasBrief && c.received === 0) next = { key: 'finish_brief', label: 'Continue brief' };
   else if (!sh.any && (!products || job.address_ok === false)) next = { key: 'finish_job', label: 'Finish setup' };
-  else if (!sh.any) next = { key: 'send_gift', label: 'Send gift' };
+  else if (!sh.any) next = { key: 'send_gift', label: 'Review gift' };
+  else if (sh.checking) next = { key: 'check_order', label: 'Check order' };
   else if (sh.not_raised) next = { key: 'record_order', label: 'Record order' };
   else if (sh.no_shippit) next = { key: 'fix_shipping', label: 'Finish shipping' };
   else if (sh.in_transit) next = { key: 'track_parcel', label: 'Track parcel' };
@@ -325,7 +344,7 @@ function jobState(job, { shipments = [], content = [], today = melbourneToday() 
     ready_for_meta: !closed && c.meta_ready.length > 0,
   };
   const red = flags.some((f) => f.tone === 'red');
-  const acting = ['review', 'upload_meta', 'finish_meta', 'send_gift', 'finish_brief', 'finish_job', 'record_order', 'fix_shipping', 'complete'].includes(next.key) || flags.some((f) => f.tone === 'amber');
+  const acting = ['review', 'upload_meta', 'finish_meta', 'send_gift', 'finish_brief', 'finish_job', 'record_order', 'check_order', 'fix_shipping', 'complete'].includes(next.key) || flags.some((f) => f.tone === 'amber');
   return {
     today,
     stage,

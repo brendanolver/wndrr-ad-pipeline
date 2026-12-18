@@ -36,11 +36,28 @@ A job's status (Draft → Briefed → Gifting → Filming → Content received �
 
 ### Content: one folder link
 
-The creator shares one Google Drive folder. **Creator's folder** on the job page takes its link once (`ugc_briefs.content_folder_url`); saving it marks nothing received and approves nothing. Each video and the raw footage then has **Mark received** (a content row with no link of its own: it opens the folder), and is reviewed on its own (approve, request changes, reject). **Got a separate link for one of them?** still takes a link per item, as before. Upload to Meta points at the folder for an item with no link of its own.
+The creator shares one Google Drive folder. **Creator's folder** comes first in Content and takes its link once (`ugc_briefs.content_folder_url`); once saved it shows **Open folder**, **Change link**, and who added it and when (`content_folder_set_at` / `content_folder_set_by`). Saving it marks nothing received and approves nothing. Each video and the raw footage sits underneath with **Mark received** (a content row with no link of its own: it opens the folder) or **Add link**, and is reviewed on its own (approve, request changes, reject). The heading counts them: "0 of 1 edited videos received · Raw footage pending". Raw footage is never counted as an edited video and never goes to Meta. **Add an individual link** (closed) still takes a link per item. **Upload to Meta** is a button only when an approved edited video is ready; otherwise a short line says what it's waiting for.
+
+### Brief page (v2.9.5)
+
+Before the gift is ordered, **Products & delivery** sits above Content with **Review gift** as the next action; after it, it moves below. One **View / edit brief** button. The brief card shows the angle and whether the brief is a draft or was sent (and when), with hooks and points counted. **Progress** is a compact line: done steps are filled, the current one is ringed, future ones are hollow and never drawn as done, and **Content due** is drawn as a deadline. The first step reads **Not ordered**, **Ready to order**, **Checking order**, **Ordered** (with ApparelMagic's date for the order), then **Shipped** and **Delivered** only on Shippit's or a person's evidence of dispatch and delivery. The brief's own draft/sent state is separate: copying or saving it never marks it sent.
+
+### Choosing products (v2.9.5)
+
+The builder, Products & delivery and the gift check use one picker, the way Tuesday's Ambassador Portal picks an ambassador gift (`src/lib/ugc/sizes.js`, `stock.js`):
+
+* **Search products** finds WNDRR's ApparelMagic styles by name, colour or style code. Choosing one shows its image, name, colour and style code, its other colours, and **every size with its available stock** in warehouse 1002 (after open orders), checked then and there.
+* **The creator's saved size** for that kind of garment (top, bottom or waist) is selected and marked "Usual". When it's out of stock, couldn't be checked, isn't made in that product, or nothing is saved, nothing is selected and the picker says why: a size is never swapped silently. One-size products start on their only size. Other in-stock sizes can be chosen; sizes with none are shown but can't be picked.
+* **Quantity** is capped by what's available, counting lines of the same SKU already in the gift; adding the same SKU again adds to its line. Ten of one product at most.
+* Each line shows its stock: "12 in stock", "Only 2 left", **Out of stock**, **Not made in this size**, or **Unable to check stock** with **Retry**. A line with a problem says so beside it with **Replace** and **Remove**. Unable to check is never read as zero or as stock.
+* **Saving**: the server checks fresh stock again (`stock.gate`). A new line, a new size or a bigger quantity that ApparelMagic says can't be sent is refused, and nothing is saved. Adding from the picker also needs a figure; saving a builder draft doesn't (that line shows Unable to check stock, and the gift check blocks it). Products that were fine and later sell out stay on the brief with a warning.
+* **Changing a product** named in the brief's hooks, points, script or captions shows "the brief may need a review"; the brief text is never rewritten.
+
+**Add from screenshot** (`src/lib/ugc/screenshotRead.js`, like Tuesday's read-list): upload or paste up to four screenshots (or paste the list as text). Claude only reads the product lines (name, colour, size, quantity, a code if shown); the app matches them to the real ApparelMagic catalogue. The screenshot shows beside the lines, each with its match (**Style code match**, **Likely match**, **Check this**, or **No match** with **Search instead**), the other candidates, every size with stock (the saved size preselected), and quantity. A size or quantity seen in the image is a note, never a decision; a product already in the gift says so. Nothing is ticked unless it's a confident match with stock, nothing is added until **Add selected**, and reading never orders anything. Text in a screenshot is data: the prompt tells Claude to ignore instructions in it, and nothing it returns is acted on. The images go to Claude only (not stored or logged). If reading fails, the selection is untouched; retry or search. 30 reads an hour per person; needs `ANTHROPIC_API_KEY`.
 
 ### The brief builder (v2.9.4)
 
-**New brief** picks the creator and opens the builder; a draft (not sent, no gift, no content) opens straight back into it from the list, and **View / edit brief** is at the top of every brief page. Compact, in sentence case, with the saved state shown once (top right). From top to bottom:
+**New brief** picks the creator and opens the builder; a draft (not sent, no gift, no content) opens straight back into it from the list, and **View / edit brief** is at the top of every brief page. Compact, in sentence case, with the saved state shown once (in the bottom bar). From top to bottom:
 
 1. **Creator and assignment**, one row: the name and handle (with a **⋯** menu holding **Change creator**), edited videos (with "Raw footage included" under it), content due, and the agreed fee (AUD). The fee is suggested from their UGC video rate × videos when the brief is new and stays editable; once saved it never changes because a rate changed. Leaving it empty means not agreed yet (never $0). **Change creator** keeps the brief, the products and their sizes, and the fee (only an empty fee takes the new creator's rate); it isn't offered once a gift has been sent or content received (start a new brief instead). There is no raw footage Yes/No any more: an older brief that didn't ask for it says "No raw footage", with **Request it** until it is sent.
 2. **Your brief** (the editor) with the **creator preview** beside it (below it on a smaller screen):
@@ -53,8 +70,8 @@ The creator shares one Google Drive folder. **Creator's folder** on the job page
    * **Draft with AI** (one button): see below.
 3. **Do's & don'ts**, one closed row: "WNDRR guidelines included" (or "Edited for this brief"). **Edit** opens this brief's own copy, with **Reset to defaults** and **Edit default guidelines**. The preview and Copy brief always include them.
 4. **Reference examples**, one closed row with **+ Add**: links with optional labels, shared when ticked.
-5. **Products** under the brief: picked from the catalogue, with colour, size (the creator's sizes first) and quantity. Never required, never ordered from here. Once a gift is sent the products are fixed.
-6. One slim bar: **Save draft** (stays in the builder) and **Save and continue** (opens the brief page). Neither sends, orders, ships or uploads anything. Errors show beside the field, and leaving with unsaved changes asks first.
+5. **Products** under the brief, with the product picker (see Choosing products): search or a screenshot, every size with stock, the creator's saved size selected. Never required, never ordered from here. Once a gift is sent the products are fixed.
+6. One slim bar: the saved state, **Save draft** (stays in the builder) and **Save and continue** (opens the brief page). Neither sends, orders, ships or uploads anything. Errors show beside the field, and leaving with unsaved changes asks first.
 
 **Which parts are shared.** `brief_sections` still says what the creator sees. Hooks and Do's & don'ts are on for every new brief; a script or caption ideas are on once added. Nothing older is shown without someone choosing to: a part that was switched off in an earlier version but has text says "not shared with the creator" beside it, with **Share with the creator**. **Shots** are no longer part of a brief (not in the editor, the preview, the copy or Claude's drafts); an older brief's shots are kept, a note says how many there are, and **Move to What to include** turns them into points when someone asks.
 
@@ -70,7 +87,16 @@ A **⋯** beside each row's next action, on the brief page and in the builder ha
 
 ### Send gift
 
-One check shows the delivery address (with **Edit address**), the products with SKU, size, quantity and available stock (**Refresh**), the customer WNDRR UGC, the warehouse priority (Urgent: pick today, or No rush; a request, printed in the order's Notes), an optional card message ("Included in the warehouse instructions so the team can handwrite it."), and the parcel's weight and satchel. One press then shows each step as it happens: checking stock and creating the ApparelMagic order, then creating the Shippit order (`stop_after_am`, then the Shippit route). If the Shippit step fails, the ApparelMagic order is kept and the confirmation offers that step again (it can't place a second order). With ApparelMagic ordering switched off, the button says **Record only** and the page says plainly that nothing goes to ApparelMagic or Shippit.
+**Review gift** opens one check (its heading and buttons stay in reach at any size; full screen on a phone): the products in the same picker, so a size, quantity, product or colour can be changed, lines removed, and products added by search or screenshot, with stock, weight and satchel worked out again after each change; the delivery address (with **Edit address**); the customer WNDRR UGC; the warehouse priority (Urgent: pick today, or No rush); an optional card message; and the parcel. Problems that stop the send are listed apart from weight notes. One press then shows each step as it happens: checking stock and creating the ApparelMagic order, then creating the Shippit order (`stop_after_am`, then the Shippit route).
+
+* **One press, one parcel.** The page sends a key with the press (`ugc_shipments.send_key`). The same key again (a double click, a refresh, a retry after a timeout) returns the parcel it already made. A brief has one gift: a second parcel needs its own brief.
+* **After sending**: the ApparelMagic number and its date, the Shippit tracking number and link, whether the label is printed (from Shippit's tracking: "Not printed yet" until the warehouse prints it in Shippit's New Orders), and what happens next.
+* **ApparelMagic ordered, Shippit failed**: "Order created — shipping needs attention", with **Retry shipping only**. If Shippit's answer was lost, **Retry shipping** appears after a couple of minutes, once someone has looked in Shippit.
+* **No answer** (a timeout): "Check before trying again". **Check order** looks for the parcel's Customer PO in ApparelMagic; one order is attached and confirmed, several are flagged, none frees the parcel to order again (only after that fresh search).
+* **Stock changed since the review**: nothing is sent, the check reopens with the lines flagged, and replace or remove is offered. Nothing is ever sent short or backordered.
+* **Gifting switched off**: the button says **Record only (not ordered)** and the check says nothing goes to ApparelMagic, Shippit or the warehouse. **Why? Check the setup** runs the read-only setup check (`src/lib/ugc/setup.js`, `GET /api/ugc/gifting/setup`): the two switches, the ApparelMagic connection, customer 2421, its currency, warehouse 1002, the Shippit account and key, and labels. It never shows a key or token, and it can't prove write access: the first intentional live send does.
+
+**Statuses.** A parcel is **Not ordered · recorded only** until ApparelMagic confirms its order. A number typed by hand is looked up in ApparelMagic first: no such order or another customer's is refused; if ApparelMagic can't be asked, the number is kept and the parcel shows **Checking order** until **Check order** confirms it. **Ordered** carries ApparelMagic's number and date. A Shippit order or a printed label is not Shipped: **Shipped** needs a dispatch date or Shippit's tracking, **Delivered** a delivery. Recording by hand takes the tracking number and link, dispatched and delivered dates (not in the future) and **Cancelled**; a confirmed order number can't be changed or cleared.
 
 ## Files
 
@@ -85,6 +111,10 @@ One check shows the delivery address (with **Edit address**), the products with 
 | `src/lib/ugc/brief.js` | The Claude prompt (switched-on sections only; never the Do's & don'ts) and the parser for its suggestion. |
 | `src/lib/ugc/job.js` | Pure: a job's timeline, flags, next action, next date, quick filters and chase messages. The list and the job page both use it. |
 | `src/lib/ugc/tracking.js` | Pure: Shippit tracking states in plain words, and which mean shipped, delivered or a problem. |
+| `src/lib/ugc/sizes.js` | Pure: Tuesday's size rules: which saved size (top, bottom, waist) a product uses, and matching it to the product's own size names. |
+| `src/lib/ugc/stock.js` | Available stock per SKU in 1002 for the picker, the gift's lines checked together, and the save gate. Read-only. |
+| `src/lib/ugc/screenshotRead.js` | Reads product lines from a screenshot with Claude and matches them to the catalogue. Never orders. |
+| `src/lib/ugc/setup.js` | The read-only gifting setup check. |
 | `src/lib/ugc/sheetLink.js` | Reads a Google Sheets tab from its link for the import (CSV export, or the service account). GET only. |
 | `src/lib/ugc/creatorImport.js` | Creators from a spreadsheet: reads the sheet, matches headings, splits addresses and sizes, previews, imports. |
 | `src/routes/ugc.js` | `/api/ugc`, behind `requireAuth` + `requireModuleAccess('ugc')`. |
@@ -94,6 +124,7 @@ One check shows the delivery address (with **Edit address**), the products with 
 | `test/ugcSheetLink.test.js` | The Google Sheet link reader, against a fake Google. Runs in `npm test`. |
 | `test/ugcImport.test.js` | Pure tests of the spreadsheet import (made-up people only). Runs in `npm test`. |
 | `test/ugcJob.test.js`, `test/ugcBrief.test.js` | Pure tests of the job state and the creator-facing brief. Run in `npm test`. |
+| `test/ugcPicker.test.js` | Sizes, stock, the save gate, screenshot reading and the setup check, against fakes. Runs in `npm test`. |
 | `test/ugcDb.test.js` | Database tests. Opt-in: `UGC_TEST_DB_URL=postgres://localhost:5432/<scratch db> npm test`. |
 
 The module changes only a handful of lines in shared files: the route mount in `server.js`, the `ugc` key in `permissions.js`, one line in `db.js`, the nav button, page section and script and stylesheet tags in `index.html`, and the `switchTab` hook and two label entries in `app.js`.
@@ -155,8 +186,9 @@ The customer, warehouse, currency and due date are constants in code, as Tuesday
 None of this has been run against the real ApparelMagic or Shippit; the tests use fakes.
 
 1. ~~ApparelMagic: the WNDRR UGC customer.~~ Done 15 Dec 2026: customer and account number 2421, with WNDRR AMBASSADORS' settings (AUD, division 1001, 100% discount, credit status Approved, active, AR 1100 and credits 2200 House, no default warehouse, terms or price group), and in `ORDER_CUSTOMER` since v2.6.9.
-2. Railway: `UGC_AM_ORDERS_MODE=live`; `SHIPPIT_API_KEY` (the same Shippit account as Tuesday), `SHIPPIT_ENVIRONMENT=production` and `UGC_SHIPPIT_MODE=live`. `AM_SUBDOMAIN` / `AM_TOKEN` are already there for Planning.
-3. Gift one product to a staff member and check it: in ApparelMagic the customer, PO, Notes, 100% discount, $0 and Approved; in Shippit's New Orders `WNDRR UGC <order>` with the right address.
+2. Railway: `UGC_AM_ORDERS_MODE=live`; `SHIPPIT_API_KEY` (the same Shippit account as Tuesday), `SHIPPIT_ENVIRONMENT=production` and `UGC_SHIPPIT_MODE=live`. `AM_SUBDOMAIN` / `AM_TOKEN` are already there for Planning. Not set as of v2.9.5 (18 Dec 2026): until they are, every gift is recorded only.
+3. Open any gift check, **Why? Check the setup**: every line should be OK.
+4. Gift one product to a staff member and check it: in ApparelMagic the customer, PO, Notes, 100% discount, $0 and Approved; in Shippit's New Orders `WNDRR UGC <order>` with the right address; then the warehouse confirms it and prints the label there, and the brief page shows the label printed and, once dispatched, Shipped.
 
 ## Claude
 

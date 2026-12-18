@@ -23,7 +23,7 @@ const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
 // node-postgres turns a DATE into a Date at the server's local midnight, which JSON then shifts to UTC (20 Dec in Sydney becomes
 // "2026-12-19T13:00Z"). The UGC dates go out as plain 'YYYY-MM-DD' instead. Done here, not with a global type parser, so no other page changes.
-const DATE_COLUMNS = ['due_date', 'usage_rights_until', 'delivered_on', 'shipped_on', 'expected_delivery_on'];
+const DATE_COLUMNS = ['due_date', 'usage_rights_until', 'delivered_on', 'shipped_on', 'expected_delivery_on', 'am_order_date'];
 const pad = (n) => String(n).padStart(2, '0');
 function plainDates(row) {
   if (!row) return row;
@@ -337,9 +337,9 @@ async function getBrief(db, id, { today = jobLib.melbourneToday() } = {}) {
   const brief = (await db.query(
     `SELECT b.*, c.name AS creator_name, c.instagram_handle, ${ADDRESS_OK_SQL} AS address_ok, cr.name AS created_by_name,
             COALESCE(b.owner_user_id, b.created_by_user_id) AS owner_id, ou.name AS owner_name, su.name AS brief_sent_by_name, ch.name AS last_chased_by_name,
-            ${MONTH_SEQ_SQL} AS month_seq, du.name AS deleted_by_name
+            ${MONTH_SEQ_SQL} AS month_seq, du.name AS deleted_by_name, fu.name AS content_folder_set_by_name
        FROM ugc_briefs b JOIN ugc_creators c ON c.id = b.creator_id LEFT JOIN users cr ON cr.id = b.created_by_user_id
-       LEFT JOIN users du ON du.id = b.deleted_by_user_id
+       LEFT JOIN users du ON du.id = b.deleted_by_user_id LEFT JOIN users fu ON fu.id = b.content_folder_set_by_user_id
        LEFT JOIN users ou ON ou.id = COALESCE(b.owner_user_id, b.created_by_user_id) LEFT JOIN users su ON su.id = b.brief_sent_by_user_id
        LEFT JOIN users ch ON ch.id = b.last_chased_by_user_id
       WHERE b.id = $1`, [id])).rows[0];
@@ -503,6 +503,8 @@ async function updateBrief(db, id, input, userId) {
     await logEvent(db, { briefId: id, creatorId: before.creator_id, kind: 'payment', message: `Payment: ${label(before.payment_status)} → ${label(data.payment_status)}.`, userId });
   }
   if (has(data, 'content_folder_url') && data.content_folder_url !== before.content_folder_url) {
+    await db.query('UPDATE ugc_briefs SET content_folder_set_at = CASE WHEN $2::text IS NULL THEN NULL ELSE now() END, content_folder_set_by_user_id = CASE WHEN $2::text IS NULL THEN NULL ELSE $3::int END WHERE id = $1',
+      [id, data.content_folder_url || null, userId || null]);
     await logEvent(db, { briefId: id, creatorId: before.creator_id, kind: 'content_folder', message: data.content_folder_url ? "The creator's folder link saved." : "The creator's folder link removed.", userId });
   }
   return getBrief(db, id);
@@ -659,11 +661,28 @@ async function syncProducts(db, briefId, wanted) {
   return notes;
 }
 
+// Once a gift parcel exists (not cancelled), what was sent is what the brief lists: its products can't change.
+async function productsLocked(db, briefId) {
+  const sent = (await db.query("SELECT COUNT(*)::int AS n FROM ugc_shipments WHERE brief_id = $1 AND status <> 'cancelled'", [briefId])).rows[0].n;
+  if (sent) throw new InputError('The gift has been sent, so its products are fixed. A second parcel needs a new brief.', 409, 'products');
+}
+
+// Adds a product, or tops up the line that already has the same product and size (one line per SKU, as Tuesday keeps one).
 async function addProduct(db, briefId, input, userId) {
   const data = pick(input, PRODUCT_FIELDS);
   if (!data.style_code) throw new InputError('Pick a product (its style code).');
   const brief = (await db.query('SELECT creator_id FROM ugc_briefs WHERE id = $1', [briefId])).rows[0];
   if (!brief) throw new InputError('Brief not found.', 404);
+  await productsLocked(db, briefId);
+  const same = (await db.query("SELECT * FROM ugc_brief_products WHERE brief_id = $1 AND style_code = $2 AND upper(coalesce(size, '')) = upper(coalesce($3, '')) ORDER BY id LIMIT 1",
+    [briefId, data.style_code, data.size || null])).rows[0];
+  if (same) {
+    const qty = Number(same.quantity) + (has(data, 'quantity') ? data.quantity : 1);
+    if (qty > 10) throw new InputError(`${data.product_name || data.style_code}${data.size ? `, size ${data.size},` : ''} is already on the brief × ${same.quantity}: ten of one product at most.`);
+    await db.query('UPDATE ugc_brief_products SET quantity = $3 WHERE id = $1 AND brief_id = $2', [same.id, briefId, qty]);
+    await logEvent(db, { briefId, creatorId: brief.creator_id, kind: 'product_added', message: `${data.product_name || data.style_code}${data.size ? `, size ${data.size}` : ''}: now × ${qty}.`, userId });
+    return getBrief(db, briefId);
+  }
   const cols = ['brief_id', ...Object.keys(data)];
   await db.query(`INSERT INTO ugc_brief_products (${cols.join(', ')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(', ')})`, [briefId, ...Object.values(data)]);
   await logEvent(db, { briefId, creatorId: brief.creator_id, kind: 'product_added', message: `Added ${data.product_name || data.style_code}${data.size ? `, size ${data.size}` : ''}.`, userId });
@@ -674,6 +693,7 @@ async function updateProduct(db, briefId, productId, input) {
   const data = pick(input, { size: PRODUCT_FIELDS.size, quantity: PRODUCT_FIELDS.quantity, colour: PRODUCT_FIELDS.colour });
   const keys = Object.keys(data);
   if (keys.length) {
+    await productsLocked(db, briefId);
     const r = await db.query(
       `UPDATE ugc_brief_products SET ${keys.map((k, i) => `${k} = $${i + 3}`).join(', ')} WHERE id = $1 AND brief_id = $2`, [productId, briefId, ...Object.values(data)]);
     if (!r.rowCount) throw new InputError('Product not found on this brief.', 404);
@@ -682,6 +702,7 @@ async function updateProduct(db, briefId, productId, input) {
 }
 
 async function removeProduct(db, briefId, productId) {
+  await productsLocked(db, briefId);
   const r = await db.query('DELETE FROM ugc_brief_products WHERE id = $1 AND brief_id = $2', [productId, briefId]);
   if (!r.rowCount) throw new InputError('Product not found on this brief.', 404);
   return getBrief(db, briefId);
@@ -785,11 +806,11 @@ async function nextCustomerPo(db, poFor) {
   throw new InputError('There are already 99 parcels for this person today.', 409);
 }
 
-async function insertShipment(db, { briefId, customerPo, shipTo, lines, grams, pickPriority = null, cardMessage = null, userId }) {
+async function insertShipment(db, { briefId, customerPo, shipTo, lines, grams, pickPriority = null, cardMessage = null, userId, sendKey = null }) {
   return (await db.query(
-    `INSERT INTO ugc_shipments (brief_id, customer_po, ship_to, lines, parcel_grams, pick_priority, card_message, created_by_user_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-    [briefId, customerPo, JSON.stringify(shipTo), JSON.stringify(lines), grams || null, pickPriority, cardMessage, userId || null])).rows[0];
+    `INSERT INTO ugc_shipments (brief_id, customer_po, ship_to, lines, parcel_grams, pick_priority, card_message, created_by_user_id, send_key)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
+    [briefId, customerPo, JSON.stringify(shipTo), JSON.stringify(lines), grams || null, pickPriority, cardMessage, userId || null, sendKey])).rows[0];
 }
 
 // Claims a parcel for ONE outside call (Tuesday's compare-and-set before every ApparelMagic or Shippit POST), so a double click or two people

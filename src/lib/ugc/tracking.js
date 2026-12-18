@@ -62,5 +62,9 @@ const hasShipped = (state) => {
 };
 const isProblem = (state) => PROBLEMS.has(normalise(state));
 const isDelivered = (state) => DELIVERED.has(normalise(state));
+// Whether Shippit's tracking shows the label exists: printed and waiting for the courier, or already with it. The app never makes a label
+// itself (the warehouse confirms the order in Shippit and prints it there), so this is the only evidence it has one.
+const LABEL_PRINTED = new Set(['ready_for_pickup', 'untrackable']);
+const labelPrinted = (state) => LABEL_PRINTED.has(normalise(state)) || hasShipped(state);
 
-module.exports = { LABELS, NOT_YET_SHIPPED, PROBLEMS, normalise, labelOf, hasShipped, isProblem, isDelivered };
+module.exports = { LABELS, NOT_YET_SHIPPED, PROBLEMS, normalise, labelOf, hasShipped, isProblem, isDelivered, labelPrinted };
