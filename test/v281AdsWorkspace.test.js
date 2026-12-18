@@ -60,7 +60,7 @@ test('a new hook only: the same clips, the same song and text look, nothing plan
 });
 
 test('nothing changed and one version: nothing to make', () => {
-  assert.throws(() => regenerate.planFor({ prev: prevJob(), video: ad(), choice: choice(), keepSong: true }), (e) => e.status === 400 && /Change the hook, font or song/.test(e.message));
+  assert.throws(() => regenerate.planFor({ prev: prevJob(), video: ad(), choice: choice(), keepSong: true }), (e) => e.status === 400 && /Change the hook, font, text position or song/.test(e.message)); // v2.9.8: text position
   // the same hook typed differently is the same hook
   assert.throws(() => regenerate.planFor({ prev: prevJob(), video: ad(), choice: choice({ hook: '  old HOOK ' }), keepSong: true }), (e) => e.status === 400);
   // the font it was made in is not a change
@@ -275,7 +275,7 @@ test('the edit panel starts on the ad\'s own settings, and only changes count', 
   const f = t.awFormFor(a);
   assert.deepStrictEqual([f.hook, f.font, f.weight, f.variations, f.music.kind, f.instructions], ['Same hook', 'anton', 'regular', 1, 'keep', '']);
   assert.deepStrictEqual(t.awChanges(a, f), []);
-  assert.match(t.awEditHtml(9, a), /Change the hook, font or song, add instructions, or make more than one version\./);
+  assert.match(t.awEditHtml(9, a), /Change the hook, font, text position or song, add instructions, or make more than one version\./); // v2.9.8: text position
   assert.match(t.awEditHtml(9, a), /id="aw-go-9"[^>]* disabled/);
   assert.deepStrictEqual(t.awChanges(a, { ...f, hook: ' same HOOK ' }), [], 'the same words');
   assert.deepStrictEqual(t.awChanges(a, { ...f, hook: 'New', music: { kind: 'example' }, instructions: 'Quicker' }), ['hook', 'song', 'instructions']);

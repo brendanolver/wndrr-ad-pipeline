@@ -258,6 +258,14 @@ const PACES = ['steady', 'fast', 'relaxed'];
 // v2.5.1: also the video maker's new settings (drop end, zoom, clip windows, short clips), so a Song & hook remake keeps them
 const ENGINE_KEYS = /^(format|sizes|hook clips|product clips|ending clips|look groups|drop|landing clips|drop end|zoom|zoom clips|zoom pattern|clip windows|short clips|short length|takes):[^\n]*$/i;
 const TEXT_SIZES = ['large', 'xl', 'small']; // v2.5.1 (normal = not kept); v2.7.9: small, from the Make Edits window
+// v2.9.8 (WNDRR, 18 Dec 2026, Rug Drop: "move the hook text to the centre"): where the hook text sits, when a spot was asked for. 'auto' (the
+// video maker's own: off the clothes, near the middle) is the usual and isn't kept on a recipe.
+const TEXT_POSITIONS = ['auto', 'top', 'middle', 'bottom'];
+const textPositionOf = (v) => {
+  const s = String(v == null ? '' : v).trim().toLowerCase();
+  const word = s === 'centre' || s === 'center' ? 'middle' : s;
+  return TEXT_POSITIONS.includes(word) ? word : null;
+};
 // v2.5.1: 'first shot', or 'shot N' (the text goes when shot N+1 starts)
 const textUntilOf = (v) => {
   const s = String(v || '').trim().toLowerCase();
@@ -288,6 +296,8 @@ function cleanRecipe(r) {
     pace: PACES.includes(r.pace) ? r.pace : null,
     text_until: textUntilOf(r.text_until),
     text_size: TEXT_SIZES.includes(r.text_size) ? r.text_size : null,
+    // v2.9.8: the spot the hook text was asked to sit in (top, middle, bottom), so Song & hook and an edit keep it. Only when the ad has one.
+    ...(['top', 'middle', 'bottom'].includes(textPositionOf(r.text_position)) ? { text_position: textPositionOf(r.text_position) } : {}),
     // v2.6.3: an edit template's hook text colour (In the Wild x Flatlay's example has orange text), so Song & hook keeps it. Only when
     // the ad has one: every other recipe keeps its shape.
     ...(typeof r.text_color === 'string' && /^#[0-9A-F]{6}$/i.test(r.text_color) ? { text_color: r.text_color.toUpperCase() } : {}),
@@ -365,6 +375,7 @@ function beforeFor(prev, videos) {
       text_style: r.text_style,
       text_size: r.text_size,
       ...(r.text_color ? { text_color: r.text_color } : {}), // v2.6.3
+      ...(r.text_position ? { text_position: r.text_position } : {}), // v2.9.8
       text_until: r.text_until,
       seconds: Number(v.seconds) > 0 ? Number(v.seconds) : null,
       path: folder && file && !/[\r\n]/.test(file) ? `${folder}/${file}` : null,
@@ -376,7 +387,7 @@ function beforeFor(prev, videos) {
 
 module.exports = {
   redoHistory, beforeFor, originalNotesOf,
-  cleanSongSource, cleanRecipe, cleanEngine, keepFrom,
+  cleanSongSource, cleanRecipe, cleanEngine, keepFrom, TEXT_POSITIONS, textPositionOf,
   MAX_HOOK, FULL_SET, cleanHook, videosFor, withHook,
   FOLDERS, WEEKS_TO_SEARCH, MAX_SONGS, MAX_MUSIC_BYTES, MUSIC_EXTENSIONS, VIDEO_FILE, SONG_FILE,
   weekOf, conceptWords, conceptScore, formatHint, productMatch, splitFolderName, rankFootage,

@@ -305,6 +305,93 @@ function openSettingsDeepLink() {
   return true;
 }
 
+// v2.9.8 (WNDRR, 18 Dec 2026: "can we add in a refresh button on the top right hand corner and when you click it it updates/refreshes but
+// when it refreshes it stays on the page you were on, not the home page"): Refresh (top right of every page) reloads the whole app, so it
+// gets the newest version and fresh data, then comes back to where you were: the page, the place in it (an Upcoming Drops product, a
+// Planning step, a Settings panel, a UGC brief), the View Edits panels that were open with the ad picked in each, and how far down the page
+// it was. Kept in this tab's sessionStorage for the one reload. The browser's own refresh still lands on the Dashboard, as before.
+const REFRESH_PLACE_KEY = 'wndrr-refresh-place';
+const REFRESH_PLACE_MAX_AGE = 10 * 60 * 1000; // a place saved longer ago than this (eg the reload was cancelled) is ignored
+const REFRESH_HASH_TABS = { drops: '#drops', promotions: '#promotions', planning: '#planning', 'meta-performance': '#meta-performance' };
+function currentPlace() {
+  const btn = document.querySelector('.tab-btn.active[data-tab]');
+  const tab = btn ? btn.dataset.tab : 'dashboard';
+  const place = { at: Date.now(), tab, scrollY: Math.round(window.scrollY || 0) };
+  // the place within the page, for the pages the address keeps it for (the address can still hold an earlier page's, so only that page's)
+  const hash = window.location.hash;
+  if (REFRESH_HASH_TABS[tab] && hash.startsWith(REFRESH_HASH_TABS[tab])) place.hash = hash;
+  const panel = document.querySelector('.settings-panel.active');
+  if (tab === 'settings' && panel) place.settings = panel.id.replace(/^settings-panel-/, '');
+  // an Upcoming Drops product's open View Edits panels, and in each the ad picked, its filter and its Edit / Details tab
+  if ((tab === 'drops' || tab === 'planning') && typeof aibpState !== 'undefined' && aibpState.key && aibpState.open.size) {
+    const ws = typeof awState !== 'undefined' ? [...awState.ws].filter(([id]) => aibpState.open.has(id)) : [];
+    place.ads = { key: aibpState.key, open: [...aibpState.open], ws: ws.map(([id, w]) => [id, { selected: w.selected, filter: w.filter, tab: w.tab }]) };
+  }
+  if (tab === 'ugc' && typeof window.ugcPlace === 'function') place.ugc = window.ugcPlace();
+  return place;
+}
+function refreshKeepingPlace() {
+  try { sessionStorage.setItem(REFRESH_PLACE_KEY, JSON.stringify(currentPlace())); } catch (_) { /* private mode: a plain reload */ }
+  const btn = document.getElementById('app-refresh');
+  if (btn) {
+    btn.disabled = true;
+    btn.classList.add('busy');
+    // the page asked first (UGC: a brief with unsaved changes) and the person stayed: the button works again
+    setTimeout(() => { btn.disabled = false; btn.classList.remove('busy'); }, 4000);
+  }
+  window.location.reload();
+}
+function takeRefreshPlace() {
+  let place = null;
+  try {
+    place = JSON.parse(sessionStorage.getItem(REFRESH_PLACE_KEY) || 'null');
+    sessionStorage.removeItem(REFRESH_PLACE_KEY);
+  } catch (_) { return null; }
+  if (!place || typeof place !== 'object' || typeof place.tab !== 'string' || !(Date.now() - Number(place.at) < REFRESH_PLACE_MAX_AGE)) return null;
+  return place;
+}
+// How far down the page it was, once the page has filled in far enough (its data loads after it opens). Stops as soon as the person scrolls,
+// types or clicks, and gives up after 8 seconds.
+function restoreScroll(y) {
+  const target = Math.max(0, Number(y) || 0);
+  if (target < 40) return;
+  let stop = false;
+  const cancel = () => { stop = true; };
+  ['wheel', 'touchstart', 'keydown', 'mousedown'].forEach((ev) => window.addEventListener(ev, cancel, { once: true, passive: true }));
+  const started = Date.now();
+  let reachedAt = 0;
+  const tick = () => {
+    if (stop) return;
+    const room = document.documentElement.scrollHeight - window.innerHeight;
+    if (room >= target - 4) {
+      if (Math.abs(window.scrollY - target) > 2) window.scrollTo(0, target);
+      reachedAt = reachedAt || Date.now();
+      if (Date.now() - reachedAt > 1500) return; // held there while the rest of the page settled
+    }
+    if (Date.now() - started < 8000) setTimeout(tick, 150);
+  };
+  tick();
+}
+function resumeRefreshPlace() {
+  const place = takeRefreshPlace();
+  if (!place) return false;
+  const btn = document.querySelector(`.tab-btn[data-tab="${CSS.escape(place.tab)}"]`);
+  if (!btn || btn.style.display === 'none' || (state.restrictedModules || []).includes(place.tab)) return false;
+  initialDeepLinkChecked = true;
+  if (place.ads && typeof place.ads.key === 'string') window.aibpResume = place.ads; // aiBuilder.js loadProductAiAds
+  if (place.ugc && typeof window.ugcResume === 'function') window.ugcResume(place.ugc);
+  const prefix = REFRESH_HASH_TABS[place.tab];
+  if (prefix && typeof place.hash === 'string' && place.hash.startsWith(prefix)) {
+    if (window.location.hash !== place.hash) { try { window.history.replaceState(null, '', place.hash); } catch (_) { /* non-fatal */ } }
+    handleHashRoute();
+  } else {
+    if (window.location.hash) { try { window.history.replaceState(null, '', window.location.pathname + window.location.search); } catch (_) { /* non-fatal */ } }
+    switchTab(place.tab);
+    if (place.tab === 'settings' && typeof place.settings === 'string' && document.getElementById(`settings-panel-${place.settings}`)) switchSettingsPanel(place.settings);
+  }
+  restoreScroll(place.scrollY);
+  return true;
+}
 function showApp() {
   document.getElementById('password-screen').style.display = 'none';
   document.getElementById('app').style.display = 'flex';
@@ -315,6 +402,8 @@ function showApp() {
   vhLoad();
   urRefreshCount();
   if (window.adsNotify) window.adsNotify.start(); // v2.5.3: a notification on the screen when this person's ads are ready
+  // v2.9.8: Refresh (top right) comes back to the page it was pressed on; see resumeRefreshPlace.
+  if (resumeRefreshPlace()) return;
   // A deep link opened from outside the app (e.g. an email) goes to its page; see openInitialDeepLink.
   if (openInitialDeepLink()) return;
   if (openSettingsDeepLink()) return;
@@ -21198,6 +21287,8 @@ document.querySelectorAll('#core-cat-filters [data-core-filter]').forEach((b) =>
 document.getElementById('core-shoot-planning-list').addEventListener('toggle', (e) => { const d = e.target; if (d && d.dataset && d.dataset.coreMore) { if (d.open) state.coreMoreOpen.add(d.dataset.coreMore); else state.coreMoreOpen.delete(d.dataset.coreMore); } }, true);
 document.getElementById('core-cat-search').addEventListener('input', (e) => { state.coreSearch = e.target.value; renderCoreShootPlanning(); });
 
+// v2.9.8: Refresh, top right of every page (refreshKeepingPlace, above showApp)
+document.getElementById('app-refresh')?.addEventListener('click', refreshKeepingPlace);
 checkSession();
 
 // ── Version (sidebar footer) + history ────────────────────────────────────────────────────────────────────────────────────

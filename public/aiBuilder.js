@@ -415,6 +415,13 @@ async function loadProductAiAds(dropId, group) {
     aicFolderInfo(document.getElementById('aibp-folder'), null);
     aimDockRender();
   }
+  // v2.9.8: Refresh (top right) comes back with the same View Edits panels open, and the same ad picked in each (app.js resumeRefreshPlace)
+  if (window.aibpResume && window.aibpResume.key === key) {
+    const r = window.aibpResume;
+    window.aibpResume = null;
+    aibpState.open = new Set((Array.isArray(r.open) ? r.open : []).map(Number).filter((n) => Number.isInteger(n) && n > 0));
+    if (typeof awResume === 'function') awResume(r.ws);
+  }
   aibpState.dropId = dropId;
   aibpState.product = { product_code: group.product_code, product_name: group.product_name };
   let data;

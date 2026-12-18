@@ -2,6 +2,17 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.9.8",
+      "date": "2026-12-18",
+      "title": "Move the hook text on AI ads, and a Refresh button that keeps your page",
+      "changes": [
+        "Upcoming Drops › View Edits › Edit & Regenerate has a Text position row: Auto, Top, Middle or Bottom. Middle puts the hook in the centre of the screen; Auto is the video maker's own spot, off the clothes, as before",
+        "Picking a spot on its own makes the same ad again with the text moved; it can go with a new hook, font, song or instructions too. The ad's Edit Details show where its text sits",
+        "Editing instructions and Redo notes can ask for it too (\"put the text in the middle\"), so the video maker no longer logs moving the hook text as something it can't do",
+        "Refresh, top right of every page, reloads the app with its latest data and version and comes back to the page you were on: the drop or product, open View Edits panels and the ad picked in each, the Settings panel, the UGC brief, and how far down the page you were. The browser's own refresh still opens the Dashboard"
+      ]
+    },
+    {
       "version": "2.9.7",
       "date": "2026-12-18",
       "title": "Meta uploads go into Meta switched on, not paused",

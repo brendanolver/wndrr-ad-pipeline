@@ -10,7 +10,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { cleanHook, MAX_SONGS, MUSIC_EXTENSIONS } = require('./aiCloud');
+const { cleanHook, MAX_SONGS, MUSIC_EXTENSIONS, textPositionOf } = require('./aiCloud');
 const hookFonts = require('./hookFonts');
 
 const LIBRARY_DIR = path.join(__dirname, '..', '..', 'assets', 'music-library');
@@ -91,12 +91,15 @@ function readChoice(raw, { folderSongs = [], musicRoot = '', isInside = () => fa
   const hook = cleanHookLines(c.hook);
   const font = hookFonts.readFont(c.font, c.weight); // v2.7.8: the font and weight picked (null: none sent)
   const look = hookFonts.readLook(c.color, c.size); // v2.7.9: its colour and size (null each: not sent)
+  // v2.9.8: where the hook text sits (the View Ads edit window): auto, top, middle or bottom; left out when not sent
+  const position = c.position == null || c.position === '' ? null : textPositionOf(c.position);
+  if (c.position != null && c.position !== '' && !position) throw bad('Pick where the hook text sits: Auto, Top, Middle or Bottom.');
   let variations = 1;
   if (c.variations != null) {
     variations = Number(c.variations);
     if (!Number.isInteger(variations) || variations < 1 || variations > MAX_VARIATIONS) throw bad(`Pick 1 to ${MAX_VARIATIONS} variations.`);
   }
-  const out = (song, musicPaths, songSource = null) => ({ hook, variations, musicPaths, songSource, song, font, look });
+  const out = (song, musicPaths, songSource = null) => ({ hook, variations, musicPaths, songSource, song, font, look, ...(position ? { position } : {}) });
   const song = c.song && typeof c.song === 'object' ? c.song : { kind: 'auto' };
   const kind = String(song.kind || 'auto');
   if (kind === 'auto') return out('auto', folderSongs.slice(0, MAX_SONGS));

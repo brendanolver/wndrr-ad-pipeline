@@ -21,8 +21,8 @@ const VIDEO_META_COLUMNS = `v.id, v.job_id, v.file_path, v.concept_name, v.conce
   (v.preview IS NOT NULL) AS has_preview, (v.thumb IS NOT NULL) AS has_thumb,
   v.meta_status, v.meta_step, v.meta_ad_id, v.meta_ad_name, v.meta_adset_name, v.meta_error, v.meta_warnings, v.meta_done_at, v.hidden_at,
   (v.recipe IS NOT NULL) AS has_recipe, v.created_at,
-  v.recipe->>'text_font' AS text_font, v.recipe->>'text_weight' AS text_weight, v.recipe->'song' AS song_source,
-  v.reviewed, v.reviewed_at, (SELECT name FROM users ru WHERE ru.id = v.reviewed_by_user_id) AS reviewed_by`; // v2.8.1: font and song for the View Ads workspace; v2.8.6: the team's review status
+  v.recipe->>'text_font' AS text_font, v.recipe->>'text_weight' AS text_weight, v.recipe->'song' AS song_source, v.recipe->>'text_position' AS text_position,
+  v.reviewed, v.reviewed_at, (SELECT name FROM users ru WHERE ru.id = v.reviewed_by_user_id) AS reviewed_by`; // v2.8.1: font and song for the View Ads workspace; v2.8.6: the team's review status; v2.9.8: the hook text's spot
 
 async function activeMachine() {
   const r = await pool.query(

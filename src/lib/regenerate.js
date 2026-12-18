@@ -1,5 +1,5 @@
 // v2.8.1 (WNDRR, 15 Dec 2026: "Creative Production – Ad Review & Editing Workspace"): Generate New Version in the View Ads workspace.
-// One ad is the starting point. The person changes any of its hook, font and weight, song, and adds editing instructions, and asks for
+// One ad is the starting point. The person changes any of its hook, font and weight, song, text position (v2.9.8), and adds editing instructions, and asks for
 // 1 to 5 new versions. Whatever they didn't change stays as it is in that ad, as far as the video maker can:
 //   No instructions, and the ad has its recipe (ads made from v2.5.0): the same clips in the same order, with its pace and text look, cut to
 //     the beat of the song (a new one, or its own). Nothing is planned again, so there's no Claude cost. 2 to 5 versions each get their own
@@ -21,9 +21,18 @@ function adFont(recipe) {
   return r && r.text_font ? { id: r.text_font, weight: r.text_weight || 'bold' } : null;
 }
 
-// What changes, as the person sees it ("hook", "song", "font"), for the toast and the library line
-function changesOf({ hookChanged, fontChanged, songChanged, instructions }) {
-  return [hookChanged ? 'hook' : '', fontChanged ? 'font' : '', songChanged ? 'song' : '', instructions ? 'instructions' : ''].filter(Boolean);
+// What changes, as the person sees it ("hook", "song", "font", "position"), for the toast and the library line. 'position' also tells the video
+// maker the spot was picked this time, so it wins over a spot the instructions name (worker.mjs pickedNow).
+function changesOf({ hookChanged, fontChanged, songChanged, positionChanged = false, instructions }) {
+  return [hookChanged ? 'hook' : '', fontChanged ? 'font' : '', positionChanged ? 'position' : '', songChanged ? 'song' : '', instructions ? 'instructions' : ''].filter(Boolean);
+}
+
+// v2.9.8: where an ad's hook text sits: the spot it was made with (its recipe's, else its set's), else 'auto' (off the clothes, near the middle)
+function adPosition(recipe, wasCloud) {
+  const r = cloud.cleanRecipe(recipe);
+  if (r && r.text_position) return r.text_position;
+  const w = cloud.textPositionOf(wasCloud && wasCloud.text_position);
+  return w || 'auto';
 }
 
 // The hooks for N versions: the one in the box first, then the concept's Concept Dev hooks that aren't on one of its ads yet
@@ -47,9 +56,10 @@ function planFor({ prev, video, choice, keepSong, instructions = '', conceptHook
   const hookChanged = Boolean(hook) && !sameText(hook, adHook);
   const own = adFont(video.recipe) || (was.text_font ? { id: was.text_font, weight: was.text_weight || 'bold' } : null);
   const fontChanged = Boolean(choice.font) && fontKey(choice.font) !== fontKey(own);
+  const positionChanged = Boolean(choice.position) && choice.position !== adPosition(video.recipe, was);
   const songChanged = !keepSong;
-  const changes = changesOf({ hookChanged, fontChanged, songChanged, instructions });
-  if (!changes.length && count === 1) throw bad('Change the hook, font or song, or add editing instructions, first.');
+  const changes = changesOf({ hookChanged, fontChanged, songChanged, positionChanged, instructions });
+  if (!changes.length && count === 1) throw bad('Change the hook, font, text position or song, or add editing instructions, first.');
   const hooks = versionHooks(hook, count, conceptHooks, usedHooks);
   const keep = cloud.keepFrom(video.recipe, prev.result && prev.result.engine);
   const recipe = cloud.cleanRecipe(video.recipe);
@@ -64,6 +74,8 @@ function planFor({ prev, video, choice, keepSong, instructions = '', conceptHook
     song_source: oldSongSource, music_paths: oldMusic, retry_of: _retry, regen_of: _regen, ...earlier
   } = was;
   const font = choice.font ? { text_font: choice.font.id, text_weight: choice.font.weight } : {};
+  // v2.9.8: the spot picked now ('auto' too, so an ad made at a set spot can go back to the video maker's own), else the ad's own as it was
+  const position = positionChanged ? { text_position: choice.position } : {};
   const from = { from_job_id: prev.id, from_video_id: video.id, video_number: video.video_number || null };
   const regenOf = { ...from, changes, versions: count };
   const exampleSong = songChanged && choice.song === 'example';
@@ -84,6 +96,7 @@ function planFor({ prev, video, choice, keepSong, instructions = '', conceptHook
         cloud: {
           ...earlier,
           ...font,
+          ...position,
           videos: count,
           hook: hook || null,
           music_paths: newPaths,
@@ -95,6 +108,7 @@ function planFor({ prev, video, choice, keepSong, instructions = '', conceptHook
             new_song: songChanged ? (songName || (exampleSong ? 'the example ad\'s song' : 'a new song')) : null,
             new_hook: hookChanged ? hook : null,
             new_font: fontChanged ? choice.font.id : null,
+            ...(positionChanged ? { new_position: choice.position } : {}),
             ...(exampleSong ? { example_song: true } : {}),
             ...(count > 1 ? { hooks } : {}),
             same_clips: true,
@@ -128,6 +142,7 @@ function planFor({ prev, video, choice, keepSong, instructions = '', conceptHook
       cloud: {
         ...earlier,
         ...font,
+        ...position,
         ...songs,
         videos: count,
         hook: hook || null,
@@ -141,4 +156,4 @@ function planFor({ prev, video, choice, keepSong, instructions = '', conceptHook
   };
 }
 
-module.exports = { planFor, versionHooks, adFont, changesOf };
+module.exports = { planFor, versionHooks, adFont, adPosition, changesOf };

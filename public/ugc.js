@@ -133,14 +133,30 @@
     try { S.people = (await call('/people')).people; } catch (_) { S.people = []; }
   }
 
+  // v2.9.8: Refresh (top right, app.js) comes back to the same view: the list, Creators, Deleted, or the brief that was open (a draft in
+  // the builder; one already sent on its own page)
+  let resumeTo = null;
+  window.ugcPlace = () => ({ view: S.view, job: S.job && Number.isInteger(S.job.id) ? S.job.id : null });
+  window.ugcResume = (place) => { resumeTo = place && typeof place === 'object' ? place : null; };
   async function ugcLoadPage() {
     const el = root();
     if (!el) return;
     bind();
+    let builder = false;
+    if (resumeTo) {
+      const r = resumeTo;
+      resumeTo = null;
+      if ((r.view === 'job' || r.view === 'brief') && Number.isInteger(r.job) && r.job > 0) { S.view = 'job'; S.job = { id: r.job }; builder = r.view === 'brief'; }
+      else if (r.view === 'creators' || r.view === 'deleted') S.view = r.view;
+    }
     if (!S.status) el.innerHTML = '<div class="aib-card aib-muted">Loading…</div>';
     try {
-      await Promise.all([loadStatus(), S.view === 'creators' ? loadCreators() : loadJobs()]);
-      if ((S.view === 'job' || S.view === 'brief') && S.job) await openJob(S.job.id, { quiet: true, keepView: true });
+      await Promise.all([loadStatus(), S.view === 'creators' ? loadCreators() : loadJobs(), S.view === 'deleted' ? loadDeleted() : null]);
+      if ((S.view === 'job' || S.view === 'brief') && S.job) {
+        // a brief deleted meanwhile: the list instead
+        try { await openJob(S.job.id, { quiet: true, keepView: true }); } catch (err) { if (err.status !== 404) throw err; S.view = 'jobs'; S.job = null; }
+      }
+      if (builder && S.job && S.job.is_draft) { await openBuilder(); return; }
       if (S.view === 'brief' && !S.draft) S.view = S.job ? 'job' : 'jobs';
       render();
     } catch (err) {

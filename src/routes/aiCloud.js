@@ -693,7 +693,7 @@ router.post('/regenerate', route(async (req, res) => {
   const footagePath = prev.brief.cloud.footage_path;
   const folderSongs = m.kind === 'folder' && typeof m.path === 'string' && dbx.isInside(m.path, footagePath) && cloud.SONG_FILE.test(m.path) ? [m.path] : [];
   const choice = editChoices.readChoice(
-    { hook: b.hook, font: b.font, weight: b.weight, variations: b.variations, song: keepSong ? { kind: 'example' } : m },
+    { hook: b.hook, font: b.font, weight: b.weight, position: b.position, variations: b.variations, song: keepSong ? { kind: 'example' } : m },
     { folderSongs, musicRoot: cloud.paths(base).music, isInside: dbx.isInside },
   );
   const instructions = cloud.cleanFeedback(b.instructions);

@@ -70,12 +70,24 @@ function awAds(assetId) {
   return ads.sort((a, b) => (b.v.version || 0) - (a.v.version || 0) || b.v.id - a.v.id);
 }
 
+// v2.9.8: after Refresh, each open concept's workspace starts on the ad that was picked, with the same filter and tab
+function awResume(list) {
+  awState.resume = new Map((Array.isArray(list) ? list : []).filter((x) => Array.isArray(x) && x[1] && typeof x[1] === 'object').map(([id, w]) => [Number(id), w]));
+}
 function awWs(assetId) {
   if (!awState.ws.has(assetId)) {
     const latest = awLatestJob(assetId);
     // prevOpen / prevLimit: View Previous Edits (collapsed, 10 at a time). auto: the ad on screen wasn't clicked (it was the newest). latestId:
     // the set Latest Edits shows, so a newer one finishing can be noticed (awFollowLatest).
     awState.ws.set(assetId, { selected: null, filter: 'latest', limit: AW_PAGE, prevOpen: false, prevLimit: AW_PAGE, auto: true, latestId: latest ? latest.id : null, tab: 'edit', form: null, sending: false, menu: false, fontMenu: false, seen: new Set() });
+    const back = awState.resume && awState.resume.get(assetId); // v2.9.8: after Refresh
+    if (back) {
+      awState.resume.delete(assetId);
+      const ws = awState.ws.get(assetId);
+      if (['latest', 'all', 'picked', 'uploaded', 'review'].includes(back.filter)) ws.filter = back.filter;
+      if (back.tab === 'details') ws.tab = 'details';
+      if (Number.isInteger(back.selected)) { ws.selected = back.selected; ws.auto = false; }
+    }
   }
   return awState.ws.get(assetId);
 }
@@ -112,7 +124,7 @@ function awNavList(assetId) {
 }
 
 // What the ad is, in the library: "AI edit", or what was changed to make it
-const AW_CHANGE = { hook: 'New hook', song: 'New song', font: 'New font', instructions: 'Your changes' };
+const AW_CHANGE = { hook: 'New hook', song: 'New song', font: 'New font', position: 'Text moved', instructions: 'Your changes' }; // v2.9.8: position
 function awKind(job) {
   const c = (job.brief && job.brief.cloud) || {};
   if (c.regen_of && Array.isArray(c.regen_of.changes) && c.regen_of.changes.length) {
@@ -144,6 +156,16 @@ function awSelected(assetId) {
   return a;
 }
 
+// v2.9.8 (WNDRR, 18 Dec 2026, Rug Drop: "move the hook text to the centre"): where the hook text sits. Auto is the video maker's own spot
+// (as near the middle as it can, off the clothes and face); the others put it exactly there.
+const AW_POSITIONS = [
+  { id: 'auto', label: 'Auto', tip: 'The video maker picks the spot: as near the middle as it can while keeping off the clothes and face' },
+  { id: 'top', label: 'Top', tip: 'Near the top, just under where Meta shows the account name' },
+  { id: 'middle', label: 'Middle', tip: 'The centre of the screen, like most of the example ads, even if it covers the clothes' },
+  { id: 'bottom', label: 'Bottom', tip: 'Low down, just above where Meta shows the caption and buttons' },
+];
+const awPosOf = (v) => (AW_POSITIONS.some((p) => p.id === (v && v.text_position)) ? v.text_position : 'auto');
+
 // The edit panel starts on the selected ad's own settings
 function awFormFor(a) {
   return {
@@ -152,6 +174,7 @@ function awFormFor(a) {
     font: a.v.text_font || null, // null: the ad's own (the video maker's text style), unless one is picked
     weight: a.v.text_weight === 'regular' ? 'regular' : 'bold',
     fontPicked: false,
+    position: awPosOf(a.v), // v2.9.8: where the hook text sits (auto: the video maker's own spot, off the clothes)
     music: { kind: 'keep' },
     instructions: '',
     variations: 1,
@@ -425,6 +448,7 @@ function awChanges(a, f) {
   return [
     f.hook.trim() && !awSame(f.hook, a.v.hook) ? 'hook' : '',
     font ? 'font' : '',
+    f.position !== awPosOf(a.v) ? 'position' : '',
     f.music.kind !== 'keep' ? 'song' : '',
     f.instructions.trim() ? 'instructions' : '',
   ].filter(Boolean);
@@ -446,7 +470,7 @@ function awEditHtml(assetId, a) {
   const hint = busyJob ? (busyJob.status === 'queued' ? 'A new version of this concept is queued. You can make another once it\'s done.' : 'A new version of this concept is being made. You can make another once it\'s done.')
     : uploading ? 'The song is still uploading.'
       : noFile ? 'Choose a song file, or pick another song.'
-        : !ready ? 'Change the hook, font or song, add instructions, or make more than one version.'
+        : !ready ? 'Change the hook, font, text position or song, add instructions, or make more than one version.'
           : awHow(assetId, a, f, changes);
   return `<div class="aw-form" ondragover="awDragOver(event)" ondragleave="awDragLeave(event)" ondrop="awDrop(event, ${assetId})">
     <div class="aw-lab"><label for="aw-hook-${assetId}">On-screen hook</label><span class="aw-flags">${f.writing ? '<span class="aw-flag">Writing…</span>' : f.hook.replace(/\s+/g, ' ').trim().length > 45 ? '<span class="aw-flag warn" title="Under 45 characters reads best on screen">Long</span>' : ''}</span></div>
@@ -464,6 +488,8 @@ function awEditHtml(assetId, a) {
       <div class="aw-field aw-var"><span class="aw-lab"><label for="aw-var-${assetId}" title="How many new versions to make. Each one gets its own hook: the one above, then this concept's Concept Dev hooks not on an ad yet.">Variations</label></span>
         <select id="aw-var-${assetId}" class="aw-select" onchange="awVariations(${assetId}, this.value)">${Array.from({ length: (plan && plan.max) || 5 }, (_, i) => i + 1).map((n) => `<option value="${n}"${n === f.variations ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
     </div>
+    <div class="aw-lab"><span id="aw-pos-lab-${assetId}" title="Where the hook text sits on the screen">Text position</span>${f.position !== awPosOf(a.v) ? `<span class="aw-flags"><span class="aw-flag">This ad: ${awEsc(AW_POSITIONS.find((p) => p.id === awPosOf(a.v)).label)}</span></span>` : ''}</div>
+    ${awPositionHtml(assetId, a, f)}
     <div class="aw-lab"><label for="aw-song-${assetId}">Music</label>${c && c.template && f.music.kind !== 'keep' && f.music.kind !== 'example' ? '<span class="aw-flag warn" title="This concept is edited like its example ad, and the cuts are timed to that ad\'s song. Another song may not line up as well.">⚠ Cuts may not match</span>' : ''}</div>
     <div class="aw-songrow">
       <select id="aw-song-${assetId}" class="aw-select" onchange="awMusic(${assetId}, this.value)" title="${awEsc(awSongTip(a, f, c))}">${awSongOptions(a, f, c)}</select>
@@ -481,7 +507,8 @@ function awEditHtml(assetId, a) {
 // One line under the button: what will happen (lib/regenerate.js decides: the same clips, or planned again from this ad)
 function awHow(assetId, a, f, changes) {
   const n = f.variations;
-  const said = changes.filter((x) => x !== 'instructions').map((x) => ({ hook: 'the new hook', font: 'the new font', song: 'the new song' }[x]));
+  const pos = f.position === 'auto' ? 'the text placed automatically' : f.position === 'middle' ? 'the text in the middle' : `the text at the ${f.position}`;
+  const said = changes.filter((x) => x !== 'instructions').map((x) => ({ hook: 'the new hook', font: 'the new font', position: pos, song: 'the new song' }[x]));
   const what = said.length ? `with ${said.join(' and ')}` : '';
   // more versions than hooks to give them (the one above, then Concept Dev hooks not on an ad yet): the video maker writes the rest
   const c = (awPlan(assetId) || {}).concept;
@@ -517,6 +544,13 @@ function awFontHtml(assetId, a, f) {
     ? `<div class="aw-menu aw-fontmenu" role="listbox" aria-label="Fonts">${awFonts().length ? `${a.v.text_font ? '' : `<button type="button" role="option" class="aw-menu-item${f.font ? '' : ' on'}" onclick="awFont(${assetId}, '')"><span class="aw-own">This ad's font</span>${f.font ? '' : '<span class="aw-tickmark">✓</span>'}</button>`}${group('preferred', 'Preferred Fonts')}${group('additional', 'Additional Fonts')}` : '<div class="aw-menu-note">Loading the fonts…</div>'}</div>`
     : '';
   return `<div class="aw-fontbox"><button type="button" id="aw-font-${assetId}" class="aw-select aw-fontbtn" onclick="awFontMenu(${assetId})" aria-haspopup="listbox" aria-expanded="${ws.fontMenu}" title="${f.font ? 'The font for the hook' : 'The font this ad was made in (its text style\'s own). Pick one to change it.'}">${label}${AW_SVG.caret}</button>${menu}</div>`;
+}
+
+// v2.9.8: Auto, Top, Middle, Bottom, starting on the ad's own (the label says which it was once another is picked)
+function awPositionHtml(assetId, a, f) {
+  const own = awPosOf(a.v);
+  const btn = (p) => `<button type="button" class="${f.position === p.id ? 'on' : ''}" aria-pressed="${f.position === p.id}" onclick="awPosition(${assetId}, '${p.id}')" title="${awEsc(`${p.tip}${p.id === own ? ' (this ad\'s)' : ''}`)}">${p.label}</button>`;
+  return `<div class="aw-seg aw-pos" role="group" aria-labelledby="aw-pos-lab-${assetId}">${AW_POSITIONS.map(btn).join('')}</div>`;
 }
 
 function awWeightHtml(assetId, f) {
@@ -610,6 +644,7 @@ function awDetailsHtml(assetId, a) {
       ${row('AI generation cost', awEsc(cost))}
       ${row('Hook', `<span class="aw-pre">${awEsc(v.hook || '—')}</span>`)}
       ${row('Font and weight', awEsc(font))}
+      ${row('Text position', awEsc(v.text_position ? `${v.text_position[0].toUpperCase()}${v.text_position.slice(1)}` : 'Auto (the video maker\'s spot, off the clothes)'))}
       ${row('Song used', awEsc(v.song || '—'))}
       ${row('Source footage', c.footage_path ? awEsc(short(c.footage_path)) : '—')}
       ${row('Dropbox output folder', folder ? awEsc(short(folder)) : '—')}
@@ -940,6 +975,12 @@ function awWeight(assetId, w) {
   f.fontPicked = true;
   awRedraw(assetId, { body: true });
 }
+function awPosition(assetId, p) {
+  const f = awForm(assetId);
+  if (!f || !AW_POSITIONS.some((x) => x.id === p)) return;
+  f.position = p;
+  awRedraw(assetId, { body: true });
+}
 function awVariations(assetId, value) {
   const f = awForm(assetId);
   const n = Number(value);
@@ -1049,6 +1090,7 @@ async function awGo(assetId, btn) {
         video_id: a.v.id,
         hook: f.hook,
         ...(f.fontPicked && f.font ? { font: f.font, weight: f.weight } : {}),
+        ...(f.position !== awPosOf(a.v) ? { position: f.position } : {}), // v2.9.8
         music,
         instructions: f.instructions,
         variations: f.variations,

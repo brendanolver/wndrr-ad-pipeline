@@ -160,6 +160,16 @@ body{font-family:'Inter',sans-serif;font-size:13px;background:var(--bg);color:va
 .btn-sm{padding:6px 10px;font-size:11px;}
 
 main{flex:1;min-width:0;padding:20px 24px;}
+/* v2.9.8: Refresh, top right of every page (app.js refreshKeepingPlace) */
+.app-topbar{display:flex;justify-content:flex-end;margin:-10px 0 4px;}
+.app-refresh{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border:1px solid var(--border-strong);border-radius:var(--r-pill);background:var(--surface);color:var(--text-secondary);font:inherit;font-size:12px;font-weight:600;cursor:pointer;transition:background .12s,border-color .12s,color .12s;}
+.app-refresh:hover:not(:disabled){background:var(--accent-softer);border-color:var(--accent-border);color:var(--accent-text);}
+.app-refresh:focus-visible{outline:2px solid var(--accent-strong);outline-offset:2px;}
+.app-refresh:disabled{cursor:progress;}
+.app-refresh .ic{width:14px;height:14px;}
+.app-refresh.busy .ic{animation:app-refresh-spin .8s linear infinite;}
+@keyframes app-refresh-spin{to{transform:rotate(360deg);}}
+@media (prefers-reduced-motion:reduce){.app-refresh.busy .ic{animation:none;}}
 .tab-panel{display:none;}
 .tab-panel.active{display:block;}
 
