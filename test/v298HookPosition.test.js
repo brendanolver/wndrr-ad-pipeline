@@ -41,13 +41,13 @@ test('the recipe keeps the spot asked for (centre is the middle), and drops auto
   assert.ok(!('text_position' in cloud.beforeFor(prevJob(), [ad()]).videos[0]));
 });
 
-test('the window\'s choice: Auto, Top, Middle or Bottom; anything else is refused; not sent is null', () => {
+test('the window\'s choice: Auto, Middle or a height (v3.0.0: no longer Top or Bottom); anything else is refused; not sent is left out', () => {
   assert.strictEqual(editChoices.readChoice({ position: 'middle' }).position, 'middle');
   assert.strictEqual(editChoices.readChoice({ position: 'centre' }).position, 'middle');
   assert.strictEqual(editChoices.readChoice({ position: 'auto' }).position, 'auto');
   assert.ok(!('position' in editChoices.readChoice({})), 'not sent: left out, so nothing else changes');
   assert.ok(!('position' in editChoices.readChoice({ position: '' })));
-  assert.throws(() => editChoices.readChoice({ position: 'left' }), (e) => e.status === 400 && /Auto, Top, Middle or Bottom/.test(e.message));
+  for (const no of ['left', 'top', 'bottom']) assert.throws(() => editChoices.readChoice({ position: no }), (e) => e.status === 400 && /Auto, Middle, or move it a little higher or lower/.test(e.message), no);
 });
 
 test('moving the text only: the same clips, song and hook, with the text in the middle', () => {
@@ -80,16 +80,16 @@ test('another change keeps the ad\'s spot; instructions plan it again with the s
   assert.deepStrictEqual(kept.changes, ['hook']);
   assert.strictEqual(kept.brief.cloud.text_position, 'middle', 'the set\'s spot carries on');
   assert.strictEqual(kept.brief.cloud.keep.text_position, 'middle', 'and the ad\'s, for the same clips');
-  const planned = regenerate.planFor({ prev: prevJob(), video: ad(), choice: choice({ position: 'top' }), keepSong: true, instructions: 'Quicker cuts' });
+  const planned = regenerate.planFor({ prev: prevJob(), video: ad(), choice: choice({ position: 0.44 }), keepSong: true, instructions: 'Quicker cuts' });
   assert.strictEqual(planned.mode, 'planned');
   assert.deepStrictEqual(planned.changes, ['position', 'instructions']);
-  assert.strictEqual(planned.brief.cloud.text_position, 'top');
+  assert.strictEqual(planned.brief.cloud.text_position, 0.44);
   assert.strictEqual(planned.brief.cloud.feedback.text, 'Quicker cuts');
 });
 
 test('the route reads the position; the ad list sends each ad\'s spot', () => {
   assert.match(read('src', 'routes', 'aiCloud.js'), /editChoices\.readChoice\(\s*\{ hook: b\.hook, font: b\.font, weight: b\.weight, position: b\.position,/);
-  assert.match(read('src', 'routes', 'aiBuilder.js'), /v\.recipe->>'text_position' AS text_position/);
+  assert.match(read('src', 'routes', 'aiBuilder.js'), /v\.recipe->'text_position' AS text_position, v\.recipe->'text_y' AS text_y,/, 'as JSON, so a height comes back a number');
 });
 
 // ---------- the edit window (public/adsWorkspace.js, run as the page runs it) ----------
@@ -115,12 +115,15 @@ test('the window starts on the ad\'s spot (Auto for most), and picking another i
   assert.strictEqual(f.position, 'auto');
   const html = t.awEditHtml(9, a);
   assert.match(html, />Text position</);
-  for (const label of ['Auto', 'Top', 'Middle', 'Bottom']) assert.match(html, new RegExp(`onclick="awPosition\\(9, '${label.toLowerCase()}'\\)"[^>]*>${label}</button>`));
+  for (const label of ['Auto', 'Middle']) assert.match(html, new RegExp(`onclick="awPosition\\(9, '${label.toLowerCase()}'\\)"[^>]*>${label}</button>`));
+  assert.match(html, /onclick="awNudge\(9, -1\)"[^>]*>↑ Higher<\/button>/);
+  assert.match(html, /onclick="awNudge\(9, 1\)"[^>]*>↓ Lower<\/button>/);
+  assert.doesNotMatch(html, />Top<|>Bottom</, 'v3.0.0: never all the way to the top or bottom');
   assert.match(html, /class="on" aria-pressed="true" onclick="awPosition\(9, 'auto'\)"/);
   assert.doesNotMatch(html, /This ad: /, 'nothing to say until another is picked');
   assert.deepStrictEqual(t.awChanges(a, { ...f, position: 'middle' }), ['position']);
   assert.match(t.awHow(9, a, { ...f, position: 'middle' }, ['position']), /Same clips as version 4, with the text in the middle\./);
-  assert.match(t.awHow(9, a, { ...f, position: 'top' }, ['position']), /with the text at the top/);
+  assert.match(t.awHow(9, a, { ...f, position: 0.44 }, ['position']), /with the text 2 steps above the middle/);
 });
 
 test('an ad made with its text in the middle starts there; Edit Details and the list say so', () => {
@@ -138,5 +141,5 @@ test('an ad made with its text in the middle starts there; Edit Details and the 
 });
 
 test('Generate sends the position only when it changed', () => {
-  assert.match(ws, /\.\.\.\(f\.position !== awPosOf\(a\.v\) \? \{ position: f\.position \} : \{\}\)/);
+  assert.match(ws, /\.\.\.\(!awSamePos\(f\.position, awPosOf\(a\.v\)\) \? \{ position: f\.position \} : \{\}\)/);
 });

@@ -260,12 +260,24 @@ const ENGINE_KEYS = /^(format|sizes|hook clips|product clips|ending clips|look g
 const TEXT_SIZES = ['large', 'xl', 'small']; // v2.5.1 (normal = not kept); v2.7.9: small, from the Make Edits window
 // v2.9.8 (WNDRR, 18 Dec 2026, Rug Drop: "move the hook text to the centre"): where the hook text sits, when a spot was asked for. 'auto' (the
 // video maker's own: off the clothes, near the middle) is the usual and isn't kept on a recipe.
+// v3.0.0 (Sheridan: "I would move it up a little higher/lower depending on the print, but I wouldn't move it all the way to the top or
+// bottom"): a spot is also a height, how far down the screen the middle of the text sits (0.5 = middle), kept inside TEXT_BAND. top and
+// bottom (v2.9.8) are still read on the ads made with them, but can't be picked any more. Same as the video maker's scripts/textSpot.mjs.
 const TEXT_POSITIONS = ['auto', 'top', 'middle', 'bottom'];
+const TEXT_BAND = { top: 0.32, bottom: 0.62 };
 const textPositionOf = (v) => {
+  if (typeof v === 'number' || /^\s*0?\.\d+\s*$/.test(String(v == null ? '' : v))) {
+    const n = Number(v);
+    if (!Number.isFinite(n) || n <= 0 || n >= 1) return null;
+    const y = Math.round(Math.min(TEXT_BAND.bottom, Math.max(TEXT_BAND.top, n)) * 1000) / 1000;
+    return Math.abs(y - 0.5) < 0.005 ? 'middle' : y;
+  }
   const s = String(v == null ? '' : v).trim().toLowerCase();
   const word = s === 'centre' || s === 'center' ? 'middle' : s;
   return TEXT_POSITIONS.includes(word) ? word : null;
 };
+// v3.0.0: where the video maker drew an ad's hook text (the middle of it, a share of the screen's height), so the edit window and a Redo know
+const textYOf = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0.05 && v < 0.95 ? Math.round(v * 1000) / 1000 : null);
 // v2.5.1: 'first shot', or 'shot N' (the text goes when shot N+1 starts)
 const textUntilOf = (v) => {
   const s = String(v || '').trim().toLowerCase();
@@ -296,8 +308,11 @@ function cleanRecipe(r) {
     pace: PACES.includes(r.pace) ? r.pace : null,
     text_until: textUntilOf(r.text_until),
     text_size: TEXT_SIZES.includes(r.text_size) ? r.text_size : null,
-    // v2.9.8: the spot the hook text was asked to sit in (top, middle, bottom), so Song & hook and an edit keep it. Only when the ad has one.
-    ...(['top', 'middle', 'bottom'].includes(textPositionOf(r.text_position)) ? { text_position: textPositionOf(r.text_position) } : {}),
+    // v2.9.8: the spot the hook text was asked to sit in (middle, a height (v3.0.0), or top / bottom), so Song & hook and an edit keep it.
+    // Only when the ad has one.
+    ...(textPositionOf(r.text_position) && textPositionOf(r.text_position) !== 'auto' ? { text_position: textPositionOf(r.text_position) } : {}),
+    // v3.0.0: where the text was drawn (the video maker sends it on every ad since 16 Dec 2026; kept from v3.0.0). Only when the ad has it.
+    ...(textYOf(r.text_y) != null ? { text_y: textYOf(r.text_y) } : {}),
     // v2.6.3: an edit template's hook text colour (In the Wild x Flatlay's example has orange text), so Song & hook keeps it. Only when
     // the ad has one: every other recipe keeps its shape.
     ...(typeof r.text_color === 'string' && /^#[0-9A-F]{6}$/i.test(r.text_color) ? { text_color: r.text_color.toUpperCase() } : {}),
@@ -376,6 +391,7 @@ function beforeFor(prev, videos) {
       text_size: r.text_size,
       ...(r.text_color ? { text_color: r.text_color } : {}), // v2.6.3
       ...(r.text_position ? { text_position: r.text_position } : {}), // v2.9.8
+      ...(r.text_y != null ? { text_y: r.text_y } : {}), // v3.0.0: so "a little higher" starts from where the text was
       text_until: r.text_until,
       seconds: Number(v.seconds) > 0 ? Number(v.seconds) : null,
       path: folder && file && !/[\r\n]/.test(file) ? `${folder}/${file}` : null,
@@ -387,7 +403,7 @@ function beforeFor(prev, videos) {
 
 module.exports = {
   redoHistory, beforeFor, originalNotesOf,
-  cleanSongSource, cleanRecipe, cleanEngine, keepFrom, TEXT_POSITIONS, textPositionOf,
+  cleanSongSource, cleanRecipe, cleanEngine, keepFrom, TEXT_POSITIONS, TEXT_BAND, textPositionOf,
   MAX_HOOK, FULL_SET, cleanHook, videosFor, withHook,
   FOLDERS, WEEKS_TO_SEARCH, MAX_SONGS, MAX_MUSIC_BYTES, MUSIC_EXTENSIONS, VIDEO_FILE, SONG_FILE,
   weekOf, conceptWords, conceptScore, formatHint, productMatch, splitFolderName, rankFootage,

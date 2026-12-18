@@ -91,9 +91,12 @@ function readChoice(raw, { folderSongs = [], musicRoot = '', isInside = () => fa
   const hook = cleanHookLines(c.hook);
   const font = hookFonts.readFont(c.font, c.weight); // v2.7.8: the font and weight picked (null: none sent)
   const look = hookFonts.readLook(c.color, c.size); // v2.7.9: its colour and size (null each: not sent)
-  // v2.9.8: where the hook text sits (the View Ads edit window): auto, top, middle or bottom; left out when not sent
+  // v2.9.8: where the hook text sits (the View Ads edit window): auto, middle, or (v3.0.0) a height near the middle; left out when not sent.
+  // Top and bottom can't be picked any more (Sheridan: "I wouldn't move it all the way to the top or bottom").
   const position = c.position == null || c.position === '' ? null : textPositionOf(c.position);
-  if (c.position != null && c.position !== '' && !position) throw bad('Pick where the hook text sits: Auto, Top, Middle or Bottom.');
+  if (c.position != null && c.position !== '' && (!position || position === 'top' || position === 'bottom')) {
+    throw bad('Pick where the hook text sits: Auto, Middle, or move it a little higher or lower.');
+  }
   let variations = 1;
   if (c.variations != null) {
     variations = Number(c.variations);

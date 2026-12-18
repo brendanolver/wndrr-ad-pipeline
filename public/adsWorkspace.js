@@ -157,14 +157,32 @@ function awSelected(assetId) {
 }
 
 // v2.9.8 (WNDRR, 18 Dec 2026, Rug Drop: "move the hook text to the centre"): where the hook text sits. Auto is the video maker's own spot
-// (as near the middle as it can, off the clothes and face); the others put it exactly there.
-const AW_POSITIONS = [
-  { id: 'auto', label: 'Auto', tip: 'The video maker picks the spot: as near the middle as it can while keeping off the clothes and face' },
-  { id: 'top', label: 'Top', tip: 'Near the top, just under where Meta shows the account name' },
-  { id: 'middle', label: 'Middle', tip: 'The centre of the screen, like most of the example ads, even if it covers the clothes' },
-  { id: 'bottom', label: 'Bottom', tip: 'Low down, just above where Meta shows the caption and buttons' },
-];
-const awPosOf = (v) => (AW_POSITIONS.some((p) => p.id === (v && v.text_position)) ? v.text_position : 'auto');
+// (as near the middle as it can, off the clothes and face). v3.0.0 (Sheridan: "I would move it up a little higher/lower depending on the
+// print, but I wouldn't move it all the way to the top or bottom"): Auto, Middle, and Higher / Lower, which move it a little (AW_NUDGE, about
+// one line of text) from where it is, between AW_BAND's top and bottom. A spot is how far down the screen the middle of the text sits
+// (0.5 = middle); a dashed line on the preview shows it. Same band and step as the video maker (scripts/textSpot.mjs) and lib/aiCloud.js.
+const AW_BAND = { top: 0.32, bottom: 0.62 };
+const AW_NUDGE = 0.03;
+// an ad's set spot: 'middle', a height, 'top' / 'bottom' (v2.9.8 ads), else 'auto'
+const awPosOf = (v) => {
+  const p = v && v.text_position;
+  if (typeof p === 'number' && Number.isFinite(p)) return Math.abs(p - 0.5) < 0.005 ? 'middle' : p;
+  return ['middle', 'top', 'bottom'].includes(p) ? p : 'auto';
+};
+const awYOf = (p) => (p === 'middle' ? 0.5 : typeof p === 'number' ? p : null); // how far down a spot puts the text (null: auto)
+// where the ad's text is now: its set spot, else where the video maker drew it (kept from v3.0.0), else not known
+const awAdY = (v) => {
+  const own = awYOf(awPosOf(v));
+  return own != null ? own : typeof v.text_y === 'number' && Number.isFinite(v.text_y) ? v.text_y : null;
+};
+const awSamePos = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 0.005 : a === b);
+function awPosLabel(p) {
+  if (p === 'top' || p === 'bottom') return p === 'top' ? 'Top' : 'Bottom';
+  const y = awYOf(p);
+  if (y == null) return 'Auto';
+  const steps = Math.round(Math.abs(0.5 - y) / AW_NUDGE);
+  return steps ? `${steps} step${steps === 1 ? '' : 's'} ${y < 0.5 ? 'above' : 'below'} the middle` : 'Middle';
+}
 
 // The edit panel starts on the selected ad's own settings
 function awFormFor(a) {
@@ -285,6 +303,7 @@ function awRedraw(assetId, { body = false } = {}) {
   set('tabs', awTabsHtml(assetId));
   set('body', awWs(assetId).tab === 'details' ? awDetailsHtml(assetId, a) : awEditHtml(assetId, a), { guardTyping: true });
   set('bar', awBarHtml(assetId));
+  awGuide(root, assetId, a);
   awFitHook(root.querySelector('.aw-hookbox textarea'));
   // the font list in the menu needs its typefaces
   if (awState.fonts && typeof prodMakeLoadFonts === 'function') prodMakeLoadFonts(awState.fonts);
@@ -448,7 +467,7 @@ function awChanges(a, f) {
   return [
     f.hook.trim() && !awSame(f.hook, a.v.hook) ? 'hook' : '',
     font ? 'font' : '',
-    f.position !== awPosOf(a.v) ? 'position' : '',
+    !awSamePos(f.position, awPosOf(a.v)) ? 'position' : '',
     f.music.kind !== 'keep' ? 'song' : '',
     f.instructions.trim() ? 'instructions' : '',
   ].filter(Boolean);
@@ -488,7 +507,7 @@ function awEditHtml(assetId, a) {
       <div class="aw-field aw-var"><span class="aw-lab"><label for="aw-var-${assetId}" title="How many new versions to make. Each one gets its own hook: the one above, then this concept's Concept Dev hooks not on an ad yet.">Variations</label></span>
         <select id="aw-var-${assetId}" class="aw-select" onchange="awVariations(${assetId}, this.value)">${Array.from({ length: (plan && plan.max) || 5 }, (_, i) => i + 1).map((n) => `<option value="${n}"${n === f.variations ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
     </div>
-    <div class="aw-lab"><span id="aw-pos-lab-${assetId}" title="Where the hook text sits on the screen">Text position</span>${f.position !== awPosOf(a.v) ? `<span class="aw-flags"><span class="aw-flag">This ad: ${awEsc(AW_POSITIONS.find((p) => p.id === awPosOf(a.v)).label)}</span></span>` : ''}</div>
+    <div class="aw-lab"><span id="aw-pos-lab-${assetId}" title="Where the hook text sits on the screen">Text position</span>${!awSamePos(f.position, awPosOf(a.v)) ? `<span class="aw-flags"><span class="aw-flag">This ad: ${awEsc(awPosLabel(awPosOf(a.v)))}</span></span>` : ''}</div>
     ${awPositionHtml(assetId, a, f)}
     <div class="aw-lab"><label for="aw-song-${assetId}">Music</label>${c && c.template && f.music.kind !== 'keep' && f.music.kind !== 'example' ? '<span class="aw-flag warn" title="This concept is edited like its example ad, and the cuts are timed to that ad\'s song. Another song may not line up as well.">⚠ Cuts may not match</span>' : ''}</div>
     <div class="aw-songrow">
@@ -507,7 +526,7 @@ function awEditHtml(assetId, a) {
 // One line under the button: what will happen (lib/regenerate.js decides: the same clips, or planned again from this ad)
 function awHow(assetId, a, f, changes) {
   const n = f.variations;
-  const pos = f.position === 'auto' ? 'the text placed automatically' : f.position === 'middle' ? 'the text in the middle' : `the text at the ${f.position}`;
+  const pos = f.position === 'auto' ? 'the text placed automatically' : f.position === 'middle' ? 'the text in the middle' : `the text ${awPosLabel(f.position)}`;
   const said = changes.filter((x) => x !== 'instructions').map((x) => ({ hook: 'the new hook', font: 'the new font', position: pos, song: 'the new song' }[x]));
   const what = said.length ? `with ${said.join(' and ')}` : '';
   // more versions than hooks to give them (the one above, then Concept Dev hooks not on an ad yet): the video maker writes the rest
@@ -546,11 +565,20 @@ function awFontHtml(assetId, a, f) {
   return `<div class="aw-fontbox"><button type="button" id="aw-font-${assetId}" class="aw-select aw-fontbtn" onclick="awFontMenu(${assetId})" aria-haspopup="listbox" aria-expanded="${ws.fontMenu}" title="${f.font ? 'The font for the hook' : 'The font this ad was made in (its text style\'s own). Pick one to change it.'}">${label}${AW_SVG.caret}</button>${menu}</div>`;
 }
 
-// v2.9.8: Auto, Top, Middle, Bottom, starting on the ad's own (the label says which it was once another is picked)
+// v3.0.0: Auto, Higher, Middle, Lower, starting on the ad's own (the label says which it was once it's moved). Higher and Lower move it from
+// where it is (the spot picked, else where the ad has it, else the middle); each stops at the band's edge.
 function awPositionHtml(assetId, a, f) {
-  const own = awPosOf(a.v);
-  const btn = (p) => `<button type="button" class="${f.position === p.id ? 'on' : ''}" aria-pressed="${f.position === p.id}" onclick="awPosition(${assetId}, '${p.id}')" title="${awEsc(`${p.tip}${p.id === own ? ' (this ad\'s)' : ''}`)}">${p.label}</button>`;
-  return `<div class="aw-seg aw-pos" role="group" aria-labelledby="aw-pos-lab-${assetId}">${AW_POSITIONS.map(btn).join('')}</div>`;
+  const y = awYOf(f.position);
+  const from = y != null ? y : awAdY(a.v) != null ? awAdY(a.v) : 0.5;
+  const pick = (id, label, tip) => `<button type="button" class="${f.position === id ? 'on' : ''}" aria-pressed="${f.position === id}" onclick="awPosition(${assetId}, '${id}')" title="${awEsc(tip)}">${label}</button>`;
+  const nudge = (dir, label, tip, can) => `<button type="button" onclick="awNudge(${assetId}, ${dir})"${can ? '' : ' disabled'} title="${awEsc(can ? tip : `As ${dir < 0 ? 'high' : 'low'} as it goes: the text stays near the middle`)}">${label}</button>`;
+  const note = y == null ? '' : `${f.position === 'middle' ? 'Middle' : awEsc(awPosLabel(f.position))} · the dashed line on the preview shows where it goes`;
+  return `<div class="aw-seg aw-pos" role="group" aria-labelledby="aw-pos-lab-${assetId}">
+      ${pick('auto', 'Auto', 'The video maker picks the spot: as near the middle as it can while keeping off the clothes and face')}
+      ${nudge(-1, '↑ Higher', 'Move the text up a little (about one line), e.g. off the print', from > AW_BAND.top + 0.001)}
+      ${pick('middle', 'Middle', 'The centre of the screen')}
+      ${nudge(1, '↓ Lower', 'Move the text down a little (about one line), e.g. off the print', from < AW_BAND.bottom - 0.001)}
+    </div>${note ? `<p class="aw-pos-note">${note}</p>` : ''}`;
 }
 
 function awWeightHtml(assetId, f) {
@@ -644,7 +672,7 @@ function awDetailsHtml(assetId, a) {
       ${row('AI generation cost', awEsc(cost))}
       ${row('Hook', `<span class="aw-pre">${awEsc(v.hook || '—')}</span>`)}
       ${row('Font and weight', awEsc(font))}
-      ${row('Text position', awEsc(v.text_position ? `${v.text_position[0].toUpperCase()}${v.text_position.slice(1)}` : 'Auto (the video maker\'s spot, off the clothes)'))}
+      ${row('Text position', awEsc(awDetailsPos(v)))}
       ${row('Song used', awEsc(v.song || '—'))}
       ${row('Source footage', c.footage_path ? awEsc(short(c.footage_path)) : '—')}
       ${row('Dropbox output folder', folder ? awEsc(short(folder)) : '—')}
@@ -977,9 +1005,48 @@ function awWeight(assetId, w) {
 }
 function awPosition(assetId, p) {
   const f = awForm(assetId);
-  if (!f || !AW_POSITIONS.some((x) => x.id === p)) return;
+  if (!f || (p !== 'auto' && p !== 'middle')) return;
   f.position = p;
   awRedraw(assetId, { body: true });
+}
+// v3.0.0: a little higher (-1) or lower (1). Back where the ad already has its text is no change (Auto again, for an Auto ad).
+function awNudge(assetId, dir) {
+  const f = awForm(assetId);
+  const a = awSelected(assetId);
+  if (!f || !a || (dir !== -1 && dir !== 1)) return;
+  const y = awYOf(f.position);
+  const from = y != null ? y : awAdY(a.v) != null ? awAdY(a.v) : 0.5;
+  const next = Math.round(Math.min(AW_BAND.bottom, Math.max(AW_BAND.top, from + dir * AW_NUDGE)) * 1000) / 1000;
+  if (dir < 0 ? next >= from : next <= from) return; // as far as it goes
+  let p = Math.abs(next - 0.5) < 0.005 ? 'middle' : next;
+  if (awPosOf(a.v) === 'auto' && typeof a.v.text_y === 'number' && Math.abs(next - a.v.text_y) < 0.005) p = 'auto';
+  f.position = p;
+  awRedraw(assetId, { body: true });
+}
+// Edit Details: where this ad's text sits
+function awDetailsPos(v) {
+  const p = awPosOf(v);
+  const y = awYOf(p);
+  if (p === 'auto') return `Auto (the video maker's spot, off the clothes)${typeof v.text_y === 'number' ? `, ${Math.round(v.text_y * 100)}% down the screen` : ''}`;
+  return `${awPosLabel(p)}${y != null && p !== 'middle' ? ` (${Math.round(y * 100)}% down the screen)` : ''}`;
+}
+// v3.0.0: the dashed line on the preview where the hook text will go, while a spot is picked in the edit panel
+function awGuide(root, assetId, a) {
+  const frame = root.querySelector('[data-part="player"] .aw-frame');
+  if (!frame) return;
+  const ws = awWs(assetId);
+  const f = a && ws.form && ws.form.videoId === a.v.id && ws.tab !== 'details' ? ws.form : null;
+  const y = f ? awYOf(f.position) : null;
+  let g = frame.querySelector('.aw-guide');
+  if (y == null) { if (g) g.remove(); return; }
+  if (!g) {
+    g = document.createElement('div');
+    g.className = 'aw-guide';
+    g.setAttribute('aria-hidden', 'true');
+    g.innerHTML = '<span>Hook text goes here</span>';
+    frame.appendChild(g);
+  }
+  g.style.top = `${y * 100}%`;
 }
 function awVariations(assetId, value) {
   const f = awForm(assetId);
@@ -1090,7 +1157,7 @@ async function awGo(assetId, btn) {
         video_id: a.v.id,
         hook: f.hook,
         ...(f.fontPicked && f.font ? { font: f.font, weight: f.weight } : {}),
-        ...(f.position !== awPosOf(a.v) ? { position: f.position } : {}), // v2.9.8
+        ...(!awSamePos(f.position, awPosOf(a.v)) ? { position: f.position } : {}), // v2.9.8; v3.0.0: or a height
         music,
         instructions: f.instructions,
         variations: f.variations,
