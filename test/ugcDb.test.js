@@ -74,7 +74,7 @@ test.before(async () => {
   shippit = require('../src/lib/ugc/shippit');
   creatorImport = require('../src/lib/ugc/creatorImport');
   // a clean slate on reruns (this database is a throwaway one)
-  for (const t of ['ugc_events', 'ugc_content', 'ugc_shipments', 'ugc_brief_products', 'ugc_briefs', 'ugc_creators']) await q(`DELETE FROM ${t}`);
+  for (const t of ['ugc_events', 'ugc_content', 'ugc_shipments', 'ugc_brief_emails', 'ugc_mailboxes', 'ugc_brief_products', 'ugc_briefs', 'ugc_creators']) await q(`DELETE FROM ${t}`);
   // the performance test's made-up Meta rows are dated relative to today, so a
   // rerun on another day would add to yesterday's instead of replacing them
   await q("DELETE FROM meta_ad_insights_daily WHERE meta_ad_id IN ('120210000000001', '120210000000002', '120210000000003')");
@@ -83,9 +83,9 @@ test.before(async () => {
 
 test.after(async () => { if (pool) await pool.end(); });
 
-test('migrations: the seven UGC tables exist, and the module starts admins-only', { skip }, async () => {
+test('migrations: the nine UGC tables exist, and the module starts admins-only', { skip }, async () => {
   const tables = (await q("SELECT table_name FROM information_schema.tables WHERE table_name LIKE 'ugc\\_%' ORDER BY 1")).map((r) => r.table_name);
-  assert.deepEqual(tables, ['ugc_brief_defaults', 'ugc_brief_products', 'ugc_briefs', 'ugc_content', 'ugc_creators', 'ugc_events', 'ugc_shipments']);
+  assert.deepEqual(tables, ['ugc_brief_defaults', 'ugc_brief_emails', 'ugc_brief_products', 'ugc_briefs', 'ugc_content', 'ugc_creators', 'ugc_events', 'ugc_mailboxes', 'ugc_shipments']);
   const d = await store.getDefaults(pool);
   assert.ok(d.dos.length && d.donts.length && d.brand_notes, 'the WNDRR defaults are seeded once');
   assert.ok(![...d.dos, ...d.donts, d.brand_notes].some((t) => /trybe|usage rights|whitelist/i.test(t)), 'no submission process or usage-rights wording');
@@ -748,9 +748,9 @@ test('gift guards: the same press twice makes one parcel, a brief has one gift, 
   assert.equal(again.shipment_id, s.id);
   assert.equal((await gifting.findAttempt(pool, b.id, 'guard-key-0001')).id, s.id, 'a timed-out page can ask what its press did');
   assert.equal(await gifting.findAttempt(pool, b.id, 'not a key!'), null);
-  await assert.rejects(() => gifting.send(pool, b.id, { ...off, fingerprint: p.fingerprint, userId: fx.admin, pickPriority: 'no_rush', sendKey: 'guard-key-0002' }), (e) => e.status === 409 && /already been sent/.test(e.message));
+  await assert.rejects(() => gifting.send(pool, b.id, { ...off, fingerprint: p.fingerprint, userId: fx.admin, pickPriority: 'no_rush', sendKey: 'guard-key-0002' }), (e) => e.status === 409 && /already exists \(parcel .*nothing new was sent/.test(e.message));
   assert.equal((await q("SELECT COUNT(*)::int AS n FROM ugc_shipments WHERE brief_id = $1", [b.id]))[0].n, 1);
-  await assert.rejects(() => store.addProduct(pool, b.id, { style_code: 'AB1234567CD', size: 'L' }), (e) => e.status === 409);
+  await assert.rejects(() => store.addProduct(pool, b.id, { style_code: 'AB1234567CD', size: 'L' }), (e) => e.status === 409 && e.message === 'A parcel is recorded for this brief, so its products can no longer be edited here.', 'recorded only: never said to be with the warehouse');
   const pid = (await store.getBrief(pool, b.id)).products[0].id;
   await assert.rejects(() => store.updateProduct(pool, b.id, pid, { quantity: 2 }), (e) => e.status === 409);
   await assert.rejects(() => store.removeProduct(pool, b.id, pid), (e) => e.status === 409);
@@ -836,4 +836,121 @@ test('check order: found by Customer PO, several flagged, none frees the parcel 
   await assert.rejects(() => gifting.releaseShipping(pool, one.b.id, one.s.id, { userId: fx.admin }), (e) => e.status === 409);
   await q("UPDATE ugc_shipments SET updated_at = now() - interval '3 minutes' WHERE id = $1", [one.s.id]);
   assert.equal((await gifting.releaseShipping(pool, one.b.id, one.s.id, { userId: fx.admin })).status, 'am_ordered');
+});
+
+test('email brief: from the person\'s own mailbox, only on Send email, with the exact PDF kept; never twice, and never marked sent on a failure', { skip }, async () => {
+  const crypto = require('crypto');
+  const zlib = require('zlib');
+  const briefEmail = require('../src/lib/ugc/briefEmail');
+  const { normaliseBrief } = require('../src/lib/ugc/brief');
+  const sends = [];
+  const verifies = [];
+  let next = 'accepted';
+  const mail = {
+    verify: async (o) => { verifies.push(o); if (o.pass !== 'right-password') { const e = new Error('no'); e.code = 'auth'; throw e; } return true; },
+    send: async (o) => {
+      sends.push(o);
+      if (next === 'accepted') return { outcome: 'accepted', reply: '250 2.0.0 OK queued as ABC' };
+      if (next === 'unsure') return { outcome: 'unsure', error: 'The mail server stopped answering. The whole message had been handed over, so it may have been sent.' };
+      return { outcome: 'failed', error: 'The mail server refused the recipient address (550 No such user).', code: 'recipient' };
+    },
+    saveToSent: async () => ({ saved: true, folder: 'Sent Items' }),
+  };
+  const env = { SESSION_SECRET: 'a test secret, not a real one', UGC_MAIL_DOMAINS: 'test.invalid' };
+  const svc = briefEmail.create({ mail, env, getPhoto: async () => null });
+  const admin = (await q('SELECT id, name, email FROM users WHERE id = $1', [fx.admin]))[0];
+  const member = (await q("SELECT id, name, email FROM users WHERE email = 'ugc-member@test.invalid'"))[0];
+  const c = await store.createCreator(pool, { name: 'Mail Test', email: 'mail.test@example.com', address_line1: '12 Hidden St', suburb: 'Fitzroy', state: 'VIC', postcode: '3065' }, fx.admin);
+  const b = await store.createBrief(pool, { creator_id: c.id, title: 'Email test', fee: 250 }, fx.admin);
+  const text = (hook) => store.saveBriefText(pool, b.id, { brief: normaliseBrief({ hooks: [hook] }), sections: ['hooks'], mention_notes: 'Point one', avoid_notes: '' }, fx.admin);
+  await text('A hook');
+
+  // Opening the composer sends and marks nothing.
+  const prep = await svc.prepare(pool, b.id, admin);
+  assert.deepEqual([prep.to, prep.subject, prep.mailbox.connected, prep.sendable], ['mail.test@example.com', 'Your WNDRR content brief', false, true]);
+  assert.match(prep.intro, /^Hi Mail,/);
+  assert.equal((await store.getBrief(pool, b.id)).brief_sent_at, null);
+  const body = (p, extra = {}) => ({ to: p.to, subject: p.subject, intro: p.intro, fingerprint: p.attachment.fingerprint, pdf_sha256: p.attachment.sha256, ...extra });
+
+  // No mailbox connected: nothing is sent.
+  await assert.rejects(() => svc.send(pool, b.id, admin, body(prep, { send_key: 'email-key-000000001' })), (e) => e.status === 409 && e.field === 'mailbox');
+  // Connect email: a wrong password isn't kept; the right one is checked as the person's own address, then kept sealed.
+  await assert.rejects(() => svc.connect(pool, admin, 'wrong-password'), (e) => e.status === 400 && /didn't accept that password/.test(e.message));
+  assert.equal((await q('SELECT COUNT(*)::int AS n FROM ugc_mailboxes'))[0].n, 0);
+  await assert.rejects(() => svc.connect(pool, { ...admin, email: 'someone@gmail.com' }, 'x'), (e) => e.status === 400, 'a mailbox on another server is never sent this server');
+  assert.equal((await svc.connect(pool, admin, 'right-password')).connected, true);
+  assert.equal(verifies[verifies.length - 1].user, admin.email);
+  const row = (await q('SELECT * FROM ugc_mailboxes WHERE user_id = $1', [admin.id]))[0];
+  assert.ok(!row.secret.includes('right-password'));
+  assert.equal(briefEmail.open(row.secret, briefEmail.secretKey(env)), 'right-password');
+  // Someone else signed in can't send through it: their own mailbox isn't connected.
+  await assert.rejects(() => svc.send(pool, b.id, member, body(prep, { send_key: 'email-key-000000002' })), (e) => e.field === 'mailbox');
+  // One real address only.
+  await assert.rejects(() => svc.send(pool, b.id, admin, body(prep, { to: 'not an email', send_key: 'email-key-000000003' })), (e) => e.status === 400 && e.field === 'to');
+  await assert.rejects(() => svc.send(pool, b.id, admin, body(prep, { to: 'a@b.com, c@d.com', send_key: 'email-key-000000004' })), (e) => e.field === 'to');
+  assert.equal(sends.length, 0);
+
+  // The brief changed after the preview: nothing is sent, and the refreshed attachment comes back to review.
+  await text('A better hook');
+  const changed = await svc.send(pool, b.id, admin, body(prep, { send_key: 'email-key-000000005' }));
+  assert.equal(changed.changed, true);
+  assert.notEqual(changed.attachment.fingerprint, prep.attachment.fingerprint);
+  assert.equal(sends.length, 0);
+  const prep2 = await svc.prepare(pool, b.id, admin);
+
+  // A failed send is kept as failed, and the brief isn't marked sent.
+  next = 'failed';
+  const f = await svc.send(pool, b.id, admin, body(prep2, { send_key: 'email-key-000000006' }));
+  assert.equal(f.email.status, 'failed');
+  assert.match(f.email.error, /refused the recipient/);
+  assert.equal(f.brief.brief_sent_at, null);
+  // An unsure send: not marked sent, and nothing else is sent until someone has checked.
+  next = 'unsure';
+  const u = await svc.send(pool, b.id, admin, body(prep2, { send_key: 'email-key-000000007' }));
+  assert.equal(u.email.status, 'unsure');
+  assert.equal(u.brief.brief_sent_at, null);
+  next = 'accepted';
+  const count = sends.length;
+  await assert.rejects(() => svc.send(pool, b.id, admin, body(prep2, { send_key: 'email-key-000000008' })), (e) => e.status === 409 && /isn't confirmed yet/.test(e.message));
+  assert.equal(sends.length, count, 'blocked before anything went');
+  assert.equal((await svc.prepare(pool, b.id, admin)).open.status, 'unsure');
+  const r = await svc.resolve(pool, b.id, u.email.id, member, false);
+  assert.deepEqual([r.email.status, r.brief.brief_sent_at], ['not_sent', null]);
+
+  // Accepted: sent from the person's own address and mailbox, marked sent, and kept with the PDF that was previewed.
+  const ok = await svc.send(pool, b.id, admin, body(prep2, { send_key: 'email-key-000000009' }));
+  assert.equal(ok.email.status, 'accepted');
+  assert.ok(ok.brief.brief_sent_at);
+  assert.equal(ok.brief.brief_sent_by_name, admin.name);
+  const sent = sends[sends.length - 1];
+  assert.deepEqual([sent.user, sent.pass, sent.from, sent.to], [admin.email, 'right-password', admin.email, 'mail.test@example.com']);
+  assert.match(sent.message, new RegExp(`^From: "${admin.name}" <${admin.email.replace('.', '\\.')}>`));
+  assert.match(sent.message, /Content-Type: application\/pdf; name="WNDRR brief - Mail Test.pdf"/);
+  const rec = (await q('SELECT * FROM ugc_brief_emails WHERE id = $1', [ok.email.id]))[0];
+  assert.equal(rec.pdf_sha256, prep2.attachment.sha256, 'the PDF that went is the one previewed');
+  assert.equal(crypto.createHash('sha256').update(rec.pdf).digest('hex'), rec.pdf_sha256);
+  assert.ok(sent.message.replace(/\r\n/g, '').includes(rec.pdf.toString('base64')), 'and it is the attachment');
+  assert.deepEqual([rec.from_email, rec.to_email, rec.sent_by_user_id, rec.saved_to_sent], [admin.email, 'mail.test@example.com', admin.id, true]);
+  assert.ok(rec.brief_snapshot.blocks.some((bl) => bl.key === 'hooks' && bl.items[0] === 'A better hook'), 'the saved brief it was made from');
+  // What the PDF says: the brief, and nothing private.
+  const words = [...rec.pdf.toString('latin1').matchAll(/<< \/Length (\d+) \/Filter \/FlateDecode >>\nstream\n/g)]
+    .map((m) => zlib.inflateSync(rec.pdf.subarray(m.index + m[0].length, m.index + m[0].length + Number(m[1]))).toString('latin1'))
+    .join('\n').match(/<([0-9A-F]+)> Tj/g).map((x) => Buffer.from(x.slice(1, -4), 'hex').toString('latin1')).join(' ');
+  assert.ok(words.includes('A better hook') && words.includes('Point one'));
+  assert.ok(!/250|Hidden|Fitzroy|3065/.test(words), 'no fee or address');
+  // The same press again: the same record, nothing sent twice.
+  const again = await svc.send(pool, b.id, admin, body(prep2, { send_key: 'email-key-000000009' }));
+  assert.equal(again.email.id, ok.email.id);
+  assert.equal(sends.length, count + 1);
+  // The brief's history: who, to whom and when, without the PDF itself; "accepted", never "delivered".
+  const j = await store.getBrief(pool, b.id);
+  assert.deepEqual(j.emails.map((e) => e.status), ['accepted', 'not_sent', 'failed']);
+  assert.ok(j.emails.every((e) => e.pdf === undefined && e.pdf_sha256));
+  assert.equal(j.creator_email, 'mail.test@example.com');
+  const ev = j.events.find((e) => e.kind === 'brief_emailed');
+  assert.match(ev.message, /^Brief emailed to mail\.test@example\.com from ugc-admin@test\.invalid, with the PDF\. The mail server accepted it \(delivery isn't confirmed\)\.$/);
+  assert.equal((await svc.sentPdf(pool, b.id, ok.email.id)).pdf.equals(rec.pdf), true);
+  // Disconnect removes the stored password.
+  assert.equal((await svc.disconnect(pool, admin)).connected, false);
+  assert.equal((await q('SELECT COUNT(*)::int AS n FROM ugc_mailboxes'))[0].n, 0);
 });

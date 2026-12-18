@@ -268,3 +268,48 @@ ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS content_folder_set_by_user_id IN
 UPDATE ugc_briefs b SET content_folder_set_at = e.created_at, content_folder_set_by_user_id = e.user_id
   FROM (SELECT DISTINCT ON (brief_id) brief_id, created_at, user_id FROM ugc_events WHERE kind = 'content_folder' AND message LIKE '%saved%' ORDER BY brief_id, created_at DESC) e
  WHERE e.brief_id = b.id AND b.content_folder_url IS NOT NULL AND b.content_folder_set_at IS NULL;
+
+-- v2.9.6: Email brief. A brief is emailed from the signed-in person's OWN mailbox (the address they sign in with), never a shared sender.
+-- ugc_mailboxes: one connected mailbox per person, connected by that person entering their own mailbox password, which the mail server checks
+-- before it is kept. The password is stored encrypted (AES-256-GCM) and never sent back to a browser; Disconnect deletes the row.
+CREATE TABLE IF NOT EXISTS ugc_mailboxes (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  email VARCHAR(255) NOT NULL,
+  secret TEXT NOT NULL,
+  smtp_host VARCHAR(255) NOT NULL,
+  smtp_port INTEGER NOT NULL,
+  connected_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_used_at TIMESTAMPTZ,
+  last_error TEXT
+);
+-- ugc_brief_emails: every Send email press, with the exact PDF that went (or would have gone), the saved brief it was made from (snapshot and
+-- fingerprint), who sent it, from and to which address, and what the mail server said. status: sending (in progress), accepted (the mail server
+-- took it: delivery to the creator is not confirmed), failed (not sent), unsure (no answer after the message was handed over: someone checks
+-- before sending again), confirmed (a person checked their Sent folder after an unsure send), not_sent (a person confirmed it never went).
+-- One email per brief can be open (sending or unsure) at a time, so an unclear send is never repeated by accident.
+CREATE TABLE IF NOT EXISTS ugc_brief_emails (
+  id SERIAL PRIMARY KEY,
+  brief_id INTEGER NOT NULL REFERENCES ugc_briefs(id) ON DELETE CASCADE,
+  send_key VARCHAR(64) NOT NULL UNIQUE,
+  status VARCHAR(20) NOT NULL CHECK (status IN ('sending', 'accepted', 'failed', 'unsure', 'confirmed', 'not_sent')),
+  sent_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  from_email VARCHAR(255) NOT NULL,
+  to_email VARCHAR(255) NOT NULL,
+  subject TEXT NOT NULL,
+  intro TEXT NOT NULL,
+  brief_fingerprint VARCHAR(64) NOT NULL,
+  brief_snapshot JSONB NOT NULL,
+  pdf BYTEA NOT NULL,
+  pdf_sha256 VARCHAR(64) NOT NULL,
+  pdf_name VARCHAR(255) NOT NULL,
+  message_id VARCHAR(255) NOT NULL,
+  provider_response TEXT,
+  error TEXT,
+  saved_to_sent BOOLEAN,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  accepted_at TIMESTAMPTZ,
+  resolved_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  resolved_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_ugc_brief_emails_brief ON ugc_brief_emails (brief_id, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ugc_brief_emails_open ON ugc_brief_emails (brief_id) WHERE status IN ('sending', 'unsure');

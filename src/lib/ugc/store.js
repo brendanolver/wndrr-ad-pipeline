@@ -335,7 +335,7 @@ async function listBriefs(db, opts = {}) {
 
 async function getBrief(db, id, { today = jobLib.melbourneToday() } = {}) {
   const brief = (await db.query(
-    `SELECT b.*, c.name AS creator_name, c.instagram_handle, ${ADDRESS_OK_SQL} AS address_ok, cr.name AS created_by_name,
+    `SELECT b.*, c.name AS creator_name, c.email AS creator_email, c.instagram_handle, ${ADDRESS_OK_SQL} AS address_ok, cr.name AS created_by_name,
             COALESCE(b.owner_user_id, b.created_by_user_id) AS owner_id, ou.name AS owner_name, su.name AS brief_sent_by_name, ch.name AS last_chased_by_name,
             ${MONTH_SEQ_SQL} AS month_seq, du.name AS deleted_by_name, fu.name AS content_folder_set_by_name
        FROM ugc_briefs b JOIN ugc_creators c ON c.id = b.creator_id LEFT JOIN users cr ON cr.id = b.created_by_user_id
@@ -344,15 +344,21 @@ async function getBrief(db, id, { today = jobLib.melbourneToday() } = {}) {
        LEFT JOIN users ch ON ch.id = b.last_chased_by_user_id
       WHERE b.id = $1`, [id])).rows[0];
   if (!brief) throw new InputError('Brief not found.', 404);
-  const [products, shipments, content, events] = await Promise.all([
+  const [products, shipments, content, events, emails] = await Promise.all([
     db.query('SELECT * FROM ugc_brief_products WHERE brief_id = $1 ORDER BY id', [id]),
     db.query('SELECT * FROM ugc_shipments WHERE brief_id = $1 ORDER BY created_at DESC, id DESC', [id]),
     db.query(`${CONTENT_SQL} WHERE x.brief_id = $1 ORDER BY x.created_at, x.id`, [id]),
     db.query(
       `SELECT e.id, e.kind, e.message, e.created_at, u.name AS user_name FROM ugc_events e LEFT JOIN users u ON u.id = e.user_id
         WHERE e.brief_id = $1 ORDER BY e.created_at DESC, e.id DESC LIMIT 100`, [id]),
+    // Emails of this brief (Email brief), newest first: never the PDF itself, only its name, size and checksum.
+    db.query(
+      `SELECT e.id, e.status, e.from_email, e.to_email, e.subject, e.created_at, e.accepted_at, e.pdf_name, e.pdf_sha256, octet_length(e.pdf) AS pdf_bytes,
+              e.saved_to_sent, e.error, e.resolved_at, u.name AS sent_by_name, r.name AS resolved_by_name
+         FROM ugc_brief_emails e LEFT JOIN users u ON u.id = e.sent_by_user_id LEFT JOIN users r ON r.id = e.resolved_by_user_id
+        WHERE e.brief_id = $1 ORDER BY e.created_at DESC, e.id DESC LIMIT 20`, [id]),
   ]);
-  const job = { ...plainDates(brief), products: products.rows, shipments: shipments.rows.map((r) => ({ ...plainDates(r), tracking_label: r.tracking_state ? tracking.labelOf(r.tracking_state) : null })), content: content.rows, events: events.rows };
+  const job = { ...plainDates(brief), emails: emails.rows, products: products.rows, shipments: shipments.rows.map((r) => ({ ...plainDates(r), tracking_label: r.tracking_state ? tracking.labelOf(r.tracking_state) : null })), content: content.rows, events: events.rows };
   job.state = jobLib.jobState(job, { shipments: job.shipments, content: job.content, today });
   const name = jobLib.jobLabel(job);
   job.label = name.label;
@@ -649,8 +655,7 @@ async function syncProducts(db, briefId, wanted) {
   }
   have.forEach((p) => { if (!keep.has(p.id)) plan.remove.push(p); });
   if (!plan.add.length && !plan.change.length && !plan.remove.length) return [];
-  const sent = (await db.query("SELECT COUNT(*)::int AS n FROM ugc_shipments WHERE brief_id = $1 AND status <> 'cancelled'", [briefId])).rows[0].n;
-  if (sent) throw new InputError('The gift has been sent, so its products are fixed. A second parcel needs a new brief.', 409, 'products');
+  await productsLocked(db, briefId);
   const notes = [];
   for (const p of plan.add) { await insertProduct(db, briefId, p); notes.push(`Added ${productName(p)}`); }
   for (const { cur, p } of plan.change) {
@@ -661,10 +666,17 @@ async function syncProducts(db, briefId, wanted) {
   return notes;
 }
 
-// Once a gift parcel exists (not cancelled), what was sent is what the brief lists: its products can't change.
+// Once a parcel exists (not cancelled), what was ordered is what the brief lists: its products can't change. The reason is said only as far as it
+// is true: submitted to the warehouse (a Shippit order), placed in ApparelMagic, or just recorded.
 async function productsLocked(db, briefId) {
-  const sent = (await db.query("SELECT COUNT(*)::int AS n FROM ugc_shipments WHERE brief_id = $1 AND status <> 'cancelled'", [briefId])).rows[0].n;
-  if (sent) throw new InputError('The gift has been sent, so its products are fixed. A second parcel needs a new brief.', 409, 'products');
+  const r = (await db.query(`SELECT COUNT(*)::int AS n,
+      bool_or(tracking_number IS NOT NULL OR status IN ('shippit_created', 'in_transit', 'delivered')) AS submitted, bool_or(am_order_id IS NOT NULL) AS ordered
+    FROM ugc_shipments WHERE brief_id = $1 AND status <> 'cancelled'`, [briefId])).rows[0];
+  if (!r.n) return;
+  const why = r.submitted ? 'This order has been submitted to the warehouse. Products can no longer be edited here.'
+    : r.ordered ? 'This order has been placed in ApparelMagic. Products can no longer be edited here.'
+      : 'A parcel is recorded for this brief, so its products can no longer be edited here.';
+  throw new InputError(why, 409, 'products');
 }
 
 // Adds a product, or tops up the line that already has the same product and size (one line per SKU, as Tuesday keeps one).

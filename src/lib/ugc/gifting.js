@@ -186,7 +186,7 @@ async function send(db, briefId, { fingerprint, userId, pickPriority, cardMessag
   if (again) return { brief: await store.getBrief(db, briefId), shipment_id: again.id, replayed: true };
   // One gift per brief: a second parcel needs its own brief.
   const sent = (await db.query("SELECT customer_po FROM ugc_shipments WHERE brief_id = $1 AND status <> 'cancelled' LIMIT 1", [briefId])).rows[0];
-  if (sent) throw new InputError(`This gift has already been sent (parcel ${sent.customer_po}), so nothing new was sent. A second parcel needs its own brief.`, 409);
+  if (sent) throw new InputError(`An order for this brief already exists (parcel ${sent.customer_po}), so nothing new was sent. A second parcel needs its own brief.`, 409);
   const priority = am.readPickPriority(pickPriority);
   if (pickPriority && !priority) throw new InputError(am.PICK_PRIORITY_REQUIRED);
   if (amS.mode === 'live' && !priority) throw new InputError(am.PICK_PRIORITY_REQUIRED);

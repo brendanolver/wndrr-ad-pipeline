@@ -2,6 +2,19 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.9.6",
+      "date": "2026-12-18",
+      "title": "UGC: email briefs as a PDF from your own mailbox, warehouse wording and product photos",
+      "changes": [
+        "Email brief (beside Copy brief): a composer with From (your own login address), To, Subject and message, and the brief attached as a PDF. Each person connects their own mailbox once; nothing is sent from a shared address",
+        "The PDF is made from the saved brief, matching the creator view: the WNDRR logo, deliverables, due date, sections, guidelines, links and product photos. Never fees, payment, addresses, AI instructions or internal notes",
+        "A brief is marked sent only when the mail server accepts it. Failed and uncertain sends are kept apart and never marked sent; an uncertain one must be checked before sending again. Delivery is never claimed",
+        "Gift wording: Review warehouse order, Send order to warehouse, Order sent to warehouse, then Awaiting pick & pack until dispatch is confirmed, with a Track parcel link",
+        "Product photos load through the Pipeline by style code (no more grey boxes), whole and uncropped, with Image unavailable when there is none",
+        "The timeline counts edited videos apart from raw footage; the creator view is black and white with the logo"
+      ]
+    },
+    {
       "version": "2.9.5",
       "date": "2026-12-18",
       "title": "UGC: product picker with live stock, add from screenshot, and honest gift statuses",

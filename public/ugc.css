@@ -190,7 +190,6 @@
 .ugc-search input[type=search]{width:100%;}
 .ugc-results{display:flex;flex-direction:column;gap:6px;margin-top:6px;max-height:340px;overflow-y:auto;}
 .ugc-result{display:flex;align-items:center;gap:10px;padding:6px;border:1px solid var(--border);border-radius:var(--r);}
-.ugc-result img,.ugc-noimg{width:40px;height:40px;object-fit:cover;border-radius:6px;background:var(--surface2);flex:none;}
 .ugc-result-text{flex:1;min-width:0;font-size:13px;}
 .ugc-result-empty{padding:6px;}
 .ugc-parcels-head{margin-top:14px;}
@@ -393,10 +392,8 @@
 .ugc-cv-paper .ugc-cv-block:last-child,.ugc-cv-paper .ugc-cv-notes:last-child{border-bottom:none;}
 .ugc-cv-prods{display:flex;flex-direction:column;gap:6px;}
 .ugc-cv-prod{display:flex;gap:8px;align-items:center;}
-.ugc-cv-prod img,.ugc-cv-prod .ugc-noimg{width:32px;height:32px;object-fit:cover;border-radius:6px;background:var(--surface2);flex:none;}
 .ugc-bproducts .ugc-card-head{align-items:flex-start;}
 .ugc-prod{display:flex;gap:10px;align-items:center;}
-.ugc-prod img,.ugc-prod .ugc-noimg{width:40px;height:40px;object-fit:cover;border-radius:6px;background:var(--surface2);flex:none;}
 .ugc-bprod-empty{padding:6px 0 2px;}
 .ugc-bbar{position:sticky;bottom:0;z-index:5;display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:12px 16px;box-shadow:0 -6px 18px rgba(15,15,15,.06);}
 .ugc-bbar-text{display:flex;flex-direction:column;gap:2px;min-width:0;}
@@ -605,7 +602,6 @@
 /* product list (builder, brief page, gift check) */
 .ugc-plines{display:flex;flex-direction:column;gap:6px;}
 .ugc-pline{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;padding:8px 10px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);}
-.ugc-pline > img,.ugc-pline > .ugc-noimg{width:44px;height:44px;border-radius:6px;object-fit:cover;flex:none;background:var(--surface2);}
 .ugc-pline-main{flex:1 1 220px;min-width:0;display:flex;flex-direction:column;gap:2px;}
 .ugc-pline-main strong{font-size:13.5px;font-weight:600;color:var(--text);}
 .ugc-pline-size,.ugc-pline-qty{font-size:13px;white-space:nowrap;}
@@ -632,13 +628,11 @@
 .ugc-picker .ugc-results:empty{display:none;}
 .ugc-result{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:6px 8px;border:1px solid transparent;border-radius:8px;background:none;font:inherit;cursor:pointer;color:var(--text);}
 .ugc-result:hover,.ugc-result:focus-visible{background:var(--surface2);border-color:var(--border);outline:none;}
-.ugc-result img,.ugc-result .ugc-noimg{width:36px;height:36px;border-radius:5px;object-fit:cover;flex:none;background:var(--surface2);}
 .ugc-result-text{display:flex;flex-direction:column;gap:1px;min-width:0;}
 .ugc-result-text strong{font-size:13px;font-weight:600;}
 .ugc-pk-wait{padding:8px 0;}
 .ugc-pk-card{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--border);padding-top:10px;}
 .ugc-pk-prod{display:flex;gap:12px;align-items:center;}
-.ugc-pk-prod img,.ugc-pk-prod .ugc-noimg{width:56px;height:56px;border-radius:6px;object-fit:cover;flex:none;background:var(--surface2);}
 .ugc-pk-prod strong{font-size:14px;}
 .ugc-pk-colours{font-size:12px;display:flex;gap:4px 10px;flex-wrap:wrap;margin-top:3px;}
 .ugc-sizes{display:flex;flex-wrap:wrap;gap:6px;}
@@ -688,7 +682,6 @@
 .ugc-shot-pick{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
 .ugc-shot-pick select{flex:1 1 260px;max-width:100%;}
 .ugc-shot-prod{display:flex;gap:10px;align-items:center;}
-.ugc-shot-prod img,.ugc-shot-prod .ugc-noimg{width:40px;height:40px;border-radius:5px;object-fit:cover;background:var(--surface2);}
 
 /* the gift check: heading and buttons always reachable; only the middle scrolls */
 .ugc-modal.ugc-modal-gift{display:flex;flex-direction:column;overflow:hidden;max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);}
@@ -757,3 +750,58 @@
 }
 /* scrolling a field into view keeps it clear of the builder's bottom bar */
 html:has(.ugc-root .ugc-bbar){scroll-padding-bottom:72px;}
+
+/* v2.9.6: the warehouse question in the order review footer; Track parcel under Shipped */
+.ugc-gift-ask{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 280px;}
+.ugc-gift-ask strong{font-size:13px;}
+.ugc-ms-link{color:var(--text);text-decoration:underline;text-underline-offset:2px;}
+
+/* v2.9.6: product photos, from the app's own photo route. The whole garment shows (contain, never cropped or stretched) on white; with no usable
+   picture the box says "Image unavailable". */
+.ugc-photo{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;overflow:hidden;background:#fff;border:1px solid var(--border);border-radius:6px;box-sizing:border-box;}
+.ugc-photo > img{display:block;width:100%;height:100%;object-fit:contain;}
+.ugc-photo-sm{width:40px;height:40px;}
+.ugc-photo-md{width:56px;height:56px;}
+.ugc-photo-lg{width:84px;height:84px;}
+.ugc-photo-na{display:none;padding:2px;font-size:9px;line-height:1.15;text-align:center;color:var(--text-muted);}
+.ugc-photo-none{background:var(--surface2);border-style:dashed;}
+.ugc-photo-none .ugc-photo-na{display:block;}
+.ugc-photo-lg .ugc-photo-na{font-size:10.5px;}
+
+/* v2.9.6: the creator preview, matching the brief PDF: the approved wordmark (white artwork, shown in black), black and white, readable type,
+   Do's and don'ts stacked. */
+.ugc-cv-logo{display:block;width:76px;height:auto;filter:brightness(0);margin:0 0 14px;}
+.ugc-cv-title{color:#000;}
+.ugc-cv-meta{color:#404040;}
+.ugc-creator-blocks .ugc-cv-block{color:#000;}
+.ugc-cv-block h4{color:#000;}
+.ugc-cv-block a{color:#000;text-decoration:underline;text-underline-offset:2px;word-break:break-all;}
+.ugc-cv-dd{grid-template-columns:1fr;gap:8px;}
+.ugc-cv-dd-col,.ugc-cv-dd-col + .ugc-cv-dd-col{padding:0;border-left:none;}
+.ugc-cv-dd-col h5{margin:0;font-size:12.5px;font-weight:700;color:#000;}
+.ugc-cv-dd ul{margin-top:2px;font-size:13px;color:#000;}
+.ugc-cv-prods{gap:10px;}
+.ugc-cv-prod{gap:12px;}
+.ugc-cv-foot{color:#000;}
+
+/* v2.9.6: Email brief */
+.ugc-mail{display:flex;flex-direction:column;gap:10px;}
+.ugc-mail .ux-field{display:flex;flex-direction:column;gap:4px;}
+.ugc-mail input[type=email],.ugc-mail input[type=text],.ugc-mail input[type=password],.ugc-mail textarea{width:100%;box-sizing:border-box;}
+.ugc-mail textarea{resize:vertical;min-height:110px;font:inherit;line-height:1.45;}
+.ugc-mail-row{display:flex;align-items:baseline;gap:10px;font-size:13px;}
+.ugc-mail-row .ugc-label{min-width:44px;}
+.ugc-mail-row .ugc-linkbtn{margin-left:auto;}
+.ugc-mail-hint{margin-top:-6px;font-size:12px;}
+.ugc-mail-connect{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface2);font-size:13px;}
+.ugc-mail-connect-row{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;}
+.ugc-mail-connect-row .ux-field{flex:1 1 240px;}
+.ugc-mail-att{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r-lg);}
+.ugc-mail-att > div{flex:1;min-width:0;}
+.ugc-mail-att strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;}
+.ugc-mail-pdf{flex:none;width:34px;height:42px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--border-strong);border-radius:4px;font-size:10px;font-weight:700;letter-spacing:.04em;}
+.ugc-mail-unsure{display:flex;flex-direction:column;gap:6px;}
+.ugc-mail-history{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:12.5px;}
+.ugc-mail-history li{display:flex;flex-wrap:wrap;align-items:center;gap:6px;}
+.ugc-mail-history li > div{flex-basis:100%;}
+.ugc-side .ugc-mail-history{margin-top:8px;}

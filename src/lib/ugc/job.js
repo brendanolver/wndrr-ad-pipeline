@@ -88,6 +88,7 @@ function contentState(job, content) {
   const received = items.filter((i) => RECEIVED(i.current)).length;
   const approved = items.filter((i) => APPROVED(i.current)).length;
   const videos = items.filter((i) => i.for_meta).length;
+  const rawItem = items.find((i) => i.kind === 'raw') || null;
   const uploaded = items.filter((i) => i.for_meta && i.meta.state === 'uploaded').length;
   const all = [...items, ...extras].filter((i) => i.current);
   const toReview = all.filter((i) => i.current.status === 'received').length;
@@ -98,6 +99,8 @@ function contentState(job, content) {
   const metaFailed = all.filter((i) => i.meta.state === 'failed');
   return {
     items, extras, total, received, approved, videos, uploaded, missing: total - received, outstanding,
+    videos_received: items.filter((i) => i.for_meta && RECEIVED(i.current)).length, videos_approved: items.filter((i) => i.for_meta && APPROVED(i.current)).length,
+    raw: Boolean(rawItem), raw_received: Boolean(rawItem && RECEIVED(rawItem.current)), raw_approved: Boolean(rawItem && APPROVED(rawItem.current)),
     to_review: toReview, changes: changes.length, changes_items: changes, link_problems: linkProblems.length,
     meta_ready: metaReady.map((i) => i.current.id), meta_failed: metaFailed.length,
     // Of those, the ones with no file in Meta Upload yet (the rest are there already, waiting to be sent or retried).
@@ -149,7 +152,8 @@ function shippingState(shipments, today) {
     late,
     problem: problemParcel ? tracking.labelOf(problemParcel.tracking_state) : null,
     tracking_number: withTracking ? withTracking.tracking_number : null,
-    tracking_url: withTracking ? withTracking.tracking_url || null : null,
+    // Only a real web address is offered as Track parcel.
+    tracking_url: withTracking && /^https:\/\/[^\s]+$/i.test(String(withTracking.tracking_url || '')) ? withTracking.tracking_url : null,
     tracking_checked_at: live.map((s) => s.tracking_checked_at).filter(Boolean).sort((a, b) => new Date(b) - new Date(a))[0] || null,
     tracking_error: (live.find((s) => s.tracking_error) || {}).tracking_error || null,
   };
@@ -238,10 +242,17 @@ function jobState(job, { shipments = [], content = [], today = melbourneToday() 
   else if (!sh.ordered && sh.attention) m.push({ key: 'ordered', label: 'Needs attention', status: 'attention', sub: 'Order not confirmed' });
   else if (!sh.ordered && sh.checking) m.push({ key: 'ordered', label: 'Checking order', status: 'attention', sub: 'Not confirmed by ApparelMagic yet' });
   else if (!sh.ordered) m.push({ key: 'ordered', label: 'Not ordered', status: 'attention', sub: 'Recorded only' });
-  else m.push({ key: 'ordered', label: 'Ordered', status: sh.attention || sh.no_shippit ? 'attention' : 'done', date: sh.ordered_on, sub: sh.attention ? 'Shipping needs attention' : sh.no_shippit ? 'Shippit order not made' : null });
+  // Sent to the warehouse: ApparelMagic confirmed the order and its Shippit order exists (where the warehouse picks it from). Only part of that
+  // done: the ApparelMagic order stands, and the missing step is named.
+  else if (sh.attention || sh.no_shippit) m.push({ key: 'ordered', label: 'Ordered', status: 'attention', date: sh.ordered_on, sub: sh.attention ? 'Shipping needs attention' : 'Shippit order not made' });
+  else m.push({ key: 'ordered', label: 'Order sent to warehouse', status: 'done', date: sh.ordered_on });
+  // Pick & pack is its own step, so Shipped stays pending until dispatch is confirmed (a dispatch date or Shippit's tracking).
+  const atWarehouse = sh.any && sh.ordered && !sh.attention && !sh.no_shippit;
+  if (sh.all_shipped) m.push({ key: 'packed', label: 'Picked & packed', status: 'done' });
+  else m.push({ key: 'packed', label: atWarehouse ? 'Awaiting pick & pack' : 'Pick & pack', status: 'todo', sub: atWarehouse && sh.label_printed === true ? 'Label printed' : null });
   m.push(sh.all_shipped
-    ? { key: 'shipped', label: 'Shipped', status: 'done', date: sh.shipped_on }
-    : { key: 'shipped', label: 'Shipped', status: 'todo', sub: !(sh.any && sh.ordered) ? null : sh.label_printed === true ? 'Label printed, waiting for the courier' : sh.label_printed === false ? 'Label not printed yet' : 'Waiting for the warehouse' });
+    ? { key: 'shipped', label: 'Shipped', status: 'done', date: sh.shipped_on, tracking_url: sh.tracking_url || null }
+    : { key: 'shipped', label: 'Shipped', status: 'todo' });
   if (sh.any && sh.all_delivered) m.push({ key: 'delivered', label: 'Delivered', status: 'done', date: sh.delivered_on });
   else {
     const sub = !sh.any ? null : sh.expected_on ? `Expected ${fmtDay(sh.expected_on, today)}` : sh.in_transit ? 'Expected arrival not available yet' : null;
@@ -252,9 +263,14 @@ function jobState(job, { shipments = [], content = [], today = melbourneToday() 
     status: c.outstanding === 0 ? 'done' : overdueDays ? 'late' : 'todo',
     sub: !due ? 'No date set' : c.outstanding === 0 ? 'Met' : overdueDays ? `${plural(overdueDays, 'day')} overdue` : dueToday ? 'Due today' : null,
   });
-  m.push({ key: 'received', label: 'Content received', status: c.received === c.total ? 'done' : 'todo', sub: `${c.received} of ${c.total} received` });
-  m.push({ key: 'approved', label: 'Approved', status: c.approved === c.total ? 'done' : 'todo', sub: `${c.approved} of ${c.total}` });
-  m.push({ key: 'uploaded', label: 'Uploaded to Meta', status: c.videos && c.uploaded === c.videos ? 'done' : 'todo', sub: `${c.uploaded} of ${c.videos}` });
+  // Edited videos are counted on their own; raw footage is said separately (it is never an edited video, and never goes to Meta).
+  const vids = (n, of) => `${n} of ${plural(of, 'edited video')}`;
+  const rawNote = (state) => (c.raw ? ` · Raw footage ${state}` : '');
+  m.push({ key: 'received', label: 'Content received', status: c.received === c.total ? 'done' : 'todo',
+    sub: `${vids(c.videos_received, c.videos)}${rawNote(c.raw_received ? 'received' : 'pending')}` });
+  m.push({ key: 'approved', label: 'Approved', status: c.approved === c.total ? 'done' : 'todo',
+    sub: `${vids(c.videos_approved, c.videos)}${rawNote(c.raw_approved ? 'approved' : c.raw_received ? 'to review' : 'pending')}` });
+  m.push({ key: 'uploaded', label: 'Uploaded to Meta', status: c.videos && c.uploaded === c.videos ? 'done' : 'todo', sub: vids(c.uploaded, c.videos) });
   if (!closed) {
     const first = m.find((x) => x.status !== 'done' && !x.deadline);
     if (first && first.status === 'todo') first.status = 'current';
@@ -311,7 +327,7 @@ function jobState(job, { shipments = [], content = [], today = melbourneToday() 
   else if (c.meta_ready.length) next = { key: 'finish_meta', label: 'Finish in Meta Upload' };
   else if (!sh.any && !hasBrief && c.received === 0) next = { key: 'finish_brief', label: 'Continue brief' };
   else if (!sh.any && (!products || job.address_ok === false)) next = { key: 'finish_job', label: 'Finish setup' };
-  else if (!sh.any) next = { key: 'send_gift', label: 'Review gift' };
+  else if (!sh.any) next = { key: 'send_gift', label: 'Send to warehouse' };
   else if (sh.checking) next = { key: 'check_order', label: 'Check order' };
   else if (sh.not_raised) next = { key: 'record_order', label: 'Record order' };
   else if (sh.no_shippit) next = { key: 'fix_shipping', label: 'Finish shipping' };

@@ -19,6 +19,8 @@ const vocab = require('../lib/metaMatchingVocab');
 const stock = require('../lib/ugc/stock');
 const screenshotRead = require('../lib/ugc/screenshotRead');
 const giftSetup = require('../lib/ugc/setup');
+const productImage = require('../lib/ugc/productImage');
+const briefEmail = require('../lib/ugc/briefEmail');
 
 const router = express.Router();
 
@@ -197,6 +199,36 @@ router.put('/briefs/:id/brief', route(async (req, res) => {
 router.post('/briefs/:id/brief-sent', route(async (req, res) => {
   res.json({ brief: await store.markBriefSent(pool, id(req.params.id), uid(req)) });
 }));
+// ---------- Email brief (lib/ugc/briefEmail.js) ----------
+// The signed-in person's own mailbox: its state, Connect email (their own mailbox password, checked by the mail server before it is kept), and
+// Disconnect. The password is never sent back.
+router.get('/mailbox', route(async (req, res) => { res.json({ mailbox: await briefEmail.service().status(pool, req.user) }); }));
+router.post('/mailbox', route(async (req, res) => { res.json({ mailbox: await briefEmail.service().connect(pool, req.user, (req.body || {}).password) }); }));
+router.delete('/mailbox', route(async (req, res) => { res.json({ mailbox: await briefEmail.service().disconnect(pool, req.user) }); }));
+// The composer: the saved brief's PDF and what the email starts with. Nothing is sent or marked.
+router.post('/briefs/:id/email/prepare', route(async (req, res) => { res.json(await briefEmail.service().prepare(pool, id(req.params.id), req.user)); }));
+// Preview PDF: the saved brief's PDF, as it would be attached now.
+router.get('/briefs/:id/email/pdf', route(async (req, res) => {
+  const a = await briefEmail.service().previewPdf(pool, id(req.params.id));
+  res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${a.name}"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  res.send(a.pdf);
+}));
+// Send email: only this press sends. 409 { changed } when the brief or its PDF moved on since the preview (nothing sent).
+router.post('/briefs/:id/email/send', route(async (req, res) => {
+  const out = await briefEmail.service().send(pool, id(req.params.id), req.user, req.body || {});
+  if (out.changed) return res.status(409).json({ error: 'The brief changed since you previewed it, so nothing was sent. Check the updated PDF, then send.', changed: true, attachment: out.attachment });
+  res.json(out);
+}));
+router.post('/briefs/:id/emails/:eid/resolve', route(async (req, res) => {
+  res.json(await briefEmail.service().resolve(pool, id(req.params.id), id(req.params.eid), req.user, Boolean((req.body || {}).sent)));
+}));
+// The exact PDF an email carried.
+router.get('/briefs/:id/emails/:eid/pdf', route(async (req, res) => {
+  const a = await briefEmail.service().sentPdf(pool, id(req.params.id), id(req.params.eid));
+  res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${a.name}"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  res.send(a.pdf);
+}));
+
 // Delete brief (recoverable) and Restore. Anyone with the UGC module can do both, as they can edit briefs. Deleting hides the brief from the
 // lists and counts; it never cancels or deletes a gift order, a parcel or a Meta upload, and the creator's profile stays.
 router.get('/briefs/:id/linked', route(async (req, res) => {
@@ -370,6 +402,15 @@ router.get('/products', route(async (req, res) => {
     if (!out.has(s.style_code)) out.set(s.style_code, { style_code: s.style_code, product_name: s.name || s.style_code, colour: null, image_url: null, source: 'styles' });
   }
   res.json({ products: [...out.values()] });
+}));
+
+// A product's photo, by style code (the colour is part of the style code, so it is that colour's photo), from the app's own address: see
+// lib/ugc/productImage.js for why. 404 when there is no usable picture, which the page shows as "Image unavailable". Read-only.
+router.get('/products/image', route(async (req, res) => {
+  const image = await productImage.images().get(req.query.style);
+  if (!image) return res.status(404).json({ error: 'Image unavailable' });
+  res.set({ 'Content-Type': image.type, 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'" });
+  res.send(image.bytes);
 }));
 
 // One product for the picker: every size with its available stock in warehouse 1002, and the creator's saved size for it (preselected only when it

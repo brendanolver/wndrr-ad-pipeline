@@ -78,7 +78,8 @@
 
   // model: { creatorName, deliverables ("1 edited video + raw footage"), due ("24 Dec"), raw (raw footage requested), brief, sections,
   //          include ("What to include", one point per line; `mention` is the same thing under its old name), avoid ("Things not to mention"),
-  //          brandNotes (only when included), references ([{ url, label }], only when included), products ([{ name, colour, size, quantity, image }]) }.
+  //          brandNotes (only when included), references ([{ url, label }], only when included), products ([{ name, colour, size, quantity, style }]) }.
+  //          A product's photo is found by its style code (the colour is part of it), so the preview, the PDF and the page show the same one.
   // Returns { head: [lines], blocks: [{ key, label, kind, items }], foot: [lines] }. Hooks and the brief's points come first, then the optional
   // script and captions, then the Do's & don'ts, references, brand notes and products. Empty parts are left out entirely.
   function build(model) {
@@ -99,7 +100,7 @@
     }
     push('references', 'Reference examples', 'links', refs(m.references));
     push('brand', 'Brand notes', 'lines', points(m.brandNotes));
-    const products = (m.products || []).map((p) => ({ text: productText(p), image: (p && p.image) || null })).filter((p) => p.text);
+    const products = (m.products || []).map((p) => ({ text: productText(p), style: (p && p.style) || null })).filter((p) => p.text);
     push('products', 'Products', 'products', products);
     const first = clean(m.creatorName).split(' ')[0];
     const head = [
@@ -109,6 +110,26 @@
     ].filter(Boolean);
     const foot = m.raw ? [RAW_LINE] : [];
     return { head, blocks, foot };
+  }
+
+  // A saved brief's model, the same in the browser and on the server (the brief PDF and its sent record are made from it). today: 'YYYY-MM-DD'
+  // (Melbourne), so a due date this year reads "24 Dec" and another year's "24 Dec 2027". Only creator-facing fields are read.
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function dayText(v, today) {
+    if (!v) return '';
+    const [y, mo, d] = String(v).slice(0, 10).split('-').map(Number);
+    if (!y || !mo || !d) return '';
+    return `${d} ${MONTHS[mo - 1]}${today && String(y) === String(today).slice(0, 4) ? '' : ` ${y}`}`;
+  }
+  const deliverablesText = (videos, raw) => { const n = Number(videos) || 1; return `${n} edited video${n === 1 ? '' : 's'}${raw ? ' + raw footage' : ''}`; };
+  const productView = (p) => ({ name: p.product_name ? sentenceCase(p.product_name) : p.style_code, colour: p.colour ? sentenceCase(p.colour) : p.colour, size: p.size, quantity: p.quantity, style: p.style_code || null });
+  function jobModel(j, { today } = {}) {
+    return {
+      creatorName: j.creator_name, deliverables: deliverablesText(j.videos_requested, j.raw_footage), due: j.due_date ? dayText(j.due_date, today) : '', raw: Boolean(j.raw_footage),
+      brief: j.brief || {}, sections: j.brief_sections, include: j.mention_notes, avoid: j.avoid_notes,
+      brandNotes: j.include_brand_notes ? j.brand_notes : '', references: j.include_references ? j.reference_links : [],
+      products: (j.products || []).map(productView),
+    };
   }
 
   const stepText = (x, i) => `${i + 1}. ${x.beat ? `${x.beat}: ` : ''}${x.line}`;
@@ -150,5 +171,5 @@
     return { name, detail };
   }
 
-  return { SECTIONS, KEYS, DEFAULT_SECTIONS, RAW_LINE, ANGLES, angleOf, sentenceCase, sectionsOf, hasText, points, productText, build, toText, isEmpty, hasSpecifics, summary };
+  return { SECTIONS, KEYS, DEFAULT_SECTIONS, RAW_LINE, ANGLES, angleOf, sentenceCase, sectionsOf, hasText, points, productText, build, toText, isEmpty, hasSpecifics, summary, dayText, deliverablesText, productView, jobModel };
 }));
