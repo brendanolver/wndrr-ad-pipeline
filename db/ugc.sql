@@ -239,3 +239,11 @@ INSERT INTO ugc_brief_defaults (id, dos, donts, brand_notes) VALUES (1,
 Audience: men 18–44, mostly 18–34.
 Filming: vertical 9:16, at least 1080 × 1920. Mix talking to camera, full-body fit, detail shots and movement. Clear voice, no noisy locations. Readable captions, kept clear of the app's buttons.$$)
 ON CONFLICT (id) DO NOTHING;
+
+-- v2.9.4: a deleted brief is hidden, not removed. It leaves the lists, searches and counts and keeps everything it had (products, gift orders,
+-- parcels, content, Meta upload links, history) until someone restores it from "Deleted briefs". Deleting never cancels or deletes an order,
+-- a parcel or a Meta upload.
+ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS deleted_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
+-- Raw footage is always asked for in a NEW brief. Existing briefs keep what they agreed.
+ALTER TABLE ugc_briefs ALTER COLUMN raw_footage SET DEFAULT true;

@@ -301,7 +301,7 @@ test('the Claude brief: a suggestion for the ticked sections only, read even ins
   assert.deepEqual(Object.keys(out.suggestion).sort(), ['hooks', 'script']);
   const prompt = sent.messages[0].content;
   assert.match(prompt, /Show the pocket/);
-  assert.match(prompt, /Drop: 18 Dec\. \$55\./, 'the team\'s "Things to mention" go in as facts');
+  assert.match(prompt, /Drop: 18 Dec\. \$55\./, 'the team\'s "What to include" goes in as facts');
   assert.match(prompt, /No discount codes\./, 'and "Things not to mention" as limits');
   assert.match(prompt, /"hooks"/);
   assert.doesNotMatch(prompt, /"shots"|"caption_ideas"|"dos"/, "unticked sections, and the Do's & don'ts, are not asked for");
@@ -312,8 +312,15 @@ test('the Claude brief: a suggestion for the ticked sections only, read even ins
   assert.match(prompt, /raw footage/);
   assert.doesNotMatch(JSON.stringify(sent), /Smith St|3065|Fitzroy|jess@example\.com|0400/, 'no address, email or phone goes to Claude');
   const bare = ugcBrief.buildMessages({ brief: { videos_requested: 1 }, creator: {}, products: [], sections: [] });
-  assert.deepEqual(bare.sections, ['hooks'], 'nothing ticked drafts hooks');
+  assert.deepEqual(bare.sections, ['hooks', 'include'], 'nothing asked for drafts hooks and the points to include');
+  assert.deepEqual(ugcBrief.DEFAULT_DRAFT, ['hooks', 'include']);
+  assert.deepEqual(ugcBrief.draftableOf(['shots', 'hooks']), ['hooks'], 'Claude never writes shots');
   assert.match(bare.messages[0].content, /mention no prices, dates or offers/);
+  assert.doesNotMatch(bare.messages[0].content, /"shots"/);
+  assert.match(bare.system, /own voice/, "the creator's own voice: direction, not lines to read");
+  assert.match(bare.system, /no shot lists/i);
+  const inc = ugcBrief.parseSuggestion('{"hooks":["a"],"include":["Show the fit.","  ","Mention the fabric."]}', ['hooks', 'include']);
+  assert.deepEqual(inc, { hooks: ['a'], include: ['Show the fit.', 'Mention the fabric.'] });
   await assert.rejects(() => ugcBrief.draftBrief({ brief: {}, creator: {}, products: [], sections: ['hooks'] }, { call: async () => ({ text: 'nope', model: 'm' }) }), /Couldn't draft the brief\. Your saved text is unchanged\./);
 });
 
@@ -337,7 +344,7 @@ test('only amOrders.createOrder and shippit.createOrder write outside the app, a
 test('UGC is wired in like the other modules, behind its own permission', () => {
   assert.ok(require('../src/lib/permissions').ALL_MODULE_KEYS.includes('ugc'));
   assert.match(read('src/server.js'), /app\.use\('\/api\/ugc', requireAuth, requireModuleAccess\('ugc'\), require\('\.\/routes\/ugc'\)\)/);
-  assert.match(read('src/routes/ugc.js'), /requireSender\(req\);\n(?:\s+(?:const b = |\/\/)[^\n]*\n)*\s+const out = await gifting\.send/, 'sending a gift needs an admin or lead');
+  assert.match(read('src/routes/ugc.js'), /requireSender\(req\);\n(?:\s+(?:const b = |\/\/|await liveBrief\()[^\n]*\n)*\s+const out = await gifting\.send/, 'sending a gift needs an admin or lead');
   const html = read('public/index.html');
   assert.match(html, /data-tab="ugc"/);
   assert.match(html, /id="tab-ugc"/);

@@ -197,8 +197,8 @@ function chaseMessages(job, c, sh, today) {
 }
 
 // ---------- the job ----------
-// Whether someone has started the brief itself: written hooks, script, shots or captions. The WNDRR Do's & don'ts a new brief is filled with
-// don't count, so a brief that only has those still says "Continue brief".
+// Whether someone has started the brief itself: written hooks, "What to include" points (mention_notes), a script, shots or captions. The WNDRR
+// Do's & don'ts a new brief is filled with don't count, so a brief that only has those still says "Continue brief".
 const BRIEF_KEYS = ['hooks', 'script', 'shots', 'caption_ideas'];
 const filled = (v) => (typeof v === 'string' ? v.trim() : v && (trim(v.line) || trim(v.shot)));
 const briefHasText = (b) => Boolean(b) && BRIEF_KEYS.some((k) => Array.isArray(b[k]) && b[k].some(filled));
@@ -215,7 +215,7 @@ function jobState(job, { shipments = [], content = [], today = melbourneToday() 
   const complete = job.status === 'live';
   const closed = cancelled || complete;
   const products = Array.isArray(job.products) ? job.products.length : Number(job.products) || 0;
-  const hasBrief = briefHasText(job.brief);
+  const hasBrief = briefHasText(job.brief) || Boolean(trim(job.mention_notes));
   const overdueDays = due && c.outstanding > 0 && due < today ? daysFrom(due, today) : 0;
   const dueToday = Boolean(due) && c.outstanding > 0 && due === today;
 
@@ -284,7 +284,7 @@ function jobState(job, { shipments = [], content = [], today = melbourneToday() 
 
   // The one next thing to do.
   let next;
-  if (closed) next = { key: 'view', label: 'View job' };
+  if (closed) next = { key: 'view', label: 'View brief' };
   else if (sh.any && sh.attention) next = { key: 'fix_shipping', label: 'Check parcel' };
   else if (overdueDays) next = { key: 'chase', label: 'Chase' };
   else if (sh.any && !sh.all_delivered && (sh.late || sh.problem)) next = { key: 'track_parcel', label: 'Track parcel' };
@@ -292,13 +292,13 @@ function jobState(job, { shipments = [], content = [], today = melbourneToday() 
   else if (c.meta_to_upload.length) next = { key: 'upload_meta', label: 'Upload to Meta' };
   else if (c.meta_ready.length) next = { key: 'finish_meta', label: 'Finish in Meta Upload' };
   else if (!sh.any && !hasBrief && c.received === 0) next = { key: 'finish_brief', label: 'Continue brief' };
-  else if (!sh.any && (!products || job.address_ok === false)) next = { key: 'finish_job', label: 'Finish job' };
+  else if (!sh.any && (!products || job.address_ok === false)) next = { key: 'finish_job', label: 'Finish setup' };
   else if (!sh.any) next = { key: 'send_gift', label: 'Send gift' };
   else if (sh.not_raised) next = { key: 'record_order', label: 'Record order' };
   else if (sh.no_shippit) next = { key: 'fix_shipping', label: 'Finish shipping' };
   else if (sh.in_transit) next = { key: 'track_parcel', label: 'Track parcel' };
   else if (c.total && c.approved === c.total && (!c.videos || c.uploaded === c.videos)) next = { key: 'complete', label: 'Mark complete' };
-  else next = { key: 'view', label: 'View job' };
+  else next = { key: 'view', label: 'View brief' };
 
   // The next date worth knowing.
   let nextDate = null;

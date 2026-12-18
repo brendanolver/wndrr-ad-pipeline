@@ -31,6 +31,10 @@ test('a new brief: nothing invented on the timeline, and the next step is to fin
   assert.equal(st.stage.label, 'Draft brief');
   assert.deepEqual(st.flags, []);
   assert.equal(jobState(job({ products: 0 }), { today: TODAY }).next_action.key, 'finish_job', 'a written brief with no products still needs finishing');
+  assert.equal(jobState(job({ products: 0 }), { today: TODAY }).next_action.label, 'Finish setup');
+  const pointsOnly = jobState(job({ status: 'draft', brief: { dos: ['Natural light'] }, mention_notes: 'Show the fit.', products: 0 }), { today: TODAY });
+  assert.equal(pointsOnly.next_action.key, 'finish_job', '"What to include" alone is a written brief');
+  assert.equal(jobState(job({ status: 'cancelled' }), { today: TODAY }).next_action.label, 'View brief');
   const ready = jobState(job(), { today: TODAY });
   assert.equal(ready.next_action.key, 'send_gift');
   assert.equal(ready.is_draft, false, 'a brief that has been sent is no longer a draft');

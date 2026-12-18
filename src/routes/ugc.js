@@ -34,6 +34,12 @@ const id = (v) => {
   return n;
 };
 const uid = (req) => (req.user ? req.user.id : null);
+// Nothing new happens on a deleted brief (a gift, content): restore it first. Reading it is still fine.
+async function liveBrief(bid) {
+  const job = await store.getBrief(pool, bid);
+  if (job.deleted_at) throw new store.InputError('This brief is deleted. Restore it from Deleted briefs first.', 409);
+  return job;
+}
 function requireSender(req) {
   if (!req.user || !['admin', 'lead'].includes(req.user.role)) throw new store.InputError('Only an admin or a lead can send gifts.', 403);
 }
@@ -52,11 +58,13 @@ router.get('/status', route(async (req, res) => {
   });
 }));
 
-// ---------- Jobs (v2.7.1: the overview list) ----------
-// Every job with its state (lib/ugc/job.js). Completed and cancelled jobs only with ?closed=1. The page searches, filters and counts these.
+// ---------- Briefs overview (v2.7.1; the API still calls them jobs) ----------
+// Every brief with its state (lib/ugc/job.js). Completed and cancelled ones only with ?closed=1. Deleted briefs never, except with ?deleted=1,
+// which lists only them (the "Deleted briefs" view). The page searches, filters and counts these.
 router.get('/jobs', route(async (req, res) => {
   const today = jobLib.melbourneToday();
-  res.json({ jobs: await store.listJobs(pool, { includeClosed: req.query.closed === '1', today }), today });
+  const deleted = req.query.deleted === '1';
+  res.json({ jobs: await store.listJobs(pool, { includeClosed: deleted || req.query.closed === '1', deleted, today }), today });
 }));
 router.get('/people', route(async (req, res) => {
   res.json({ people: await store.listPeople(pool) });
@@ -113,13 +121,13 @@ router.put('/brief-defaults', route(async (req, res) => {
   res.json({ defaults: await store.saveDefaults(pool, req.body || {}, uid(req)) });
 }));
 
-// Claude drafts the switched-on sections (never the Do's & don'ts) from what is on the builder now, saved or not: the creator, the angle, the
-// direction, the products, the notes and the brief's Do's & don'ts. It is a SUGGESTION: nothing is saved here, and nothing on the page changes
-// until a person accepts it.
+// Claude drafts hooks and "What to include" points (and a script or captions when the brief has them) from what is on the builder now, saved or
+// not: the creator, the angle, the AI instructions, the products, the brief's points and limits, and its Do's & don'ts. Products are optional.
+// It is a SUGGESTION: nothing is saved here. Never shots or the Do's & don'ts.
 router.post('/brief-draft', route(async (req, res) => {
   const b = req.body || {};
-  const want = ugcBrief.draftableOf(b.sections);
-  if (!want.length) throw new store.InputError("Switch on Hooks, Script, Shots or Captions for Claude to draft. It doesn't write the Do's & don'ts.");
+  const want = b.sections === undefined ? ugcBrief.DEFAULT_DRAFT : ugcBrief.draftableOf(b.sections);
+  if (!want.length) throw new store.InputError('Nothing for Claude to draft: it writes hooks, the points to include, a script or caption ideas.');
   const creator = await store.getCreator(pool, id(b.creator_id));
   const products = (Array.isArray(b.products) ? b.products : []).slice(0, 20).map((p) => ({
     style_code: String((p && p.style_code) || '').slice(0, 40), product_name: String((p && p.product_name) || '').slice(0, 255),
@@ -174,6 +182,17 @@ router.put('/briefs/:id/brief', route(async (req, res) => {
 router.post('/briefs/:id/brief-sent', route(async (req, res) => {
   res.json({ brief: await store.markBriefSent(pool, id(req.params.id), uid(req)) });
 }));
+// Delete brief (recoverable) and Restore. Anyone with the UGC module can do both, as they can edit briefs. Deleting hides the brief from the
+// lists and counts; it never cancels or deletes a gift order, a parcel or a Meta upload, and the creator's profile stays.
+router.get('/briefs/:id/linked', route(async (req, res) => {
+  res.json({ linked: await store.linkedRecords(pool, id(req.params.id)) });
+}));
+router.post('/briefs/:id/delete', route(async (req, res) => {
+  res.json({ brief: await store.deleteBrief(pool, id(req.params.id), uid(req)) });
+}));
+router.post('/briefs/:id/restore', route(async (req, res) => {
+  res.json({ brief: await store.restoreBrief(pool, id(req.params.id), uid(req)) });
+}));
 // "Mark as chased" after messaging the creator outside the app (about: content | changes | parcel).
 router.post('/briefs/:id/chased', route(async (req, res) => {
   const b = req.body || {};
@@ -191,6 +210,7 @@ router.delete('/briefs/:id/products/:pid', route(async (req, res) => {
 }));
 
 router.post('/briefs/:id/content', route(async (req, res) => {
+  await liveBrief(id(req.params.id));
   res.status(201).json({ brief: await store.addContent(pool, id(req.params.id), req.body || {}, uid(req)) });
 }));
 router.patch('/briefs/:id/content/:cid', route(async (req, res) => {
@@ -203,10 +223,12 @@ router.post('/briefs/:id/content/:cid/meta-upload', route(async (req, res) => {
 
 // ---------- Gifting ----------
 router.post('/briefs/:id/gift/preview', route(async (req, res) => {
+  await liveBrief(id(req.params.id));
   res.json({ preview: await gifting.preview(pool, id(req.params.id)) });
 }));
 router.post('/briefs/:id/gift/send', route(async (req, res) => {
   requireSender(req);
+  await liveBrief(id(req.params.id));
   const b = req.body || {};
   // pick_priority ('urgent' | 'no_rush') and card_message go in the ApparelMagic order's Notes, as on Tuesday's ambassador gifts.
   // stop_after_am: the page asks for the Shippit order as its own step, so it can show each one as it happens.
@@ -222,12 +244,14 @@ router.patch('/briefs/:id/shipments/:sid', route(async (req, res) => {
 router.post('/briefs/:id/shipments/:sid/am-order', route(async (req, res) => {
   requireSender(req);
   const bid = id(req.params.id);
+  await liveBrief(bid);
   await gifting.placeAmOrder(pool, bid, id(req.params.sid), { userId: uid(req), pickPriority: req.body && req.body.pick_priority });
   res.json({ brief: await store.getBrief(pool, bid) });
 }));
 router.post('/briefs/:id/shipments/:sid/shippit', route(async (req, res) => {
   requireSender(req);
   const bid = id(req.params.id);
+  await liveBrief(bid);
   await gifting.createShippitOrder(pool, bid, id(req.params.sid), { userId: uid(req) });
   res.json({ brief: await store.getBrief(pool, bid) });
 }));

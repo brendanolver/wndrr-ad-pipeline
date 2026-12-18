@@ -574,10 +574,12 @@ test('builder: one save holds the angle, sections, notes and products; products 
   const model = store.creatorBriefModel(s);
   const text = require('../public/ugcBrief').toText(model);
   assert.match(text, /One tee, two looks\./);
-  assert.match(text, /CAPTIONS/);
-  assert.doesNotMatch(text, /\nDO\n/, "Do's & don'ts are switched off");
-  assert.doesNotMatch(text, /Two ways to wear it|\$300|300/, 'the direction and the fee stay internal');
-  assert.match(text, /BRAND NOTES/, 'ticked brand notes are shared');
+  assert.match(text, /\nCaption ideas\n/);
+  assert.match(text, /\nWhat to include\n- 280gsm cotton\./, 'What to include is the saved mention_notes');
+  assert.doesNotMatch(text, /\nDo's & don'ts\n/, "Do's & don'ts are switched off");
+  assert.doesNotMatch(text, /Two ways to wear it|\$300|300/, 'the AI instructions and the fee stay internal');
+  assert.doesNotMatch(text, /raw footage alongside/, 'no raw footage asked for on this one');
+  assert.match(text, /\nBrand notes\n/, 'ticked brand notes are shared');
 
   s = await store.saveBuilder(pool, b.id, { products: [{ id: pid, style_code: 'AB1234567CD', size: 'XL', quantity: 2 }] }, fx.admin);
   assert.ok(s.products_changed_at, 'products changed after a Claude draft: flagged for checking');
@@ -599,6 +601,54 @@ test('builder: one save holds the angle, sections, notes and products; products 
   s = await store.saveBuilder(pool, b.id, { mention_notes: 'Still editable.', products: s.products.map((p) => ({ id: p.id, style_code: p.style_code, size: p.size, quantity: p.quantity })) }, fx.admin);
   assert.equal(s.mention_notes, 'Still editable.', 'the words stay editable after the gift, and an unchanged product list is fine');
   fx.builderJob = s;
+});
+
+test('a new brief asks for raw footage; editing a creator without the filming field keeps their filming link', { skip }, async () => {
+  const b = await store.createBrief(pool, { creator_id: fx.creator.id }, fx.admin);
+  assert.equal(b.raw_footage, true, 'raw footage is always asked for on a new brief');
+  const text = require('../public/ugcBrief').toText({ ...store.creatorBriefModel({ ...b, brief: { hooks: ['Hi'] }, brief_sections: ['hooks'] }) });
+  assert.match(text, /\nPlease supply all raw footage alongside your edited videos\.$/);
+  assert.equal((await q('SELECT column_default FROM information_schema.columns WHERE table_name = $1 AND column_name = $2', ['ugc_briefs', 'raw_footage']))[0].column_default, 'true');
+  const filmer = (await q("INSERT INTO content_creators (name) VALUES ('Test Filmer UGC') ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name RETURNING id"))[0].id;
+  const c = await store.createCreator(pool, { name: 'Linked Sample', content_creator_id: filmer }, fx.admin);
+  const edited = await store.updateCreator(pool, c.id, { name: 'Linked Sample', rate_per_video: '100' }, fx.admin);
+  assert.equal(edited.content_creator_id, filmer, 'the creator form no longer has the field, and saving it keeps the stored link');
+  await store.updateBrief(pool, b.id, { status: 'cancelled' }, fx.admin);
+  await q('DELETE FROM ugc_creators WHERE id = $1', [c.id]);
+  await q("DELETE FROM content_creators WHERE name = 'Test Filmer UGC'");
+});
+
+test('delete brief: hidden from lists, searches and counts with everything kept; nothing new happens on it; restore puts it back', { skip }, async () => {
+  const b = await store.createBrief(pool, { creator_id: fx.creator.id, title: 'Delete me (test)' }, fx.admin);
+  await store.saveBuilder(pool, b.id, { brief: { hooks: ['Kept hook'] }, sections: ['hooks'], mention_notes: 'Kept point.' }, fx.admin);
+  await q("INSERT INTO ugc_shipments (brief_id, status, customer_po, ship_to, lines, am_order_id) VALUES ($1, 'am_ordered', 'TEST PO DEL', '{}', '[]', 'TEST-AM-1')", [b.id]);
+  const shipmentsBefore = (await q('SELECT COUNT(*)::int AS n FROM ugc_shipments'))[0].n;
+  const before = await store.summary(pool);
+  assert.deepEqual(await store.linkedRecords(pool, b.id), { orders: 1, parcels: 1, meta_uploads: 0 });
+
+  const d = await store.deleteBrief(pool, b.id, fx.admin);
+  assert.ok(d.deleted_at);
+  assert.ok(!(await store.listJobs(pool, { includeClosed: true, today: TODAY })).some((j) => j.id === b.id), 'gone from the overview, closed ones included');
+  assert.ok((await store.listJobs(pool, { deleted: true, includeClosed: true, today: TODAY })).some((j) => j.id === b.id), 'listed under Deleted briefs');
+  const after = await store.summary(pool);
+  assert.equal(after.deleted_briefs, before.deleted_briefs + 1);
+  const kept = await store.getBrief(pool, b.id);
+  assert.equal(kept.brief.hooks[0], 'Kept hook', 'everything is kept');
+  assert.equal(kept.mention_notes, 'Kept point.');
+  assert.equal((await q('SELECT COUNT(*)::int AS n FROM ugc_shipments'))[0].n, shipmentsBefore, 'its parcel and order references stay');
+  assert.ok(kept.events.some((e) => /deleted/i.test(e.message)));
+  await assert.rejects(() => store.saveBuilder(pool, b.id, { mention_notes: 'x' }, fx.admin), (e) => e.status === 409);
+  await assert.rejects(() => store.markBriefSent(pool, b.id, fx.admin), (e) => e.status === 409);
+  const again = await store.deleteBrief(pool, b.id, fx.admin);
+  assert.equal(String(again.deleted_at), String(d.deleted_at), 'deleting twice (a double click) changes nothing');
+  assert.equal(again.events.filter((e) => /deleted/i.test(e.message)).length, 1);
+
+  const r = await store.restoreBrief(pool, b.id, fx.admin);
+  assert.equal(r.deleted_at, null);
+  assert.ok((await store.listJobs(pool, { includeClosed: true, today: TODAY })).some((j) => j.id === b.id), 'back in the overview');
+  assert.equal((await store.summary(pool)).deleted_briefs, before.deleted_briefs);
+  assert.ok(r.events.some((e) => /restored/i.test(e.message)));
+  await store.updateBrief(pool, b.id, { status: 'cancelled' }, fx.admin);
 });
 
 test('one folder link: each video and the raw footage are received and reviewed on their own; saving the folder approves nothing', { skip }, async () => {

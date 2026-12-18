@@ -1,8 +1,9 @@
 // The creator-facing UGC brief (docs/ugc-module.md). One function builds what the creator sees, as blocks for the preview and as the plain text
 // that "Copy brief" copies, so the two can never differ. Used by public/ugc.js in the browser and by the server and tests in Node.
-// Only the sections that are switched on are shared; a section switched off keeps its text but is never shown or copied. Brand notes and reference
-// examples are shared only when their box is ticked. Internal things (the fee, payment, owner, the brief's title, the angle, "What we want",
-// addresses) are never part of it: only what the model below is given.
+// v2.9.4: a brief is hooks, "What to include" points and "Things not to mention", plus an optional script and caption ideas, the WNDRR Do's & don'ts,
+// any shared reference links and brand notes, and the products. Shots are no longer part of a brief: stored ones are kept but never shown or copied.
+// The stored `brief_sections` still says which optional parts are shared, so a part someone switched off in an older brief stays unshared.
+// Internal things (the fee, payment, owner, the brief's title, the angle, the AI instructions, addresses) are never part of it.
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -10,17 +11,18 @@
 }(typeof self !== 'undefined' ? self : this, () => {
   'use strict';
 
+  // The stored section keys (brief_sections). 'shots' is kept so older briefs still validate; it is never shared.
   const SECTIONS = [
     { key: 'hooks', label: 'Hooks' },
     { key: 'script', label: 'Script' },
     { key: 'shots', label: 'Shots' },
     { key: 'dos_donts', label: "Do's & don'ts" },
-    { key: 'captions', label: 'Captions' },
+    { key: 'captions', label: 'Caption ideas' },
   ];
   const KEYS = SECTIONS.map((s) => s.key);
-  const HOOKS_ONLY = ['hooks'];
-  // What a new brief starts with: hooks, and the WNDRR Do's & don'ts it is filled with.
+  // What a new brief shares: its hooks and the WNDRR Do's & don'ts it is filled with. A script or captions are added when someone asks for them.
   const DEFAULT_SECTIONS = ['hooks', 'dos_donts'];
+  const RAW_LINE = 'Please supply all raw footage alongside your edited videos.';
 
   // The creative angles from WNDRR's Content Creation Brief. Styling is the existing STYLING concept; the other three are UGC angles only.
   // `guide` is the angle's shot sequence from that brief, given to Claude when it drafts.
@@ -32,17 +34,30 @@
   ];
   const angleOf = (key) => ANGLES.find((a) => a.key === key) || null;
 
+  // "IKEA STORE TRY ON" → "IKEA store try on". For showing the shared concept names; the stored value never changes.
+  const KEEP_CAPS = new Set(['WNDRR', 'UGC', 'IKEA', 'AUD', 'DPA', 'GWP', 'GIF', 'POV', 'BTS', 'OOTD', 'AI', 'TV', 'UK', 'US', 'AU', 'NZ']);
+  function sentenceCase(name) {
+    const words = String(name == null ? '' : name).trim().split(/\s+/).filter(Boolean);
+    return words.map((w, i) => {
+      if (w === w.toUpperCase() && KEEP_CAPS.has(w.replace(/[^A-Za-z]/g, '').toUpperCase())) return w;
+      const low = w.toLowerCase();
+      return i === 0 ? low.charAt(0).toUpperCase() + low.slice(1) : low;
+    }).join(' ');
+  }
+
   const clean = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
   const list = (a) => (Array.isArray(a) ? a.map(clean).filter(Boolean) : []);
-  const beats = (a) => (Array.isArray(a) ? a.map((b) => ({ beat: clean(b && b.beat), line: clean(b && b.line), shot: clean(b && b.shot) })).filter((b) => b.line || b.shot) : []);
-  const notes = (v) => String(v == null ? '' : v).replace(/\r\n?/g, '\n').split('\n').map((l) => l.trim()).filter(Boolean);
+  // Script steps: { beat (an optional short name), line }. A step's old `shot` is kept in storage but never shown.
+  const steps = (a) => (Array.isArray(a) ? a.map((b) => ({ beat: clean(b && b.beat), line: clean(b && b.line) })).filter((b) => b.line) : []);
+  // One point per line. A bullet someone typed ("- ", "• ", "1.") is dropped, so it isn't doubled.
+  const points = (v) => String(v == null ? '' : v).replace(/\r\n?/g, '\n').split('\n').map((l) => l.replace(/^\s*(?:[-•*·]|\d+[.)])\s+/, '').trim()).filter(Boolean);
   const refs = (a) => (Array.isArray(a) ? a.map((r) => ({ url: clean(r && r.url), label: clean(r && r.label) })).filter((r) => r.url) : []);
 
   function hasText(brief, key) {
     const b = brief || {};
     if (key === 'hooks') return list(b.hooks).length > 0;
-    if (key === 'script') return beats(b.script).length > 0;
-    if (key === 'shots') return list(b.shots).length > 0;
+    if (key === 'script') return steps(b.script).length > 0;
+    if (key === 'shots') return list(b.shots).length > 0 || (Array.isArray(b.script) && b.script.some((x) => clean(x && x.shot)));
     if (key === 'dos_donts') return list(b.dos).length > 0 || list(b.donts).length > 0;
     if (key === 'captions') return list(b.caption_ideas).length > 0;
     return false;
@@ -54,14 +69,6 @@
     return KEYS.filter((k) => hasText(brief, k));
   }
 
-  // 'hooks_only' | 'full' | 'custom'
-  function modeOf(sections) {
-    const s = KEYS.filter((k) => (sections || []).includes(k));
-    if (s.length === 1 && s[0] === 'hooks') return 'hooks_only';
-    if (s.length === KEYS.length) return 'full';
-    return 'custom';
-  }
-
   // "Heavy Weight Tee · Black · S · Qty 1". A product is { name, colour, size, quantity } (or already a line of text).
   function productText(p) {
     if (typeof p === 'string') return clean(p);
@@ -69,75 +76,79 @@
     return [clean(p.name), clean(p.colour), clean(p.size), p.quantity ? `Qty ${p.quantity}` : ''].filter(Boolean).join(' · ');
   }
 
-  // model: { creatorName, deliverables ("1 edited video + raw footage"), due ("24 Dec"), brief, sections, mention, avoid,
+  // model: { creatorName, deliverables ("1 edited video + raw footage"), due ("24 Dec"), raw (raw footage requested), brief, sections,
+  //          include ("What to include", one point per line; `mention` is the same thing under its old name), avoid ("Things not to mention"),
   //          brandNotes (only when included), references ([{ url, label }], only when included), products ([{ name, colour, size, quantity, image }]) }.
-  // Returns { head: [lines], blocks: [{ key, label, kind, items }] }. The products block comes last and alone never makes a brief worth sending.
+  // Returns { head: [lines], blocks: [{ key, label, kind, items }], foot: [lines] }. Hooks and the brief's points come first, then the optional
+  // script and captions, then the Do's & don'ts, references, brand notes and products. Empty parts are left out entirely.
   function build(model) {
     const m = model || {};
     const b = m.brief || {};
     const on = new Set(sectionsOf(m.sections, b));
     const blocks = [];
     const push = (key, label, kind, items) => { if (items.length) blocks.push({ key, label, kind, items }); };
-    if (on.has('hooks')) { const h = list(b.hooks); push('hooks', h.length === 1 ? 'Hook' : 'Hooks', h.length === 1 ? 'lines' : 'numbered', h); }
-    if (on.has('script')) push('script', 'Script', 'beats', beats(b.script));
-    if (on.has('shots')) push('shots', 'Shots', 'list', list(b.shots));
-    if (on.has('captions')) push('captions', 'Captions', 'list', list(b.caption_ideas));
-    if (on.has('dos_donts')) { push('dos', 'Do', 'list', list(b.dos)); push('donts', "Don't", 'list', list(b.donts)); }
-    push('mention', 'Mention', 'lines', notes(m.mention));
-    push('avoid', 'Avoid', 'lines', notes(m.avoid));
-    push('brand', 'Brand notes', 'lines', notes(m.brandNotes));
-    push('references', 'References', 'links', refs(m.references));
+    if (on.has('hooks')) push('hooks', 'Hooks', 'list', list(b.hooks));
+    push('include', 'What to include', 'list', points(m.include !== undefined ? m.include : m.mention));
+    push('avoid', 'Things not to mention', 'list', points(m.avoid));
+    if (on.has('script')) push('script', 'Script', 'steps', steps(b.script));
+    if (on.has('captions')) push('captions', 'Caption ideas', 'list', list(b.caption_ideas));
+    if (on.has('dos_donts')) {
+      const dos = list(b.dos);
+      const donts = list(b.donts);
+      if (dos.length || donts.length) blocks.push({ key: 'dos_donts', label: "Do's & don'ts", kind: 'guidelines', items: [...dos, ...donts], dos, donts });
+    }
+    push('references', 'Reference examples', 'links', refs(m.references));
+    push('brand', 'Brand notes', 'lines', points(m.brandNotes));
     const products = (m.products || []).map((p) => ({ text: productText(p), image: (p && p.image) || null })).filter((p) => p.text);
-    push('products', products.length === 1 ? 'Product' : 'Products', 'products', products);
+    push('products', 'Products', 'products', products);
     const first = clean(m.creatorName).split(' ')[0];
     const head = [
       'WNDRR',
       first ? `${first}'s brief` : 'Your WNDRR brief',
       [clean(m.deliverables), m.due ? `Due ${clean(m.due)}` : ''].filter(Boolean).join(' · '),
     ].filter(Boolean);
-    return { head, blocks };
+    const foot = m.raw ? [RAW_LINE] : [];
+    return { head, blocks, foot };
   }
 
-  const beatText = (x) => `${x.beat ? `${x.beat}: ` : ''}${x.line}${x.shot ? ` (${x.shot})` : ''}`;
+  const stepText = (x, i) => `${i + 1}. ${x.beat ? `${x.beat}: ` : ''}${x.line}`;
+  // Nothing to share: no part other than the products (the raw footage line alone isn't a brief).
   const isEmpty = (model) => !build(model).blocks.some((bl) => bl.key !== 'products');
   // Something written for this brief, beyond the standard Do's & don'ts and the products: what makes it a brief worth sending.
-  const GENERAL = new Set(['products', 'dos', 'donts']);
+  const GENERAL = new Set(['products', 'dos_donts']);
   const hasSpecifics = (model) => build(model).blocks.some((bl) => !GENERAL.has(bl.key));
 
   // Exactly what the preview shows, as plain text. Empty when there is nothing to share.
   function toText(model) {
     if (isEmpty(model)) return '';
-    const { head, blocks } = build(model);
+    const { head, blocks, foot } = build(model);
     const out = [...head];
+    const bullets = (a) => a.forEach((t) => out.push(`- ${t}`));
     blocks.forEach((bl) => {
-      out.push('', bl.label.toUpperCase());
-      if (bl.kind === 'numbered') bl.items.forEach((t, i) => out.push(`${i + 1}. ${t}`));
-      else if (bl.kind === 'beats') bl.items.forEach((x) => out.push(beatText(x)));
-      else if (bl.kind === 'lines') bl.items.forEach((t) => out.push(t));
-      else if (bl.kind === 'links') bl.items.forEach((r) => out.push(r.label ? `${r.label}: ${r.url}` : r.url));
-      else if (bl.kind === 'products') bl.items.forEach((p) => out.push(p.text));
-      else bl.items.forEach((t) => out.push(`- ${t}`));
+      out.push('', bl.label);
+      if (bl.kind === 'steps') bl.items.forEach((x, i) => out.push(stepText(x, i)));
+      else if (bl.kind === 'guidelines') {
+        if (bl.dos.length) { out.push('Do:'); bullets(bl.dos); }
+        if (bl.donts.length) { out.push("Don't:"); bullets(bl.donts); }
+      } else if (bl.kind === 'lines') bl.items.forEach((t) => out.push(t));
+      else if (bl.kind === 'links') bl.items.forEach((r) => out.push(r.label ? `- ${r.label}: ${r.url}` : `- ${r.url}`));
+      else if (bl.kind === 'products') bullets(bl.items.map((p) => p.text));
+      else bullets(bl.items);
     });
+    if (foot.length) out.push('', ...foot);
     return out.join('\n');
   }
 
-  // For the job page's Brief card: "Hooks, Do's & don'ts" and "2 hooks · 1 mention note".
+  // For the brief page's Brief card: "Hooks, what to include, do's & don'ts" and "2 hooks · 3 points".
   function summary(model) {
-    const m = model || {};
-    const b = m.brief || {};
-    const on = sectionsOf(m.sections, b);
-    const mode = modeOf(on);
-    const name = mode === 'hooks_only' ? 'Hooks only' : mode === 'full' ? 'Full brief' : on.length ? SECTIONS.filter((s) => on.includes(s.key)).map((s) => s.label).join(', ') : 'No sections switched on';
-    const n = (count, one, many) => (count ? `${count} ${count === 1 ? one : many}` : '');
-    const bits = [
-      on.includes('hooks') ? n(list(b.hooks).length, 'hook', 'hooks') : '',
-      on.includes('script') ? n(beats(b.script).length, 'beat', 'beats') : '',
-      on.includes('shots') ? n(list(b.shots).length, 'shot', 'shots') : '',
-      n(notes(m.mention).length, 'mention note', 'mention notes'),
-      n(notes(m.avoid).length, 'avoid note', 'avoid notes'),
-    ].filter(Boolean);
-    return { mode, name, detail: bits.join(' · ') };
+    const { blocks } = build(model);
+    const parts = blocks.filter((bl) => bl.key !== 'products');
+    const name = parts.length ? parts.map((bl, i) => (i === 0 ? bl.label : bl.label.charAt(0).toLowerCase() + bl.label.slice(1))).join(', ') : 'Nothing written yet';
+    const count = (key) => { const bl = blocks.find((x) => x.key === key); return bl ? bl.items.length : 0; };
+    const n = (c, one, many) => (c ? `${c} ${c === 1 ? one : many}` : '');
+    const detail = [n(count('hooks'), 'hook', 'hooks'), n(count('include'), 'point', 'points'), n(count('script'), 'script step', 'script steps')].filter(Boolean).join(' · ');
+    return { name, detail };
   }
 
-  return { SECTIONS, KEYS, HOOKS_ONLY, DEFAULT_SECTIONS, ANGLES, angleOf, sectionsOf, modeOf, hasText, productText, build, toText, isEmpty, hasSpecifics, summary };
+  return { SECTIONS, KEYS, DEFAULT_SECTIONS, RAW_LINE, ANGLES, angleOf, sentenceCase, sectionsOf, hasText, points, productText, build, toText, isEmpty, hasSpecifics, summary };
 }));

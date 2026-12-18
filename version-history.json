@@ -2,6 +2,22 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "2.9.4",
+      "date": "2026-12-18",
+      "title": "UGC: a simpler brief builder, and briefs can be deleted and restored",
+      "changes": [
+        "The brief builder follows the new layout: creator and assignment in one row, the editor beside the creator preview, Do's & don'ts and reference examples in closed rows, products under the brief, one slim bar with Save draft and Save and continue",
+        "The editor has a creative angle, hooks, What to include (older Things to mention notes show here) and Things not to mention; a script, caption ideas and brand notes only when someone adds them; AI instructions sit in a closed section that is never shared",
+        "Shots are no longer part of a brief: older shots are kept and can be moved into What to include; parts switched off in an older brief stay unshared until someone shares them",
+        "Every new brief asks for raw footage and the brief ends with 'Please supply all raw footage alongside your edited videos.'; the Yes/No toggle is gone, and receipt of raw footage is still tracked on its own",
+        "Draft with AI writes a few hooks and short What to include points by default (a script or captions only when the brief has them, never shots), works without products, and offers Add to mine or Replace mine before changing anything written",
+        "Change creator moves into a menu beside the name and keeps the brief, products, sizes and fee",
+        "Concept names show in sentence case in the angle list (the saved names and Meta Matching are unchanged)",
+        "Delete brief from a row's menu, the brief page or the builder: recoverable, hidden from lists, searches and counts, with a Deleted briefs view to restore; linked orders, parcels and Meta uploads are not cancelled",
+        "The UGC page says brief rather than job; the creator form no longer shows Also films for us as (stored links are kept)"
+      ]
+    },
+    {
       "version": "2.9.3",
       "date": "2026-12-18",
       "title": "UGC: New brief opens the brief builder",

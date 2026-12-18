@@ -167,8 +167,8 @@ async function listCreators(db, { status } = {}) {
   else if (status) { params.push(oneOf(status, CREATOR_STATUSES, 'Status')); where = 'WHERE c.status = $1'; }
   return (await db.query(
     `SELECT c.*, cc.name AS content_creator_name,
-            (SELECT COUNT(*)::int FROM ugc_briefs b WHERE b.creator_id = c.id) AS briefs,
-            (SELECT COUNT(*)::int FROM ugc_briefs b WHERE b.creator_id = c.id AND b.status NOT IN ('live', 'cancelled')) AS open_briefs
+            (SELECT COUNT(*)::int FROM ugc_briefs b WHERE b.creator_id = c.id AND b.deleted_at IS NULL) AS briefs,
+            (SELECT COUNT(*)::int FROM ugc_briefs b WHERE b.creator_id = c.id AND b.deleted_at IS NULL AND b.status NOT IN ('live', 'cancelled')) AS open_briefs
        FROM ugc_creators c LEFT JOIN content_creators cc ON cc.id = c.content_creator_id
        ${where}
       ORDER BY (c.status = 'archived'), lower(c.name), c.id`, params)).rows;
@@ -223,7 +223,7 @@ async function updateCreator(db, id, input, userId) {
 // Only a creator with no briefs can be deleted (a mistake); anyone with work on record is archived instead.
 async function deleteCreator(db, id) {
   const n = (await db.query('SELECT COUNT(*)::int AS n FROM ugc_briefs WHERE creator_id = $1', [id])).rows[0].n;
-  if (n > 0) throw new InputError('This creator has briefs, so they are archived instead of deleted (set their status to Archived).', 409);
+  if (n > 0) throw new InputError('This creator has briefs (deleted briefs count too), so they are archived instead of deleted (set their status to Archived).', 409);
   const r = await db.query('DELETE FROM ugc_creators WHERE id = $1', [id]);
   if (!r.rowCount) throw new InputError('Creator not found.', 404);
 }
@@ -286,11 +286,12 @@ const MONTH_SEQ_SQL = `(SELECT COUNT(*)::int FROM ugc_briefs b2 WHERE b2.creator
     AND to_char(b2.created_at AT TIME ZONE 'Australia/Melbourne', 'YYYY-MM') = to_char(b.created_at AT TIME ZONE 'Australia/Melbourne', 'YYYY-MM'))`;
 const JOB_LIST_SQL = `
   SELECT b.id, b.creator_id, b.title, b.concept, b.angle, b.status, b.due_date, b.videos_requested, b.raw_footage, b.fee, b.payment_status,
-         b.direction, b.brief, b.brief_sections, b.brief_sent_at, b.last_chased_at, b.updated_at, b.created_at, ${MONTH_SEQ_SQL} AS month_seq,
-         COALESCE(b.owner_user_id, b.created_by_user_id) AS owner_id, ou.name AS owner_name,
+         b.direction, b.brief, b.brief_sections, b.mention_notes, b.brief_sent_at, b.last_chased_at, b.updated_at, b.created_at, ${MONTH_SEQ_SQL} AS month_seq,
+         COALESCE(b.owner_user_id, b.created_by_user_id) AS owner_id, ou.name AS owner_name, b.deleted_at, du.name AS deleted_by_name,
          c.name AS creator_name, c.instagram_handle, ${ADDRESS_OK_SQL} AS address_ok,
          (SELECT COUNT(*)::int FROM ugc_brief_products p WHERE p.brief_id = b.id) AS products
-    FROM ugc_briefs b JOIN ugc_creators c ON c.id = b.creator_id LEFT JOIN users ou ON ou.id = COALESCE(b.owner_user_id, b.created_by_user_id)`;
+    FROM ugc_briefs b JOIN ugc_creators c ON c.id = b.creator_id LEFT JOIN users ou ON ou.id = COALESCE(b.owner_user_id, b.created_by_user_id)
+    LEFT JOIN users du ON du.id = b.deleted_by_user_id`;
 
 // What the overview list shows of a job's state (the job page gets all of it).
 function listState(st) {
@@ -302,9 +303,10 @@ function listState(st) {
   };
 }
 
-// Every job (or every open one) with its state, worked out from its parcels and content. The overview filters and counts these on the page.
-async function listJobs(db, { creatorId, includeClosed = true, today = jobLib.melbourneToday() } = {}) {
-  const where = [];
+// Every brief (or every open one) with its state, worked out from its parcels and content. The overview filters and counts these on the page.
+// Deleted briefs are left out, except with `deleted`, which lists only them (the "Deleted briefs" view).
+async function listJobs(db, { creatorId, includeClosed = true, deleted = false, today = jobLib.melbourneToday() } = {}) {
+  const where = [deleted ? 'b.deleted_at IS NOT NULL' : 'b.deleted_at IS NULL'];
   const params = [];
   if (creatorId) { params.push(creatorId); where.push(`b.creator_id = $${params.length}`); }
   if (!includeClosed) where.push("b.status NOT IN ('live', 'cancelled')");
@@ -320,7 +322,7 @@ async function listJobs(db, { creatorId, includeClosed = true, today = jobLib.me
   const contentBy = group(content.rows);
   return jobs.map((j) => {
     const st = jobLib.jobState(j, { shipments: shipsBy.get(j.id) || [], content: contentBy.get(j.id) || [], today });
-    const { brief: _b, brief_sections: _s, direction: _d, ...row } = j;
+    const { brief: _b, brief_sections: _s, direction: _d, mention_notes: _m, ...row } = j;
     const name = jobLib.jobLabel(j);
     return { ...row, label: name.label, short_label: name.short, has_brief: st.has_brief, is_draft: st.is_draft, state: listState(st) };
   });
@@ -335,12 +337,13 @@ async function getBrief(db, id, { today = jobLib.melbourneToday() } = {}) {
   const brief = (await db.query(
     `SELECT b.*, c.name AS creator_name, c.instagram_handle, ${ADDRESS_OK_SQL} AS address_ok, cr.name AS created_by_name,
             COALESCE(b.owner_user_id, b.created_by_user_id) AS owner_id, ou.name AS owner_name, su.name AS brief_sent_by_name, ch.name AS last_chased_by_name,
-            ${MONTH_SEQ_SQL} AS month_seq
+            ${MONTH_SEQ_SQL} AS month_seq, du.name AS deleted_by_name
        FROM ugc_briefs b JOIN ugc_creators c ON c.id = b.creator_id LEFT JOIN users cr ON cr.id = b.created_by_user_id
+       LEFT JOIN users du ON du.id = b.deleted_by_user_id
        LEFT JOIN users ou ON ou.id = COALESCE(b.owner_user_id, b.created_by_user_id) LEFT JOIN users su ON su.id = b.brief_sent_by_user_id
        LEFT JOIN users ch ON ch.id = b.last_chased_by_user_id
       WHERE b.id = $1`, [id])).rows[0];
-  if (!brief) throw new InputError('Job not found.', 404);
+  if (!brief) throw new InputError('Brief not found.', 404);
   const [products, shipments, content, events] = await Promise.all([
     db.query('SELECT * FROM ugc_brief_products WHERE brief_id = $1 ORDER BY id', [id]),
     db.query('SELECT * FROM ugc_shipments WHERE brief_id = $1 ORDER BY created_at DESC, id DESC', [id]),
@@ -390,7 +393,9 @@ async function createBrief(db, input = {}, userId = null) {
   const data = angleConcept(pick(input, BRIEF_FIELDS));
   // A fee left out entirely starts from their UGC video rate × videos. One sent empty is "not agreed yet" and stays empty (never 0).
   if (!has(input, 'fee') && creator.rate_per_video != null) data.fee = Number(creator.rate_per_video) * (data.videos_requested || 1);
-  // A $0 job (gift only) has no payment to track.
+  // Raw footage is always asked for in a new brief.
+  if (!has(data, 'raw_footage')) data.raw_footage = true;
+  // A $0 brief (gift only) has no payment to track.
   if (data.fee === 0 && !has(data, 'payment_status')) data.payment_status = 'not_applicable';
   if (!has(data, 'owner_user_id') && userId) data.owner_user_id = userId;
   const shared = has(input, 'sections') ? input.sections : has(input, 'brief_sections') ? input.brief_sections : ugcBrief.DEFAULT_SECTIONS;
@@ -433,8 +438,9 @@ const BUILDER_FIELDS = ['angle', 'concept', 'videos_requested', 'raw_footage', '
   'brand_notes', 'include_brand_notes', 'reference_links', 'include_references', 'guidelines_source'];
 async function saveBuilder(db, id, input = {}, userId = null) {
   const before = (await db.query(
-    'SELECT id, creator_id, status, payment_status, brief_generated_at, products_changed_at FROM ugc_briefs WHERE id = $1', [id])).rows[0];
+    'SELECT id, creator_id, status, payment_status, brief_generated_at, products_changed_at, deleted_at FROM ugc_briefs WHERE id = $1', [id])).rows[0];
   if (!before) throw new InputError('Brief not found.', 404);
+  notDeleted(before);
   const fields = Object.fromEntries(BUILDER_FIELDS.filter((k) => has(input, k)).map((k) => [k, input[k]]));
   const data = angleConcept(pick(fields, BRIEF_FIELDS));
   if (input.brief !== undefined) {
@@ -480,8 +486,9 @@ async function saveBuilder(db, id, input = {}, userId = null) {
 }
 
 async function updateBrief(db, id, input, userId) {
-  const before = (await db.query('SELECT id, creator_id, status, payment_status, content_folder_url FROM ugc_briefs WHERE id = $1', [id])).rows[0];
-  if (!before) throw new InputError('Job not found.', 404);
+  const before = (await db.query('SELECT id, creator_id, status, payment_status, content_folder_url, deleted_at FROM ugc_briefs WHERE id = $1', [id])).rows[0];
+  if (!before) throw new InputError('Brief not found.', 404);
+  notDeleted(before);
   const data = angleConcept(pick(input, BRIEF_FIELDS));
   const keys = Object.keys(data);
   if (keys.length) {
@@ -511,7 +518,7 @@ async function saveBriefText(db, id, { brief, sections: shared, mention_notes: m
   if (avoid !== undefined) { vals.push(str(avoid, 4000, 'Things not to mention')); sets.push(`avoid_notes = $${vals.length}`); }
   if (model) { vals.push(String(model).slice(0, 100)); sets.push(`brief_model = $${vals.length}`, 'brief_generated_at = now()'); }
   const r = await db.query(`UPDATE ugc_briefs SET ${sets.join(', ')}, updated_at = now() WHERE id = $1 RETURNING creator_id`, vals);
-  if (!r.rowCount) throw new InputError('Job not found.', 404);
+  if (!r.rowCount) throw new InputError('Brief not found.', 404);
   await logEvent(db, {
     briefId: id, creatorId: r.rows[0].creator_id, kind: model ? 'brief_written' : 'brief_edited',
     message: model ? `Brief saved with Claude's draft (${model}).` : 'Brief saved.', userId,
@@ -519,10 +526,10 @@ async function saveBriefText(db, id, { brief, sections: shared, mention_notes: m
   return getBrief(db, id);
 }
 
-// The creator-facing brief of a stored job, as ugcBrief builds it for the page.
+// The creator-facing brief of a stored brief, as ugcBrief builds it for the page.
 function creatorBriefModel(job) {
   return {
-    creatorName: job.creator_name, brief: job.brief || {}, sections: job.brief_sections, mention: job.mention_notes, avoid: job.avoid_notes,
+    creatorName: job.creator_name, raw: Boolean(job.raw_footage), brief: job.brief || {}, sections: job.brief_sections, include: job.mention_notes, avoid: job.avoid_notes,
     brandNotes: job.include_brand_notes ? job.brand_notes : null, references: job.include_references ? job.reference_links : null,
     products: (job.products || []).map((p) => ({ name: p.product_name || p.style_code, colour: p.colour, size: p.size, quantity: p.quantity })),
   };
@@ -532,10 +539,40 @@ function creatorBriefModel(job) {
 // brand notes or references) before it can be marked as sent: the standard Do's & don'ts and the products alone aren't a brief.
 async function markBriefSent(db, id, userId) {
   const job = await getBrief(db, id);
-  if (!ugcBrief.hasSpecifics(creatorBriefModel(job))) throw new InputError('There is nothing in this brief to send yet. Add some hooks or notes, then save.', 409);
+  notDeleted(job);
+  if (!ugcBrief.hasSpecifics(creatorBriefModel(job))) throw new InputError('There is nothing in this brief to send yet. Add some hooks or points to include, then save.', 409);
   await db.query('UPDATE ugc_briefs SET brief_sent_at = now(), brief_sent_by_user_id = $2, updated_at = now() WHERE id = $1', [id, userId || null]);
   await logEvent(db, { briefId: id, creatorId: job.creator_id, kind: 'brief_sent', message: 'Brief marked as sent to the creator.', userId });
   await advanceStatus(db, id, 'briefed', userId);
+  return getBrief(db, id);
+}
+
+// ---------- Deleting a brief (recoverable) ----------
+// A deleted brief leaves the lists, searches and counts, and can't be changed until it is restored. Nothing is removed: its products, gift
+// orders, parcels, content, Meta upload links and history all stay, and deleting never cancels or deletes an order, a parcel or a Meta upload.
+// The creator's profile is never touched.
+function notDeleted(row) {
+  if (row && row.deleted_at) throw new InputError('This brief is deleted. Restore it from Deleted briefs first.', 409);
+}
+// What a brief has outside the app: shown before deleting, so it's clear none of it is cancelled.
+async function linkedRecords(db, id) {
+  return (await db.query(
+    `SELECT (SELECT COUNT(*) FROM ugc_shipments WHERE brief_id = $1 AND am_order_id IS NOT NULL)::int AS orders,
+            (SELECT COUNT(*) FROM ugc_shipments WHERE brief_id = $1 AND status <> 'cancelled')::int AS parcels,
+            (SELECT COUNT(*) FROM ugc_content WHERE brief_id = $1 AND meta_upload_id IS NOT NULL)::int AS meta_uploads`, [id])).rows[0];
+}
+async function deleteBrief(db, id, userId) {
+  const job = await getBrief(db, id);
+  if (job.deleted_at) return job;
+  await db.query('UPDATE ugc_briefs SET deleted_at = now(), deleted_by_user_id = $2 WHERE id = $1 AND deleted_at IS NULL', [id, userId || null]);
+  await logEvent(db, { briefId: id, creatorId: job.creator_id, kind: 'brief_deleted', message: `Brief "${job.label}" deleted. It can be restored from Deleted briefs.`, userId });
+  return getBrief(db, id);
+}
+async function restoreBrief(db, id, userId) {
+  const job = await getBrief(db, id);
+  if (!job.deleted_at) return job;
+  await db.query('UPDATE ugc_briefs SET deleted_at = NULL, deleted_by_user_id = NULL WHERE id = $1', [id]);
+  await logEvent(db, { briefId: id, creatorId: job.creator_id, kind: 'brief_restored', message: `Brief "${job.label}" restored.`, userId });
   return getBrief(db, id);
 }
 
@@ -545,7 +582,7 @@ async function recordChase(db, id, { about, note } = {}, userId) {
   const what = CHASE_ABOUT[about];
   if (!what) throw new InputError('Say what the chase was about.');
   const r = await db.query('UPDATE ugc_briefs SET last_chased_at = now(), last_chased_by_user_id = $2, updated_at = now() WHERE id = $1 RETURNING creator_id', [id, userId || null]);
-  if (!r.rowCount) throw new InputError('Job not found.', 404);
+  if (!r.rowCount) throw new InputError('Brief not found.', 404);
   const extra = str(note, 300, 'Note');
   await logEvent(db, { briefId: id, creatorId: r.rows[0].creator_id, kind: 'chased', message: `Chased the creator about ${what}${extra ? ` (${extra})` : ''}.`, userId });
   return getBrief(db, id);
@@ -656,7 +693,7 @@ async function removeProduct(db, briefId, productId) {
 function deliverableFor(job, v) {
   const t = str(v, 20, 'Deliverable');
   if (!t) return null;
-  if (!jobLib.expectedDeliverables(job).some((d) => d.key === t)) throw new InputError("That isn't one of this job's deliverables.");
+  if (!jobLib.expectedDeliverables(job).some((d) => d.key === t)) throw new InputError("That isn't one of this brief's deliverables.");
   return t;
 }
 
@@ -665,7 +702,7 @@ function deliverableFor(job, v) {
 async function addContent(db, briefId, input, userId) {
   const url = link(input && input.url, 'Link');
   const job = (await db.query('SELECT creator_id, videos_requested, raw_footage, content_folder_url FROM ugc_briefs WHERE id = $1', [briefId])).rows[0];
-  if (!job) throw new InputError('Job not found.', 404);
+  if (!job) throw new InputError('Brief not found.', 404);
   const fromFolder = !url && bool(input && input.from_folder);
   if (!url && !(fromFolder && job.content_folder_url)) {
     throw new InputError(job.content_folder_url ? 'Mark it as received from the folder, or paste its own link.' : "Paste the creator's folder link first (or a link for this one).");
@@ -684,7 +721,7 @@ async function addContent(db, briefId, input, userId) {
 
 async function reviewContent(db, briefId, contentId, input, userId) {
   const row = (await db.query('SELECT x.*, b.creator_id, b.videos_requested, b.raw_footage FROM ugc_content x JOIN ugc_briefs b ON b.id = x.brief_id WHERE x.id = $1 AND x.brief_id = $2', [contentId, briefId])).rows[0];
-  if (!row) throw new InputError('Content not found on this job.', 404);
+  if (!row) throw new InputError('Content not found on this brief.', 404);
   const status = input.status ? oneOf(input.status, CONTENT_STATUSES, 'Status') : row.status;
   const feedback = has(input, 'feedback') ? str(input.feedback, 4000, 'Feedback') : row.feedback;
   let metaAdId = row.meta_ad_id;
@@ -720,7 +757,7 @@ async function reviewContent(db, briefId, contentId, input, userId) {
 // Links an approved video to the video it was dropped into on Meta Upload, so its progress there (waiting, sending, in Meta, failed) shows on the job.
 async function linkMetaUpload(db, briefId, contentId, metaUploadId, userId) {
   const row = (await db.query('SELECT x.*, b.creator_id FROM ugc_content x JOIN ugc_briefs b ON b.id = x.brief_id WHERE x.id = $1 AND x.brief_id = $2', [contentId, briefId])).rows[0];
-  if (!row) throw new InputError('Content not found on this job.', 404);
+  if (!row) throw new InputError('Content not found on this brief.', 404);
   if (row.status !== 'approved') throw new InputError('Approve this content before it goes to Meta.', 409);
   const muId = int(metaUploadId, 1, 2147483647, 'Meta Upload video');
   const mu = (await db.query('SELECT id, file_name, meta_status FROM meta_uploads WHERE id = $1', [muId])).rows[0];
@@ -789,7 +826,7 @@ const SHIPMENT_FIELDS = {
 
 async function getShipment(db, briefId, shipmentId) {
   const row = (await db.query('SELECT * FROM ugc_shipments WHERE id = $1 AND brief_id = $2', [shipmentId, briefId])).rows[0];
-  if (!row) throw new InputError('Parcel not found on this job.', 404);
+  if (!row) throw new InputError('Parcel not found on this brief.', 404);
   return plainDates(row);
 }
 
@@ -871,16 +908,17 @@ async function listPeople(db) {
 
 async function summary(db) {
   const rows = (await db.query(
-    `SELECT status, COUNT(*)::int AS n FROM ugc_briefs GROUP BY status`)).rows;
+    `SELECT status, COUNT(*)::int AS n FROM ugc_briefs WHERE deleted_at IS NULL GROUP BY status`)).rows;
   const byStatus = Object.fromEntries(BRIEF_STATUSES.map((s) => [s, 0]));
   rows.forEach((r) => { byStatus[r.status] = r.n; });
   const extra = (await db.query(
     `SELECT (SELECT COUNT(*)::int FROM ugc_creators WHERE status = 'active') AS active_creators,
-            (SELECT COUNT(*)::int FROM ugc_briefs WHERE payment_status = 'approved') AS awaiting_payment,
-            (SELECT COALESCE(SUM(fee), 0)::float FROM ugc_briefs WHERE payment_status = 'approved') AS awaiting_payment_amount,
-            (SELECT COUNT(*)::int FROM ugc_briefs WHERE due_date < CURRENT_DATE AND status NOT IN ('approved', 'live', 'cancelled')) AS overdue,
-            (SELECT COUNT(*)::int FROM ugc_content WHERE status = 'received') AS to_review,
-            (SELECT COUNT(*)::int FROM ugc_shipments WHERE status = 'needs_attention') AS parcels_need_attention`)).rows[0];
+            (SELECT COUNT(*)::int FROM ugc_briefs WHERE deleted_at IS NULL AND payment_status = 'approved') AS awaiting_payment,
+            (SELECT COALESCE(SUM(fee), 0)::float FROM ugc_briefs WHERE deleted_at IS NULL AND payment_status = 'approved') AS awaiting_payment_amount,
+            (SELECT COUNT(*)::int FROM ugc_briefs WHERE deleted_at IS NULL AND due_date < CURRENT_DATE AND status NOT IN ('approved', 'live', 'cancelled')) AS overdue,
+            (SELECT COUNT(*)::int FROM ugc_content x JOIN ugc_briefs b ON b.id = x.brief_id WHERE b.deleted_at IS NULL AND x.status = 'received') AS to_review,
+            (SELECT COUNT(*)::int FROM ugc_shipments s JOIN ugc_briefs b ON b.id = s.brief_id WHERE b.deleted_at IS NULL AND s.status = 'needs_attention') AS parcels_need_attention,
+            (SELECT COUNT(*)::int FROM ugc_briefs WHERE deleted_at IS NOT NULL) AS deleted_briefs`)).rows[0];
   return { by_status: byStatus, ...extra };
 }
 
@@ -888,6 +926,7 @@ module.exports = {
   InputError, CREATOR_STATUSES, BRIEF_STATUSES, PAYMENT_STATUSES, CONTENT_STATUSES, SHIPMENT_STATUSES,
   listCreators, getCreator, validateCreator, createCreator, updateCreator, deleteCreator,
   listJobs, listBriefs, getBrief, createBrief, updateBrief, saveBuilder, saveBriefText, markBriefSent, recordChase, creatorBriefModel, advanceStatus,
+  deleteBrief, restoreBrief, linkedRecords,
   getDefaults, saveDefaults,
   addProduct, updateProduct, removeProduct,
   addContent, reviewContent, linkMetaUpload, listPeople,
