@@ -1,5 +1,15 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## Make Edits: the version tiles stand out (v3.0.4)
+
+WNDRR, 21 Dec 2026: "Can we make the version option a bit clearer and noticeable?"
+
+- Concrete Drop's version is now the first thing in the card's middle column, above the hook, across its whole width: **Version** with
+  "How was it filmed? Auto usually picks <the usual one> for this product." beside it, then three tiles: **Auto** (Picks from the
+  footage), **Concrete Drop** (Each colour dropped onto the concrete) and **Concrete Zoom** (Laid flat, the camera zooms in), each with an
+  icon. The one picked has a purple border, background and icon. On a narrow window the tiles stack.
+- Only the look and place changed: Auto is still what it starts on, and what's sent is the same as v3.0.3.
+
 ## Make Edits: pick Concrete Drop's version (v3.0.3)
 
 WNDRR, 21 Dec 2026: "maybe when you make the concrete drop ad (click Make edits) you have to choose between the 2 versions? Like it's a

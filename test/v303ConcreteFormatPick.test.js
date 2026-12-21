@@ -113,8 +113,38 @@ test('Make Edits: make-plan says which cards get the buttons; product-make sends
   assert.match(page, /\$\{prodMakeFormatHtml\(c, line\)\}/);
   assert.match(page, /if \(!c\.formats\) return '';/, 'only on a concept with both versions');
   assert.match(page, /\['auto', 'Auto'/);
-  assert.match(page, /\['drop', 'Drop'/);
-  assert.match(page, /\['zoom', 'Zoom'/);
+  assert.match(page, /\['drop', 'Concrete Drop'/); // v3.0.4: full names on the tiles
+  assert.match(page, /\['zoom', 'Concrete Zoom'/);
   assert.match(page, /if \(line\.format === 'drop' \|\| line\.format === 'zoom'\) out\[id\]\.format = line\.format;/);
-  assert.match(read('public', 'production.css'), /\.cpd-mk-fmt\{/);
+  assert.match(read('public', 'production.css'), /\.cpd-mk-vopt\.on\{/);
+});
+
+// v3.0.4 (WNDRR, 21 Dec 2026: "Can we make the version option a bit clearer and noticeable?"): three tiles across the top of the card
+test('the version tiles sit at the top of the card, with full names, what each looks like, and the picked one marked', () => {
+  const page = read('public', 'production.js');
+  // out of the left column, first in the middle one (above the hook)
+  assert.match(page, /<div class="cpd-mk-mid">\n\s+\$\{prodMakeFormatHtml\(c, line\)\}\n\s+<div class="cpd-mk-lab cpd-mk-wide"><label for="cpd-mk-hook-/);
+  assert.doesNotMatch(page, /Footage ready<\/span>\n\s+\$\{prodMakeFormatHtml/);
+  const css = read('public', 'production.css');
+  assert.match(css, /\.cpd-mk-vopts\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+  assert.match(css, /@media \(max-width:900px\)\{\n\s+\.cpd-mk-vopts\{grid-template-columns:1fr;\}/, 'stacked on a narrow window');
+
+  // run the real card code
+  const vm = require('node:vm');
+  const ctx = vm.createContext({ document: { addEventListener() {}, getElementById: () => null, querySelectorAll: () => [] }, console });
+  vm.runInContext(`const escapeHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');\n${page}\nthis.prodMakeFormatHtml = prodMakeFormatHtml;`, ctx);
+  const html = (format, usual = 'Concrete Zoom') => ctx.prodMakeFormatHtml({ asset_id: 7, formats: { usual } }, { format });
+  assert.equal(ctx.prodMakeFormatHtml({ asset_id: 7, formats: null }, { format: 'auto' }), '', 'none on other concepts');
+  const auto = html('auto');
+  assert.match(auto, /How was it filmed\? Auto usually picks Concrete Zoom for this product\./);
+  assert.match(auto, /role="radiogroup" aria-label="Concrete Drop version"/);
+  assert.equal((auto.match(/class="cpd-mk-vopt on"/g) || []).length, 1);
+  assert.match(auto, /aria-checked="true" class="cpd-mk-vopt on"[^>]*onclick="prodMakeFormat\(7, 'auto'\)"><span class="cpd-mk-vopt-ic">[^]*?<b>Auto<\/b><small>Picks from the footage<\/small>/);
+  assert.match(auto, /<b>Concrete Drop<\/b><small>Each colour dropped onto the concrete<\/small>/);
+  assert.match(auto, /<b>Concrete Zoom<\/b><small>Laid flat, the camera zooms in<\/small>/);
+  const zoom = html('zoom', 'Concrete Drop');
+  assert.match(zoom, /aria-checked="true" class="cpd-mk-vopt on"[^>]*onclick="prodMakeFormat\(7, 'zoom'\)"/);
+  assert.match(zoom, /aria-checked="false" class="cpd-mk-vopt"[^>]*onclick="prodMakeFormat\(7, 'auto'\)"/);
+  assert.match(zoom, /Auto usually picks Concrete Drop/);
+  assert.match(html('nonsense'), /aria-checked="true" class="cpd-mk-vopt on"[^>]*onclick="prodMakeFormat\(7, 'auto'\)"/, 'anything else shows Auto');
 });

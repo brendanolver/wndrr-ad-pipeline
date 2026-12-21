@@ -840,10 +840,10 @@ function prodMakeCardHtml(c, line) {
         <span class="cpd-mk-fact">${prodMkIcon('film')}${prodPlural(clips, 'clip')} found</span>
         <span class="cpd-mk-fact">${prodMkIcon('layers')}${c.ads ? prodPlural(c.ads, 'existing edit') : 'No edits yet'}</span>
         <span class="cpd-mk-ready">${prodMkIcon('check-circle')}Footage ready</span>
-        ${prodMakeFormatHtml(c, line)}
       </div>
     </div>
     <div class="cpd-mk-mid">
+      ${prodMakeFormatHtml(c, line)}
       <div class="cpd-mk-lab cpd-mk-wide"><label for="cpd-mk-hook-${id}">On-screen hook</label><span class="cpd-mk-flags" id="cpd-mk-flags-${id}">${prodMakeHookFlags(c, line)}</span></div>
       <div class="cpd-mk-hookbox${listed ? ' has-list' : ''}">
         <textarea id="cpd-mk-hook-${id}" rows="${prodMakeRows(line.hook)}" maxlength="150" placeholder="Enter a hook or leave blank to auto-generate" title="Press Return for a new line on the video" oninput="prodMakeTyped(${id}, this.value, this)"${line.writing ? ' disabled' : ''}>${prodAttr(line.hook)}</textarea>
@@ -874,16 +874,26 @@ function prodMakeCardHtml(c, line) {
 // v3.0.3 (WNDRR, 21 Dec 2026: "maybe when you make the concrete drop ad (click Make edits) you have to choose between the 2 versions? Like
 // it's a button"): Concrete Drop's two versions. Auto (to start with): the video maker looks at the footage and follows the version it
 // was filmed in. Drop or Zoom: that version, without checking. Only on a concept with both (c.formats from make-plan).
+// v3.0.4 ("Can we make the version option a bit clearer and noticeable?"): a row of three tiles across the top of the card, each with its
+// full name, what it looks like and an icon; the one picked is purple.
+const PROD_MK_VICON = {
+  auto: PROD_MK_SPARK,
+  drop: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11"/><path d="M7.5 9.5L12 14l4.5-4.5"/><path d="M4 20h16"/></svg>',
+  zoom: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20.5 20.5"/><path d="M10.5 7.8v5.4M7.8 10.5h5.4"/></svg>',
+};
 const PROD_MK_FORMATS = [
-  ['auto', 'Auto', (usual) => `The video maker looks at the footage and follows the version it was filmed in (usually ${usual} for this product)`],
-  ['drop', 'Drop', () => 'Concrete Drop: each colour is dropped onto the concrete, then close-ups of the details'],
-  ['zoom', 'Zoom', () => 'Concrete Zoom: no drop. It\'s already laid flat, and the camera pushes in to the details and back out'],
+  ['auto', 'Auto', () => 'Picks from the footage', (usual) => `The video maker looks at the footage and follows the version it was filmed in. For this product that's usually ${usual}.`],
+  ['drop', 'Concrete Drop', () => 'Each colour dropped onto the concrete', () => 'Concrete Drop: each colour is dropped onto the concrete, then close-ups of the details. Made this way without checking the footage.'],
+  ['zoom', 'Concrete Zoom', () => 'Laid flat, the camera zooms in', () => "Concrete Zoom: no drop. It's already laid flat, and the camera pushes in to the details and back out. Made this way without checking the footage."],
 ];
 function prodMakeFormatHtml(c, line) {
   if (!c.formats) return '';
   const on = PROD_MK_FORMATS.some(([k]) => k === line.format) ? line.format : 'auto';
   const usual = c.formats.usual === 'Concrete Zoom' ? 'Concrete Zoom' : 'Concrete Drop';
-  return `<div class="cpd-mk-version"><span class="cpd-mk-lab-text">Version</span><div class="cpd-mk-seg cpd-mk-fmt" role="group" aria-label="Concrete Drop version">${PROD_MK_FORMATS.map(([k, label, tip]) => `<button type="button" class="${k === on ? 'on' : ''}" aria-pressed="${k === on}" title="${prodAttr(tip(usual))}" onclick="prodMakeFormat(${c.asset_id}, '${k}')">${label}</button>`).join('')}</div></div>`;
+  return `<div class="cpd-mk-wide cpd-mk-version">
+      <div class="cpd-mk-version-head"><span class="cpd-mk-lab-text">Version</span><span class="cpd-mk-version-hint">How was it filmed? Auto usually picks ${usual} for this product.</span></div>
+      <div class="cpd-mk-vopts" role="radiogroup" aria-label="Concrete Drop version">${PROD_MK_FORMATS.map(([k, name, what, tip]) => `<button type="button" role="radio" aria-checked="${k === on}" class="cpd-mk-vopt${k === on ? ' on' : ''}" title="${prodAttr(tip(usual))}" onclick="prodMakeFormat(${c.asset_id}, '${k}')"><span class="cpd-mk-vopt-ic">${PROD_MK_VICON[k]}</span><span class="cpd-mk-vopt-text"><b>${name}</b><small>${prodAttr(what(usual))}</small></span></button>`).join('')}</div>
+    </div>`;
 }
 function prodMakeFormat(id, format) {
   const line = prodMake.lines.get(id);

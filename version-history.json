@@ -2,6 +2,14 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "3.0.4",
+      "date": "2026-12-21",
+      "title": "Make Edits: clearer version picker",
+      "changes": [
+        "Concrete Drop's version is now three tiles at the top of the card (Auto, Concrete Drop, Concrete Zoom), each with what it looks like; the one picked is purple."
+      ]
+    },
+    {
       "version": "3.0.3",
       "date": "2026-12-21",
       "title": "Make Edits: pick Concrete Drop's version",
