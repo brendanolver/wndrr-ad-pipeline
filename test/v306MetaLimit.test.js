@@ -42,9 +42,10 @@ const TOO_MANY = { error: { message: 'User request limit reached', code: 17, err
 
 test('Meta\'s usage header is read: the most used of calls, CPU time and time, the wait and the access tier', () => {
   const h = new Map([['x-business-use-case-usage', usageHeader({ call_count: 40, total_cputime: 97, total_time: 60, estimated_time_to_regain_access: 7 })]]);
-  assert.deepEqual(meta.readUsage({ get: (n) => h.get(n) || null }), { usedPct: 97, waitMinutes: 7, tier: 'development_access', retryAfterSeconds: null });
-  assert.deepEqual(meta.readUsage(null), { usedPct: null, waitMinutes: 0, tier: null, retryAfterSeconds: null });
-  assert.deepEqual(meta.readUsage({ get: () => 'not json' }), { usedPct: null, waitMinutes: 0, tier: null, retryAfterSeconds: null });
+  assert.deepEqual(meta.readUsage({ get: (n) => h.get(n) || null }), { usedPct: 97, waitMinutes: 7, tier: 'development_access', retryAfterSeconds: null, calls: 40, cpu: 97, time: 60 });
+  const none = { usedPct: null, waitMinutes: 0, tier: null, retryAfterSeconds: null, calls: null, cpu: null, time: null };
+  assert.deepEqual(meta.readUsage(null), none);
+  assert.deepEqual(meta.readUsage({ get: () => 'not json' }), none);
 });
 
 test('used up: a plain message with the wait, and no more calls to Meta until it\'s back', () => withMeta(async () => {
@@ -172,3 +173,73 @@ this.prodMetaHtml = prodMetaHtml;`, ctx);
   assert.match(waiting, />Waiting for Meta…<\/span><small class="cpd-sub">1 ad · carries on by itself<\/small>$/);
   assert.match(ctx.prodMetaHtml(row(null)), />Uploading…<\/span><small class="cpd-sub">1 ad<\/small>$/);
 });
+
+// Measured on live, 21 Dec 2026: opening Send to Meta and sending one ad used about 35–38% of the hour's limit (CPU time and time;
+// the number of calls was 1%). The heaviest parts were every ad set's full settings and every old campaign's ad set names.
+test('the ad set list is light; the settings a new ad set copies are read for that one ad set only', () => withMeta(async () => {
+  const fake = fakeMeta((method, p) => {
+    if (method === 'POST') return { body: { id: 'as_new' } };
+    if (p === '/c1/adsets') return { body: { data: [{ id: 's9', name: '#350 Drop 2', created_time: '2026-12-01', effective_status: 'ACTIVE', ads: { summary: { total_count: 12 } } }] }, headers: { 'x-business-use-case-usage': usageHeader({ call_count: 1, total_cputime: 12, total_time: 10 }) } };
+    if (p === '/s9') return { body: { id: 's9', optimization_goal: 'VALUE', billing_event: 'IMPRESSIONS', promoted_object: { pixel_id: 'px' }, targeting: { geo_locations: { countries: ['AU'] } }, attribution_spec: [{ event_type: 'CLICK_THROUGH', window_days: 7 }] } };
+    return { body: {} };
+  });
+  const realFetch = global.fetch;
+  const lines = [];
+  const realLog = console.log;
+  global.fetch = fake.fetchImpl;
+  console.log = (m) => lines.push(String(m));
+  try {
+    const sets = await meta.adSets('c1');
+    assert.equal(sets[0].ad_count, 12);
+    assert.equal(sets[0].targeting, undefined);
+  } finally {
+    global.fetch = realFetch;
+    console.log = realLog;
+  }
+  const listCall = fake.calls[0];
+  assert.equal(listCall.path, '/c1/adsets');
+  // a stand-in passed in, so the fields can be read
+  const seen = [];
+  const answer = fakeMeta((method, p) => {
+    seen.push({ method, p });
+    if (method === 'POST') return { body: { id: 'as_new' } };
+    return { body: { id: 's9', optimization_goal: 'VALUE', billing_event: 'IMPRESSIONS', promoted_object: { pixel_id: 'px' }, targeting: { geo_locations: { countries: ['AU'] } } } };
+  });
+  const id = await meta.createAdSet('c1', '2027-A January #351 Drop 1 Creatives', { id: 's9', name: '#350 Drop 2', ad_count: 12 }, { fetchImpl: answer.fetchImpl });
+  assert.equal(id, 'as_new');
+  assert.deepEqual(seen.map((c) => `${c.method} ${c.p}`), ['GET /s9', 'POST /act_2336887073101033/adsets'], 'the settings first, then the new ad set');
+  // a template that already has its settings isn't read again (as before)
+  const direct = fakeMeta(() => ({ body: { id: 'as_2' } }));
+  await meta.createAdSet('c1', 'x #352', { id: 's9', targeting: { geo_locations: { countries: ['AU'] } }, optimization_goal: 'VALUE' }, { fetchImpl: direct.fetchImpl });
+  assert.equal(direct.calls.length, 1);
+
+  const src = read('src/lib/metaWrite.js');
+  assert.match(src, /fields: 'id,name,status,effective_status,created_time,ads\.limit\(0\)\.summary\(true\)',\n\s+limit: 200,/);
+  assert.match(src, /const AD_SET_SETTINGS = 'optimization_goal,billing_event,promoted_object,targeting,destination_type,attribution_spec';/);
+  assert.deepEqual(lines, ['meta-write: GET /c1/adsets · limit used: calls 1% · CPU 12% · time 10%'], 'one line per call, with the limit used');
+}));
+
+test('batch numbers: the newest Creative Library campaign is read again after a new ad set; older ones are kept a day', () => withMeta(async () => {
+  const fake = fakeMeta((method, p) => {
+    if (method === 'POST') return { body: { id: 'x' } };
+    if (p.endsWith('/campaigns')) return { body: { data: [{ id: 'old', created_time: '2025-01-01' }, { id: 'new', created_time: '2026-06-01' }] } };
+    if (p === '/old/adsets') return { body: { data: [{ name: '2025 #200 Drop' }] } };
+    if (p === '/new/adsets') return { body: { data: [{ name: '2026 #350 Drop' }] } };
+    return { body: {} };
+  });
+  const realFetch = global.fetch;
+  const realLog = console.log;
+  global.fetch = fake.fetchImpl;
+  console.log = () => {};
+  try {
+    assert.deepEqual((await meta.usedBatchNumbers()).sort(), [200, 350]);
+    await meta.createAdSet('new', 'y #351', { id: 's', targeting: {} }); // a write clears the newest campaign's names
+    assert.deepEqual((await meta.usedBatchNumbers()).sort(), [200, 350]);
+  } finally {
+    global.fetch = realFetch;
+    console.log = realLog;
+  }
+  const count = (p) => fake.calls.filter((c) => c.method === 'GET' && c.path === p).length;
+  assert.equal(count('/new/adsets'), 2, 'read again after the new ad set');
+  assert.equal(count('/old/adsets'), 1, 'kept');
+}));

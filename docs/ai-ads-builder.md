@@ -17,9 +17,17 @@ account. Please wait a bit and try again."
 - The background sender puts an ad that hits the limit back in the queue (meta_step `waiting`, keeping the video already in Meta) and
   carries on by itself when the limit is back; it's shown as "Waiting for Meta…" (dashboard, View Edits) and "Waiting for Meta's
   limit" (Send to Meta), never as failed.
+- Measured on live: opening Send to Meta and sending one ad used about 35–38% of the hour's limit. The number of calls was 1%; what
+  ran out was Meta's CPU time and time. Both Meta keys (META_WRITE_TOKEN and META_ACCESS_TOKEN) belong to the WNDRR Creative App, so the
+  performance sync shares the same limit.
+- Lighter: the ad set list no longer asks for every ad set's settings (targeting and so on); a new ad set reads them for the one ad set
+  it copies (`adSetTemplate`, in `createAdSet`). An older Creative Library campaign's ad set names (for the batch numbers) are kept a
+  day; the newest campaign's 10 minutes.
 - Fewer calls: the Creative Library campaign, its ad sets, the batch numbers, the Page and Instagram account are kept 10 minutes and the
   product's newest ad an hour, shared by opening Send to Meta and sending (a new ad or ad set clears the ad sets and batch numbers).
   Video progress is checked every 10 seconds (was 5).
+- Each Meta call logs the limit used after it ("meta-write: GET /…/adsets · limit used: calls 1% · CPU 12% · time 10%"), so the
+  heavy calls can be found from the logs.
 
 ## Creative Production: one look for Uploaded (v3.0.5)
 

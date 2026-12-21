@@ -69,7 +69,7 @@ const limit = { regainAt: 0, usedPct: null, tier: null, seenAt: 0 };
 // x-business-use-case-usage: { "<ad account>": [{ type, call_count, total_cputime, total_time, estimated_time_to_regain_access, ads_api_access_tier }] }
 function readUsage(headers) {
   const get = (name) => (headers && typeof headers.get === 'function' ? headers.get(name) : null);
-  const out = { usedPct: null, waitMinutes: 0, tier: null, retryAfterSeconds: null };
+  const out = { usedPct: null, waitMinutes: 0, tier: null, retryAfterSeconds: null, calls: null, cpu: null, time: null };
   const ra = Number(get('retry-after'));
   if (Number.isFinite(ra) && ra > 0) out.retryAfterSeconds = ra;
   let parsed = null;
@@ -79,6 +79,9 @@ function readUsage(headers) {
     if (!u || typeof u !== 'object') return;
     const pct = Math.max(Number(u.call_count) || 0, Number(u.total_cputime) || 0, Number(u.total_time) || 0);
     out.usedPct = Math.max(out.usedPct || 0, pct);
+    out.calls = Math.max(out.calls || 0, Number(u.call_count) || 0);
+    out.cpu = Math.max(out.cpu || 0, Number(u.total_cputime) || 0);
+    out.time = Math.max(out.time || 0, Number(u.total_time) || 0);
     out.waitMinutes = Math.max(out.waitMinutes, Number(u.estimated_time_to_regain_access) || 0);
     if (u.ads_api_access_tier) out.tier = String(u.ads_api_access_tier);
   });
@@ -118,7 +121,9 @@ function remembered(key, ms, opts, load) {
   return promise;
 }
 function forgetCounts() {
-  [...lookups.keys()].filter((k) => k.startsWith('adsets:') || k === 'batches').forEach((k) => lookups.delete(k));
+  [...lookups.entries()]
+    .filter(([k, v]) => k.startsWith('adsets:') || k === 'batches' || (k.startsWith('batch-names:') && v.ms === LOOKUP_MS))
+    .forEach(([k]) => lookups.delete(k));
 }
 
 function notConfigured() {
@@ -177,7 +182,11 @@ async function call(method, path, params = {}, { fetchImpl = fetch, step = null 
   let body = null;
   try { body = await res.json(); } catch (e) { body = null; }
   const usage = readUsage(res.headers);
-  if (usage.usedPct !== null) Object.assign(limit, { usedPct: usage.usedPct, tier: usage.tier || limit.tier, seenAt: Date.now() });
+  if (usage.usedPct !== null) {
+    Object.assign(limit, { usedPct: usage.usedPct, tier: usage.tier || limit.tier, seenAt: Date.now() });
+    // v3.0.6: how much of the hour's limit is used after each call, so the heavy ones can be found from the logs
+    if (fetchImpl === globalThis.fetch) console.log(`meta-write: ${method} ${String(path).replace(/^\/act_\d+/, '/act')}${step ? ` (${step})` : ''} · limit used: calls ${usage.calls}% · CPU ${usage.cpu}% · time ${usage.time}%`);
+  }
   if (!res.ok || !body || body.error) throw errorFrom(body, res.status, step, usage);
   // nearly used up and Meta already says how long until it's back: wait now rather than be refused mid-way through an ad
   if (usage.usedPct !== null && usage.usedPct >= NEARLY_USED_PCT && usage.waitMinutes > 0) holdFor(usage.waitMinutes);
@@ -241,9 +250,12 @@ async function productAdNow(campaignId, headline, opts = {}) {
 function adSets(campaignId, opts = {}) {
   return remembered(`adsets:${campaignId}`, LOOKUP_MS, opts, () => adSetsNow(campaignId, opts));
 }
+// v3.0.6: the list has only what the window shows (name, on/off, ad count); the settings a new ad set copies (targeting and so on,
+// the heaviest part of the answer) are read for that one ad set when a new one is made (adSetTemplate, in createAdSet).
+const AD_SET_SETTINGS = 'optimization_goal,billing_event,promoted_object,targeting,destination_type,attribution_spec';
 async function adSetsNow(campaignId, opts = {}) {
   const r = await get(`/${campaignId}/adsets`, {
-    fields: 'id,name,status,effective_status,created_time,optimization_goal,billing_event,promoted_object,targeting,destination_type,attribution_spec,ads.limit(0).summary(true)',
+    fields: 'id,name,status,effective_status,created_time,ads.limit(0).summary(true)',
     limit: 200,
   }, opts);
   return (r.data || [])
@@ -256,14 +268,21 @@ async function adSetsNow(campaignId, opts = {}) {
 function usedBatchNumbers(opts = {}) {
   return remembered('batches', LOOKUP_MS, opts, () => usedBatchNumbersNow(opts));
 }
+// v3.0.6: an older Creative Library campaign (not the newest one, which new ads go into) doesn't change, so its names are kept a day.
+const DAY_MS = 24 * 60 * 60 * 1000;
 async function usedBatchNumbersNow(opts = {}) {
   const camps = await get(`${accountPath()}/campaigns`, {
-    fields: 'id', filtering: [{ field: 'name', operator: 'CONTAIN', value: 'Creative Library' }], limit: 50,
+    fields: 'id,created_time', filtering: [{ field: 'name', operator: 'CONTAIN', value: 'Creative Library' }], limit: 50,
   }, opts);
+  const list = camps.data || [];
+  const newest = list.slice().sort((a, b) => String(b.created_time || '').localeCompare(String(a.created_time || '')))[0];
   const numbers = [];
-  for (const c of camps.data || []) {
-    const r = await get(`/${c.id}/adsets`, { fields: 'name', limit: 500 }, opts);
-    (r.data || []).forEach((s) => { const m = /#\s*(\d{2,5})/.exec(s.name || ''); if (m) numbers.push(Number(m[1])); });
+  for (const c of list) {
+    const names = await remembered(`batch-names:${c.id}`, newest && c.id === newest.id ? LOOKUP_MS : DAY_MS, opts, async () => {
+      const r = await get(`/${c.id}/adsets`, { fields: 'name', limit: 500 }, opts);
+      return (r.data || []).map((s) => s.name || '');
+    });
+    names.forEach((n) => { const m = /#\s*(\d{2,5})/.exec(n); if (m) numbers.push(Number(m[1])); });
   }
   return numbers;
 }
@@ -314,8 +333,15 @@ function cleanTargeting(t) {
 
 // A new ad set in the campaign, switched off (v2.9.9: never on; someone switches it on in Ads Manager), with the newest ad set's settings (pixel, purchase optimisation, country, Advantage+ audience).
 // The campaign has the budget (CBO), so the ad set gets none.
+// The settings a new ad set copies from the newest one (v3.0.6: read only when a new ad set is made).
+async function adSetTemplate(adSetId, opts = {}) {
+  const r = await get(`/${adSetId}`, { fields: `id,${AD_SET_SETTINGS}` }, { ...opts, step: 'adset' });
+  return r;
+}
+
 async function createAdSet(campaignId, name, template, opts = {}) {
   if (!template) throw new MetaWriteError('The Creative Library has no ad set to copy the settings from. Make the first one in Ads Manager.', { status: 409 });
+  if (!template.targeting && template.id) template = { ...template, ...(await adSetTemplate(template.id, opts)) }; // v3.0.6: the list is light
   const params = {
     name,
     campaign_id: campaignId,
@@ -449,7 +475,7 @@ function adsManagerLink(adId) {
 module.exports = {
   GRAPH_API_VERSION, NEW_AD_STATUS, NEW_ADSET_STATUS, ENHANCEMENTS_OFF, ENHANCEMENTS_ON, MetaWriteError,
   configured, notConfigured, accountId,
-  readUsage, waitMs, limitState, _resetLimit, // v3.0.6
+  readUsage, waitMs, limitState, _resetLimit, adSetTemplate, // v3.0.6
   findCreativeLibrary, adSets, usedBatchNumbers, adDefaults, productAd,
   createAdSet, uploadVideo, waitForVideo, createCreative, creativeParams, rejectedEnhancement, enhancementCheck, enhancementsLeftOn, createAd, adsManagerLink,
   _call: call,

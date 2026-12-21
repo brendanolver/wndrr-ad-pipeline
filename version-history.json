@@ -6,7 +6,8 @@
       "date": "2026-12-21",
       "title": "Send to Meta: Meta's call limit",
       "changes": [
-        "When Meta's limit for the ad account is used up, the app stops asking until it's back, says when to try again, and ads being sent wait and carry on by themselves instead of failing. Send to Meta makes fewer calls."
+        "When Meta's limit for the ad account is used up, the app stops asking until it's back, says when to try again, and ads being sent wait and carry on by themselves instead of failing. Send to Meta makes fewer calls.",
+        "Send to Meta asks Meta for much less: the ad set list without every ad set's settings (read for one ad set only when a new one is made), and older Creative Library campaigns' batch numbers kept a day."
       ]
     },
     {
