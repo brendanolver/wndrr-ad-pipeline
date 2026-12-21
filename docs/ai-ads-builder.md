@@ -1,5 +1,26 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## Send to Meta: Meta's call limit (v3.0.6)
+
+WNDRR, 21 Dec 2026 (Sheridan opened Send to Meta 4 minutes after sending an ad): "There have been too many calls from this ad
+account. Please wait a bit and try again."
+
+- Why: the WNDRR Creative App (META_WRITE_TOKEN) is on Meta's lower Marketing API access tier (Meta's header says
+  `ads_api_access_tier: development_access`; Meta now calls it Limited access), which has a small hourly limit per ad account. Sending one
+  ad takes about 15–25 calls (and checked the video every 5 seconds); opening Send to Meta about 10, some of them heavy (every ad set
+  with its settings, up to 300 ads with their text). The real fix is Full access: an admin of the Meta app asks for it in the App
+  Dashboard (Marketing API Access Tier › Upgrade); Meta wants a record of recent calls with few errors.
+- Every Meta answer says how much of the limit is used (`x-business-use-case-usage`). When it's used up (codes 4, 17, 32, 613, 800xx,
+  subcode 2446079, or HTTP 429) the app makes no more calls until the time Meta gives (5 minutes when it gives none), since each
+  refused call makes the wait longer, and the window says "Meta's limit for this ad account is used up for now, so nothing was sent.
+  Try again in about N minutes." At 95% used with a wait already given, it waits before being refused.
+- The background sender puts an ad that hits the limit back in the queue (meta_step `waiting`, keeping the video already in Meta) and
+  carries on by itself when the limit is back; it's shown as "Waiting for Meta…" (dashboard, View Edits) and "Waiting for Meta's
+  limit" (Send to Meta), never as failed.
+- Fewer calls: the Creative Library campaign, its ad sets, the batch numbers, the Page and Instagram account are kept 10 minutes and the
+  product's newest ad an hour, shared by opening Send to Meta and sending (a new ad or ad set clears the ad sets and batch numbers).
+  Video progress is checked every 10 seconds (was 5).
+
 ## Creative Production: one look for Uploaded (v3.0.5)
 
 WNDRR, 21 Dec 2026, on the Meta column: "why do they look different? (Uploaded)".

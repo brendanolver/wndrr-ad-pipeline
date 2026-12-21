@@ -373,6 +373,7 @@ function awItemHtml(assetId, x, sel, latest) {
   const thumb = v.has_thumb ? `<img src="/api/ai-builder/videos/${v.id}/thumb" alt="" loading="lazy" decoding="async">` : '<span class="aw-nothumb"></span>';
   let status = '';
   if (awInMeta(v)) status = '<span class="aw-chip done" title="In Meta">In Meta</span>';
+  else if (awSending(v) && v.meta_step === 'waiting') status = `<span class="aw-chip wait" title="${awEsc(v.meta_error || '')}">Waiting for Meta…</span>`; // v3.0.6: Meta's limit; carries on by itself
   else if (awSending(v)) status = '<span class="aw-chip wait">Uploading…</span>';
   else if (v.meta_status === 'failed') status = `<span class="aw-chip fail" title="${awEsc(v.meta_error || '')}">Upload failed</span>`;
   const isLatest = latest && x.job.id === latest.id;

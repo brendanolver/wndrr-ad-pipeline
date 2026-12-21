@@ -1297,6 +1297,8 @@ function aimTileChip(v) {
       ? `<span class="aib-chip wait" title="${aibAttr(v.meta_warnings.join(' '))}">Check in Ads Manager</span>` : '';
     return `<a class="aib-chip done aim-chip" href="https://adsmanager.facebook.com/adsmanager/manage/ads?selected_ad_ids=${encodeURIComponent(v.meta_ad_id || '')}" target="_blank" rel="noopener" title="${aibAttr(`${v.meta_ad_name || ''} · ${v.meta_adset_name || ''}`)}">In Meta</a>${warn}`;
   }
+  // v3.0.6: Meta's limit for the ad account is used up; it carries on by itself
+  if (v.meta_status === 'queued' && v.meta_step === 'waiting') return `<span class="aib-chip wait aim-chip" title="${aibAttr(v.meta_error || '')}">Waiting for Meta's limit</span>`;
   if (v.meta_status === 'queued') return '<span class="aib-chip wait aim-chip">Waiting to send to Meta</span>';
   if (v.meta_status === 'working') return `<span class="aib-chip busy aim-chip">${escapeHtml(AIM_STEPS[v.meta_step] || 'Sending to Meta…')}</span>`;
   if (v.meta_status === 'failed') return `<span class="aib-chip fail aim-chip" title="${aibAttr(v.meta_error || '')}">Didn't reach Meta: ${escapeHtml(v.meta_error || 'unknown problem')}</span>`;

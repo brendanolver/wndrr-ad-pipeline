@@ -234,6 +234,9 @@ function prodMetaHtml(r) {
   // v2.8.8: ads in Meta already and more picked, going or failed: the green Uploaded (X) under the button (was Partially uploaded X of Y)
   const partly = inMeta && r.metaTotal > inMeta ? `<small class="cpd-sub cpd-up" title="${prodAttr(`${prodPlural(inMeta, 'ad')} of this concept in Meta already. They're never sent again.`)}">Uploaded (${inMeta})</small>` : '';
   if (r.sending.length) {
+    // v3.0.6: Meta's limit for the ad account is used up; the ads carry on by themselves
+    const waiting = r.sending.find((v) => v.meta_status === 'queued' && v.meta_step === 'waiting');
+    if (waiting) return `<span class="cpd-meta-state sending" title="${prodAttr(waiting.meta_error || "Meta's limit for this ad account is used up for now. The ads carry on by themselves.")}"><span class="aibp-spin" aria-hidden="true"></span>Waiting for Meta…</span>${partly || `<small class="cpd-sub">${prodPlural(r.sending.length, 'ad')} · carries on by itself</small>`}`;
     return `<span class="cpd-meta-state sending" title="${prodAttr(`Sending ${prodPlural(r.sending.length, 'ad')} to Meta`)}"><span class="aibp-spin" aria-hidden="true"></span>Uploading…</span>${partly || `<small class="cpd-sub">${prodPlural(r.sending.length, 'ad')}</small>`}`;
   }
   if (r.metaFailed.length) {

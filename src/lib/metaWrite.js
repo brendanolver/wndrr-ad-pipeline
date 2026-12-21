@@ -41,13 +41,84 @@ const ENHANCEMENTS_OFF = [
 ];
 
 class MetaWriteError extends Error {
-  constructor(message, { status = 502, code = null, subcode = null, step = null } = {}) {
+  constructor(message, { status = 502, code = null, subcode = null, step = null, rateLimited = false, waitMinutes = null } = {}) {
     super(message);
     this.status = status;
     this.metaCode = code;
     this.metaSubcode = subcode;
     this.step = step;
+    this.rateLimited = rateLimited;
+    this.waitMinutes = waitMinutes;
+    if (rateLimited) this.code = 'meta_rate_limited';
   }
+}
+
+// ---------- v3.0.6: Meta's call limit for the ad account ----------
+// WNDRR, 21 Dec 2026 (Sheridan, opening Send to Meta 4 minutes after sending an ad): "There have been too many calls from this ad
+// account. Please wait a bit and try again." The WNDRR Creative App is on Meta's development access tier for ads (the
+// x-business-use-case-usage header says ads_api_access_tier: development_access), which has a small hourly limit per ad account.
+// Every answer says how much of it is used; when it's used up Meta says how many minutes until it's back. The app then makes no
+// more calls until that time (each refused call makes it longer), says plainly when to try again, and the background sender
+// waits and carries on by itself (routes/aiMeta.js).
+const RATE_LIMIT_CODES = new Set([4, 17, 32, 613, 80000, 80001, 80002, 80003, 80004, 80005, 80006, 80008, 80009, 80014]);
+const RATE_LIMIT_SUBCODES = new Set([2446079, 1504022, 1504039]);
+const DEFAULT_WAIT_MINUTES = 5; // when Meta refuses but doesn't say how long
+const NEARLY_USED_PCT = 95; // stop before Meta refuses, when it already says how long until it's back
+const limit = { regainAt: 0, usedPct: null, tier: null, seenAt: 0 };
+
+// x-business-use-case-usage: { "<ad account>": [{ type, call_count, total_cputime, total_time, estimated_time_to_regain_access, ads_api_access_tier }] }
+function readUsage(headers) {
+  const get = (name) => (headers && typeof headers.get === 'function' ? headers.get(name) : null);
+  const out = { usedPct: null, waitMinutes: 0, tier: null, retryAfterSeconds: null };
+  const ra = Number(get('retry-after'));
+  if (Number.isFinite(ra) && ra > 0) out.retryAfterSeconds = ra;
+  let parsed = null;
+  try { parsed = JSON.parse(get('x-business-use-case-usage') || 'null'); } catch (e) { parsed = null; }
+  if (!parsed || typeof parsed !== 'object') return out;
+  Object.values(parsed).flat().forEach((u) => {
+    if (!u || typeof u !== 'object') return;
+    const pct = Math.max(Number(u.call_count) || 0, Number(u.total_cputime) || 0, Number(u.total_time) || 0);
+    out.usedPct = Math.max(out.usedPct || 0, pct);
+    out.waitMinutes = Math.max(out.waitMinutes, Number(u.estimated_time_to_regain_access) || 0);
+    if (u.ads_api_access_tier) out.tier = String(u.ads_api_access_tier);
+  });
+  return out;
+}
+
+const waitMs = () => Math.max(0, limit.regainAt - Date.now());
+const waitMinutesLeft = () => Math.max(1, Math.ceil(waitMs() / 60000));
+const minutesText = (n) => `${n} minute${n === 1 ? '' : 's'}`;
+function rateLimitError(minutes, step) {
+  return new MetaWriteError(
+    `Meta's limit for this ad account is used up for now, so nothing was sent. Try again in about ${minutesText(minutes)}.`,
+    { status: 429, step, rateLimited: true, waitMinutes: minutes }
+  );
+}
+function holdFor(minutes) {
+  limit.regainAt = Math.max(limit.regainAt, Date.now() + minutes * 60000);
+}
+// What the app last heard about the limit (for the logs and tests).
+const limitState = () => ({ ...limit, waitMs: waitMs() });
+const _resetLimit = () => { Object.assign(limit, { regainAt: 0, usedPct: null, tier: null, seenAt: 0 }); lookups.clear(); };
+
+// ---------- v3.0.6: lookups kept for a while ----------
+// Opening Send to Meta and then sending read the same things (the Creative Library campaign, its ad sets, the batch numbers, the
+// Page and Instagram account, the product's newest ad), so they're kept for a while instead of asked for again each time.
+// A new ad or ad set clears the ad sets and batch numbers (their counts change). Stand-in Meta calls (tests) are never kept.
+const LOOKUP_MS = 10 * 60 * 1000;
+const PRODUCT_AD_MS = 60 * 60 * 1000;
+const lookups = new Map(); // key -> { at, ms, promise }
+function remembered(key, ms, opts, load) {
+  if (opts && opts.fetchImpl) return load();
+  const hit = lookups.get(key);
+  if (hit && Date.now() - hit.at < hit.ms) return hit.promise;
+  const promise = load();
+  lookups.set(key, { at: Date.now(), ms, promise });
+  promise.catch(() => { if (lookups.get(key) && lookups.get(key).promise === promise) lookups.delete(key); });
+  return promise;
+}
+function forgetCounts() {
+  [...lookups.keys()].filter((k) => k.startsWith('adsets:') || k === 'batches').forEach((k) => lookups.delete(k));
 }
 
 function notConfigured() {
@@ -58,8 +129,15 @@ function notConfigured() {
 }
 
 // A Meta error, reduced to a short plain message: never the request, never a URL, never the token.
-function errorFrom(body, httpStatus, step) {
+function errorFrom(body, httpStatus, step, usage = null) {
   const e = (body && body.error) || {};
+  if (RATE_LIMIT_CODES.has(Number(e.code)) || RATE_LIMIT_SUBCODES.has(Number(e.error_subcode)) || httpStatus === 429) {
+    const u = usage || {};
+    const minutes = Math.max(1, Math.ceil(Math.max(u.waitMinutes || 0, (u.retryAfterSeconds || 0) / 60)) || DEFAULT_WAIT_MINUTES);
+    holdFor(minutes);
+    console.warn(`meta-write: Meta's limit for the ad account is used up (code ${e.code || '-'}/${e.error_subcode || '-'}${u.tier ? `, ${u.tier}` : ''}); no calls for ${minutesText(minutes)}`);
+    return rateLimitError(minutes, step);
+  }
   let msg = String(e.error_user_msg || e.message || `Meta answered ${httpStatus}`).replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
   if (token()) msg = msg.split(token()).join('[token]');
   if (e.error_subcode === 1885183 || /development mode/i.test(msg)) msg = "Meta won't make ads for the WNDRR Creative App while it is in Development mode. An admin of that app switches it to Live (developers.facebook.com, My Apps, WNDRR Creative App, App Mode at the top), then sends this ad again.";
@@ -71,6 +149,7 @@ function errorFrom(body, httpStatus, step) {
 // Graph API call. `fetchImpl` lets tests stand in for Meta.
 async function call(method, path, params = {}, { fetchImpl = fetch, step = null } = {}) {
   if (!configured()) throw notConfigured();
+  if (waitMs() > 0) throw rateLimitError(waitMinutesLeft(), step); // v3.0.6: asking again while it's used up only makes the wait longer
   const enc = {};
   Object.entries(params).forEach(([k, v]) => {
     if (v === undefined || v === null) return;
@@ -97,7 +176,12 @@ async function call(method, path, params = {}, { fetchImpl = fetch, step = null 
   }
   let body = null;
   try { body = await res.json(); } catch (e) { body = null; }
-  if (!res.ok || !body || body.error) throw errorFrom(body, res.status, step);
+  const usage = readUsage(res.headers);
+  if (usage.usedPct !== null) Object.assign(limit, { usedPct: usage.usedPct, tier: usage.tier || limit.tier, seenAt: Date.now() });
+  if (!res.ok || !body || body.error) throw errorFrom(body, res.status, step, usage);
+  // nearly used up and Meta already says how long until it's back: wait now rather than be refused mid-way through an ad
+  if (usage.usedPct !== null && usage.usedPct >= NEARLY_USED_PCT && usage.waitMinutes > 0) holdFor(usage.waitMinutes);
+  if (method === 'POST') forgetCounts();
   return body;
 }
 
@@ -108,7 +192,10 @@ const post = (path, params, opts) => call('POST', path, params, opts);
 
 // The Creative Library campaign new ads go into: META_CREATIVE_LIBRARY_CAMPAIGN_ID if set, else the newest campaign whose name
 // has "Creative Library" in it (the team starts "#000 v2", "v3" … when one fills up, and the newest is the one in use).
-async function findCreativeLibrary(opts = {}) {
+function findCreativeLibrary(opts = {}) {
+  return remembered('library', LOOKUP_MS, opts, () => findCreativeLibraryNow(opts));
+}
+async function findCreativeLibraryNow(opts = {}) {
   const fields = 'id,name,status,effective_status,objective,created_time';
   const pinned = process.env.META_CREATIVE_LIBRARY_CAMPAIGN_ID;
   if (pinned) return get(`/${pinned}`, { fields }, opts);
@@ -126,7 +213,10 @@ async function findCreativeLibrary(opts = {}) {
 // The campaign's ad sets, newest first, with their settings (the newest one is the template for a new ad set).
 // The newest ad in the Creative Library for this product, found by its headline (the team writes the product name in
 // capitals there). Its text and link start a new product that has no copy in Ad Setup yet. Reads only.
-async function productAd(campaignId, headline, opts = {}) {
+function productAd(campaignId, headline, opts = {}) {
+  return remembered(`product-ad:${campaignId}:${String(headline || '').replace(/\s+/g, ' ').trim().toUpperCase()}`, PRODUCT_AD_MS, opts, () => productAdNow(campaignId, headline, opts));
+}
+async function productAdNow(campaignId, headline, opts = {}) {
   const want = String(headline || "").replace(/\s+/g, " ").trim().toUpperCase();
   if (!campaignId || !want) return null;
   let after = null;
@@ -148,7 +238,10 @@ async function productAd(campaignId, headline, opts = {}) {
   return null;
 }
 
-async function adSets(campaignId, opts = {}) {
+function adSets(campaignId, opts = {}) {
+  return remembered(`adsets:${campaignId}`, LOOKUP_MS, opts, () => adSetsNow(campaignId, opts));
+}
+async function adSetsNow(campaignId, opts = {}) {
   const r = await get(`/${campaignId}/adsets`, {
     fields: 'id,name,status,effective_status,created_time,optimization_goal,billing_event,promoted_object,targeting,destination_type,attribution_spec,ads.limit(0).summary(true)',
     limit: 200,
@@ -160,7 +253,10 @@ async function adSets(campaignId, opts = {}) {
 }
 
 // Batch numbers already used in every Creative Library campaign's ad set names ("… #348 Drop 2 Creatives" -> 348).
-async function usedBatchNumbers(opts = {}) {
+function usedBatchNumbers(opts = {}) {
+  return remembered('batches', LOOKUP_MS, opts, () => usedBatchNumbersNow(opts));
+}
+async function usedBatchNumbersNow(opts = {}) {
   const camps = await get(`${accountPath()}/campaigns`, {
     fields: 'id', filtering: [{ field: 'name', operator: 'CONTAIN', value: 'Creative Library' }], limit: 50,
   }, opts);
@@ -174,7 +270,10 @@ async function usedBatchNumbers(opts = {}) {
 
 // The Page, Instagram account and tracking tags the team's ads use, copied from the newest ad in the campaign.
 // META_PAGE_ID / META_INSTAGRAM_USER_ID / META_URL_TAGS override them.
-async function adDefaults(campaignId, opts = {}) {
+function adDefaults(campaignId, opts = {}) {
+  return remembered(`defaults:${campaignId}`, LOOKUP_MS, opts, () => adDefaultsNow(campaignId, opts));
+}
+async function adDefaultsNow(campaignId, opts = {}) {
   const out = {
     page_id: process.env.META_PAGE_ID || null,
     instagram_user_id: process.env.META_INSTAGRAM_USER_ID || null,
@@ -241,7 +340,8 @@ async function uploadVideo(fileUrl, name, opts = {}) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Waits until Meta has finished processing the video, then returns its preferred thumbnail (a creative needs one).
-async function waitForVideo(videoId, { timeoutMs = 15 * 60 * 1000, everyMs = 5000, onWait = null, ...opts } = {}) {
+// v3.0.6: every 10 seconds (was 5): Meta takes a minute or so, and each look counts toward the ad account's limit
+async function waitForVideo(videoId, { timeoutMs = 15 * 60 * 1000, everyMs = 10000, onWait = null, ...opts } = {}) {
   const started = Date.now();
   for (;;) {
     const v = await get(`/${videoId}`, { fields: 'status' }, { ...opts, step: 'processing' });
@@ -349,6 +449,7 @@ function adsManagerLink(adId) {
 module.exports = {
   GRAPH_API_VERSION, NEW_AD_STATUS, NEW_ADSET_STATUS, ENHANCEMENTS_OFF, ENHANCEMENTS_ON, MetaWriteError,
   configured, notConfigured, accountId,
+  readUsage, waitMs, limitState, _resetLimit, // v3.0.6
   findCreativeLibrary, adSets, usedBatchNumbers, adDefaults, productAd,
   createAdSet, uploadVideo, waitForVideo, createCreative, creativeParams, rejectedEnhancement, enhancementCheck, enhancementsLeftOn, createAd, adsManagerLink,
   _call: call,

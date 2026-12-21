@@ -429,7 +429,7 @@ async function processOne() {
 async function processFrom({ table, columns, dropboxPath }) {
   const setStep = (id, step) => pool.query(`UPDATE ${table} SET meta_step = $2 WHERE id = $1`, [id, step]);
   const v = (await pool.query(
-    `UPDATE ${table} SET meta_status = 'working', meta_step = 'upload'
+    `UPDATE ${table} SET meta_status = 'working', meta_step = 'upload', meta_error = NULL
       WHERE id = (SELECT id FROM ${table} WHERE meta_status = 'queued' ORDER BY meta_sent_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
       RETURNING ${columns}`
   )).rows[0];
@@ -471,6 +471,14 @@ async function processFrom({ table, columns, dropboxPath }) {
     // v2.6.8: the product concept is Uploaded to Meta on its product page (lib/productionStatus.js), in the background
     if (table === 'ai_builder_videos') require('../lib/productionStatus').metaDoneLater(pool, v.id);
   } catch (err) {
+    // v3.0.6: Meta's limit for the ad account is used up: the ad goes back in the queue (keeping the video already in Meta) and the
+    // queue carries on by itself when Meta says the limit is back. Nothing is made twice: Meta refused this step, so it wasn't made.
+    if (err && err.rateLimited) {
+      const at = new Date(Date.now() + meta.waitMs()).toLocaleTimeString('en-AU', { timeZone: 'Australia/Sydney', hour: 'numeric', minute: '2-digit' });
+      await pool.query(`UPDATE ${table} SET meta_status = 'queued', meta_step = 'waiting', meta_error = $2 WHERE id = $1`,
+        [v.id, `Meta's limit for this ad account is used up for now. This ad carries on by itself at about ${at}.`]);
+      return true;
+    }
     const known = err instanceof meta.MetaWriteError || err instanceof dbx.DropboxError || (err.status >= 400 && err.status < 500);
     if (!known) console.error('ai-meta: sending a video failed', err);
     const message = known ? String(err.message).replace(/^Dropbox said: /, 'Dropbox: ') : 'Something went wrong while sending this ad.';
@@ -480,12 +488,27 @@ async function processFrom({ table, columns, dropboxPath }) {
 }
 
 // Works through the queue in the background. Safe to call any time; only one run at once.
+// v3.0.6: while Meta's limit for the ad account is used up it stops, and starts again by itself when Meta says it's back.
+let laterTimer = null;
+function kickLater(ms) {
+  if (laterTimer) clearTimeout(laterTimer);
+  laterTimer = setTimeout(() => { laterTimer = null; kick(); }, ms + 15 * 1000);
+  if (laterTimer.unref) laterTimer.unref();
+}
 function kick() {
   if (running) return;
   running = true;
   (async () => {
     try {
-      while (await processOne()) { /* next */ }
+      for (;;) {
+        const wait = meta.waitMs();
+        if (wait > 0) {
+          const left = (await pool.query(`SELECT 1 FROM ai_builder_videos WHERE meta_status = 'queued' UNION ALL SELECT 1 FROM meta_uploads WHERE meta_status = 'queued' LIMIT 1`)).rows.length;
+          if (left) kickLater(wait);
+          break;
+        }
+        if (!(await processOne())) break;
+      }
     } catch (err) {
       console.error('ai-meta queue stopped', err);
     } finally {
