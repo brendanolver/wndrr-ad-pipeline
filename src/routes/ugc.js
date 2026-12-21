@@ -109,6 +109,10 @@ router.post('/creators/import', route(async (req, res) => {
   const { input } = await importSource(b);
   res.status(201).json(await creatorImport.importCreators(pool, input, { defaultStatus: b.status, expectAdd: b.expect_add, userId: uid(req) }));
 }));
+// Genre and Avatar tags already used, for the profile's suggestions (v3.0.7).
+router.get('/creator-tags', route(async (req, res) => {
+  res.json(await store.creatorTagOptions(pool));
+}));
 router.get('/creators/:id', route(async (req, res) => {
   const cid = id(req.params.id);
   const [creator, briefs, events] = await Promise.all([store.getCreator(pool, cid), store.listBriefs(pool, { creatorId: cid }), store.creatorEvents(pool, cid)]);

@@ -313,3 +313,8 @@ CREATE TABLE IF NOT EXISTS ugc_brief_emails (
 );
 CREATE INDEX IF NOT EXISTS idx_ugc_brief_emails_brief ON ugc_brief_emails (brief_id, created_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_ugc_brief_emails_open ON ugc_brief_emails (brief_id) WHERE status IN ('sending', 'unsure');
+
+-- v3.0.7: a creator's Genre and Avatar, several tags of each (typed on the profile, or picked from ones already used). Before this the
+-- spreadsheet import kept them in the Notes as "GENRE: value" lines; lib/ugc/creatorTags.js moves those into these columns once.
+ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS genres TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS avatars TEXT[] NOT NULL DEFAULT '{}';

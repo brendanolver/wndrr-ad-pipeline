@@ -2,6 +2,17 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "3.0.7",
+      "date": "2026-12-21",
+      "title": "UGC creators: Country, Genre and Avatar",
+      "changes": [
+        "A creator's address has a Country (Australia and New Zealand first, then every other country). Outside Australia the State becomes an optional Region, and the profile says gifts for that creator are arranged by hand: only Australian addresses are sent through the app.",
+        "New Genre and Avatar fields on a creator's profile, several tags each: type one and press Enter or a comma, or pick one already used; × or Backspace removes one. Genres show under each name in the creators list.",
+        "Genre and Avatar lines in Notes (from the spreadsheet import) moved into the new fields once, only where the creator had none, with a line in each creator's history. Everything else in Notes is unchanged.",
+        "The spreadsheet import now fills Genre and Avatar from those columns (\"influencer/content\" is two tags) instead of Notes."
+      ]
+    },
+    {
       "version": "3.0.6",
       "date": "2026-12-21",
       "title": "Send to Meta: Meta's call limit",

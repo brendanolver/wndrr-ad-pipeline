@@ -32,6 +32,18 @@ const POSTCODE_RANGES = {
 const trim = (v) => (v == null ? '' : String(v).trim());
 const isAustralia = (country) => /^(australia|au|aus)$/i.test(trim(country));
 
+// The country a creator lives in, as it's saved (v3.0.7): "AU" or "Aus" is Australia, "NZ" or "Aotearoa" is New Zealand, blank is Australia
+// (the column's default). Any other country is kept as written. Only Australian addresses are gifted automatically (auDeliveryProblems).
+const COUNTRY_NAMES = {
+  au: 'Australia', aus: 'Australia', australia: 'Australia',
+  nz: 'New Zealand', nzl: 'New Zealand', 'new zealand': 'New Zealand', aotearoa: 'New Zealand', 'aotearoa new zealand': 'New Zealand',
+};
+function countryName(country) {
+  const t = trim(country).replace(/\s+/g, ' ');
+  if (!t) return 'Australia';
+  return COUNTRY_NAMES[t.toLowerCase()] || t;
+}
+
 function auStateCode(state) {
   const t = trim(state).replace(/\.$/, '');
   const code = t.toUpperCase();
@@ -109,6 +121,6 @@ function parcelWeight(lines) {
 }
 
 module.exports = {
-  AU_STATES, POSTCODE_RANGES, isAustralia, auStateCode, auDeliveryProblems, shipToProblems,
+  AU_STATES, POSTCODE_RANGES, isAustralia, countryName, auStateCode, auDeliveryProblems, shipToProblems,
   PARCEL_SIZES, MAX_AUTOMATIC_PARCEL_GRAMS, DEFAULT_PRODUCT_WEIGHT_GRAMS, parcelSizeFor, gramsFromAmWeight, parcelWeight,
 };

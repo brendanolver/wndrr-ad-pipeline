@@ -7,6 +7,7 @@
 const { parseCsv } = require('../csvParse');
 const { AU_STATES, auStateCode, auDeliveryProblems } = require('./address');
 const store = require('./store');
+const { splitSheetTags } = require('./creatorTags');
 
 const MAX_ROWS = 500;
 const MAX_TEXT = 1500000;
@@ -33,6 +34,8 @@ const HEADINGS = {
   rate_notes: ['ratenotes', 'ratesnotes', 'ratenote', 'rateinfo', 'usage', 'usagerights'],
   status: ['status'],
   notes: ['notes', 'note'],
+  genres: ['genre', 'genres', 'niche'],
+  avatars: ['avatar', 'avatars'],
 };
 const FIELD_LABEL = {
   name: 'Name', instagram_handle: 'Instagram', tiktok_handle: 'TikTok', email: 'Email', phone: 'Phone',
@@ -40,7 +43,7 @@ const FIELD_LABEL = {
   suburb: 'Suburb', state: 'State', postcode: 'Postcode', country: 'Country', top_size: 'Top size',
   bottom_size: 'Bottom size (letters) and waist (numbers)', bottom_waist_size: 'Waist',
   rate_per_video: 'UGC video rate (a "$500/Reel" goes to the Reel rate)', reel_rate: 'Reel / post rate', rate_notes: 'Rate notes',
-  status: 'Status', notes: 'Notes',
+  status: 'Status', notes: 'Notes', genres: 'Genre ("influencer/content" is two)', avatars: 'Avatar',
 };
 const BY_KEY = new Map(Object.entries(HEADINGS).flatMap(([field, keys]) => keys.map((k) => [k, field])));
 const keyOf = (h) => String(h || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -248,6 +251,7 @@ function rowToCreator(cells, columns, { defaultStatus }) {
         break;
       }
       case 'notes': extra.unshift(value); hintFrom(value); break;
+      case 'genres': case 'avatars': input[col.field] = [...(input[col.field] || []), ...splitSheetTags(value)]; break;
       case null: {
         extra.push(`${col.heading}: ${value}`);
         if (/comment|note|rate|fee/i.test(col.heading)) hintFrom(value);

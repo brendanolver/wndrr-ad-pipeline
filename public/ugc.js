@@ -33,6 +33,83 @@
   };
   // A size the list doesn't have (an imported "S-M") is added to it, so saving the creator never blanks it.
   const sizesWith = (current) => (current && !TOP_SIZES.includes(current) ? [...TOP_SIZES, current] : TOP_SIZES);
+  // Where a creator lives (v3.0.7). Blank is Australia, the column's default. Only Australian addresses are gifted through the app.
+  const isAu = (country) => { const t = String(country == null ? '' : country).trim(); return !t || /^(australia|au|aus)$/i.test(t); };
+  const abroad = (c) => (c && !isAu(c.country) ? String(c.country).trim() : '');
+  const COUNTRY_CODES = ('AD AE AF AG AI AL AM AO AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BW BY BZ CA CC CD CF CG CH CI CK CL '
+    + 'CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GT GU GW GY HK '
+    + 'HN HR HT HU ID IE IL IM IN IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM '
+    + 'MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD '
+    + 'SE SG SH SI SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW').split(' ');
+  // Australia and New Zealand first, then every other country by name (the browser's own English names).
+  const OTHER_COUNTRIES = (() => {
+    try {
+      const dn = new Intl.DisplayNames(['en-AU'], { type: 'region' });
+      return [...new Set(COUNTRY_CODES.map((code) => dn.of(code)).filter((n, i) => n && n !== COUNTRY_CODES[i]))].sort((a, b) => a.localeCompare(b));
+    } catch (e) { return []; }
+  })();
+  function countryOptions(current) {
+    const cur = isAu(current) ? 'Australia' : String(current).trim();
+    const top = ['Australia', 'New Zealand'];
+    if (!top.includes(cur) && !OTHER_COUNTRIES.includes(cur)) top.push(cur);
+    const rest = OTHER_COUNTRIES.filter((n) => !top.includes(n));
+    return `${options(top, cur)}${rest.length ? `<option disabled>──────────</option>${options(rest, cur)}` : ''}`;
+  }
+  // In Australia the state is one of the eight; anywhere else it's an optional region, typed in.
+  const stateField = (country, value) => (isAu(country)
+    ? `<label class="ux-field" data-addr="state">State<select name="state"><option value=""></option>${options(AU_STATES, value || '')}</select></label>`
+    : `<label class="ux-field" data-addr="state">Region<input type="text" name="state" value="${esc(value || '')}" maxlength="60" autocomplete="off" placeholder="Optional"></label>`);
+  const ABROAD_NOTE = "Outside Australia: the app can't send this creator's gifts, so the warehouse order and parcel are arranged by hand.";
+  // Genre and Avatar tags (v3.0.7): type one and press Enter (or a comma), or pick one already used; × removes it. Several of each.
+  const TAG_FIELDS = { genres: { label: 'Genre', placeholder: 'Type a genre, then Enter' }, avatars: { label: 'Avatar', placeholder: 'Type an avatar, then Enter' } };
+  const MAX_TAGS = 20;
+  const sameTag = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+  const tagChips = (field, tags) => tags.map((t) => `<span class="ugc-tag" data-tag="${esc(t)}">${esc(t)}<button type="button" class="ugc-tag-x" data-act="tag-remove" aria-label="Remove ${esc(t)}">×</button></span>`).join('');
+  const tagOptions = (field, tags) => ((S.tagOptions || {})[field] || []).filter((o) => !tags.some((t) => sameTag(t, o))).map((o) => `<option value="${esc(o)}"></option>`).join('');
+  function tagField(field, tags, span) {
+    const f = TAG_FIELDS[field];
+    return `<div class="ux-field${span ? ` ${span}` : ''}" data-tags="${field}">
+      <span id="ugc-${field}-label">${f.label}</span>
+      <div class="ugc-tags">${tagChips(field, tags)}<input type="text" class="ugc-tag-input" data-tag-input="${field}" list="ugc-${field}-list" placeholder="${f.placeholder}" maxlength="40" autocomplete="off" aria-labelledby="ugc-${field}-label"></div>
+      <input type="hidden" name="${field}" value="${esc(tags.join('\n'))}">
+      <datalist id="ugc-${field}-list">${tagOptions(field, tags)}</datalist>
+    </div>`;
+  }
+  const tagsOf = (wrap) => [...wrap.querySelectorAll('.ugc-tag')].map((el) => el.dataset.tag);
+  // Only the tags that changed are added or removed, so a × being clicked is still there when the click lands (typed text is added on blur).
+  function setTags(wrap, tags) {
+    const field = wrap.dataset.tags;
+    const input = wrap.querySelector('[data-tag-input]');
+    const have = new Map([...wrap.querySelectorAll('.ugc-tag')].map((el) => [el.dataset.tag, el]));
+    have.forEach((el, t) => { if (!tags.includes(t)) el.remove(); });
+    tags.filter((t) => !have.has(t)).forEach((t) => input.insertAdjacentHTML('beforebegin', tagChips(field, [t])));
+    wrap.querySelector(`input[type="hidden"][name="${field}"]`).value = tags.join('\n');
+    wrap.querySelector('datalist').innerHTML = tagOptions(field, tags);
+  }
+  // What's typed becomes tags: a comma splits it, a tag already used anywhere keeps its spelling, and one already here isn't added twice.
+  function addTypedTags(wrap) {
+    const input = wrap.querySelector('[data-tag-input]');
+    const typed = input.value.split(',').map((t) => t.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    input.value = '';
+    if (!typed.length) return;
+    const known = (S.tagOptions || {})[wrap.dataset.tags] || [];
+    const tags = tagsOf(wrap);
+    for (const t of typed) {
+      const v = (known.find((o) => sameTag(o, t)) || t).slice(0, 40);
+      if (!tags.some((x) => sameTag(x, v)) && tags.length < MAX_TAGS) tags.push(v);
+    }
+    setTags(wrap, tags);
+  }
+  function onTagKey(e) {
+    const field = e.target.dataset && e.target.dataset.tagInput;
+    if (!field) return;
+    const wrap = e.target.closest('[data-tags]');
+    if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTypedTags(wrap); return; }
+    if (e.key === 'Backspace' && !e.target.value) { const tags = tagsOf(wrap); if (tags.length) { tags.pop(); setTags(wrap, tags); } }
+  }
+  async function loadTagOptions() {
+    try { S.tagOptions = await call('/creator-tags'); } catch (e) { S.tagOptions = S.tagOptions || { genres: [], avatars: [] }; }
+  }
 
   const S = {
     bound: false, view: 'jobs', status: null, jobs: null, jobsAt: null, creators: null,
@@ -287,11 +364,11 @@
     const list = S.creators || [];
     const rows = list.map((c) => `
       <tr data-act="open-creator" data-id="${c.id}" class="ugc-row${c.status === 'archived' ? ' ugc-row-muted' : ''}">
-        <td><div class="ugc-who"><span class="ugc-avatar">${esc(initials(c.name))}</span><div><strong>${esc(c.name)}</strong>${c.content_creator_name ? `<div class="ugc-muted">Films as ${esc(c.content_creator_name)}</div>` : ''}</div></div></td>
+        <td><div class="ugc-who"><span class="ugc-avatar">${esc(initials(c.name))}</span><div><strong>${esc(c.name)}</strong>${(c.genres || []).length ? `<div class="ugc-muted">${esc(c.genres.join(' · '))}</div>` : ''}${c.content_creator_name ? `<div class="ugc-muted">Films as ${esc(c.content_creator_name)}</div>` : ''}</div></div></td>
         <td>${c.instagram_handle ? `@${esc(c.instagram_handle)}` : ''}${c.tiktok_handle ? `<div class="ugc-muted">TikTok @${esc(c.tiktok_handle)}</div>` : ''}</td>
         <td>${chip(CREATOR_LABEL[c.status], c.status === 'active' ? 'green' : c.status === 'archived' ? 'neutral' : 'blue')}</td>
         <td>${esc([c.top_size, c.bottom_alpha_size, c.bottom_waist_size].filter(Boolean).join(' / '))}</td>
-        <td>${esc([c.suburb, c.state].filter(Boolean).join(', '))}</td>
+        <td>${esc([c.suburb, c.state, abroad(c)].filter(Boolean).join(', '))}</td>
         <td>${ratesHtml(c)}${c.rate_notes ? `<div class="ugc-muted ugc-rate-notes" title="${esc(c.rate_notes)}">${esc(c.rate_notes.length > 40 ? `${c.rate_notes.slice(0, 40)}…` : c.rate_notes)}</div>` : ''}</td>
         <td>${c.open_briefs ? `${c.open_briefs} open` : ''}${c.briefs > c.open_briefs ? `<div class="ugc-muted">${c.briefs} in all</div>` : ''}</td>
       </tr>`).join('');
@@ -624,10 +701,10 @@
     const c = S.creator;
     const review = !locked && j.products.length && !j.state.closed && !j.deleted_at;
     const headPrimary = (primaryAction(j) || {}).act === 'send-gift';
-    const where = c ? [c.suburb, c.state, c.postcode].filter(Boolean).join(' ') : '';
+    const where = c ? [[c.suburb, c.state, c.postcode].filter(Boolean).join(' '), abroad(c)].filter(Boolean).join(', ') : '';
     const delivery = locked ? '' : j.address_ok === false
       ? `<div class="ugc-pdeliver ugc-red">No delivery address yet: it's needed before the order can go to the warehouse. <button type="button" class="ugc-linkbtn" data-act="edit-creator">Add their address</button></div>`
-      : `<div class="ugc-pdeliver ugc-muted">Delivers to ${esc(c && c.name ? c.name : j.creator_name)}${where ? `, ${esc(where)}` : ''} · <button type="button" class="ugc-linkbtn" data-act="edit-creator">Edit address</button></div>`;
+      : `<div class="ugc-pdeliver ugc-muted">Delivers to ${esc(c && c.name ? c.name : j.creator_name)}${where ? `, ${esc(where)}` : ''} · <button type="button" class="ugc-linkbtn" data-act="edit-creator">Edit address</button>${abroad(c) ? `<div>${ABROAD_NOTE}</div>` : ''}</div>`;
     return `<section class="aib-card ugc-section" id="ugc-gift">
       <div class="ugc-card-head"><h3 class="ugc-card-title">Products & delivery</h3>${review ? `<button type="button" class="btn btn-sm ${headPrimary ? 'btn-ghost ugc-btn-outline' : 'ugc-btn-black'}" data-act="send-gift">Review warehouse order</button>` : ''}</div>
       ${mentionHtml()}
@@ -1335,6 +1412,21 @@
       el.addEventListener('click', onModalClick);
       el.addEventListener('submit', onModalSubmit);
       el.addEventListener('change', onModalChange);
+      el.addEventListener('keydown', onTagKey);
+      // a Genre or Avatar picked from the suggestions is added straight away, and so is everything before a comma (typed or pasted)
+      el.addEventListener('input', (e) => {
+        const t = e.target;
+        if (!(t.dataset && t.dataset.tagInput) || !t.value) return;
+        const wrap = t.closest('[data-tags]');
+        if (t.value.includes(',')) {
+          const rest = t.value.slice(t.value.lastIndexOf(',') + 1);
+          t.value = t.value.slice(0, t.value.lastIndexOf(','));
+          addTypedTags(wrap);
+          t.value = rest.replace(/^\s+/, '');
+          return;
+        }
+        if ((!e.inputType || e.inputType === 'insertReplacementText') && [...t.list.options].some((o) => o.value === t.value)) addTypedTags(wrap);
+      });
       // v3.0.1: the email composer's draft is kept as it is typed, so it is there after the PDF preview or a reload of this tab
       el.addEventListener('input', (e) => { if (/^mail_(to|subject|intro)$/.test(e.target.name || '')) readEmailForm(); });
     }
@@ -1353,7 +1445,8 @@
   // ---------- creator ----------
   function creatorForm(c) {
     const v = (k) => esc(c && c[k] != null ? c[k] : '');
-    const stateOpts = `<option value=""></option>${options(AU_STATES, c ? c.state : '')}`;
+    const country = c ? c.country : '';
+    const au = isAu(country);
     return `<form data-form="creator" class="ugc-grid">
       <label class="ux-field ugc-span2">Name<input type="text" name="name" value="${v('name')}" required maxlength="255"></label>
       <label class="ux-field">Status<select name="status">${options(['prospect', 'active', 'paused', 'archived'], c ? c.status : 'prospect', CREATOR_LABEL)}</select></label>
@@ -1363,6 +1456,8 @@
       <label class="ux-field">Instagram<input type="text" name="instagram_handle" value="${v('instagram_handle')}" maxlength="100" placeholder="@handle"></label>
       <label class="ux-field">TikTok<input type="text" name="tiktok_handle" value="${v('tiktok_handle')}" maxlength="100" placeholder="@handle"></label>
       <div class="ugc-form-gap" aria-hidden="true"></div>
+      ${tagField('genres', (c && c.genres) || [], 'ugc-span2')}
+      ${tagField('avatars', (c && c.avatars) || [])}
       <label class="ux-field">UGC video rate (AUD)<input type="text" name="rate_per_video" value="${v('rate_per_video')}" inputmode="decimal" placeholder="Optional: per video made for us"></label>
       <label class="ux-field">Reel / post rate (AUD)<input type="text" name="reel_rate" value="${v('reel_rate')}" inputmode="decimal" placeholder="Optional"></label>
       <label class="ux-field">Rate notes<input type="text" name="rate_notes" value="${v('rate_notes')}" maxlength="1000" placeholder="Optional: e.g. 3 videos for $800, or free"></label>
@@ -1371,9 +1466,11 @@
       <label class="ux-field">Waist<input type="text" name="bottom_waist_size" value="${v('bottom_waist_size')}" maxlength="20" inputmode="numeric" placeholder="e.g. 30"></label>
       <label class="ux-field ugc-span2">Address<input type="text" name="address_line1" value="${v('address_line1')}" maxlength="255" autocomplete="off"></label>
       <label class="ux-field">Address line 2<input type="text" name="address_line2" value="${v('address_line2')}" maxlength="255" autocomplete="off"></label>
-      <label class="ux-field">Suburb<input type="text" name="suburb" value="${v('suburb')}" maxlength="120" autocomplete="off"></label>
-      <label class="ux-field">State<select name="state">${stateOpts}</select></label>
-      <label class="ux-field">Postcode<input type="text" name="postcode" value="${v('postcode')}" maxlength="12" inputmode="numeric" autocomplete="off"></label>
+      <label class="ux-field" data-addr="suburb">${au ? 'Suburb' : 'Suburb or town'}<input type="text" name="suburb" value="${v('suburb')}" maxlength="120" autocomplete="off"></label>
+      ${stateField(country, c ? c.state : '')}
+      <label class="ux-field">Postcode<input type="text" name="postcode" value="${v('postcode')}" maxlength="12" inputmode="${au || /^new zealand$/i.test(String(country).trim()) ? 'numeric' : 'text'}" autocomplete="off"></label>
+      <label class="ux-field">Country<select name="country">${countryOptions(country)}</select></label>
+      <div class="ugc-span2 ugc-muted ugc-addr-note" data-addr="note"${au ? ' hidden' : ''}>${ABROAD_NOTE}</div>
       <label class="ux-field ugc-span3">Notes<textarea name="notes" rows="2" maxlength="4000">${v('notes')}</textarea></label>
       <div class="ugc-actions ugc-span3">
         ${c && c.id ? '<button type="button" class="btn btn-danger btn-sm" data-act="creator-delete">Delete</button>' : ''}
@@ -1409,6 +1506,7 @@
   }
 
   async function openCreator(id, extra = {}) {
+    if (!S.tagOptions) await loadTagOptions();
     if (!id) { S.modal = { kind: 'creator', creator: null, ...extra }; renderCreatorModal(); return; }
     const { creator, briefs, events } = await call(`/creators/${id}`);
     S.modal = { kind: 'creator', creator, briefs, events, perf: null, ...extra };
@@ -1455,7 +1553,7 @@
           <td><strong>${esc(c.name || '(no name)')}</strong>${handles ? `<div class="ugc-muted">${handles}</div>` : ''}</td>
           <td>${esc(c.email || '')}${c.phone ? `<div class="ugc-muted">${esc(c.phone)}</div>` : ''}</td>
           <td>${esc([c.top_size, c.bottom_alpha_size, c.bottom_waist_size].filter(Boolean).join(' / '))}</td>
-          <td>${esc(c.address_line1 || '')}<div class="ugc-muted">${esc([c.suburb, c.state, c.postcode].filter(Boolean).join(' '))}</div></td>
+          <td>${esc(c.address_line1 || '')}<div class="ugc-muted">${esc([[c.suburb, c.state, c.postcode].filter(Boolean).join(' '), abroad(c)].filter(Boolean).join(', '))}</div></td>
           <td>${ratesHtml(c)}</td>
           <td>${esc(CREATOR_LABEL[c.status] || '')}</td>
         </tr>${notes ? `<tr class="ugc-import-notes"><td></td><td colspan="7">${notes}</td></tr>` : ''}`;
@@ -3259,8 +3357,28 @@
     hideModal();
   }
 
+  // Country changed on a creator's profile: the state becomes a region (or back), and the labels follow. A state picked before is kept
+  // for when Australia is picked again, and a region the same way.
+  function setAddressCountry(form, country) {
+    const au = isAu(country);
+    const field = form.querySelector('[data-addr="state"]');
+    const input = field && field.querySelector('[name="state"]');
+    if (input && au !== (input.tagName === 'SELECT')) {
+      if (au) form.dataset.region = input.value; else form.dataset.auState = input.value;
+      field.outerHTML = stateField(country, au ? form.dataset.auState || '' : form.dataset.region || '');
+    }
+    const suburb = form.querySelector('[data-addr="suburb"]');
+    if (suburb && suburb.firstChild && suburb.firstChild.nodeType === 3) suburb.firstChild.nodeValue = au ? 'Suburb' : 'Suburb or town';
+    const postcode = form.querySelector('[name="postcode"]');
+    if (postcode) postcode.inputMode = au || /^new zealand$/i.test(String(country).trim()) ? 'numeric' : 'text';
+    const note = form.querySelector('[data-addr="note"]');
+    if (note) note.hidden = au;
+  }
+
   function onModalChange(e) {
     const t = e.target;
+    if (t.name === 'country' && t.form && t.form.dataset.form === 'creator') { setAddressCountry(t.form, t.value); return; }
+    if (t.dataset && t.dataset.tagInput) { addTypedTags(t.closest('[data-tags]')); return; }
     if (S.modal && S.modal.kind === 'gift' && pickerChange(t)) return;
     if (t.name === 'pick_priority' && S.modal && S.modal.kind === 'gift') { readGiftForm(); document.querySelectorAll('#ugc-modal .ugc-radio').forEach((r) => r.classList.toggle('on', r.querySelector('input').checked)); return; }
     if (t.dataset.act === 'meta-file' && t.files[0]) uploadToMeta(t.files[0]);
@@ -3268,6 +3386,15 @@
 
   function onModalClick(e) {
     if (e.target.id === 'ugc-modal') { closeModalOrBack(); return; }
+    if (e.target.classList && e.target.classList.contains('ugc-tags')) { e.target.querySelector('[data-tag-input]').focus(); return; }
+    const x = e.target.closest('[data-act="tag-remove"]');
+    if (x) {
+      const wrap = x.closest('[data-tags]');
+      const gone = x.closest('.ugc-tag').dataset.tag;
+      setTags(wrap, tagsOf(wrap).filter((t) => t !== gone));
+      wrap.querySelector('[data-tag-input]').focus();
+      return;
+    }
     const t = e.target.closest('[data-act]');
     if (!t) return;
     if (t.tagName === 'A' && !t.target) e.preventDefault();
@@ -3350,6 +3477,7 @@
     e.preventDefault();
     if (form.dataset.form === 'import-preview') { run(() => previewImport(form)); return; }
     if (form.dataset.form === 'defaults') { run(() => saveDefaults(form)); return; }
+    if (form.dataset.form === 'creator') form.querySelectorAll('[data-tags]').forEach(addTypedTags);
     const data = formData(form);
     if (form.dataset.form === 'creator') {
       const m = S.modal;
@@ -3357,6 +3485,7 @@
       const then = !c && m && m.thenBrief;
       run(async () => {
         const res = c ? await call(`/creators/${c.id}`, 'PATCH', data) : await call('/creators', 'POST', data);
+        loadTagOptions();
         if (then) {
           // Straight into their brief (or onto the brief being built).
           await Promise.all([loadCreators(), loadStatus()]);

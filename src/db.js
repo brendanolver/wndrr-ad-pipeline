@@ -140,6 +140,14 @@ async function runMigrations() {
   await pool.query(ONE_TIME_CHANGES_SQL);
   // UGC module: its own additive, idempotent file (docs/ugc-module.md), after the users and app_one_time_changes it refers to exist.
   await pool.query(fs.readFileSync(path.join(__dirname, '..', 'db', 'ugc.sql'), 'utf8'));
+  // v3.0.7, once: Genre and Avatar lines move out of creators' Notes into their own fields. A failure changes nothing, is logged, and is
+  // tried again on the next boot: it never stops the app starting.
+  try {
+    const r = await require('./lib/ugc/creatorTags').moveFromNotesOnce(pool);
+    if (r.ran) console.log(`UGC: Genre and Avatar moved out of Notes for ${r.moved} creator(s).`);
+  } catch (err) {
+    console.error('UGC: moving Genre and Avatar out of Notes failed; nothing changed, it runs again next boot:', err.message);
+  }
 
   if (process.env.SEED_EXAMPLE_DATA === 'true') {
     const seed = fs.readFileSync(path.join(__dirname, '..', 'db', 'seed.sql'), 'utf8');

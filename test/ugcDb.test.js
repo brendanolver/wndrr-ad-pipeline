@@ -954,3 +954,77 @@ test('email brief: from the person\'s own mailbox, only on Send email, with the 
   assert.equal((await svc.disconnect(pool, admin)).connected, false);
   assert.equal((await q('SELECT COUNT(*)::int AS n FROM ugc_mailboxes'))[0].n, 0);
 });
+
+test('v3.0.7 country: a New Zealand creator saves without a state and their address counts; gifts outside Australia stay by hand', { skip }, async () => {
+  const nz = await store.createCreator(pool, { name: 'Kiri Test', email: 'kiri@example.com', address_line1: '4 Example Rise', suburb: 'Queenstown', postcode: '9300', country: 'NZ' }, fx.admin);
+  assert.equal(nz.country, 'New Zealand', '"NZ" is saved as New Zealand');
+  assert.equal(nz.state, null, 'no state needed in New Zealand');
+  const au = await store.createCreator(pool, { name: 'Sam Test', email: 'sam-country@example.com', address_line1: '1 Test St', suburb: 'Fitzroy', postcode: '3065' }, fx.admin);
+  assert.equal(au.country, 'Australia', 'blank is Australia');
+  const nzBrief = await store.createBrief(pool, { creator_id: nz.id, videos_requested: 1, products: [{ style_code: 'AB1234567CD', product_name: 'Boxy Tee', size: 'M', quantity: 1 }] }, fx.admin);
+  const auBrief = await store.createBrief(pool, { creator_id: au.id, videos_requested: 1 }, fx.admin);
+  assert.equal((await store.getBrief(pool, nzBrief.id)).address_ok, true, 'street, town and postcode are enough outside Australia');
+  assert.equal((await store.getBrief(pool, auBrief.id)).address_ok, false, 'in Australia the state is still needed');
+  const listed = await store.listJobs(pool, { creatorId: nz.id });
+  assert.equal(listed[0].address_ok, true);
+  await store.updateCreator(pool, au.id, { state: 'VIC' }, fx.admin);
+  assert.equal((await store.getBrief(pool, auBrief.id)).address_ok, true);
+  // Back to Australia with no state: missing again. A region typed for New Zealand is kept as written.
+  const back = await store.updateCreator(pool, nz.id, { country: 'Australia', state: '' }, fx.admin);
+  assert.equal(back.country, 'Australia');
+  assert.equal((await store.getBrief(pool, nzBrief.id)).address_ok, false);
+  const otago = await store.updateCreator(pool, nz.id, { country: 'New Zealand', state: 'Otago' }, fx.admin);
+  assert.deepEqual([otago.country, otago.state], ['New Zealand', 'Otago']);
+  // The gift rule is unchanged: the preview reads only, and says a parcel outside Australia is sent by hand.
+  const before = (await q('SELECT COUNT(*)::int AS n FROM ugc_shipments'))[0].n;
+  const off = { amSettings: am.settings({ AM_SUBDOMAIN: 'wndrr', AM_TOKEN: 't' }, TEST_CUSTOMER), shippitSettings: shippit.settings({}), lookup, amGet: fakeAm(), today: TODAY };
+  const p = await gifting.preview(pool, nzBrief.id, off);
+  assert.equal(p.can_send, false);
+  assert.ok(p.problems.some((x) => /New Zealand\. Only Australian addresses are sent automatically/.test(x)), p.problems.join(' | '));
+  assert.equal(p.ship_to.country, 'New Zealand');
+  assert.equal((await q('SELECT COUNT(*)::int AS n FROM ugc_shipments'))[0].n, before, 'nothing recorded');
+  await assert.rejects(() => store.updateCreator(pool, nz.id, { country: 'x'.repeat(61) }, fx.admin), (e) => e.status === 400);
+});
+
+test('v3.0.7 genre and avatar: tags save and clear, suggestions list the most used first, and Notes lines move once', { skip }, async () => {
+  const a = await store.createCreator(pool, { name: 'Tag Test One', email: 'tag1@example.com', genres: 'UGC\nLifestyle', avatars: 'DJ' }, fx.admin);
+  assert.deepEqual([a.genres, a.avatars], [['UGC', 'Lifestyle'], ['DJ']]);
+  const b = await store.createCreator(pool, { name: 'Tag Test Two', email: 'tag2@example.com', genres: ['ugc'] }, fx.admin);
+  assert.deepEqual(b.genres, ['ugc']);
+  const opts = await store.creatorTagOptions(pool);
+  const uses = Object.fromEntries((await q('SELECT lower(t) AS k, COUNT(*)::int AS n FROM ugc_creators, unnest(genres) AS t GROUP BY 1')).map((r) => [r.k, r.n]));
+  const counts = opts.genres.map((g) => uses[g.toLowerCase()]);
+  assert.deepEqual(counts, [...counts].sort((x, y) => y - x), 'most used first');
+  assert.equal(opts.genres.filter((g) => g.toLowerCase() === 'ugc').length, 1, '"UGC" and "ugc" are one suggestion');
+  assert.ok(opts.genres.includes('Lifestyle'));
+  assert.ok(opts.avatars.includes('DJ'));
+  const cleared = await store.updateCreator(pool, a.id, { genres: '' }, fx.admin);
+  assert.deepEqual([cleared.genres, cleared.avatars], [[], ['DJ']], 'clearing Genre leaves Avatar');
+  const untouched = await store.updateCreator(pool, a.id, { phone: '0400 000 001' }, fx.admin);
+  assert.deepEqual(untouched.avatars, ['DJ'], 'a save without the field leaves it alone');
+
+  // Creators as the import left them before v3.0.7, with their Genre and Avatar in Notes.
+  const [old1] = await q("INSERT INTO ugc_creators (name, email, notes) VALUES ('Notes Test One', 'notes1@example.com', E'GENRE: influencer/content\\nAVATAR: DJ\\nCOMMENTS: $550/Reel') RETURNING id");
+  const [old2] = await q("INSERT INTO ugc_creators (name, email, notes, genres) VALUES ('Notes Test Two', 'notes2@example.com', E'GENRE: UGC\\nAVATAR: Runner', '{Fitness}') RETURNING id");
+  const [old3] = await q("INSERT INTO ugc_creators (name, email, notes) VALUES ('Notes Test Three', 'notes3@example.com', 'Lovely to work with') RETURNING id");
+  await q("DELETE FROM app_one_time_changes WHERE change_key = 'ugc-genre-avatar-from-notes-v1'");
+  const creatorTags = require('../src/lib/ugc/creatorTags');
+  const run = await creatorTags.moveFromNotesOnce(pool);
+  assert.deepEqual(run, { ran: true, moved: 2 });
+  const one = await store.getCreator(pool, old1.id);
+  assert.deepEqual([one.genres, one.avatars, one.notes], [['influencer', 'content'], ['DJ'], 'COMMENTS: $550/Reel']);
+  const two = await store.getCreator(pool, old2.id);
+  assert.deepEqual([two.genres, two.avatars, two.notes], [['Fitness'], ['Runner'], 'GENRE: UGC'], 'a Genre already there is never replaced');
+  assert.equal((await store.getCreator(pool, old3.id)).notes, 'Lovely to work with');
+  const ev = await q('SELECT creator_id, kind, message FROM ugc_events WHERE kind = $1 ORDER BY creator_id', ['notes_moved']);
+  assert.deepEqual(ev.map((e) => [e.creator_id, e.message]), [
+    [old1.id, 'Genre and Avatar moved out of Notes into their own fields.'],
+    [old2.id, 'Avatar moved out of Notes into its own field.'],
+  ]);
+  // Once only: a later boot finds the marker and changes nothing, even if Notes get such a line again.
+  await q("UPDATE ugc_creators SET notes = 'GENRE: Comedy' WHERE id = $1", [old3.id]);
+  assert.deepEqual(await creatorTags.moveFromNotesOnce(pool), { ran: false, moved: 0 });
+  assert.equal((await store.getCreator(pool, old3.id)).notes, 'GENRE: Comedy');
+  await require('../src/db').runMigrations();
+  assert.equal((await store.getCreator(pool, old3.id)).notes, 'GENRE: Comedy', 'migrations rerun: still once');
+});

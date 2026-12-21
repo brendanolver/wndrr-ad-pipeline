@@ -7,6 +7,8 @@ const jobLib = require('./job');
 const tracking = require('./tracking');
 const ugcBrief = require('../../../public/ugcBrief');
 const briefText = require('./brief');
+const { countryName } = require('./address');
+const creatorTags = require('./creatorTags');
 
 const CREATOR_STATUSES = ['prospect', 'active', 'paused', 'archived'];
 const BRIEF_STATUSES = ['draft', 'briefed', 'gifting', 'filming', 'content_received', 'approved', 'live', 'cancelled'];
@@ -129,6 +131,16 @@ async function tx(db, fn) {
 }
 
 // ---------- Creators ----------
+// Genre and Avatar tags (v3.0.7): a list, or one tag per line (as the page sends them). Empty clears them.
+function tagList(v, label) {
+  if (v == null || v === '') return [];
+  const list = Array.isArray(v) ? v : String(v).split(/\r?\n/);
+  const tags = creatorTags.uniqueTags(list.map((t) => (t == null ? '' : String(t))));
+  const long = tags.find((t) => t.length > creatorTags.MAX_TAG_LENGTH);
+  if (long) throw new InputError(`${label}: "${long.slice(0, 24)}…" is too long (${creatorTags.MAX_TAG_LENGTH} characters at most).`);
+  if (tags.length > creatorTags.MAX_TAGS) throw new InputError(`${label}: ${creatorTags.MAX_TAGS} at most.`);
+  return tags;
+}
 const CREATOR_FIELDS = {
   name: (v) => str(v, 255, 'Name'),
   email,
@@ -144,11 +156,13 @@ const CREATOR_FIELDS = {
   suburb: (v) => str(v, 120, 'Suburb'),
   state: (v) => str(v, 60, 'State'),
   postcode: (v) => str(v, 12, 'Postcode'),
-  country: (v) => str(v, 60, 'Country') || 'Australia',
+  country: (v) => countryName(str(v, 60, 'Country')),
   rate_per_video: (v) => money(v, 'UGC video rate'),
   reel_rate: (v) => money(v, 'Reel / post rate'),
   rate_notes: (v) => str(v, 1000, 'Rate notes'),
   notes: (v) => str(v, 4000, 'Notes'),
+  genres: (v) => tagList(v, 'Genre'),
+  avatars: (v) => tagList(v, 'Avatar'),
   content_creator_id: (v) => (v == null || v === '' ? null : int(v, 1, 2147483647, 'Linked filming person')),
 };
 
@@ -175,6 +189,27 @@ async function listCreators(db, { status } = {}) {
        FROM ugc_creators c LEFT JOIN content_creators cc ON cc.id = c.content_creator_id
        ${where}
       ORDER BY (c.status = 'archived'), lower(c.name), c.id`, params)).rows;
+}
+
+// Every Genre and Avatar already used, most used first, for the profile's suggestions.
+// "UGC" and "ugc" count as one tag, shown in its most used spelling.
+async function creatorTagOptions(db) {
+  const rows = (await db.query(
+    `SELECT 'genres' AS field, t AS tag, COUNT(*)::int AS n FROM ugc_creators, unnest(genres) AS t GROUP BY t
+     UNION ALL SELECT 'avatars', t, COUNT(*)::int FROM ugc_creators, unnest(avatars) AS t GROUP BY t`)).rows;
+  const out = {};
+  for (const field of ['genres', 'avatars']) {
+    const byKey = new Map();
+    for (const r of rows.filter((x) => x.field === field)) {
+      const k = r.tag.toLowerCase();
+      const e = byKey.get(k) || { n: 0, best: r.tag, bestN: 0 };
+      e.n += r.n;
+      if (r.n > e.bestN || (r.n === e.bestN && r.tag < e.best)) { e.best = r.tag; e.bestN = r.n; }
+      byKey.set(k, e);
+    }
+    out[field] = [...byKey.values()].sort((a, b) => b.n - a.n || a.best.localeCompare(b.best)).map((e) => e.best);
+  }
+  return out;
 }
 
 async function getCreator(db, id) {
@@ -277,8 +312,10 @@ function noSuchUser(err) {
   throw err;
 }
 
+// A delivery address: street, suburb, postcode and, in Australia, the state. Outside Australia the state (region) is optional (v3.0.7).
 const ADDRESS_OK_SQL = `(NULLIF(btrim(c.address_line1), '') IS NOT NULL AND NULLIF(btrim(c.suburb), '') IS NOT NULL
-  AND NULLIF(btrim(c.state), '') IS NOT NULL AND NULLIF(btrim(c.postcode), '') IS NOT NULL)`;
+  AND NULLIF(btrim(c.postcode), '') IS NOT NULL
+  AND (NULLIF(btrim(c.state), '') IS NOT NULL OR lower(btrim(COALESCE(c.country, ''))) NOT IN ('', 'australia', 'au', 'aus')))`;
 const CONTENT_SQL = `
   SELECT x.*, u.name AS reviewed_by_name, mu.upload_status AS mu_upload_status, mu.meta_status AS mu_meta_status, mu.meta_error AS mu_meta_error,
          mu.meta_ad_id AS mu_meta_ad_id, mu.meta_ad_name AS mu_meta_ad_name, mu.file_name AS mu_file_name, (mu.hidden_at IS NOT NULL) AS mu_hidden
@@ -960,7 +997,7 @@ async function summary(db) {
 
 module.exports = {
   InputError, CREATOR_STATUSES, BRIEF_STATUSES, PAYMENT_STATUSES, CONTENT_STATUSES, SHIPMENT_STATUSES,
-  listCreators, getCreator, validateCreator, createCreator, updateCreator, deleteCreator,
+  listCreators, getCreator, creatorTagOptions, validateCreator, createCreator, updateCreator, deleteCreator,
   listJobs, listBriefs, getBrief, createBrief, updateBrief, saveBuilder, saveBriefText, markBriefSent, recordChase, creatorBriefModel, advanceStatus,
   deleteBrief, restoreBrief, linkedRecords,
   getDefaults, saveDefaults, refsJson,

@@ -28,7 +28,7 @@ test('a Google Sheets CSV of the UGC Hub tab: headings found, columns read, blan
   assert.equal(field('ADDRESS'), 'address');
   assert.equal(field('TOP SIZE'), 'top_size');
   assert.equal(field('BOTTOM SIZE'), 'bottom_size');
-  assert.equal(field('GENRE'), null);
+  assert.equal(field('GENRE'), 'genres', 'v3.0.7: Genre has its own field, no longer the notes');
   assert.equal(columns[9].heading, 'Column J', 'a column with no heading is named by its letter');
   assert.deepEqual(body.map((r) => r.line), [3, 4, 5], 'row numbers match the sheet; empty rows are left out');
 });
@@ -40,7 +40,7 @@ test('one row becomes a creator: name, handle, phone, address, sizes, rates, and
     name: 'Sam Example', instagram_handle: 'samexample', email: 'sam@example.com', phone: '0412345678',
     address_line1: '12 Example Street', suburb: 'Fitzroy', state: 'VIC', postcode: '3065',
     top_size: 'S', bottom_alpha_size: 'XL', bottom_waist_size: '38', reel_rate: 500,
-    notes: 'GENRE: Fashion\nCOMMENTS: $500/Reel', status: 'active',
+    genres: ['Fashion'], notes: 'COMMENTS: $500/Reel', status: 'active', // v3.0.7: Genre is its own field
   });
   assert.ok(sam.notes.some((n) => /leading 0/.test(n)));
   assert.ok(sam.notes.some((n) => /^Reel \/ post rate: \$500, read from the notes\.$/.test(n)), 'a Reel rate is not a UGC video rate');
@@ -53,7 +53,8 @@ test('one row becomes a creator: name, handle, phone, address, sizes, rates, and
   assert.ok(alex.notes.some((n) => /no Australian state/.test(n)));
   assert.equal(alex.input.top_size, 'M/L');
   assert.equal(alex.input.bottom_waist_size, '32');
-  assert.equal(alex.input.notes, 'GENRE: UGC\nAVATAR: DJ');
+  assert.equal(alex.input.notes, undefined, 'v3.0.7: nothing left for the notes');
+  assert.deepEqual([alex.input.genres, alex.input.avatars], [['UGC'], ['DJ']]);
   assert.equal(robin.input.postcode, null);
   assert.ok(robin.notes.some((n) => /no postcode/.test(n)));
   assert.equal(robin.input.top_size, 'S-M');
@@ -75,7 +76,8 @@ test('pasted cells (tab-separated) read the same, even under a one-cell title ro
   const { input } = ci.rowToCreator(body[0].cells, columns, { defaultStatus: 'prospect' });
   assert.equal(input.tiktok_handle, 'jo.demo');
   assert.equal(input.status, 'prospect', '"Contacted" is not a creator status, so the chosen default is used');
-  assert.equal(input.notes, 'Met at a pop-up, keen\nInstagram Followers: 12k\nTik Tok Followers: 30k\nGenre: Street\nStatus: Contacted');
+  assert.equal(input.notes, 'Met at a pop-up, keen\nInstagram Followers: 12k\nTik Tok Followers: 30k\nStatus: Contacted');
+  assert.deepEqual(input.genres, ['Street'], 'v3.0.7: Genre is its own field');
 });
 
 test('addresses in the shapes people type them', () => {
