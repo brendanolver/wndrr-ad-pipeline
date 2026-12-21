@@ -125,6 +125,11 @@
 a.cpd-meta-state.done:hover{text-decoration:underline;}
 .cpd-tick{width:18px;height:18px;border-radius:50%;background:#e6f5ec;color:#15803d;display:inline-flex;align-items:center;justify-content:center;}
 .cpd-static-ms{align-self:flex-start;}
+/* v3.0.5: a ticked still image shows the same green ✓ Uploaded as a video concept; the hidden tick box covers it, so a click unticks */
+.cpd-static-up{cursor:pointer;}
+.cpd-static-up:hover{text-decoration:underline;}
+.cpd-static-up input:focus-visible ~ .cpd-tick{outline:2px solid var(--accent);outline-offset:2px;}
+.cpd-static-up.saving{opacity:.55;}
 /* v2.7.3: why there's nothing to upload yet, and Partially uploaded (X of Y) */
 .cpd-meta-none{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500;color:var(--text-muted);white-space:nowrap;}
 .cpd-meta-none .cpd-meta-ic{color:#b8bdcc;}

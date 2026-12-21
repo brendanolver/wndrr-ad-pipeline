@@ -240,7 +240,7 @@ test('Meta column (v2.7.3, v2.8.8 words): No edits yet, No ads picked, Upload to
   assert.ok(!more.fullyUploaded && more.uploaded, 'not green until every picked ad is in Meta');
   assert.ok(row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true, meta_status: 'done' }, { id: 12 }] }]).fullyUploaded, 'unpicked ads don\'t stop it being done');
   assert.match(ui.prodMetaHtml(row([{ id: 2, status: 'done', videos: [{ id: 11, picked: true, meta_status: 'done' }, { id: 12, picked: true, meta_status: 'queued' }] }])), /Uploading…<\/span><small class="cpd-sub cpd-up"[^>]*>Uploaded \(1\)<\/small>$/);
-  assert.match(ui.prodMetaHtml(row([], {}, { asset_format: 'static', asset_status: 'uploaded_live' })), / checked onchange="toggleDropMilestone\(this\)"[\s\S]*>Uploaded</);
+  assert.match(ui.prodMetaHtml(row([], {}, { asset_format: 'static', asset_status: 'uploaded_live' })), / checked onchange="(toggleDropMilestone|prodStaticUploaded)\(this\)"[\s\S]*>Uploaded</); // v3.0.5: asks before unticking
 });
 
 test('filters and Select All Ready: never a concept with ads already or one being made; Make Edits can make new versions (v2.7.2)', () => {

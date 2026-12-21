@@ -95,7 +95,8 @@ test('no stage timeline, deliverables counter or status text; save goes through 
   assert.match(tog, /disabled = true/, 'locked while saving');
   const rows = app.slice(app.indexOf('function renderRequiredConcepts('), app.indexOf('function openDropReferenceModal'));
   for (const kept of ['updateConceptAssignee', 'dropReferenceHtml', 'dpv-c-meta']) assert.ok(rows.includes(kept), kept);
-  assert.match(read('public', 'production.js'), /onchange="toggleDropMilestone\(this\)"/, 'v2.6.8: a still image keeps its hand tick for Uploaded, through the same save');
+  assert.match(read('public', 'production.js'), /onchange="(toggleDropMilestone|prodStaticUploaded)\(this\)"/, 'v2.6.8: a still image keeps its hand tick for Uploaded, through the same save');
+  assert.match(read('public', 'production.js'), /function prodStaticUploaded\(input\) \{[^]*?toggleDropMilestone\(input\);\n\}/, 'v3.0.5: through prodStaticUploaded, which asks before unticking');
   const fnOnly = app.slice(app.indexOf('function renderRequiredConcepts('), app.indexOf("document.getElementById('product-plan-playbook-link')"));
   for (const gone of ['pw-slot-editing-select', 'dpv-menu', 'dpv-c-act', 'removeBtn', 'pw-slot-link-select']) assert.ok(!fnOnly.includes(gone), `${gone} is gone`);
   assert.match(rows, /PROVEN/); assert.ok(!rows.includes('dpv-thumb'), 'no repeated product thumbnail in each concept row');

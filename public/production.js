@@ -221,9 +221,13 @@ function prodMetaHtml(r) {
   const s = r.s;
   if (r.isStatic) {
     // a still image keeps its own tick (the same Uploaded to Meta box as before)
+    // v3.0.5 (WNDRR: "why do they look different? (Uploaded)"): once ticked it shows the same green ✓ Uploaded as a video concept
+    // (no number: the app never sends a still image). Clicking it still unticks it, after asking.
     if (!s.asset_id) return '';
     const done = r.uploadedByHand;
-    return `<label class="dpv-ms cpd-static-ms${done ? ' done' : ''}" title="Uploaded to Meta (ticked by hand for a still image)"><input type="checkbox" data-asset-id="${s.asset_id}" data-ms="uploaded" aria-label="Uploaded to Meta: ${prodAttr(s.concept_name)}"${done ? ' checked' : ''} onchange="toggleDropMilestone(this)"><span class="dpv-ms-box">${PROD_CHECK_SVG}</span></label><small class="cpd-sub">${done ? 'Uploaded' : 'Tick when uploaded'}</small>`;
+    const box = `<input type="checkbox" data-asset-id="${s.asset_id}" data-ms="uploaded" aria-label="Uploaded to Meta: ${prodAttr(s.concept_name)}"${done ? ' checked' : ''} onchange="prodStaticUploaded(this)">`;
+    if (done) return `<label class="dpv-ms cpd-static-ms cpd-static-up done cpd-meta-state" title="Uploaded to Meta (ticked by hand for a still image). Click to untick.">${box}<span class="cpd-tick">${PROD_CHECK_SVG}</span>Uploaded</label>`;
+    return `<label class="dpv-ms cpd-static-ms" title="Uploaded to Meta (ticked by hand for a still image)">${box}<span class="dpv-ms-box">${PROD_CHECK_SVG}</span></label><small class="cpd-sub">Tick when uploaded</small>`;
   }
   if (!r.id || !prodData()) return '';
   const inMeta = r.inMeta.length;
@@ -1302,6 +1306,17 @@ function prodUpload(assetIds) {
 }
 function prodUploadSelected() {
   if (prodState.selected.size) prodUpload([...prodState.selected]);
+}
+
+// v3.0.5: a still image's Uploaded tick. Ticking saves straight away, as before; unticking asks first, now that it's a green
+// "✓ Uploaded" that's easy to click by mistake.
+function prodStaticUploaded(input) {
+  if (!input.checked) {
+    const r = prodRows().find((x) => x.s && x.s.asset_id === Number(input.dataset.assetId));
+    const name = r && r.s ? r.s.concept_name : 'this concept';
+    if (!confirm(`Untick Uploaded to Meta for "${name}"?`)) { input.checked = true; return; }
+  }
+  toggleDropMilestone(input);
 }
 
 // A concept whose ads went into Meta another way (Meta Upload, or by hand): moves it on to Uploaded to Meta, as the old tick box did.

@@ -1,5 +1,16 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## Creative Production: one look for Uploaded (v3.0.5)
+
+WNDRR, 21 Dec 2026, on the Meta column: "why do they look different? (Uploaded)".
+
+- The Meta column had three looks for Uploaded: **✓ Uploaded (N)** (edits the app sent to Meta; opens Ads Manager), **✓ Uploaded** with
+  no number (a video concept marked as uploaded, its ads went into Meta another way) and, for a still image, a green tick box with
+  "Uploaded" under it (ticked by hand).
+- A ticked still image now shows the same green **✓ Uploaded** (no number: the app never sends a still image). The hidden tick box covers
+  it, so clicking it still unticks it, through the same save, but first asks "Untick Uploaded to Meta for …?" (`prodStaticUploaded`).
+  An unticked still image keeps its tick box and "Tick when uploaded"; ticking saves straight away, as before.
+
 ## Make Edits: the version tiles stand out (v3.0.4)
 
 WNDRR, 21 Dec 2026: "Can we make the version option a bit clearer and noticeable?"
