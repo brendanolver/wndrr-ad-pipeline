@@ -78,13 +78,17 @@ test('an ad id from what was pasted', () => {
 
 test('saving: a study of a product type example is kept with that example', async () => {
   const calls = [];
-  const db = { query: async (sql, params) => { calls.push(sql.replace(/\s+/g, ' ')); if (/SELECT id FROM concept_templates/.test(sql)) return { rows: [{ id: 4 }] }; if (/UPDATE concept_template_examples/.test(sql)) return { rows: params[2] === 'meta:120254650790920754' ? [{ id: 9 }] : [] }; return { rows: [] }; } };
+  const db = { query: async (sql, params) => { calls.push(sql.replace(/\s+/g, ' ')); if (/SELECT id FROM concept_templates/.test(sql)) return { rows: [{ id: 4 }] }; if (/UPDATE concept_template_examples/.test(sql)) return { rows: params[2] === 'meta:120254650790920754' ? [{ id: 9 }] : [] }; if (/FROM proven_winners pw JOIN reference_library/.test(sql)) return { rows: [HAVOK] }; return { rows: [] }; } };
   const t = { version: 1, key: 'meta:120254650790920754', name: 'n', shots: [{ seconds: 1.5 }, { seconds: 3.4 }] };
   assert.ok(await templates.saveBuilt(db, 'Concrete Flat-Lay Drop', t));
   assert.ok(!calls.some((q) => /UPDATE concept_templates SET template/.test(q)), 'the Playbook template is left alone');
   calls.length = 0;
   assert.ok(await templates.saveBuilt(db, 'Concrete Flat-Lay Drop', { ...t, key: 'meta:120251219747040754' }));
   assert.ok(calls.some((q) => /UPDATE concept_templates SET template/.test(q)), 'the Playbook example\'s study goes on the template');
+  // v3.0.2: a study of some other ad (Concrete Zoom's, sent under Concrete Drop by an older video maker) never replaces the template
+  calls.length = 0;
+  assert.equal(await templates.saveBuilt(db, 'Concrete Flat-Lay Drop', { ...t, key: 'meta:120244314325610754' }), null);
+  assert.ok(!calls.some((q) => /UPDATE concept_templates SET template/.test(q)), 'another ad\'s study is not kept');
   const off = { query: async () => ({ rows: [] }) };
   assert.equal(await templates.saveBuilt(off, 'Concrete Flat-Lay Drop', t), null, 'off or missing: not saved');
 });
@@ -97,7 +101,8 @@ test('Settings: a bad product type or ad is refused before anything changes', as
 
 test('the table, and Concrete Drop\'s tees seeded once with the Nimbus ad', () => {
   const schema = read('db', 'schema.sql');
-  const block = schema.slice(schema.indexOf('-- v2.5.9: an edit template\'s examples per product type'));
+  const at = schema.indexOf('-- v2.5.9: an edit template\'s examples per product type');
+  const block = schema.slice(at, schema.indexOf('-- v2.6.0 (WNDRR', at)); // v3.0.2 seeds Concrete Zoom's own examples further down
   assert.match(block, /CREATE TABLE IF NOT EXISTS concept_template_examples \(/);
   assert.match(block, /concept_template_id INTEGER NOT NULL REFERENCES concept_templates\(id\) ON DELETE CASCADE/);
   assert.match(block, /UNIQUE \(concept_template_id, meta_ad_id\)/);
@@ -111,9 +116,9 @@ test('the table, and Concrete Drop\'s tees seeded once with the Nimbus ad', () =
 
 test('jobs carry their product type; Redo and Song & hook copy the same example', () => {
   const routes = read('src', 'routes', 'aiCloud.js');
-  assert.match(routes, /templateFor\(\{ concept_name: concept\.concept_name, playbook_concept: playbookConcept \}, null, typeOf\)/);
+  assert.match(routes, /templateFor\(\{ concept_name: concept\.concept_name, playbook_concept: playbookConcept, product_name: productName \}, null, typeOf\)/);
   assert.match(routes, /if \(typeOf\.found\) brief\.cloud\.product_type = typeOf\.found;/);
-  assert.equal((routes.match(/templateFor\(prev\.brief\.cloud, assetOf\(prev\), typeOfJob\(prev\)\)/g) || []).length, 4); // v2.6.8: + Retry; v2.8.1: + Generate New Version
+  assert.equal((routes.match(/templateFor\(prev\.brief\.cloud, assetOf\(prev\), typeOfJob\(prev\), formatOfJob\(prev\)\)/g) || []).length, 4); // v2.6.8: + Retry; v2.8.1: + Generate New Version
   const api = read('src', 'routes', 'conceptTemplates.js');
   assert.match(api, /router\.post\('\/:id\(\\\\d\+\)\/examples'/);
   assert.match(api, /router\.delete\('\/:id\(\\\\d\+\)\/examples\/:exampleId\(\\\\d\+\)'/);

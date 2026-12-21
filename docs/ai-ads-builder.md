@@ -1,5 +1,44 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## Concrete Drop's two formats: Concrete Drop and Concrete Zoom; hook text in the middle (v3.0.2)
+
+WNDRR, 21 Dec 2026. Sheridan: "For t-shirts with 2 colours this will always be the same. I use the same format with most hoodies. The other
+format I use is typically used for jackets/outerwear and shorts/bottoms. Or every now and again I might use Format 2 for tops if I want to
+change it up. You could call this format, 'concrete drop', and the other format is 'concrete zoom'", and "can you put in the knowledge that
+the text should sit in the middle of the video? That's how 99% of text sits in videos". Examples: estate_zip_fl, stxller_jacket_fl,
+five_point_zip_fl.
+
+- **Format 1, Concrete Drop**: each colour dropped onto the concrete. The existing **Concrete Flat-Lay Drop** template (#344 Nimbus for
+  tees, the Havok Rugby sweat for the rest). Unchanged.
+- **Format 2, Concrete Zoom**: no drop. The piece is already laid flat on the concrete, filmed from above with the feet at the bottom; the
+  camera pushes in to the details (logo, zip, pockets, tag, back print) and pulls back out. A new swap-only Creative Playbook concept
+  (Inactive, like Faceless Try On; assigned to Shez) with its own edit template, on: the Stxller Hooded Work Jacket ad (#270), studied
+  from the team's own Dropbox copy (Meta only gives that video out at 360x640). Sweats filmed this way copy the Five Point 1/4 Zip ad
+  (#317). Its team notes say to swap between two colourways. Seeded once in `db/schema.sql` (marker `v302-concrete-zoom`).
+- **Which one**: a Concrete Drop job carries both (`lib/conceptTemplates.js` `formatsFor`). The product's usual one comes first
+  (`template_format`, `template_concept`, `template_filmed`): Concrete Zoom for OUTERWEAR, SHORTS, PANTS and TRACKPANTS (or, with no
+  type, a name that says jacket, shorts, pants...), Concrete Drop for everything else. The other one rides along as `template_other`. The
+  video maker looks at the clips and follows the format the footage was filmed for, so a top Sheridan films the zoom way comes out as a
+  Concrete Zoom and a jacket filmed with drops as a Concrete Drop. AI NOTES says which format and why, and the job's
+  `result.template.format` keeps it, so a Redo, Song & hook or Try again stays that format. Nothing changes in planning: the products keep
+  their Concrete Drop concept and CONCRETE DROP footage folder (a product can still be swapped to Concrete Zoom by hand).
+- With Concrete Zoom off (Settings > Edit templates), a Concrete Drop is just its own template, as before.
+- A studied template is only kept on the concept whose example it was studied from (`saveBuilt`), so one format's study never replaces
+  the other's.
+- **Hook text in the middle**: new ads put the hook text in the middle of the screen. When the print (logo, graphic, a white chest panel)
+  is right in the middle, the video maker moves it the nearest step or two (at most 3, about a line each) off it, lower first, like
+  Sheridan's Estate 1/4 zip ad and Sheridan's "I would move it up a little higher/lower depending on the print". Higher / Lower still move
+  it, and **Middle** in the View Ads edit window is the exact middle even over the print. **Auto** (off all of the clothes) is now a pick
+  there, and is what ads made before v3.0.2 used, so their Song & hook keeps it. Every new recipe says where its text sits
+  (`text_position`: `middle`, a height, or `auto`). The team's lesson from 18 Dec ("Place the on-screen text in the centre of the screen")
+  already says it for every concept, so no new lesson is added.
+- Video maker (wndrr-video-worker): the format check (`whichFormat`), saving a study under `template_concept`, and the middle (off the
+  print) as the usual text spot (`textSpot.mjs` `middleTextY`; Claude now also marks the print when it marks the clothes).
+- Video maker fix found while testing: an ad planned **without** an edit template (a concept with none, a template that can't be used,
+  or an Overall Drop Creative) was failing before it started: the plan had grown just past what Claude's structured answers take
+  ("The compiled grammar is too large"). It now leaves out the AI NOTES "Clips left out" list (and, for an Overall Drop, the close-up
+  list and the drop ending, which it doesn't use). Concepts with an edit template weren't affected.
+
 ## Styling edits: held then worn, every moment once, gentle zooms (v2.9.1)
 
 WNDRR, 17 Dec 2026, feedback on the Ambassador Panel Heavy Weight Tee's Styling edit (job 77, following #345 the Shodo Stripe mirror

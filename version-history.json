@@ -2,6 +2,16 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "3.0.2",
+      "date": "2026-12-21",
+      "title": "Concrete Drop and Concrete Zoom: two formats; hook text in the middle",
+      "changes": [
+        "Concrete Drop now has two formats: Concrete Drop (dropped onto the concrete) and Concrete Zoom (already laid flat, camera pushes in to the details). The video maker checks which way the footage was filmed and follows that format's example.",
+        "Concrete Zoom is a new Playbook concept (Inactive, Shez) with its own edit template from the Stxller Hooded Work Jacket ad; sweats copy the Five Point 1/4 Zip ad.",
+        "New ads put the hook text in the middle, moved a step or two off the print when it's right there. Auto (off the clothes) is now a pick in the edit window."
+      ]
+    },
+    {
       "version": "3.0.1",
       "date": "2026-12-18",
       "title": "UGC: reference links always go to the creator; the email composer fits after connecting your mailbox",

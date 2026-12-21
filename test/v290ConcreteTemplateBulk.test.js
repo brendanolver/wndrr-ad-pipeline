@@ -27,7 +27,7 @@ test('a job whose concept came without its Playbook name looks it up from the pl
   const make = fn('createProductJob');
   assert.match(make, /conceptTemplates\.playbookNameOf\(pool, concept\.id\)/);
   // and the edit template is found under it
-  assert.match(make, /templateFor\(\{ concept_name: concept\.concept_name, playbook_concept: playbookConcept \}/);
+  assert.match(make, /templateFor\(\{ concept_name: concept\.concept_name, playbook_concept: playbookConcept, product_name: productName \}/);
   assert.match(make, /playbook_concept: playbookConcept/);
 });
 

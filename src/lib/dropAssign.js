@@ -8,7 +8,7 @@ const key = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
 const STILLS_PERSON = 'Shez';
 const VIDEO_PERSON = 'Mark';
 // Video concepts that are still Shez's
-const SHEZ_VIDEO_CONCEPTS = ['concrete drop'];
+const SHEZ_VIDEO_CONCEPTS = ['concrete drop', 'concrete zoom']; // v3.0.2: Concrete Drop's second format, when a product is swapped to it
 // v2.3.1 (WNDRR, 7 Dec 2026): any concept with Unboxing or UGC in its name is Shez's too, video or not
 // ("Unboxing", "UGC Try On", "Unbox Haul"...). Whole words only, any case.
 const SHEZ_VIDEO_WORDS = ['unbox', 'unboxing', 'ugc'];

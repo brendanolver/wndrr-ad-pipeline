@@ -418,7 +418,7 @@ machineRouter.post('/templates', safe(async (req, res) => {
   const b = req.body || {};
   if (typeof b.concept_name !== 'string' || !b.concept_name.trim()) return res.status(400).json({ error: 'Which concept?' });
   const saved = await require('../lib/conceptTemplates').saveBuilt(pool, b.concept_name, b.template);
-  if (!saved) return res.status(400).json({ error: "That isn't an edit template, or the concept's edit template is off." });
+  if (!saved) return res.status(400).json({ error: "That isn't an edit template, the concept's edit template is off, or it wasn't studied from one of the concept's own example ads." });
   res.json({ ok: true, shots: saved.shots.length });
 }));
 

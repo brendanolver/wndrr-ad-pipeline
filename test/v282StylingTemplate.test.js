@@ -15,7 +15,7 @@ const MOTIF = '120247792433590754';
 const schemaBlock = () => {
   const schema = read('db', 'schema.sql');
   const from = schema.indexOf('-- v2.8.2 (WNDRR, 15 Dec 2026: "can we work on styling.');
-  const next = schema.indexOf('\n-- v2.', from + 10);
+  const next = schema.slice(from + 10).search(/\n-- v[23]\./) + from + 10; // v3.0.2: the next release's block
   return { from, block: schema.slice(from, next > 0 ? next : undefined) };
 };
 

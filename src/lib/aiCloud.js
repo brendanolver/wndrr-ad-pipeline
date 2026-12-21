@@ -259,7 +259,10 @@ const PACES = ['steady', 'fast', 'relaxed'];
 const ENGINE_KEYS = /^(format|sizes|hook clips|product clips|ending clips|look groups|drop|landing clips|drop end|zoom|zoom clips|zoom pattern|clip windows|short clips|short length|takes):[^\n]*$/i;
 const TEXT_SIZES = ['large', 'xl', 'small']; // v2.5.1 (normal = not kept); v2.7.9: small, from the Make Edits window
 // v2.9.8 (WNDRR, 18 Dec 2026, Rug Drop: "move the hook text to the centre"): where the hook text sits, when a spot was asked for. 'auto' (the
-// video maker's own: off the clothes, near the middle) is the usual and isn't kept on a recipe.
+// video maker's own: off the clothes, near the middle) was the usual and wasn't kept on a recipe.
+// v3.0.2 (Sheridan, 21 Dec 2026: "the text should sit in the middle of the video. That's how 99% of text sits in videos"): the middle is the
+// usual now. Every new ad's recipe says where its text sits ('middle', a height, or 'auto' when Auto was picked); a recipe with none is an
+// older ad, made with Auto.
 // v3.0.0 (Sheridan: "I would move it up a little higher/lower depending on the print, but I wouldn't move it all the way to the top or
 // bottom"): a spot is also a height, how far down the screen the middle of the text sits (0.5 = middle), kept inside TEXT_BAND. top and
 // bottom (v2.9.8) are still read on the ads made with them, but can't be picked any more. Same as the video maker's scripts/textSpot.mjs.
@@ -309,8 +312,8 @@ function cleanRecipe(r) {
     text_until: textUntilOf(r.text_until),
     text_size: TEXT_SIZES.includes(r.text_size) ? r.text_size : null,
     // v2.9.8: the spot the hook text was asked to sit in (middle, a height (v3.0.0), or top / bottom), so Song & hook and an edit keep it.
-    // Only when the ad has one.
-    ...(textPositionOf(r.text_position) && textPositionOf(r.text_position) !== 'auto' ? { text_position: textPositionOf(r.text_position) } : {}),
+    // Only when the ad has one. v3.0.2: 'auto' too (Auto picked: off the clothes), now that the middle is the usual.
+    ...(textPositionOf(r.text_position) ? { text_position: textPositionOf(r.text_position) } : {}),
     // v3.0.0: where the text was drawn (the video maker sends it on every ad since 16 Dec 2026; kept from v3.0.0). Only when the ad has it.
     ...(textYOf(r.text_y) != null ? { text_y: textYOf(r.text_y) } : {}),
     // v2.6.3: an edit template's hook text colour (In the Wild x Flatlay's example has orange text), so Song & hook keeps it. Only when

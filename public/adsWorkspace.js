@@ -161,6 +161,8 @@ function awSelected(assetId) {
 // print, but I wouldn't move it all the way to the top or bottom"): Auto, Middle, and Higher / Lower, which move it a little (AW_NUDGE, about
 // one line of text) from where it is, between AW_BAND's top and bottom. A spot is how far down the screen the middle of the text sits
 // (0.5 = middle); a dashed line on the preview shows it. Same band and step as the video maker (scripts/textSpot.mjs) and lib/aiCloud.js.
+// v3.0.2 (Sheridan: "the text should sit in the middle of the video"): new ads are made in the middle (a step or two off the print when it's
+// right there, so their spot can be a height); Auto (off the clothes) is a pick, and what ads made before v3.0.2 used.
 const AW_BAND = { top: 0.32, bottom: 0.62 };
 const AW_NUDGE = 0.03;
 // an ad's set spot: 'middle', a height, 'top' / 'bottom' (v2.9.8 ads), else 'auto'
@@ -574,7 +576,7 @@ function awPositionHtml(assetId, a, f) {
   const nudge = (dir, label, tip, can) => `<button type="button" onclick="awNudge(${assetId}, ${dir})"${can ? '' : ' disabled'} title="${awEsc(can ? tip : `As ${dir < 0 ? 'high' : 'low'} as it goes: the text stays near the middle`)}">${label}</button>`;
   const note = y == null ? '' : `${f.position === 'middle' ? 'Middle' : awEsc(awPosLabel(f.position))} · the dashed line on the preview shows where it goes`;
   return `<div class="aw-seg aw-pos" role="group" aria-labelledby="aw-pos-lab-${assetId}">
-      ${pick('auto', 'Auto', 'The video maker picks the spot: as near the middle as it can while keeping off the clothes and face')}
+      ${pick('auto', 'Auto', 'Off the clothes: the video maker puts it as near the middle as it can without covering the clothes or face (new ads sit in the middle, a step off the print)')}
       ${nudge(-1, '↑ Higher', 'Move the text up a little (about one line), e.g. off the print', from > AW_BAND.top + 0.001)}
       ${pick('middle', 'Middle', 'The centre of the screen')}
       ${nudge(1, '↓ Lower', 'Move the text down a little (about one line), e.g. off the print', from < AW_BAND.bottom - 0.001)}

@@ -4118,3 +4118,58 @@ SELECT DISTINCT ON (lower(btrim(name))) lower(btrim(name)), btrim(name), true, t
  WHERE lower(btrim(name)) = 'styling'
  ORDER BY lower(btrim(name)), id
 ON CONFLICT (concept_key) DO NOTHING;
+
+-- v3.0.2 (WNDRR, 21 Dec 2026, Sheridan: "For t-shirts with 2 colours this will always be the same. I use the same format with most hoodies.
+-- The other format I use is typically used for jackets/outerwear and shorts/bottoms ... You could call this format, 'concrete drop', and the
+-- other format is 'concrete zoom'"; and "can you put in the knowledge that the text should sit in the middle of the video? That's how 99% of
+-- text sits in videos"). Concrete Drop's second format, Concrete Zoom: no drop, the piece already laid flat on the concrete, the camera
+-- pushing in to the details and back out. A swap-only Creative Playbook concept (Inactive, like Faceless Try On) whose example is the Stxller
+-- Hooded Work Jacket ad (#270), with its own edit template, on. Meta only gives that ad's video out small (360x640), so it's studied from the
+-- team's own copy in Dropbox. Tops filmed the zoom way copy the Five Point 1/4 Zip ad (#317). A Concrete Drop job carries both formats and
+-- the video maker follows the one the footage was filmed for (lib/conceptTemplates.js formatsFor). Plus a lesson about the hook text for
+-- every concept, unless one already says it. Added once (the marker row): deleted or turned off in Settings, they stay that way.
+CREATE TABLE IF NOT EXISTS app_one_time_changes (
+  change_key TEXT PRIMARY KEY,
+  applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+DO $$
+DECLARE
+  ref_id INTEGER;
+  pw_id INTEGER;
+  tpl_id INTEGER;
+BEGIN
+  IF EXISTS (SELECT 1 FROM app_one_time_changes WHERE change_key = 'v302-concrete-zoom') THEN
+    RETURN;
+  END IF;
+  SELECT id INTO pw_id FROM proven_winners WHERE lower(btrim(name)) = 'concrete zoom' ORDER BY id LIMIT 1;
+  IF pw_id IS NULL THEN
+    INSERT INTO reference_library (link, comment, idea_type, added_by, meta_ad_id, meta_creative_id)
+    VALUES ('https://adsmanager.facebook.com/adsmanager/manage/ads?selected_ad_ids=120244314325610754',
+            'Concrete Zoom (Creative Playbook reference): Stxller Hooded Work Jacket, #270. Format 2 of Concrete Drop: no drop, laid flat, the camera pushes in.',
+            'bau', 'Concrete Zoom (v3.0.2)', '120244314325610754', '962223963215629')
+    RETURNING id INTO ref_id;
+    INSERT INTO proven_winners (name, description, rank, active, default_format, default_classification, reference_id, default_assignee)
+    VALUES ('Concrete Zoom',
+            'Format 2 of Concrete Drop: no drop. The piece is already laid flat on the concrete, filmed from above with the feet at the bottom; the camera pushes in to the details and back out. Jackets/outerwear and shorts/bottoms, and now and again tops.',
+            (SELECT COALESCE(MAX(rank), 0) + 1 FROM proven_winners), false, 'video', 'tested_proven', ref_id, 'Shez')
+    RETURNING id INTO pw_id;
+  END IF;
+  INSERT INTO concept_templates (concept_key, concept_name, is_on, team_notes, backup_video, backup_for)
+  VALUES ('concrete zoom', 'Concrete Zoom', true,
+          'Format 2 of Concrete Drop: there is no drop. The piece is already laid flat on the concrete, filmed looking down with the feet at the bottom of the frame. Like the example: open on the whole flat lay with the hook text in the middle, push in to quick close-ups of the details (logo, zip, pockets, tag, back print, lining), and finish pulled back out on the whole flat lay. When the footage has two colourways, swap between them.',
+          '/Brendan Olver/KOH Industries/WNDRR/META ADS/2026/3. MARCH/DEL. 2/VIDEO/stxller_jacket_fl.mov',
+          'meta:120244314325610754')
+  ON CONFLICT (concept_key) DO NOTHING;
+  SELECT id INTO tpl_id FROM concept_templates WHERE concept_key = 'concrete zoom';
+  INSERT INTO concept_template_examples (concept_template_id, meta_ad_id, meta_creative_id, ad_name, product_types)
+  VALUES (tpl_id, '120252158438670754', '1832965681014736',
+          COALESCE((SELECT ad_name FROM meta_ads WHERE meta_ad_id = '120252158438670754' LIMIT 1), '#317 FIVE POINT 1/4 ZIP (Concrete Flat Lay)'),
+          ARRAY['SWEATS'])
+  ON CONFLICT (concept_template_id, meta_ad_id) DO NOTHING;
+  -- (the team's own lesson from 18 Dec, "Place the on-screen text in the centre of the screen, not at the top", already says it)
+  IF NOT EXISTS (SELECT 1 FROM ai_lessons WHERE concept_name IS NULL AND lesson ~* 'text' AND lesson ~* '(centre|center|middle)') THEN
+    INSERT INTO ai_lessons (lesson, concept_name, source)
+    VALUES ('The hook text sits in the middle of the video. That''s where 99% of the team''s text sits, so only move it (a little higher or lower) when the team asks.', NULL, 'team');
+  END IF;
+  INSERT INTO app_one_time_changes (change_key) VALUES ('v302-concrete-zoom');
+END $$;

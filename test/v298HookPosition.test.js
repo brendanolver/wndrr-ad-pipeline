@@ -29,11 +29,13 @@ const prevJob = (cloudExtra = {}) => ({
 const ad = (extra = {}) => ({ id: 77, hook: 'Old hook', song: 'Song 12', video_number: 1, seconds: 14, file_path: '/x.mp4', recipe: RECIPE, ...extra });
 const choice = (extra = {}) => ({ hook: 'Old hook', variations: 1, font: null, position: null, musicPaths: [], songSource: null, song: 'example', ...extra });
 
-test('the recipe keeps the spot asked for (centre is the middle), and drops auto and anything else', () => {
+test('the recipe keeps the spot asked for (centre is the middle), and drops anything else', () => {
   assert.strictEqual(cloud.cleanRecipe({ ...RECIPE, text_position: 'middle' }).text_position, 'middle');
   assert.strictEqual(cloud.cleanRecipe({ ...RECIPE, text_position: 'Centre' }).text_position, 'middle');
   assert.strictEqual(cloud.cleanRecipe({ ...RECIPE, text_position: 'top' }).text_position, 'top');
-  for (const junk of ['auto', 'left', '', null, 5, { a: 1 }]) assert.ok(!('text_position' in cloud.cleanRecipe({ ...RECIPE, text_position: junk })), String(junk));
+  // v3.0.2: the middle is the usual now, so an ad made with Auto (off the clothes) keeps that on its recipe
+  assert.strictEqual(cloud.cleanRecipe({ ...RECIPE, text_position: 'auto' }).text_position, 'auto');
+  for (const junk of ['left', '', null, 5, { a: 1 }]) assert.ok(!('text_position' in cloud.cleanRecipe({ ...RECIPE, text_position: junk })), String(junk));
   assert.ok(!('text_position' in cloud.cleanRecipe(RECIPE)), 'an ad without one keeps its shape');
   // a Redo shows the video maker where the ad's text was
   const before = cloud.beforeFor(prevJob(), [ad({ recipe: { ...RECIPE, text_position: 'bottom' } })]);

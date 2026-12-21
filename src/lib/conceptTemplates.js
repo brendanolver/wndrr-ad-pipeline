@@ -22,6 +22,7 @@
 const metaAds = require('./metaAds');
 const { cleanType, validType } = require('./conceptSwaps');
 const { PRODUCT_TYPES } = require('./aiMeta');
+const { groupOf } = require('./zoomedDrops');
 
 const oneLine = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
 const conceptKey = (name) => oneLine(name).toLowerCase();
@@ -162,8 +163,72 @@ async function playbookNameOf(db, assetId) {
   return row ? oneLine(row.name) : '';
 }
 
-async function forConcept(db, { conceptName, playbookName = null, assetId = null, productType = null }, deps = {}) {
+// v3.0.2: Concrete Drop's two formats (WNDRR, 21 Dec 2026, Sheridan: "For t-shirts with 2 colours this will always be the same. I use the
+// same format with most hoodies. The other format I use is typically used for jackets/outerwear and shorts/bottoms. Or every now and again I
+// might use Format 2 for tops if I want to change it up. You could call this format, 'concrete drop', and the other format is 'concrete
+// zoom'").
+//   Format 1, Concrete Drop: each colour dropped onto the concrete. The "Concrete Flat-Lay Drop" template (#344 for tees, Havok for the rest).
+//   Format 2, Concrete Zoom: no drop; the piece already laid flat, the camera pushing in to the details and back out. Its own template,
+//   "Concrete Zoom" (a swap-only Creative Playbook concept: the Stxller Hooded Work Jacket ad, #270).
+// A Concrete Drop job (or one swapped to Concrete Zoom) carries both: the usual one for the product first (outerwear and bottoms: Zoom; the
+// format an earlier ad of the job used, for a Redo or Song & hook), the other as template_other. The video maker checks which way the footage
+// was filmed and follows that one, so a top filmed the zoom way is edited as a Zoom, and a jacket filmed with drops as a Drop. Each carries
+// template_concept (the template its study is saved under) and template_filmed (how that format is filmed, for the check).
+// Only while both templates are on; otherwise a job carries its own concept's template, as before.
+const CONCRETE_KEYS = ['concrete drop', 'concrete flat-lay drop', 'concrete flat lay drop', 'concrete flatlay drop'];
+const ZOOM_NAME = 'Concrete Zoom';
+const DROP_FORMAT = 'Concrete Drop';
+const ZOOM_TYPES = ['OUTERWEAR', 'SHORTS', 'PANTS', 'TRACKPANTS'];
+const ZOOM_GROUPS = ['outerwear', 'bottoms']; // lib/zoomedDrops.js groupOf, when the product type can't be told
+const FILMED = {
+  [DROP_FORMAT]: 'each colour is dropped (let go or thrown) from above onto the concrete and lands, filmed looking down; then close-ups of '
+    + 'the details, then the pieces together',
+  [ZOOM_NAME]: "no drop: the piece is already laid flat on the concrete, filmed looking down with the person's feet at the bottom of the "
+    + 'frame; the camera pushes in to close-ups of the details (logo, zip, pockets, tag, back print) and pulls back out to the whole flat lay',
+};
+const OTHER_FIELDS = ['template', 'reference', 'template_notes', 'template_concept', 'template_filmed'];
+
+// Whether a product's usual Concrete format is the Zoom: its type (OUTERWEAR, SHORTS, PANTS, TRACKPANTS), else its name (a jacket, shorts...).
+async function zoomIsUsual(productType, productName) {
+  let type = productType;
+  if (typeof type === 'function') {
+    try {
+      type = await type();
+    } catch (e) {
+      type = null;
+    }
+  }
+  type = cleanType(type);
+  if (type && type !== 'OTHER') return ZOOM_TYPES.includes(type);
+  return ZOOM_GROUPS.includes(groupOf(productName));
+}
+
+async function formatsFor(db, { conceptName, playbook, productType, productName, usedFormat }, deps) {
+  const keys = [conceptKey(conceptName), conceptKey(playbook)].filter(Boolean);
+  const asZoom = keys.includes(conceptKey(ZOOM_NAME));
+  if (!asZoom && !keys.some((k) => CONCRETE_KEYS.includes(k))) return null;
+  const zoomRow = await rowFor(db, ZOOM_NAME);
+  const dropRow = (await db.query('SELECT concept_name FROM concept_templates WHERE concept_key = ANY($1) AND is_on ORDER BY id LIMIT 1', [CONCRETE_KEYS])).rows[0];
+  if (!zoomRow || !zoomRow.is_on || !dropRow) return null;
+  const tag = (fields, format, name) => ({ ...fields, template_format: format, template_concept: name, template_filmed: FILMED[format] });
+  const drop = tag(await forJob(db, dropRow.concept_name, deps, productType), DROP_FORMAT, dropRow.concept_name);
+  const zoom = tag(await forJob(db, ZOOM_NAME, deps, productType), ZOOM_NAME, ZOOM_NAME);
+  const used = conceptKey(usedFormat);
+  const zoomFirst = used === conceptKey(ZOOM_NAME) ? true : used === conceptKey(DROP_FORMAT) ? false
+    : asZoom && !keys.some((k) => CONCRETE_KEYS.includes(k)) ? true : await zoomIsUsual(productType, productName);
+  const [first, second] = zoomFirst ? [zoom, drop] : [drop, zoom];
+  const usable = (x) => Boolean(x.template || x.reference);
+  if (!usable(second)) return first;
+  if (!usable(first)) return second;
+  const other = { format: second.template_format };
+  OTHER_FIELDS.forEach((f) => { if (second[f] !== undefined) other[f] = second[f]; });
+  return { ...first, template_other: other };
+}
+
+async function forConcept(db, { conceptName, playbookName = null, assetId = null, productType = null, productName = null, usedFormat = null }, deps = {}) {
   const playbook = oneLine(playbookName) || (assetId ? await playbookNameOf(db, assetId) : '');
+  const formats = await formatsFor(db, { conceptName, playbook, productType, productName, usedFormat }, deps);
+  if (formats) return formats;
   if (playbook && conceptKey(playbook) !== conceptKey(conceptName)) {
     const found = await forJob(db, playbook, deps, productType);
     if (Object.keys(found).length) return found;
@@ -282,6 +347,9 @@ async function saveBuilt(db, conceptName, template) {
     `UPDATE concept_template_examples SET template = $2, source_key = $3, built_at = now(), updated_at = now()
       WHERE concept_template_id = $1 AND 'meta:' || meta_ad_id = $3 RETURNING id`, [row.id, JSON.stringify(t), t.key]);
   if (own.rows.length) return t;
+  // v3.0.2: only a study of this concept's own Playbook example (Concrete Drop's job also carries Concrete Zoom's, which is saved under that)
+  const ex = await exampleOf(db, conceptName);
+  if (!ex || !ex.meta_ad_id || `meta:${ex.meta_ad_id}` !== t.key) return null;
   await db.query('UPDATE concept_templates SET template = $2, source_key = $3, built_at = now(), updated_at = now() WHERE id = $1', [row.id, JSON.stringify(t), t.key]);
   return t;
 }
@@ -441,4 +509,5 @@ module.exports = {
   typeExampleOf, adIdFrom, addTypeExample, removeTypeExample, restudyTypeExample, // v2.5.9
   templateOn, // v2.7.4
   studyOf, // v2.7.6
+  ZOOM_NAME, ZOOM_TYPES, FILMED, zoomIsUsual, // v3.0.2
 };

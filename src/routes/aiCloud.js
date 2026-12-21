@@ -455,7 +455,7 @@ async function createProductJob({ dropId, productCode, concept, productName, foo
     ...(look && look.size ? { text_size: look.size } : {}),
     lessons: await aiLessons.loadFor(pool, concept.concept_name), // v2.4.1: what the AI has learnt from the team's feedback
     ...(playbookConcept ? { playbook_concept: playbookConcept } : {}), // v2.5.7: the Creative Playbook concept it was planned from
-    ...(await templateFor({ concept_name: concept.concept_name, playbook_concept: playbookConcept }, null, typeOf)), // v2.5.5: edited like the team's reference ad (lib/conceptTemplates.js); v2.5.9: its product type's own example when it has one
+    ...(await templateFor({ concept_name: concept.concept_name, playbook_concept: playbookConcept, product_name: productName }, null, typeOf)), // v2.5.5: edited like the team's reference ad (lib/conceptTemplates.js); v2.5.9: its product type's own example when it has one
     ...(zoom ? { zoom } : {}), // v2.4.1: { group, zoomed, videos }: how many are the zoomed-in version (lib/zoomedDrops.js)
     ...(batch ? { batch: true } : {}),
   };
@@ -548,9 +548,14 @@ async function makeAgainProblem(prev) {
 // v2.5.7: under the Creative Playbook concept it was planned from, then its own name (lib/conceptTemplates.js forConcept). assetId: the
 // drop's concept, for jobs made before v2.5.7 (no playbook_concept in their brief).
 // v2.5.9: productType: the product's type (BOX FIT TEES...) or a function that finds it, for a template with an example per product type.
-const templateFor = async (c, assetId = null, productType = null) => (c && c.concept_name && !c.whole_drop
-  ? conceptTemplates.forConcept(pool, { conceptName: c.concept_name, playbookName: c.playbook_concept, assetId, productType }) : {});
+// v3.0.2: a Concrete Drop carries both its formats (lib/conceptTemplates.js formatsFor); usedFormat: the one the earlier ad of a Redo, Song &
+// hook or Try again was made as (its job's result.template.format), so it stays that format.
+// The format fields start empty, so an earlier job's (spread in first) never outlive the templates as they are now.
+const NO_FORMATS = { template_other: undefined, template_format: undefined, template_concept: undefined, template_filmed: undefined };
+const templateFor = async (c, assetId = null, productType = null, usedFormat = null) => (c && c.concept_name && !c.whole_drop
+  ? { ...NO_FORMATS, ...(await conceptTemplates.forConcept(pool, { conceptName: c.concept_name, playbookName: c.playbook_concept, assetId, productType, productName: c.product_name || null, usedFormat })) } : {});
 const assetOf = (job) => ((job && job.brief && job.brief.team_concepts) || [])[0]?.creative_asset_id || null;
+const formatOfJob = (job) => (job && job.result && job.result.template && typeof job.result.template.format === 'string' ? job.result.template.format : null);
 // v2.5.9: a product's type, as Send to Meta and the concept swaps see it, found only when it's asked for (it can ask the stock system), and
 // once. fn.found: what was found. null when it can't be told.
 function productTypeLater(dropId, productCode) {
@@ -608,7 +613,7 @@ router.post('/redo', route(async (req, res) => {
       original_notes: originalNotes,
       ...(before ? { before } : {}),
       lessons: await aiLessons.loadFor(pool, prev.brief.cloud.concept_name), // v2.4.1: the lessons as they are now
-      ...(await templateFor(prev.brief.cloud, assetOf(prev), typeOfJob(prev))), // v2.5.5: the edit template as it is now
+      ...(await templateFor(prev.brief.cloud, assetOf(prev), typeOfJob(prev), formatOfJob(prev))), // v2.5.5: the edit template as it is now
     },
   };
   const job = (await pool.query(
@@ -659,7 +664,7 @@ router.post('/remake', route(async (req, res) => {
       ...(keep ? { keep } : {}),
       remake: { from_job_id: prev.id, from_video_id: v.id, video_number: v.video_number, new_song: musicPath ? musicPath.split('/').pop().replace(/^\d{4}-\d{2}-\d{2}\s+/, '') : null, new_hook: newHook ? hook : null, same_clips: Boolean(keep) },
       lessons: await aiLessons.loadFor(pool, earlier.concept_name),
-      ...(await templateFor(prev.brief.cloud, assetOf(prev), typeOfJob(prev))), // v2.5.5: the edit template as it is now (its song, and the shots when it's planned again)
+      ...(await templateFor(prev.brief.cloud, assetOf(prev), typeOfJob(prev), formatOfJob(prev))), // v2.5.5: the edit template as it is now (its song, and the shots when it's planned again)
     },
   };
   const job = (await pool.query(
@@ -708,7 +713,7 @@ router.post('/regenerate', route(async (req, res) => {
     conceptHooks: concept ? ab.hooksOf(concept) : [], usedHooks: used ? used.hooks : [],
   });
   plan.brief.cloud.lessons = await aiLessons.loadFor(pool, prev.brief.cloud.concept_name);
-  Object.assign(plan.brief.cloud, await templateFor(prev.brief.cloud, assetOf(prev), typeOfJob(prev))); // the edit template as it is now
+  Object.assign(plan.brief.cloud, await templateFor(prev.brief.cloud, assetOf(prev), typeOfJob(prev), formatOfJob(prev))); // the edit template as it is now
   // one set per concept at a time, under the same lock as Make Edits, so two presses make one
   const job = await insertUnlessBusy({ dropId: prev.drop_id, productCode: prev.product_code, assetId }, (db) => db.query(
     `INSERT INTO ai_builder_jobs (folder_name, brief, remake, requested_by_user_id, progress, drop_id, product_code, runner)
@@ -1125,14 +1130,14 @@ router.post('/retry', route(async (req, res) => {
   if (prev.status !== 'failed') return res.status(409).json({ error: prev.status === 'done' ? 'These ads were made.' : 'These ads are still being made.' });
   const problem = await makeAgainProblem(prev);
   if (problem) return res.status(problem.status).json({ error: problem.error });
-  const { template: _t, reference: _r, template_notes: _n, template_problem: _p, template_when_fits: _w, ...asked } = prev.brief.cloud;
+  const { template: _t, reference: _r, template_notes: _n, template_problem: _p, template_when_fits: _w, template_other: _o, template_format: _f, template_concept: _c, template_filmed: _m, ...asked } = prev.brief.cloud;
   const brief = {
     ...prev.brief,
     cloud: {
       ...asked,
       retry_of: prev.id,
       lessons: await aiLessons.loadFor(pool, prev.brief.cloud.concept_name),
-      ...(await templateFor(prev.brief.cloud, assetOf(prev), typeOfJob(prev))),
+      ...(await templateFor(prev.brief.cloud, assetOf(prev), typeOfJob(prev), formatOfJob(prev))),
     },
   };
   const job = await insertUnlessBusy({ dropId: prev.drop_id, productCode: prev.product_code, assetId: assetOf(prev) }, (db) => db.query(

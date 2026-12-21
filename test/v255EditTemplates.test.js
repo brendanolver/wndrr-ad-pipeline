@@ -97,9 +97,9 @@ test("a template ad's recipe keeps where each shot starts, so Song & hook and a 
 
 test('Redo and Song & hook get the template as it is now; whole drop ads never do', () => {
   const routes = read('src', 'routes', 'aiCloud.js');
-  assert.match(routes, /\.\.\.\(await templateFor\(\{ concept_name: concept\.concept_name, playbook_concept: playbookConcept \}(, null, typeOf)?\)\)/); // v2.5.7: + its Playbook concept; v2.5.9: + its product type
-  assert.equal((routes.match(/\.\.\.\(await templateFor\(prev\.brief\.cloud, assetOf\(prev\)(, typeOfJob\(prev\))?\)\)/g) || []).length, 3); // v2.6.8: + Retry
-  assert.match(routes, /!c\.whole_drop\n\s+\? conceptTemplates\.forConcept/);
+  assert.match(routes, /\.\.\.\(await templateFor\(\{ concept_name: concept\.concept_name, playbook_concept: playbookConcept(, product_name: productName)? \}(, null, typeOf)?\)\)/); // v3.0.2: + its name // v2.5.7: + its Playbook concept; v2.5.9: + its product type
+  assert.equal((routes.match(/\.\.\.\(await templateFor\(prev\.brief\.cloud, assetOf\(prev\)(, typeOfJob\(prev\))?(, formatOfJob\(prev\))?\)\)/g) || []).length, 3); // v3.0.2: + the format it was made as // v2.6.8: + Retry
+  assert.match(routes, /!c\.whole_drop\n\s+\? (\{ \.\.\.NO_FORMATS, \.\.\.\(await )?conceptTemplates\.forConcept/); // v3.0.2: format fields reset first
   assert.equal((routes.match(/template: _t, reference: _r, template_notes: _n, template_problem: _p/g) || []).length, 3, "an old job's template isn't carried over"); // v2.6.8: + Retry
 });
 
