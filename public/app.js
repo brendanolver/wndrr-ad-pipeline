@@ -556,8 +556,20 @@ function switchTab(name) {
 // a panel -- see the Reference Library link in index.html), which must not
 // get wired into switchTab.
 document.querySelectorAll('.tab-btn[data-tab]').forEach((btn) => {
-  btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  btn.addEventListener('click', () => sidebarTabClick(btn.dataset.tab));
 });
+
+// v3.0.9 (WNDRR, 21 Dec 2026: "when I am in upcoming drops and I want to return to the home page can you make that possible when you
+// click the side bar?"): clicking Upcoming Drops or Promotions in the sidebar opens its main page (the list), also from inside a drop,
+// product, promotion or stage. switchTab alone kept a #drops/... address, so the click did nothing there. Only a sidebar click does this:
+// routing an address (handleHashRoute) still calls switchTab, which keeps the drop or product the address names.
+const SIDEBAR_HOME_HASH = { drops: '#drops', promotions: '#promotions' };
+function sidebarTabClick(tab) {
+  switchTab(tab);
+  const home = SIDEBAR_HOME_HASH[tab];
+  const panel = document.getElementById(`tab-${tab}`);
+  if (home && panel && panel.classList.contains('active') && window.location.hash !== home) window.location.hash = home;
+}
 // Clicking Planning in the sidebar opens its first section (Core), like Meta Performance opening on Performance.
 document.getElementById('sidebar-planning').addEventListener('click', () => setPlanningStep('core'));
 // Planning sub-menu (Core / High Stocks / Shoot Plan): opens Planning (if it is not open yet) on the chosen section.

@@ -1,6 +1,16 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
 
+
+## v3.0.9: Side bar: Upcoming Drops goes back to the list
+
+- WNDRR (21 Dec 2026): "when I am in upcoming drops and I want to return to the home page can you make that possible when you click the
+  side bar?"
+- Clicking Upcoming Drops or Promotions in the side bar now opens its main page (the list of drops / promotions), also from inside a drop,
+  product, promotion or stage (`sidebarTabClick` in public/app.js). Before, the click kept the #drops/... address, so nothing happened.
+- Only a side bar click does this; following a link or the browser's Back still opens the drop or product the address names. The WNDRR
+  logo at the top of the side bar already goes to the Dashboard.
+
 ## v3.0.8: View Edits: no hook-text box over finished edits
 
 - Sheridan (21 Dec 2026): "everytime we go in to see an edit it shows this overlay on top? even though the final video doesn't show it".
