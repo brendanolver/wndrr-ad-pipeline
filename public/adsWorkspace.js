@@ -1033,13 +1033,17 @@ function awDetailsPos(v) {
   if (p === 'auto') return `Auto (the video maker's spot, off the clothes)${typeof v.text_y === 'number' ? `, ${Math.round(v.text_y * 100)}% down the screen` : ''}`;
   return `${awPosLabel(p)}${y != null && p !== 'middle' ? ` (${Math.round(y * 100)}% down the screen)` : ''}`;
 }
-// v3.0.0: the dashed line on the preview where the hook text will go, while a spot is picked in the edit panel
+// v3.0.0: the dashed line on the preview where the hook text will go, while a spot is picked in the edit panel.
+// v3.0.8 (Sheridan, 21 Dec 2026: "everytime we go in to see an edit it shows this overlay on top? even though the final video doesn't
+// show it"): only once the spot is moved from where the ad already has its text. Ads since v3.0.2 are made in the middle (a set spot), so
+// the line was over every new ad, on top of its own text.
 function awGuide(root, assetId, a) {
   const frame = root.querySelector('[data-part="player"] .aw-frame');
   if (!frame) return;
   const ws = awWs(assetId);
   const f = a && ws.form && ws.form.videoId === a.v.id && ws.tab !== 'details' ? ws.form : null;
-  const y = f ? awYOf(f.position) : null;
+  const moved = f && !awSamePos(f.position, awPosOf(a.v));
+  const y = moved ? awYOf(f.position) : null;
   let g = frame.querySelector('.aw-guide');
   if (y == null) { if (g) g.remove(); return; }
   if (!g) {

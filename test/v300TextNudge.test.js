@@ -150,6 +150,25 @@ test('the dashed line on the preview sits where the text will go, and goes when 
   assert.match(ws, /set\('bar', awBarHtml\(assetId\)\);\n  awGuide\(root, assetId, a\);/);
 });
 
+// v3.0.8 (Sheridan, 21 Dec 2026): ads since v3.0.2 are made in the middle, so the line showed over every new ad, on top of its own text
+test('an ad made in the middle (or at a height) has no dashed line until its text is moved', () => {
+  for (const spot of ['middle', 0.44]) {
+    const { ctx, t, a, press } = workspace([vid({ text_position: spot, text_y: spot === 'middle' ? 0.5 : spot })]);
+    const frame = { child: null, querySelector: () => frame.child, appendChild: (el) => { frame.child = el; } };
+    const root = { querySelector: (sel) => (sel === '[data-part="player"] .aw-frame' ? frame : null) };
+    ctx.document.createElement = () => ({ style: {}, setAttribute() {}, remove() { frame.child = null; } });
+    const run = () => t.awGuide(root, 9, a);
+    run();
+    assert.strictEqual(frame.child, null, `opening a ${spot} ad: no line over its own text`);
+    press(1);
+    run();
+    assert.ok(frame.child, 'moved: the line shows where the text will go');
+    press(-1);
+    run();
+    assert.strictEqual(frame.child, null, 'back where it was: no line');
+  }
+});
+
 test('the video maker gets the height, and Claude can be asked to move it a little (the worker repo does the rest)', () => {
   assert.match(read('src', 'lib', 'editChoices.js'), /Top and bottom can't be picked any more/);
   assert.match(ws, /const AW_BAND = \{ top: 0\.32, bottom: 0\.62 \};\nconst AW_NUDGE = 0\.03;/, 'the same band and step as the video maker');

@@ -1,5 +1,14 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+
+## v3.0.8: View Edits: no hook-text box over finished edits
+
+- Sheridan (21 Dec 2026): "everytime we go in to see an edit it shows this overlay on top? even though the final video doesn't show it".
+- The dashed "Hook text goes here" box (v3.0.0, `awGuide` in public/adsWorkspace.js) showed whenever the edit panel's text spot was a set
+  spot. Ads since v3.0.2 are made in the middle (a set spot), so it sat over every new ad, on top of its own hook text.
+- Now it shows only once the spot is moved from where the ad already has its text (Middle, Higher / Lower), and goes when it's moved back
+  or Auto is picked. Nothing about the ads themselves changed.
+
 ## Send to Meta: Meta's call limit (v3.0.6)
 
 WNDRR, 21 Dec 2026 (Sheridan opened Send to Meta 4 minutes after sending an ad): "There have been too many calls from this ad

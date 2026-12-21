@@ -2,6 +2,14 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "3.0.8",
+      "date": "2026-12-21",
+      "title": "View Edits: no hook-text box over finished edits",
+      "changes": [
+        "Opening an edit no longer shows the dashed 'Hook text goes here' box over the video. It only shows once you move the text in Edit & Regenerate, to show where it will go."
+      ]
+    },
+    {
       "version": "3.0.7",
       "date": "2026-12-21",
       "title": "UGC creators: Country, Genre and Avatar",
