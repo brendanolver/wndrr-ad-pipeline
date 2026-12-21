@@ -412,7 +412,7 @@ async function productCategory(dropId, productCode) {
 // v2.4.1: one product concept's ads, queued for the cloud video maker. Shared by Generate (below) and Make my ads (/mine).
 // footage: the Dropbox folder (path_display, name). videos: how many (v2.5.0: always 1).
 // Every set carries the lessons that fit its concept, and a Concrete Drop how many of its videos are zoomed in.
-async function createProductJob({ dropId, productCode, concept, productName, footage, musicPaths = [], hook = '', notes = '', userId, videos = null, batch = false, songSource = null, usedHooks = null, font = null, look = null }) {
+async function createProductJob({ dropId, productCode, concept, productName, footage, musicPaths = [], hook = '', notes = '', userId, videos = null, batch = false, songSource = null, usedHooks = null, font = null, look = null, format = null }) {
   const busy = await pool.query(
     `SELECT id FROM ai_builder_jobs WHERE runner = 'cloud' AND status IN ('queued', 'working') AND drop_id = $1 AND product_code = $2
        AND brief->'team_concepts'->0->>'creative_asset_id' = $3`, [dropId, productCode, String(concept.id)]
@@ -455,7 +455,7 @@ async function createProductJob({ dropId, productCode, concept, productName, foo
     ...(look && look.size ? { text_size: look.size } : {}),
     lessons: await aiLessons.loadFor(pool, concept.concept_name), // v2.4.1: what the AI has learnt from the team's feedback
     ...(playbookConcept ? { playbook_concept: playbookConcept } : {}), // v2.5.7: the Creative Playbook concept it was planned from
-    ...(await templateFor({ concept_name: concept.concept_name, playbook_concept: playbookConcept, product_name: productName }, null, typeOf)), // v2.5.5: edited like the team's reference ad (lib/conceptTemplates.js); v2.5.9: its product type's own example when it has one
+    ...(await templateFor({ concept_name: concept.concept_name, playbook_concept: playbookConcept, product_name: productName }, null, typeOf, null, format)), // v2.5.5: edited like the team's reference ad (lib/conceptTemplates.js); v2.5.9: its product type's own example when it has one
     ...(zoom ? { zoom } : {}), // v2.4.1: { group, zoomed, videos }: how many are the zoomed-in version (lib/zoomedDrops.js)
     ...(batch ? { batch: true } : {}),
   };
@@ -551,9 +551,15 @@ async function makeAgainProblem(prev) {
 // v3.0.2: a Concrete Drop carries both its formats (lib/conceptTemplates.js formatsFor); usedFormat: the one the earlier ad of a Redo, Song &
 // hook or Try again was made as (its job's result.template.format), so it stays that format.
 // The format fields start empty, so an earlier job's (spread in first) never outlive the templates as they are now.
-const NO_FORMATS = { template_other: undefined, template_format: undefined, template_concept: undefined, template_filmed: undefined };
-const templateFor = async (c, assetId = null, productType = null, usedFormat = null) => (c && c.concept_name && !c.whole_drop
-  ? { ...NO_FORMATS, ...(await conceptTemplates.forConcept(pool, { conceptName: c.concept_name, playbookName: c.playbook_concept, assetId, productType, productName: c.product_name || null, usedFormat })) } : {});
+const NO_FORMATS = { template_other: undefined, template_format: undefined, template_concept: undefined, template_filmed: undefined, format_picked: undefined };
+// v3.0.3: pickedFormat, Concrete Drop's version picked in the Make Edits window ('drop' or 'zoom'): only that one is sent, and the job keeps
+// the pick (format_picked), so its Redo, Song & hook and Try again (c is the earlier job's brief.cloud) stay that version without a check
+const templateFor = async (c, assetId = null, productType = null, usedFormat = null, pickedFormat = null) => {
+  if (!(c && c.concept_name && !c.whole_drop)) return {};
+  const picked = conceptTemplates.pickedFormatOf(pickedFormat || c.format_picked);
+  const found = await conceptTemplates.forConcept(pool, { conceptName: c.concept_name, playbookName: c.playbook_concept, assetId, productType, productName: c.product_name || null, usedFormat, pickedFormat: picked });
+  return { ...NO_FORMATS, ...found, ...(picked && found.template_format ? { format_picked: picked === conceptTemplates.ZOOM_NAME ? 'zoom' : 'drop' } : {}) };
+};
 const assetOf = (job) => ((job && job.brief && job.brief.team_concepts) || [])[0]?.creative_asset_id || null;
 const formatOfJob = (job) => (job && job.result && job.result.template && typeof job.result.template.format === 'string' ? job.result.template.format : null);
 // v2.5.9: a product's type, as Send to Meta and the concept swaps see it, found only when it's asked for (it can ask the stock system), and
@@ -936,6 +942,7 @@ router.post('/product-make', route(async (req, res) => {
         dropId, productCode, concept: it.concept, productName: it.product_name, footage,
         musicPaths: choice.musicPaths, songSource: choice.songSource, hook: choice.hook, userId: req.user.id, batch: true,
         videos, usedHooks: fromWindow ? used.get(String(it.concept.id)).hooks : null, font: choice.font, look: choice.look,
+        format: choice.format || null, // v3.0.3: Concrete Drop's version, when one was picked
       });
       made.push({ ...row, status: 'queued', job_id: job.id, videos });
     } catch (err) {
@@ -1008,6 +1015,8 @@ router.get('/make-plan', route(async (req, res) => {
     const font = hookFonts.defaultFor(example);
     const look = hookFonts.lookFor(template ? example : null, Boolean(template)); // v2.7.9: the colour and size it starts on (its template's, else White, M)
     const proven = await provenHooks.forConcept(pool, names).catch(() => ({ label: '', hooks: [] }));
+    // v3.0.3: Concrete Drop's Auto · Drop · Zoom buttons, when the concept has both formats ({ usual } or null)
+    const formats = await conceptTemplates.formatChoice(pool, { conceptName: it.concept_name, playbookName: names.playbookName, productType: typeOf, productName: it.product_name }).catch(() => null);
     toRead.push(names);
     concepts.push({
       asset_id: Number(it.concept.id),
@@ -1028,6 +1037,7 @@ router.get('/make-plan', route(async (req, res) => {
       proven_label: proven.label,
       font,
       look,
+      formats,
     });
   }
   provenHooks.warm(pool, toRead);
@@ -1130,7 +1140,7 @@ router.post('/retry', route(async (req, res) => {
   if (prev.status !== 'failed') return res.status(409).json({ error: prev.status === 'done' ? 'These ads were made.' : 'These ads are still being made.' });
   const problem = await makeAgainProblem(prev);
   if (problem) return res.status(problem.status).json({ error: problem.error });
-  const { template: _t, reference: _r, template_notes: _n, template_problem: _p, template_when_fits: _w, template_other: _o, template_format: _f, template_concept: _c, template_filmed: _m, ...asked } = prev.brief.cloud;
+  const { template: _t, reference: _r, template_notes: _n, template_problem: _p, template_when_fits: _w, template_other: _o, template_format: _f, template_concept: _c, template_filmed: _m, format_picked: _fp, ...asked } = prev.brief.cloud;
   const brief = {
     ...prev.brief,
     cloud: {

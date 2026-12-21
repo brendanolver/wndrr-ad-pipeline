@@ -116,7 +116,7 @@ test('the table, and Concrete Drop\'s tees seeded once with the Nimbus ad', () =
 
 test('jobs carry their product type; Redo and Song & hook copy the same example', () => {
   const routes = read('src', 'routes', 'aiCloud.js');
-  assert.match(routes, /templateFor\(\{ concept_name: concept\.concept_name, playbook_concept: playbookConcept, product_name: productName \}, null, typeOf\)/);
+  assert.match(routes, /templateFor\(\{ concept_name: concept\.concept_name, playbook_concept: playbookConcept, product_name: productName \}, null, typeOf(, null, format)?\)/);
   assert.match(routes, /if \(typeOf\.found\) brief\.cloud\.product_type = typeOf\.found;/);
   assert.equal((routes.match(/templateFor\(prev\.brief\.cloud, assetOf\(prev\), typeOfJob\(prev\), formatOfJob\(prev\)\)/g) || []).length, 4); // v2.6.8: + Retry; v2.8.1: + Generate New Version
   const api = read('src', 'routes', 'conceptTemplates.js');

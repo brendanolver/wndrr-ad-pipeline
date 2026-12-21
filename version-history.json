@@ -2,6 +2,14 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "3.0.3",
+      "date": "2026-12-21",
+      "title": "Make Edits: pick Concrete Drop's version",
+      "changes": [
+        "A Concrete Drop's card in Make Edits has Version: Auto, Drop or Zoom. Auto lets the video maker pick from the footage (as before); Drop or Zoom makes that version without checking. Redo and Song & hook keep the version picked."
+      ]
+    },
+    {
       "version": "3.0.2",
       "date": "2026-12-21",
       "title": "Concrete Drop and Concrete Zoom: two formats; hook text in the middle",

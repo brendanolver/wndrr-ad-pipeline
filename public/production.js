@@ -541,7 +541,7 @@ async function prodMakeEdits(only) {
       const font = c.font || { id: 'modern', weight: 'bold' };
       const look = c.look || {}; // v2.7.9: its template's colour and size, else White, M
       // color null: the example ad's own (not studied yet). Only a colour or size picked here is sent (colorPicked, sizePicked).
-      prodMake.lines.set(c.asset_id, { hook: c.suggested_hook || '', from: c.suggested_hook ? 'next' : '', song: prodMakeDefaultSong(c), variations: 1, writing: false, font: font.id, weight: font.weight, color: look.color === undefined ? '#FFFFFF' : look.color, size: look.size || 'normal' });
+      prodMake.lines.set(c.asset_id, { hook: c.suggested_hook || '', from: c.suggested_hook ? 'next' : '', song: prodMakeDefaultSong(c), variations: 1, writing: false, font: font.id, weight: font.weight, color: look.color === undefined ? '#FFFFFF' : look.color, size: look.size || 'normal', format: 'auto' });
     });
   } catch (err) {
     prodMake.error = err.message;
@@ -840,6 +840,7 @@ function prodMakeCardHtml(c, line) {
         <span class="cpd-mk-fact">${prodMkIcon('film')}${prodPlural(clips, 'clip')} found</span>
         <span class="cpd-mk-fact">${prodMkIcon('layers')}${c.ads ? prodPlural(c.ads, 'existing edit') : 'No edits yet'}</span>
         <span class="cpd-mk-ready">${prodMkIcon('check-circle')}Footage ready</span>
+        ${prodMakeFormatHtml(c, line)}
       </div>
     </div>
     <div class="cpd-mk-mid">
@@ -870,6 +871,27 @@ function prodMakeCardHtml(c, line) {
     ${prodMakePreviewHtml(id, line, c)}
   </div>`;
 }
+// v3.0.3 (WNDRR, 21 Dec 2026: "maybe when you make the concrete drop ad (click Make edits) you have to choose between the 2 versions? Like
+// it's a button"): Concrete Drop's two versions. Auto (to start with): the video maker looks at the footage and follows the version it
+// was filmed in. Drop or Zoom: that version, without checking. Only on a concept with both (c.formats from make-plan).
+const PROD_MK_FORMATS = [
+  ['auto', 'Auto', (usual) => `The video maker looks at the footage and follows the version it was filmed in (usually ${usual} for this product)`],
+  ['drop', 'Drop', () => 'Concrete Drop: each colour is dropped onto the concrete, then close-ups of the details'],
+  ['zoom', 'Zoom', () => 'Concrete Zoom: no drop. It\'s already laid flat, and the camera pushes in to the details and back out'],
+];
+function prodMakeFormatHtml(c, line) {
+  if (!c.formats) return '';
+  const on = PROD_MK_FORMATS.some(([k]) => k === line.format) ? line.format : 'auto';
+  const usual = c.formats.usual === 'Concrete Zoom' ? 'Concrete Zoom' : 'Concrete Drop';
+  return `<div class="cpd-mk-version"><span class="cpd-mk-lab-text">Version</span><div class="cpd-mk-seg cpd-mk-fmt" role="group" aria-label="Concrete Drop version">${PROD_MK_FORMATS.map(([k, label, tip]) => `<button type="button" class="${k === on ? 'on' : ''}" aria-pressed="${k === on}" title="${prodAttr(tip(usual))}" onclick="prodMakeFormat(${c.asset_id}, '${k}')">${label}</button>`).join('')}</div></div>`;
+}
+function prodMakeFormat(id, format) {
+  const line = prodMake.lines.get(id);
+  if (!line || !PROD_MK_FORMATS.some(([k]) => k === format)) return;
+  line.format = format;
+  prodMakeRender();
+}
+
 // The hook box grows with the lines typed (up to 3)
 const prodMakeRows = (hook) => Math.min(3, Math.max(1, String(hook || '').split('\n').length));
 
@@ -1207,6 +1229,7 @@ function prodMakeChoices() {
     // v2.7.9: a colour or size picked here; else none, and the video maker uses the template's or its own as before
     if (line.colorPicked && line.color) out[id].color = prodMkHex(line.color);
     if (line.sizePicked) out[id].size = line.size || 'normal';
+    if (line.format === 'drop' || line.format === 'zoom') out[id].format = line.format; // v3.0.3: Concrete Drop's version, when picked
   });
   return out;
 }

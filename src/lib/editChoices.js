@@ -97,12 +97,16 @@ function readChoice(raw, { folderSongs = [], musicRoot = '', isInside = () => fa
   if (c.position != null && c.position !== '' && (!position || position === 'top' || position === 'bottom')) {
     throw bad('Pick where the hook text sits: Auto, Middle, or move it a little higher or lower.');
   }
+  // v3.0.3: Concrete Drop's version picked in the window: drop or zoom (auto or none: the video maker picks from the footage). Only a
+  // Concrete concept with both formats uses it (lib/conceptTemplates.js formatsFor); others ignore it.
+  const format = c.format == null || c.format === '' || c.format === 'auto' ? null : String(c.format).toLowerCase();
+  if (format && format !== 'drop' && format !== 'zoom') throw bad('Pick the version: Auto, Drop (Concrete Drop) or Zoom (Concrete Zoom).');
   let variations = 1;
   if (c.variations != null) {
     variations = Number(c.variations);
     if (!Number.isInteger(variations) || variations < 1 || variations > MAX_VARIATIONS) throw bad(`Pick 1 to ${MAX_VARIATIONS} variations.`);
   }
-  const out = (song, musicPaths, songSource = null) => ({ hook, variations, musicPaths, songSource, song, font, look, ...(position ? { position } : {}) });
+  const out = (song, musicPaths, songSource = null) => ({ hook, variations, musicPaths, songSource, song, font, look, ...(position ? { position } : {}), ...(format ? { format } : {}) });
   const song = c.song && typeof c.song === 'object' ? c.song : { kind: 'auto' };
   const kind = String(song.kind || 'auto');
   if (kind === 'auto') return out('auto', folderSongs.slice(0, MAX_SONGS));

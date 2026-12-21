@@ -203,19 +203,42 @@ async function zoomIsUsual(productType, productName) {
   return ZOOM_GROUPS.includes(groupOf(productName));
 }
 
-async function formatsFor(db, { conceptName, playbook, productType, productName, usedFormat }, deps) {
+// Whether a concept is a Concrete one with both formats on (Concrete Zoom's template and Concrete Drop's): { dropName, onlyZoom } or null.
+// onlyZoom: the concept is Concrete Zoom itself (a slot swapped to it), not a Concrete Drop.
+async function concreteSetup(db, conceptName, playbook) {
   const keys = [conceptKey(conceptName), conceptKey(playbook)].filter(Boolean);
   const asZoom = keys.includes(conceptKey(ZOOM_NAME));
-  if (!asZoom && !keys.some((k) => CONCRETE_KEYS.includes(k))) return null;
+  const asDrop = keys.some((k) => CONCRETE_KEYS.includes(k));
+  if (!asZoom && !asDrop) return null;
   const zoomRow = await rowFor(db, ZOOM_NAME);
   const dropRow = (await db.query('SELECT concept_name FROM concept_templates WHERE concept_key = ANY($1) AND is_on ORDER BY id LIMIT 1', [CONCRETE_KEYS])).rows[0];
   if (!zoomRow || !zoomRow.is_on || !dropRow) return null;
+  return { dropName: dropRow.concept_name, onlyZoom: asZoom && !asDrop };
+}
+
+// v3.0.3 (WNDRR, 21 Dec 2026: "maybe when you make the concrete drop ad (click Make edits) you have to choose between the 2 versions? Like
+// it's a button"): the Make Edits window's Auto · Drop · Zoom buttons. A version picked there (pickedFormat: 'drop' or 'zoom', or the
+// format's name) is the only one sent, so the video maker follows it without checking the footage. Auto (none picked): both, as v3.0.2.
+const pickedFormatOf = (v) => {
+  const k = conceptKey(v);
+  if (k === 'drop' || k === conceptKey(DROP_FORMAT)) return DROP_FORMAT;
+  if (k === 'zoom' || k === conceptKey(ZOOM_NAME)) return ZOOM_NAME;
+  return null;
+};
+
+async function formatsFor(db, { conceptName, playbook, productType, productName, usedFormat, pickedFormat = null }, deps) {
+  const set = await concreteSetup(db, conceptName, playbook);
+  if (!set) return null;
   const tag = (fields, format, name) => ({ ...fields, template_format: format, template_concept: name, template_filmed: FILMED[format] });
-  const drop = tag(await forJob(db, dropRow.concept_name, deps, productType), DROP_FORMAT, dropRow.concept_name);
-  const zoom = tag(await forJob(db, ZOOM_NAME, deps, productType), ZOOM_NAME, ZOOM_NAME);
+  const dropOf = async () => tag(await forJob(db, set.dropName, deps, productType), DROP_FORMAT, set.dropName);
+  const zoomOf = async () => tag(await forJob(db, ZOOM_NAME, deps, productType), ZOOM_NAME, ZOOM_NAME);
+  const picked = pickedFormatOf(pickedFormat);
+  if (picked) return picked === ZOOM_NAME ? zoomOf() : dropOf();
+  const drop = await dropOf();
+  const zoom = await zoomOf();
   const used = conceptKey(usedFormat);
   const zoomFirst = used === conceptKey(ZOOM_NAME) ? true : used === conceptKey(DROP_FORMAT) ? false
-    : asZoom && !keys.some((k) => CONCRETE_KEYS.includes(k)) ? true : await zoomIsUsual(productType, productName);
+    : set.onlyZoom ? true : await zoomIsUsual(productType, productName);
   const [first, second] = zoomFirst ? [zoom, drop] : [drop, zoom];
   const usable = (x) => Boolean(x.template || x.reference);
   if (!usable(second)) return first;
@@ -225,15 +248,24 @@ async function formatsFor(db, { conceptName, playbook, productType, productName,
   return { ...first, template_other: other };
 }
 
-async function forConcept(db, { conceptName, playbookName = null, assetId = null, productType = null, productName = null, usedFormat = null }, deps = {}) {
+async function forConcept(db, { conceptName, playbookName = null, assetId = null, productType = null, productName = null, usedFormat = null, pickedFormat = null }, deps = {}) {
   const playbook = oneLine(playbookName) || (assetId ? await playbookNameOf(db, assetId) : '');
-  const formats = await formatsFor(db, { conceptName, playbook, productType, productName, usedFormat }, deps);
+  const formats = await formatsFor(db, { conceptName, playbook, productType, productName, usedFormat, pickedFormat }, deps);
   if (formats) return formats;
   if (playbook && conceptKey(playbook) !== conceptKey(conceptName)) {
     const found = await forJob(db, playbook, deps, productType);
     if (Object.keys(found).length) return found;
   }
   return forJob(db, conceptName, deps, productType);
+}
+
+// v3.0.3: whether the Make Edits window shows a concept's Auto · Drop · Zoom buttons (both formats on), and which one its product usually
+// is (Auto's tooltip): { usual: 'Concrete Drop' | 'Concrete Zoom' } or null. Doesn't look anything up in Meta.
+async function formatChoice(db, { conceptName, playbookName = null, assetId = null, productType = null, productName = null }) {
+  const playbook = oneLine(playbookName) || (assetId ? await playbookNameOf(db, assetId) : '');
+  const set = await concreteSetup(db, conceptName, playbook);
+  if (!set) return null;
+  return { usual: set.onlyZoom || (await zoomIsUsual(productType, productName)) ? ZOOM_NAME : DROP_FORMAT };
 }
 
 // v2.7.4: whether a concept is edited like a reference ad (its template is on), without looking the ad up in Meta: { name } or null.
@@ -510,4 +542,5 @@ module.exports = {
   templateOn, // v2.7.4
   studyOf, // v2.7.6
   ZOOM_NAME, ZOOM_TYPES, FILMED, zoomIsUsual, // v3.0.2
+  formatChoice, pickedFormatOf, // v3.0.3
 };

@@ -1,5 +1,20 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## Make Edits: pick Concrete Drop's version (v3.0.3)
+
+WNDRR, 21 Dec 2026: "maybe when you make the concrete drop ad (click Make edits) you have to choose between the 2 versions? Like it's a
+button".
+
+- A Concrete Drop's card in the **Make Edits** window has **Version: Auto · Drop · Zoom** under Footage ready (only when Concrete Zoom's
+  edit template is on, so the concept has both). **Auto** (what it starts on) is v3.0.2: the video maker looks at the footage and follows
+  the version it was filmed in; its tooltip says which one the product usually is. **Drop** or **Zoom** sends only that version (its
+  example ad and how it's filmed), so the video maker follows it without checking the footage.
+- Only a picked version is sent (`choices[id].format`: `drop` or `zoom`, checked by `editChoices.readChoice`). `make-plan` says which cards
+  get the buttons (`formats: { usual }`, `conceptTemplates.formatChoice`, no Meta lookup); `product-make` passes the pick to
+  `createProductJob`, and `conceptTemplates.formatsFor` sends just that format.
+- The job keeps the pick (`brief.cloud.format_picked`), so its Redo, Song & hook and Try again stay that version without a check.
+- No video maker change: a job with one format and no `template_other` is followed as it is (v3.0.2).
+
 ## Concrete Drop's two formats: Concrete Drop and Concrete Zoom; hook text in the middle (v3.0.2)
 
 WNDRR, 21 Dec 2026. Sheridan: "For t-shirts with 2 colours this will always be the same. I use the same format with most hoodies. The other
