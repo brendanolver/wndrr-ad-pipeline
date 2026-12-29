@@ -105,6 +105,7 @@ function openPage({ answer = async () => ({}) } = {}) {
   });
   box.window = box;
   vm.runInContext(read('public/aiBuilder.js'), box);
+  vm.runInContext(read('public/uploads.js'), box); // v3.1.4
   vm.runInContext(page, box);
   vm.runInContext('loadAiBuilderPage = async () => {}; caCardsRender = () => {};', box);
   return { run: (code) => vm.runInContext(code, box), el, kept, sent, said };

@@ -402,6 +402,7 @@ function showApp() {
   vhLoad();
   urRefreshCount();
   if (window.adsNotify) window.adsNotify.start(); // v2.5.3: a notification on the screen when this person's ads are ready
+  if (typeof upResume === 'function') upResume(); // v3.1.4: uploads a refresh interrupted carry on (public/uploads.js)
   // v2.9.8: Refresh (top right) comes back to the page it was pressed on; see resumeRefreshPlace.
   if (resumeRefreshPlace()) return;
   // A deep link opened from outside the app (e.g. an email) goes to its page; see openInitialDeepLink.

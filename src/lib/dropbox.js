@@ -99,18 +99,25 @@ function unseal(sealed) {
 
 // ---------- Talking to Dropbox ----------
 class DropboxError extends Error {
-  constructor(message, status, summary) {
+  // correctOffset (v3.1.4): how much of an upload Dropbox has, when it says a piece doesn't follow on from it
+  constructor(message, status, summary, correctOffset = null) {
     super(message);
     this.status = status;
     this.summary = summary || '';
+    this.correctOffset = Number.isSafeInteger(correctOffset) ? correctOffset : null;
   }
 }
 
 async function readError(res) {
   const text = await res.text().catch(() => '');
   let summary = text;
-  try { summary = JSON.parse(text).error_summary || text; } catch { /* plain text */ }
-  return new DropboxError(`Dropbox said: ${String(summary).slice(0, 200) || res.status}`, res.status, summary);
+  let offset = null;
+  try {
+    const { error_summary: said, error } = JSON.parse(text);
+    summary = said || text;
+    offset = error && typeof error === 'object' ? (error.lookup_failed || error).correct_offset : null;
+  } catch { /* plain text */ }
+  return new DropboxError(`Dropbox said: ${String(summary).slice(0, 200) || res.status}`, res.status, summary, offset);
 }
 
 // Code (from the Dropbox approval page) -> tokens.
@@ -398,7 +405,8 @@ class LocalDropbox {
   async uploadAppend(sessionId, offset, buffer) {
     const file = this.sessionFile(sessionId);
     if (!fs.existsSync(file)) throw new DropboxError('Dropbox said: lookup_failed/not_found/', 409, 'lookup_failed/not_found/');
-    if (fs.statSync(file).size !== offset) throw new DropboxError('Dropbox said: lookup_failed/incorrect_offset/', 409, 'lookup_failed/incorrect_offset/');
+    const has = fs.statSync(file).size;
+    if (has !== offset) throw new DropboxError('Dropbox said: lookup_failed/incorrect_offset/', 409, 'lookup_failed/incorrect_offset/', has);
     fs.appendFileSync(file, buffer);
   }
 

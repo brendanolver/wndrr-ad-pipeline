@@ -1,5 +1,23 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## v3.1.4: Uploads that carry on by themselves
+
+WNDRR, 29 Dec 2026: "fix the uploads so they dont keep stopping". The live log showed the page going silent between two clips for 12 minutes
+(a tab in the background, or the computer asleep, is paused by the browser), then a refresh, and with it the 26 clips still to go: only the page
+had them. Now (AI Ads Builder and Meta Upload, shared code in `public/uploads.js`):
+
+- A piece that hasn't moved for 30 seconds is sent again. A lost connection is waited for, however long, with smaller pieces while it's poor.
+- The browser keeps a copy of each clip until it's in (up to 3 GB at a time), so a refresh or a closed tab carries on where it was as soon as the
+  app is open, on any page. Ads asked for with Make ads are still made. In a private window Safari keeps nothing: the clips are dragged in again.
+- "N clips stopped part-way": dropped in all at once, each clip goes back to its own ad (same name and size).
+- Two clips at a time, and the computer is kept from falling asleep while the page is on screen. Safari only allows that just after a click or a
+  drop. A closed lid still pauses it; it carries on when it's opened.
+- Two windows never send the same clip at once.
+- `lib/pieceUpload.js`: pieces of one file are taken one at a time, and when Dropbox has more than the app wrote down it carries on from there
+  instead of starting again.
+
+A fully hidden page can still be paused by Safari: that can't be stopped from a page, only recovered from.
+
 ## v3.1.3: Best-selling hooks for every style you can pick
 
 The app reads the hooks off best-selling past ads once a day, but only for concepts Active in the Creative Playbook, so an ad in a swap-only style

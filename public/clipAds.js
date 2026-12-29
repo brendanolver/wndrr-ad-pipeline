@@ -13,7 +13,7 @@ const caState = {
   rev: 0, // goes up with every change made here, so an older answer from the server never undoes one
   local: new Map(), // clip id -> { file, url, thumbUrl, progress, waiting, error, cancelled }
   queue: [], // clip ids waiting their turn to upload
-  uploading: false,
+  uploading: 0, // how many are on their way (CA_LANES at most)
   adding: 0, // files being looked at before they're on a card
   fileFor: null, // the card "choose files" was pressed on
   making: false,
@@ -24,6 +24,9 @@ const caState = {
 const CA_EXT = ['.mp4', '.mov', '.m4v'];
 const CA_PHOTO_EXT = ['.jpg', '.jpeg', '.png', '.heic', '.heif', '.webp', '.gif'];
 const CA_MAX_BYTES = 4 * 1024 * 1024 * 1024;
+const CA_LANES = 2; // clips sent at once (v3.1.4): a short clip doesn't wait for a long one, and there's always one on its way
+const CA_GOING_KEY = 'wndrr-clip-ads-going'; // the ads asked for while their clips were uploading, so a refresh doesn't forget them
+const CA_GOING_MS = 12 * 60 * 60 * 1000;
 const CA_MINUTES_EACH = 3; // how long the video maker takes over one ad (they're made one after another)
 
 const caOnScreen = () => {
@@ -60,7 +63,9 @@ async function loadAiBuilderPage() {
   if (!aibState.data) root.innerHTML = '<div class="aib-card aib-muted">Loading…</div>';
   const rev = caState.rev;
   let data;
+  let kept = [];
   try {
+    if (!caState.loaded) kept = await upFiles.list(); // v3.1.4: what was uploading before a refresh (uploads.js)
     data = await api('/ai-uploads');
   } catch (err) {
     if (!aibState.data) root.innerHTML = `<div class="aib-banner warn">${escapeHtml(err.status === 403 ? "You don't have access to the AI Ads Builder. An admin can switch it on in Settings › Users." : err.message)}</div>`;
@@ -69,11 +74,33 @@ async function loadAiBuilderPage() {
   }
   aibState.data = data;
   const idle = !caState.uploading && !caState.queue.length && !caState.adding && !caState.making && rev === caState.rev;
+  if (!caState.loaded) caPickUp(data.ads, kept);
   if (!caState.loaded || idle) caMerge(data.ads);
-  if (!caState.loaded) caEditsRestore(data.jobs);
+  if (!caState.loaded) { caGoingAgain(); caEditsRestore(data.jobs); }
   caState.loaded = true;
   renderAiBuilder();
   caSchedule();
+  caNextUpload();
+  caPump();
+}
+
+// v3.1.4: after a refresh, the clips that were still uploading carry on from where they were, and the ads asked for still start when they're in.
+function caPickUp(list, kept) {
+  const clips = list.flatMap((s) => s.clips).filter((c) => c.upload_status !== 'ready');
+  upWanted(kept, 'clip-', new Map(clips.map((c) => [`clip-${c.id}`, Number(c.size)]))).forEach((file, key) => {
+    const id = Number(key.slice(5));
+    if (!caState.local.has(id)) caAttach(clips.find((c) => c.id === id), file);
+  });
+}
+function caGoingAgain() {
+  let asked = {};
+  try { asked = JSON.parse(localStorage.getItem(CA_GOING_KEY) || '{}') || {}; } catch { /* private mode */ }
+  caState.ads.forEach((ad) => { if (ad.id && Date.now() - Number(asked[ad.id] || 0) < CA_GOING_MS && !caNeed(ad)) Object.assign(ad, { going: true, open: false }); });
+  caGoingKeep();
+}
+function caGoingKeep() {
+  const ids = caState.ads.filter((a) => a.id && (a.going || a.starting)).map((a) => [a.id, Date.now()]);
+  try { localStorage.setItem(CA_GOING_KEY, JSON.stringify(Object.fromEntries(ids))); } catch { /* private mode */ }
 }
 
 // The server's list of the ads being set up, joined with what's on the page. Anything typed here stays as it is; only the clips are taken over,
@@ -146,6 +173,7 @@ function renderAiBuilder() {
   if (!document.getElementById('ca-form')) {
     root.innerHTML = `<div class="ca-form" id="ca-form">
         <input type="file" id="ca-file" accept="video/mp4,video/quicktime,.mp4,.mov,.m4v" multiple hidden onchange="caAddFiles(this.files, caAd(caState.fileFor)); this.value = ''">
+        <div id="ca-stopped" class="aib-banner warn ca-stopped" hidden></div>
         <div id="ca-cards" class="ca-cards"></div>
         <div class="ca-go">
           <button type="button" class="btn btn-ghost ca-add" id="ca-add" onclick="caAddAd()">+ Add another ad</button>
@@ -294,6 +322,7 @@ function caLetGo(ad) {
   ad.clips.forEach((c) => {
     const local = caState.local.get(c.id) || {};
     local.cancelled = true;
+    upFiles.drop(`clip-${c.id}`);
     caState.local.set(c.id, local);
     if (local.url) URL.revokeObjectURL(local.url);
     if (local.thumbUrl) URL.revokeObjectURL(local.thumbUrl);
@@ -322,7 +351,8 @@ function caClipHtml(c) {
   let state = '';
   if (local.error) state = `<span class="ca-clip-bad" title="${aibAttr(local.error)}">Stopped: ${escapeHtml(local.error)}</span><button type="button" class="aib-link" onclick="caRetryClip(${c.id})">Try again</button>`;
   else if (!caReady(c) && !local.file) state = '<span class="ca-clip-bad">Stopped part-way. Drag it in again to carry on.</span>';
-  else if (!caReady(c)) state = `<div class="mu-progress ca-progress" aria-label="Uploading"><div class="mu-bar" id="ca-bar-${c.id}" style="width:${pct}%"></div></div><span class="aib-muted" id="ca-pct-${c.id}">${local.waiting ? 'Waiting…' : `${pct}%`}</span>`;
+  else if (!caReady(c) && local.elsewhere) state = '<span class="aib-muted">Uploading in another window of the app</span>';
+  else if (!caReady(c)) state = `<div class="mu-progress ca-progress" aria-label="Uploading"><div class="mu-bar" id="ca-bar-${c.id}" style="width:${pct}%"></div></div><span class="aib-muted" id="ca-pct-${c.id}">${local.offline ? 'No connection. It carries on by itself.' : local.waiting ? 'Waiting…' : `${pct}%`}</span>`;
   else state = `<span class="aib-muted">${[muDuration(c.seconds), muSize(c.size)].filter(Boolean).join(' · ')}</span>`;
   const canPlay = Boolean(local.url) || caReady(c);
   return `<div class="ca-clip${caReady(c) ? '' : ' busy'}">
@@ -371,6 +401,7 @@ function caNumbers(ads) {
 }
 
 function caGoRender() {
+  caStoppedRender();
   const btn = caEl('ca-make');
   if (!btn) return;
   const asked = caState.ads.filter((a) => a.going || a.starting);
@@ -397,8 +428,42 @@ function caChoose(key) {
   caEl('ca-file').click();
 }
 
+// v3.1.4: clips that stopped part-way (the browser had no copy of them) can all be dropped in at once, anywhere: each goes back to its own ad.
+const caStopped = () => caState.ads.flatMap((a) => a.clips).filter((c) => !caReady(c) && !(caState.local.get(c.id) || {}).file);
+function caStoppedRender() {
+  const box = caEl('ca-stopped');
+  if (!box) return;
+  const n = caStopped().length;
+  box.hidden = !n;
+  box.innerHTML = n ? `<span><b>${n === 1 ? '1 clip' : `${n} clips`} stopped part-way.</b> ${n === 1 ? 'Drag it in here again and it carries on.' : 'Drag them all in here at once: each one goes back to its own ad and carries on.'}</span><button type="button" class="btn btn-ghost btn-sm" onclick="caChoose(null)">Choose ${n === 1 ? 'it' : 'them'}</button>` : '';
+}
+function caAttach(clip, file) {
+  caState.local.set(clip.id, { file, url: URL.createObjectURL(file), thumb: null, thumbUrl: '', progress: Math.round((Number(clip.uploaded_bytes) / Math.max(1, file.size)) * 100), waiting: true, error: null });
+  caState.queue.push(clip.id);
+  upFiles.keep(`clip-${clip.id}`, file);
+}
+// -> the files that aren't one of the stopped clips. ad: the card they were dropped on, if any: its own clip comes first when two ads have the same one.
+function caPutBack(files, ad = null) {
+  const stopped = caStopped();
+  let back = 0;
+  const rest = files.filter((f) => {
+    const same = stopped.filter((c) => c.file_name === f.name.trim().slice(0, 200) && Number(c.size) === f.size);
+    if (!same.length || (ad && !same.some((c) => ad.clips.includes(c)) && ad.clips.some((c) => c.file_name === f.name && Number(c.size) === f.size))) return true;
+    same.forEach((c) => { if (!(caState.local.get(c.id) || {}).file) { caAttach(c, f); back += 1; } });
+    return false;
+  });
+  if (!back) return rest;
+  caState.rev += 1;
+  caCardsRender();
+  caNextUpload();
+  const left = caStopped().length;
+  toast(`${caPlural(back, 'clip')} carrying on.${left ? ` ${left} still to drag in.` : ''}`);
+  return rest;
+}
+
 async function caAddFiles(fileList, ad) {
-  const files = Array.from(fileList || []);
+  const files = caPutBack(Array.from(fileList || []), ad);
+  if (!ad && files.length) toast(`${caPlural(files.length, 'file')} left out: not one of the clips that stopped. Add ${files.length === 1 ? 'it' : 'them'} to an ad instead.`, true);
   if (!ad || ad.starting) return;
   const good = files.filter((f) => !caFileProblem(f));
   const bad = files.filter((f) => caFileProblem(f));
@@ -406,6 +471,7 @@ async function caAddFiles(fileList, ad) {
   if (!good.length) return;
   caState.adding += good.length;
   ad.adding += good.length;
+  upKeepAwake('clips', true); // asked as they're dropped in: a moment later Safari says no
   const redraw = () => { caState.rev += 1; if (!ad.gone) { caHeadRender(ad); caClipsRender(ad); } caGoRender(); };
   redraw();
   for (const file of good) {
@@ -428,6 +494,7 @@ async function caAddFiles(fileList, ad) {
           progress: Math.round((video.uploaded_bytes / file.size) * 100), waiting: true, error: null,
         });
         caState.queue.push(video.id);
+        upFiles.keep(`clip-${video.id}`, file);
       }
     } catch (err) {
       toast(`“${file.name}”: ${err.message}`, true);
@@ -452,19 +519,43 @@ function caRetryClip(id) {
   caNextUpload();
 }
 
-// One clip at a time, in 8 MB pieces, like Meta Upload.
-async function caNextUpload() {
-  if (caState.uploading) return;
-  const id = caState.queue.shift();
-  if (id == null) return;
-  const local = caState.local.get(id);
-  const clip = caClip(id);
-  if (local && clip && !local.cancelled) {
-    caState.uploading = true;
-    local.waiting = false;
-    try {
-      if (local.thumb) { // first, so it's still there if the upload is finished another day
-        await fetch(`/api/ai-uploads/videos/${id}/thumb`, { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'image/jpeg' }, body: local.thumb })
+// Two clips at a time, in 8 MB pieces, like Meta Upload (uploads.js has what keeps them going).
+function caNextUpload() {
+  while (caState.uploading < CA_LANES && caState.queue.length) {
+    const id = caState.queue.shift();
+    const local = caState.local.get(id);
+    const clip = caClip(id);
+    if (!local || !clip || local.cancelled || local.sending || !local.file) continue;
+    if (caReady(clip)) { upFiles.drop(`clip-${id}`); continue; } // another window finished it
+    caState.uploading += 1;
+    local.sending = true;
+    caSendClip(id, clip, local).then(() => {
+      caState.uploading -= 1;
+      local.sending = false;
+      caState.rev += 1;
+      const ad = caAdOfClip(id);
+      if (ad) { caHeadRender(ad); caClipsRender(ad); }
+      caGoRender();
+      caPump(); // its ad may have been waiting for just this
+      caNextUpload();
+    });
+  }
+  upKeepAwake('clips', caState.uploading > 0 || caState.adding > 0);
+}
+
+async function caSendClip(id, clip, local) {
+  Object.assign(local, { waiting: false, offline: false });
+  const say = (text) => { const pct = caEl(`ca-pct-${id}`); if (pct) pct.textContent = text; };
+  try {
+    const out = await upAlone(`clip-${id}`, async () => {
+      if (local.elsewhere) { local.elsewhere = false; if (caAdOfClip(id)) caClipsRender(caAdOfClip(id)); }
+      if (!local.thumb && !clip.has_thumb && !document.hidden) { // picked up after a refresh, before its still was taken
+        const info = await muReadVideo(local.file, { stills: false });
+        URL.revokeObjectURL(info.url);
+        if (info.thumb) Object.assign(local, { thumb: info.thumb, thumbUrl: URL.createObjectURL(info.thumb) });
+      }
+      if (local.thumb && !clip.has_thumb) { // first, so it's still there if the upload is finished another day
+        await fetch(`/api/ai-uploads/videos/${id}/thumb`, { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'image/jpeg' }, body: local.thumb, signal: AbortSignal.timeout(UP_STALL_MS) })
           .then((r) => { if (r.ok) clip.has_thumb = true; }).catch(() => {});
       }
       await muSendFile({
@@ -473,26 +564,28 @@ async function caNextUpload() {
         file: local.file,
         offset: Number(clip.uploaded_bytes) || 0,
         cancelled: () => local.cancelled,
-        show: (done) => {
+        patient: true,
+        waiting: (yes) => { local.offline = yes; if (yes) say('No connection. It carries on by itself.'); },
+        show: (done, bytes) => {
           local.progress = done;
+          clip.uploaded_bytes = bytes;
           const bar = caEl(`ca-bar-${id}`);
-          const pct = caEl(`ca-pct-${id}`);
           if (bar) bar.style.width = `${done}%`;
-          if (pct) pct.textContent = `${done}%`;
+          if (!local.offline) say(`${done}%`);
         },
       });
-      if (!local.cancelled) Object.assign(clip, { upload_status: 'ready', uploaded_bytes: clip.size });
-    } catch (err) {
-      if (!local.cancelled) local.error = err.message;
+    });
+    if (local.cancelled) return;
+    if (out === UP_ELSEWHERE) {
+      local.elsewhere = true;
+      setTimeout(() => { if (!local.cancelled) { caState.queue.push(id); caNextUpload(); } }, 5000); // looked at again soon: that window may be closed
+      return;
     }
-    caState.uploading = false;
-    caState.rev += 1;
-    const ad = caAdOfClip(id);
-    if (ad) { caHeadRender(ad); caClipsRender(ad); }
-    caGoRender();
-    caPump(); // its ad may have been waiting for just this
+    Object.assign(clip, { upload_status: 'ready', uploaded_bytes: clip.size });
+    upFiles.drop(`clip-${id}`);
+  } catch (err) {
+    if (!local.cancelled) local.error = err.message;
   }
-  caNextUpload();
 }
 
 async function caRemove(id) {
@@ -502,6 +595,7 @@ async function caRemove(id) {
   const at = ad.clips.findIndex((c) => c.id === id);
   const [clip] = ad.clips.splice(at, 1);
   local.cancelled = true;
+  upFiles.drop(`clip-${id}`);
   caState.local.set(id, local);
   caState.queue = caState.queue.filter((x) => x !== id);
   const redraw = () => { caState.rev += 1; caHeadRender(ad); caClipsRender(ad); caGoRender(); };
@@ -548,7 +642,9 @@ document.addEventListener('drop', (e) => {
   if (!caDropOn(e)) return;
   e.preventDefault();
   caDropShow(null);
-  if (e.dataTransfer.files && e.dataTransfer.files.length) caAddFiles(e.dataTransfer.files, caDropAd(caUnder(e)));
+  const under = caUnder(e);
+  const files = caPutBack(Array.from(e.dataTransfer.files || []), under && under.dataset.key ? caAd(under.dataset.key) : null);
+  if (files.length) caAddFiles(files, caDropAd(under));
 });
 // Closing or reloading the app stops the uploads, and the ads waiting for them: it asks first.
 window.addEventListener('beforeunload', (e) => {
@@ -586,6 +682,7 @@ async function caUploadSong(key, file) {
 // Every ad that has all it needs. One whose clips are still uploading is asked for too, and starts by itself when they're in.
 function caMakeAll() {
   caState.ads.filter((a) => !a.going && !a.starting && !caBlank(a) && !caNeed(a)).forEach((a) => { a.going = true; a.error = ''; caHeadRender(a); });
+  caGoingKeep();
   caGoRender();
   caPump();
 }
@@ -614,6 +711,7 @@ async function caPump() {
     caCardsRender();
   }
   caState.making = false;
+  caGoingKeep();
   if (!made && stuck) toast(`${stuck === 1 ? "That ad" : `${stuck} ads`} didn't start. It says why at the top of ${stuck === 1 ? 'it' : 'each one'}.`, true);
   if (!made) return;
   const later = caState.ads.filter((a) => a.going).length;

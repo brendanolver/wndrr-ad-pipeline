@@ -201,7 +201,7 @@ router.put('/videos/:id/data', express.raw({ type: () => true, limit: mu.CHUNK_B
       return { client: where.client, target: dbx.joinPath(folder, dbx.safeName(clip.file_name)) };
     },
   });
-  if (done.body.done) { // taken off (✕) while its last piece was on the way: the file has only just landed, so it goes now
+  if (done.body.done && where) { // taken off (✕) while its last piece was on the way: the file has only just landed, so it goes now
     const now = (await pool.query('SELECT hidden_at, file_path FROM ai_upload_clips WHERE id = $1', [clip.id])).rows[0];
     if (now && now.hidden_at) await moveAway(where.client, where.base, clip, now.file_path);
   }

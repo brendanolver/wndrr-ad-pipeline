@@ -110,19 +110,33 @@ async function muLoad() {
   if (muState.loading) return;
   muState.loading = true;
   try {
+    const kept = muState.loaded ? null : await upFiles.list(); // v3.1.4: what was uploading before a refresh (uploads.js)
     const data = await api('/meta-upload/videos');
     muState.videos = data.videos;
+    if (kept) muPickUp(kept);
     muState.chunk = data.chunk_bytes || muState.chunk;
     muState.maxBytes = data.max_bytes || muState.maxBytes;
     muState.maxStillBytes = data.max_still_bytes || muState.maxStillBytes;
     muState.loaded = true;
     muRender();
+    muNextUpload();
   } catch (err) {
     const root = document.getElementById('mu-root');
     if (root && !muState.loaded) root.innerHTML = `<div class="aib-banner warn">${escapeHtml(err.message)}</div>`;
   }
   muState.loading = false;
   muSchedulePoll();
+}
+
+// The uploads a refresh interrupted carry on from where they were.
+function muPickUp(kept) {
+  const wanted = new Map(muState.videos.filter((v) => v.upload_status === 'uploading').map((v) => [`meta-${v.id}`, Number(v.size)]));
+  upWanted(kept, 'meta-', wanted).forEach((file, key) => {
+    const id = Number(key.slice(5));
+    if (muState.local.has(id)) return;
+    muState.local.set(id, { file, url: URL.createObjectURL(file), thumb: null, frames: [], progress: null, waiting: true });
+    muState.queue.push({ id });
+  });
 }
 
 // While anything is on its way to Meta, the page checks every few seconds (only while it's the page on screen).
@@ -414,6 +428,7 @@ async function muRemove(id) {
     muState.queue = muState.queue.filter((q) => q.id !== id);
     const local = muState.local.get(id);
     if (local) local.cancelled = true;
+    upFiles.drop(`meta-${id}`);
     muState.videos = muState.videos.filter((x) => x.id !== id);
     muRender(true);
   } catch (err) {
@@ -635,6 +650,7 @@ function muReadVideo(file, { stills = true } = {}) {
 
 async function muAddFiles(fileList) {
   const files = Array.from(fileList || []);
+  if (files.length) upKeepAwake('meta', true); // asked as they're dropped in: a moment later Safari says no
   for (const file of files) {
     const problem = muFileProblem(file);
     if (problem) { toast(problem, true); continue; }
@@ -648,6 +664,7 @@ async function muAddFiles(fileList) {
       muState.videos = [video, ...muState.videos.filter((v) => v.id !== video.id)];
       muState.local.set(video.id, { file, url: info.url, thumb: info.thumb, frames: info.frames, progress: Math.round((video.uploaded_bytes / file.size) * 100), waiting: true });
       muState.queue.push({ id: video.id });
+      upFiles.keep(`meta-${video.id}`, file);
       muRender(true);
       if (info.frames.length && !(video.hook || '').trim()) muReadText(video.id, info.frames, false); // fills Text on screen while it uploads
     } catch (err) {
@@ -667,21 +684,34 @@ function muRetry(id) {
   muNextUpload();
 }
 
-// One video at a time, in 8 MB pieces. A piece that fails is tried again; the app says where to carry on from.
+// One video at a time, in 8 MB pieces. A piece that fails is tried again; the app says where to carry on from (v3.1.4: uploads.js).
 async function muNextUpload() {
   if (muState.uploading) return;
   const next = muState.queue.shift();
-  if (!next) return;
+  if (!next) { upKeepAwake('meta', false); return; }
   muState.uploading = true;
+  upKeepAwake('meta', true);
   const local = muState.local.get(next.id);
   try {
     if (local && !local.cancelled) {
       local.waiting = false;
-      await muSendPieces(next.id, local);
-      if (local.thumb) {
-        await fetch(`/api/meta-upload/videos/${next.id}/thumb`, { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'image/jpeg' }, body: local.thumb }).catch(() => {});
+      if (await upAlone(`meta-${next.id}`, () => muSendPieces(next.id, local)) === UP_ELSEWHERE) { // another window has it: looked at again soon
+        local.waiting = true;
+        setTimeout(() => { muState.queue.push(next); muNextUpload(); }, 5000);
+        muState.uploading = false;
+        muNextUpload();
+        return;
       }
       const v = muState.videos.find((x) => x.id === next.id);
+      if (!local.thumb && v && !v.has_thumb && local.file && !local.cancelled) { // picked up after a refresh, which lost its still
+        const info = await (muIsStill(v.file_name) ? muReadStill(local.file) : muReadVideo(local.file, { stills: false }));
+        local.thumb = info.thumb;
+        URL.revokeObjectURL(info.url);
+      }
+      if (local.thumb) {
+        await fetch(`/api/meta-upload/videos/${next.id}/thumb`, { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'image/jpeg' }, body: local.thumb, signal: AbortSignal.timeout(UP_STALL_MS) }).catch(() => {});
+      }
+      if (!local.cancelled) upFiles.drop(`meta-${next.id}`);
       if (v) { v.upload_status = 'ready'; v.uploaded_bytes = v.size; v.has_thumb = Boolean(local.thumb) || v.has_thumb; }
     }
   } catch (err) {
@@ -699,8 +729,14 @@ function muSendPieces(id, local) {
     file: local.file,
     offset: Number(v && v.uploaded_bytes) || 0,
     cancelled: () => local.cancelled,
-    show: (done) => {
+    patient: true,
+    waiting: (yes) => {
+      const pct = document.getElementById(`mu-pct-${id}`);
+      if (pct && yes) pct.textContent = 'No connection. It carries on by itself.';
+    },
+    show: (done, bytes) => {
       local.progress = done;
+      if (v) v.uploaded_bytes = bytes;
       const bar = document.getElementById(`mu-bar-${id}`);
       const pct = document.getElementById(`mu-pct-${id}`);
       if (bar) bar.style.width = `${done}%`;
@@ -710,41 +746,54 @@ function muSendPieces(id, local) {
 }
 
 // One file, piece by piece, to an upload the app has started. base: where (v3.1.0: a still on its concept's row goes to /api/concept-stills).
-async function muSendFile({ base = '/api/meta-upload', id, file, offset = 0, show: showPct, cancelled = () => false }) {
-  let tries = 0;
-  const show = () => showPct(Math.round((offset / file.size) * 100));
+// v3.1.4 (uploads.js): a piece that stops moving is sent again, in smaller pieces while the connection is poor. patient: a lost connection is
+// waited for, however long it takes (waiting(true) while it does), rather than told as a problem after a few tries. show(percent, bytes in so far).
+async function muSendFile({ base = '/api/meta-upload', id, file, offset = 0, show: showPct, cancelled = () => false, patient = false, waiting = () => {} }) {
+  let drops = 0; // in a row
+  let nos = 0; // in a row, the app or Dropbox saying no
+  let size = muState.chunk;
+  const show = (more = 0) => showPct(Math.min(100, Math.round(((offset + more) / file.size) * 100)), offset);
   show();
   while (offset < file.size) {
     if (cancelled()) return;
-    let res;
-    let body = {};
-    try {
-      res = await fetch(`${base}/videos/${id}/data?offset=${offset}`, {
-        method: 'PUT',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/octet-stream' },
-        body: file.slice(offset, offset + muState.chunk),
-      });
-      body = await res.json().catch(() => ({}));
-    } catch (err) {
-      res = null; // the connection dropped: try the same piece again
-    }
-    if (res && res.ok) {
-      offset = Number(body.uploaded_bytes);
-      tries = 0;
+    const answer = await upPiece({ url: `${base}/videos/${id}/data?offset=${offset}`, piece: file.slice(offset, offset + size), moved: show });
+    const { status = 0, body = {} } = answer || {};
+    const at = body.uploaded_bytes == null ? NaN : Number(body.uploaded_bytes);
+    if (status >= 200 && status < 300 && Number.isFinite(at)) {
+      if (drops > 1) waiting(false);
+      offset = at;
+      drops = 0;
+      nos = 0;
+      size = Math.min(muState.chunk, size * 2);
       show();
       if (body.done) return;
       continue;
     }
-    if (res && res.status === 401) { showPasswordScreen(); throw new Error('Signed out. Sign in, then press Try again.'); }
-    if (res && res.status === 409 && Number.isFinite(Number(body.uploaded_bytes))) {
-      offset = Number(body.uploaded_bytes); // carry on from where the app has got to
-    } else if (res && res.status >= 400 && res.status < 500) {
-      throw Object.assign(new Error(body.error || `the app said no (${res.status})`), { status: res.status });
+    if (status === 401) { showPasswordScreen(); throw new Error('Signed out. Sign in, then press Try again.'); }
+    const no = (status >= 400 && status < 500 && ![408, 429].includes(status)) || (status >= 500 && Boolean(body.error));
+    if (status === 409 && Number.isFinite(at)) {
+      offset = at; // carry on from where the app has got to
+      show();
+    } else if (no && status < 500) {
+      throw Object.assign(new Error(body.error || `the app said no (${status})`), { status });
     }
-    tries += 1;
-    if (tries > 5) throw new Error((body && body.error) || 'the connection keeps dropping');
-    await new Promise((r) => setTimeout(r, 1000 * tries));
+    if (no) {
+      nos += 1;
+      if (nos > UP_MAX_NOS) throw new Error(body.error || 'the app keeps saying no');
+      await upPause(Math.min(15000, 1000 * nos));
+      continue;
+    }
+    // the connection dropped, or the app is being updated
+    drops += 1;
+    size = Math.max(UP_MIN_PIECE, Math.floor(size / 2));
+    try {
+      await file.slice(offset, offset + 1).arrayBuffer();
+    } catch (err) {
+      throw new Error("the file can't be read any more. Drag it in again"); // moved, renamed or deleted since it was picked
+    }
+    if (!patient && drops > 5) throw new Error('the connection keeps dropping');
+    if (drops > 1) waiting(true);
+    await upPause(Math.min(20000, 1000 * drops));
   }
 }
 

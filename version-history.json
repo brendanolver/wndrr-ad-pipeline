@@ -2,6 +2,14 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "3.1.4",
+      "date": "2026-12-29",
+      "title": "Uploads that carry on by themselves",
+      "changes": [
+        "Clips on AI Ads Builder and Meta Upload no longer stop for good: they carry on after a lost connection, a sleeping computer or a refresh. Clips that stopped can be dragged in all at once and each goes back to its own ad."
+      ]
+    },
+    {
       "version": "3.1.3",
       "date": "2026-12-29",
       "title": "Best-selling hooks for every style",
