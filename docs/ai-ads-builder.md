@@ -1,5 +1,10 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## v3.1.3: Best-selling hooks for every style you can pick
+
+The app reads the hooks off best-selling past ads once a day, but only for concepts Active in the Creative Playbook, so an ad in a swap-only style
+(Faceless Try On, Concrete Zoom) had none to learn from. It now reads them for every concept with its edit template on too (`lib/provenHooks.js`).
+
 ## v3.1.2: Faceless Try On is a style you can pick
 
 WNDRR, 29 Dec 2026, of the style list on AI Ads Builder: "why isnt faceless try on here?". That list is the concepts with an edit template on;

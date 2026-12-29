@@ -44,3 +44,16 @@ test('Let the AI pick is told how a Faceless Try On goes', async () => {
   assert.match(c.summary, /faceless try-on takes against a plain wall/);
   assert.ok(c.shots.length >= 10);
 });
+
+// v3.1.3: its best-selling hooks. They were only read for concepts Active in the Creative Playbook, and Faceless Try On isn't.
+test('the daily read of best-selling hooks covers every style that can be picked, not only the Active ones', async () => {
+  const hooks = require('../src/lib/provenHooks');
+  const asked = [];
+  const { setTimeout: later, setInterval: often } = global;
+  let run = null;
+  global.setTimeout = (fn, ms) => { run = run || fn; return { unref() {}, ms }; };
+  global.setInterval = () => ({ unref() {} });
+  try { hooks.startScheduler({ query: async (sql) => { asked.push(sql); return { rows: [] }; } }); } finally { global.setTimeout = later; global.setInterval = often; }
+  await run();
+  assert.match(asked[0], /pw\.active OR EXISTS \(SELECT 1 FROM concept_templates t WHERE t\.is_on AND t\.concept_key = lower\(btrim\(pw\.name\)\)\)/);
+});

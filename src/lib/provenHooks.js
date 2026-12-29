@@ -222,13 +222,16 @@ function warm(db, concepts) {
   })();
 }
 
-// Every active Creative Playbook concept, a few minutes after start-up and once a day, so the first Generate doesn't wait. Only creatives
+// Every active Creative Playbook concept (and every one with its edit template on), a few minutes after start-up and once a day, so the first Generate doesn't wait. Only creatives
 // not read yet are read (a new best seller, a failed read a day on).
 function startScheduler(db) {
   if (!enabled()) return;
   const run = async () => {
     try {
-      const names = (await db.query('SELECT name FROM proven_winners WHERE active ORDER BY rank, id')).rows.map((r) => r.name);
+      // v3.1.3: and every style AI Ads Builder offers (its edit template on), which may be Inactive for planning: Faceless Try On, Concrete Zoom
+      const names = (await db.query(
+        `SELECT pw.name FROM proven_winners pw
+          WHERE pw.active OR EXISTS (SELECT 1 FROM concept_templates t WHERE t.is_on AND t.concept_key = lower(btrim(pw.name))) ORDER BY pw.rank, pw.id`)).rows.map((r) => r.name);
       for (const name of names) {
         if (blocked()) break;
         await forConcept(db, { conceptName: name, playbookName: name }, { read: true, budgetMs: 120000 }).catch(() => null);
