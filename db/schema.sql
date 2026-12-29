@@ -1559,8 +1559,48 @@ CREATE TABLE IF NOT EXISTS meta_uploads (
   meta_sent_at TIMESTAMPTZ,
   meta_done_at TIMESTAMPTZ
 );
+-- v3.1.0 (WNDRR, 29 Dec 2026: "need to be able to upload a still here too"): a still image (JPG or PNG) goes to Meta the same way, from
+-- Meta Upload or from its concept's row: a product concept (creative_asset_id) or an Overall Drop Creative one (drop_creative_id, added
+-- further down, after the drop_creatives table).
+-- from_concept keeps those off the Meta Upload page. meta_image_hash is Meta's name for the picture (a video has meta_video_id).
+ALTER TABLE meta_uploads ADD COLUMN IF NOT EXISTS from_concept BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE meta_uploads ADD COLUMN IF NOT EXISTS creative_asset_id INTEGER REFERENCES creative_assets(id) ON DELETE SET NULL;
+ALTER TABLE meta_uploads ADD COLUMN IF NOT EXISTS meta_image_hash VARCHAR(64);
+CREATE INDEX IF NOT EXISTS idx_meta_uploads_asset ON meta_uploads(creative_asset_id) WHERE creative_asset_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_meta_uploads_queue ON meta_uploads(meta_sent_at) WHERE meta_status IN ('queued', 'working');
 CREATE INDEX IF NOT EXISTS idx_meta_uploads_list ON meta_uploads(created_at DESC) WHERE hidden_at IS NULL;
+
+-- v3.1.0 (WNDRR, 29 Dec 2026, AI Ads Builder: "its for like random uploads, so lets have it so you just upload what you want"): the clips for
+-- one ad are uploaded in the app, which keeps them in their own Dropbox folder (1. FOOTAGE IN/CORE & UGC/…, src/lib/clipUploads.js).
+-- ai_upload_sets: the clips of one ad. Each person has one open set (used_at NULL): the clips on their page now. Make ad closes it
+-- (used_at, job_id). ai_upload_clips: the clips, sent in pieces like meta_uploads. ✕ hides one and moves its file out of the folder.
+CREATE TABLE IF NOT EXISTS ai_upload_sets (
+  id SERIAL PRIMARY KEY,
+  folder_path TEXT,
+  created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  used_at TIMESTAMPTZ,
+  job_id INTEGER REFERENCES ai_builder_jobs(id) ON DELETE SET NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ai_upload_sets_open ON ai_upload_sets(created_by_user_id) WHERE used_at IS NULL;
+CREATE TABLE IF NOT EXISTS ai_upload_clips (
+  id SERIAL PRIMARY KEY,
+  set_id INTEGER NOT NULL REFERENCES ai_upload_sets(id) ON DELETE CASCADE,
+  file_name TEXT NOT NULL,
+  size BIGINT NOT NULL,
+  file_path TEXT,
+  upload_status VARCHAR(10) NOT NULL DEFAULT 'uploading',
+  upload_session TEXT,
+  uploaded_bytes BIGINT NOT NULL DEFAULT 0,
+  thumb BYTEA,
+  seconds NUMERIC(9,2),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  hidden_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_ai_upload_clips_set ON ai_upload_clips(set_id);
+-- an ad made from uploaded clips goes to Meta through Meta Upload (what it's for is picked there): the ad it came from
+ALTER TABLE meta_uploads ADD COLUMN IF NOT EXISTS ai_video_id INTEGER REFERENCES ai_builder_videos(id) ON DELETE SET NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_meta_uploads_ai_video ON meta_uploads(ai_video_id) WHERE ai_video_id IS NOT NULL AND hidden_at IS NULL;
 
 -- Editing workflow revision: Ready for Approval is now a Concept-level
 -- action (submit once every required Final Edit is complete) rather than a
@@ -3750,6 +3790,9 @@ ALTER TABLE drops ADD COLUMN IF NOT EXISTS subheading VARCHAR(120);
 -- v2.1.5: Video or Static (a still image), like a product concept's format. A Static one only has the Uploaded to Meta box
 -- and no AI ads (the video maker makes videos). Existing rows are videos.
 ALTER TABLE drop_creatives ADD COLUMN IF NOT EXISTS format VARCHAR(10) NOT NULL DEFAULT 'video' CHECK (format IN ('video', 'static'));
+-- v3.1.0: a still image uploaded on its Overall Drop Creative row and sent to Meta from there (see meta_uploads)
+ALTER TABLE meta_uploads ADD COLUMN IF NOT EXISTS drop_creative_id INTEGER REFERENCES drop_creatives(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_meta_uploads_drop_creative ON meta_uploads(drop_creative_id) WHERE drop_creative_id IS NOT NULL;
 -- v2.2.3: an Overall Drop Creative example can be one of WNDRR's Meta ads (typed by its name); it then plays in the app with the ad's own cover
 ALTER TABLE drop_creatives ADD COLUMN IF NOT EXISTS reference_meta_ad_id VARCHAR(64);
 -- v2.3.7 (WNDRR, 7 Dec 2026): the Overall Drop Creative concepts are set in Settings › Creative Playbook › Overall Drop Creative

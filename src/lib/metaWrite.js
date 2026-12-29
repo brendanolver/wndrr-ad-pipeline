@@ -7,7 +7,7 @@
 // which only has ads_read. This one uses its own token, META_WRITE_TOKEN (a system user token with ads_management), and can only:
 //   * read the Creative Library campaign, its ad sets and its newest ad (to copy the Page, Instagram account and tracking tags),
 //   * create an ad set inside that campaign (copying the settings of its newest ad set), always switched off,
-//   * upload a video from a download link, and create an ad creative and an ad, switched on.
+//   * upload a video from a download link, or a still image (v3.1.0), and create an ad creative and an ad, switched on.
 // The one Advantage+ creative enhancement it switches on is "Relevant comments" (ENHANCEMENTS_ON), as the team does.
 // It never edits or deletes anything already in Meta: a status is only ever sent when creating an ad (on) or an ad set (off), never to
 // an existing campaign, ad set or ad, so nothing already in Meta is switched on or off, and no ad set is ever switched on (the guard
@@ -16,6 +16,7 @@
 
 const GRAPH_API_VERSION = 'v21.0';
 const TIMEOUT_MS = 60 * 1000;
+const IMAGE_TIMEOUT_MS = 3 * 60 * 1000; // a still image is sent to Meta in the call itself (up to 30 MB)
 
 const token = () => process.env.META_WRITE_TOKEN || '';
 const accountId = () => String(process.env.META_AD_ACCOUNT_ID || '').replace(/^act_/, '');
@@ -37,6 +38,15 @@ const ENHANCEMENTS_OFF = [
   'advantage_plus_creative', 'enhance_cta', 'text_optimizations',
   'video_auto_crop', 'video_filtering', 'video_uncrop', 'ig_video_native_subtitle', 'text_translation', 'translate_voiceover',
   'creative_stickers', 'product_extensions', 'site_extensions', 'image_animation', 'cv_transformation',
+  'show_destination_blurbs', 'ads_with_benefits', 'adapt_to_placement', 'description_automation',
+];
+
+// v3.1.0: the same rule for a still image ad: only Relevant comments on. Meta's own changes to the picture (touch-ups, templates and
+// overlays, expanding it, a made-up background, brightness) are all sent as off, so the ad is the picture exactly as uploaded.
+const IMAGE_ENHANCEMENTS_OFF = [
+  'advantage_plus_creative', 'enhance_cta', 'text_optimizations',
+  'image_touchups', 'image_templates', 'image_uncrop', 'image_background_gen', 'image_brightness_and_contrast', 'image_animation',
+  'text_translation', 'creative_stickers', 'product_extensions', 'site_extensions', 'cv_transformation',
   'show_destination_blurbs', 'ads_with_benefits', 'adapt_to_placement', 'description_automation',
 ];
 
@@ -151,8 +161,8 @@ function errorFrom(body, httpStatus, step, usage = null) {
   return new MetaWriteError(msg.slice(0, 400), { status: 502, code: e.code || null, subcode: e.error_subcode || null, step });
 }
 
-// Graph API call. `fetchImpl` lets tests stand in for Meta.
-async function call(method, path, params = {}, { fetchImpl = fetch, step = null } = {}) {
+// Graph API call. `fetchImpl` lets tests stand in for Meta. form: sent as a form with parts (a still image's bytes), not as a web address.
+async function call(method, path, params = {}, { fetchImpl = fetch, step = null, form = false } = {}) {
   if (!configured()) throw notConfigured();
   if (waitMs() > 0) throw rateLimitError(waitMinutesLeft(), step); // v3.0.6: asking again while it's used up only makes the wait longer
   const enc = {};
@@ -169,11 +179,16 @@ async function call(method, path, params = {}, { fetchImpl = fetch, step = null 
     if (method === 'GET') {
       res = await fetchImpl(`${url}?${new URLSearchParams({ ...enc, access_token: token() })}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
     } else {
+      let body;
+      if (form) {
+        body = new FormData(); // fetch sets its own Content-Type (with the parts' boundary)
+        Object.entries({ ...enc, access_token: token() }).forEach(([k, v]) => body.append(k, v));
+      } else body = new URLSearchParams({ ...enc, access_token: token() }).toString();
       res = await fetchImpl(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ ...enc, access_token: token() }).toString(),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        ...(form ? {} : { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }),
+        body,
+        signal: AbortSignal.timeout(form ? IMAGE_TIMEOUT_MS : TIMEOUT_MS),
       });
     }
   } catch (err) {
@@ -245,6 +260,26 @@ async function productAdNow(campaignId, headline, opts = {}) {
     if (!after) break;
   }
   return null;
+}
+
+// v3.1.0: one past ad's text, headline and link (a whole-drop still starts from the team's last ad of the same concept). One light read.
+function adCopy(adId, opts = {}) {
+  return remembered(`ad-copy:${adId}`, PRODUCT_AD_MS, opts, async () => {
+    const a = await get(`/${adId}`, { fields: 'name,creative{object_story_spec,asset_feed_spec,body,title,link_url}' }, opts);
+    const c = a.creative || {};
+    const o = c.object_story_spec || {};
+    const vd = o.video_data || {};
+    const ld = o.link_data || {};
+    const feed = c.asset_feed_spec || {};
+    const first = (list, key) => (Array.isArray(list) && list[0] && list[0][key]) || '';
+    const link = ld.link || (vd.call_to_action && vd.call_to_action.value && vd.call_to_action.value.link) || first(feed.link_urls, 'website_url') || c.link_url || '';
+    return {
+      ad_name: a.name || '',
+      primary_text: String(ld.message || vd.message || first(feed.bodies, 'text') || c.body || '').trim(),
+      headline: String(ld.name || vd.title || first(feed.titles, 'text') || c.title || '').replace(/\s+/g, ' ').trim(),
+      link: /^https:\/\//.test(link) ? link : '',
+    };
+  });
 }
 
 function adSets(campaignId, opts = {}) {
@@ -363,6 +398,14 @@ async function uploadVideo(fileUrl, name, opts = {}) {
   return r.id;
 }
 
+// v3.1.0: a still image goes to Meta in the call itself; Meta answers with its hash, which the creative uses. Nothing to wait for after.
+async function uploadImage(buffer, opts = {}) {
+  const r = await post(`${accountPath()}/adimages`, { bytes: buffer.toString('base64') }, { ...opts, step: 'upload', form: true });
+  const hit = Object.values(r.images || {}).find((i) => i && i.hash);
+  if (!hit) throw new MetaWriteError("Meta took the still but didn't say where it is. Try again in a minute.", { status: 502, step: 'upload' });
+  return String(hit.hash);
+}
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Waits until Meta has finished processing the video, then returns its preferred thumbnail (a creative needs one).
@@ -398,7 +441,26 @@ function creativeParams(ad, defaults, videoId, thumbUrl, enhancements) {
     call_to_action: { type: ad.cta || 'SHOP_NOW', value },
   };
   if (ad.description) videoData.link_description = ad.description;
-  const oss = { page_id: defaults.page_id, video_data: videoData };
+  return creativeWith(ad, defaults, { video_data: videoData }, enhancements);
+}
+
+// v3.1.0: a still image ad: the picture with the same text, headline, description, link, display link and button.
+function imageCreativeParams(ad, defaults, imageHash, enhancements, { displayLink = true } = {}) {
+  const linkData = {
+    image_hash: imageHash,
+    link: ad.link,
+    message: ad.primary_text,
+    name: ad.headline,
+    call_to_action: { type: ad.cta || 'SHOP_NOW', value: { link: ad.link } },
+  };
+  if (ad.description) linkData.description = ad.description;
+  if (ad.display_link && displayLink) linkData.caption = ad.display_link; // the "Display link" Ads Manager shows ("wndrr.com")
+  return creativeWith(ad, defaults, { link_data: linkData }, enhancements);
+}
+
+// What a video's and a still's creative share: the Page and Instagram account, the tracking tags and the enhancements.
+function creativeWith(ad, defaults, story, enhancements) {
+  const oss = { page_id: defaults.page_id, ...story };
   if (defaults.instagram_user_id) oss.instagram_user_id = defaults.instagram_user_id;
   const params = { name: String(ad.name).slice(0, 250), object_story_spec: oss };
   if (defaults.url_tags) params.url_tags = defaults.url_tags;
@@ -418,23 +480,49 @@ function rejectedEnhancement(err, keys) {
 }
 
 async function createCreative(ad, defaults, videoId, thumbUrl, opts = {}) {
+  const r = await makeCreative((keys) => creativeParams(ad, defaults, videoId, thumbUrl, keys), defaults, [...ENHANCEMENTS_OFF, ...ENHANCEMENTS_ON], opts);
+  return { id: r.id, enhancements_not_set: r.dropped };
+}
+
+// v3.1.0: enhancements Meta has already refused on a still image are left out from then on (until the app restarts), so each costs
+// one refused call, not one for every still: every call counts toward the ad account's limit. Stand-in Meta calls (tests) aren't kept.
+const imageRefused = new Set();
+async function createImageCreative(ad, defaults, imageHash, opts = {}) {
+  const keep = !opts.fetchImpl;
+  let displayLink = true;
+  const r = await makeCreative(
+    (keys) => imageCreativeParams(ad, defaults, imageHash, keys, { displayLink }),
+    defaults,
+    [...IMAGE_ENHANCEMENTS_OFF, ...ENHANCEMENTS_ON].filter((k) => !keep || !imageRefused.has(k)),
+    opts,
+    {
+      onRefused: (k) => { if (keep) imageRefused.add(k); },
+      // Meta won't take the display link: the ad is made without it, and says so
+      tryWithout: (err) => { if (!displayLink || !/caption/i.test(err.message)) return false; displayLink = false; return true; },
+    }
+  );
+  return { id: r.id, enhancements_not_set: r.dropped, display_link_set: displayLink };
+}
+
+async function makeCreative(paramsWith, defaults, enhancements, opts, { onRefused = null, tryWithout = null } = {}) {
   if (!defaults.page_id) throw new MetaWriteError("Couldn't tell which Facebook Page the ads run from. An admin sets META_PAGE_ID.", { status: 409, step: 'creative' });
-  let keys = [...ENHANCEMENTS_OFF, ...ENHANCEMENTS_ON];
+  let keys = enhancements.slice();
   const dropped = [];
   let igField = 'instagram_user_id';
-  for (let attempt = 0; attempt < ENHANCEMENTS_OFF.length + ENHANCEMENTS_ON.length + 3; attempt += 1) {
-    const params = creativeParams(ad, defaults, videoId, thumbUrl, keys);
+  for (let attempt = 0; attempt < enhancements.length + 3; attempt += 1) {
+    const params = paramsWith(keys);
     if (igField !== 'instagram_user_id' && params.object_story_spec.instagram_user_id) {
       params.object_story_spec[igField] = params.object_story_spec.instagram_user_id;
       delete params.object_story_spec.instagram_user_id;
     }
     try {
       const r = await post(`${accountPath()}/adcreatives`, params, { ...opts, step: 'creative' });
-      return { id: r.id, enhancements_not_set: dropped };
+      return { id: r.id, dropped };
     } catch (err) {
       if (err.metaCode !== 100) throw err; // only "invalid parameter" errors are worth another try
       const bad = rejectedEnhancement(err, keys);
-      if (bad) { keys = keys.filter((k) => k !== bad); dropped.push(bad); continue; }
+      if (bad) { keys = keys.filter((k) => k !== bad); dropped.push(bad); if (onRefused) onRefused(bad); continue; }
+      if (tryWithout && tryWithout(err)) continue;
       if (/instagram_user_id/i.test(err.message) && igField === 'instagram_user_id') { igField = 'instagram_actor_id'; continue; }
       if (/creative_features_spec|degrees_of_freedom/i.test(err.message) && keys.length) { dropped.push(...keys); keys = []; continue; }
       throw err;
@@ -473,10 +561,11 @@ function adsManagerLink(adId) {
 }
 
 module.exports = {
-  GRAPH_API_VERSION, NEW_AD_STATUS, NEW_ADSET_STATUS, ENHANCEMENTS_OFF, ENHANCEMENTS_ON, MetaWriteError,
+  GRAPH_API_VERSION, NEW_AD_STATUS, NEW_ADSET_STATUS, ENHANCEMENTS_OFF, ENHANCEMENTS_ON, IMAGE_ENHANCEMENTS_OFF, MetaWriteError,
   configured, notConfigured, accountId,
   readUsage, waitMs, limitState, _resetLimit, adSetTemplate, // v3.0.6
   findCreativeLibrary, adSets, usedBatchNumbers, adDefaults, productAd,
+  uploadImage, createImageCreative, imageCreativeParams, adCopy, // v3.1.0: still image ads
   createAdSet, uploadVideo, waitForVideo, createCreative, creativeParams, rejectedEnhancement, enhancementCheck, enhancementsLeftOn, createAd, adsManagerLink,
   _call: call,
 };

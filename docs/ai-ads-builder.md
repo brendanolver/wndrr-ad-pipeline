@@ -1,6 +1,28 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## v3.1.0: Stills to Meta, and AI Ads Builder from your own clips
 
+WNDRR, 29 Dec 2026: "need to be able to upload a still here too" (Meta Upload, a product's still rows, Overall Drop Creative), and of the AI
+Ads Builder page: "its for like random uploads, so lets have it so you just upload what you want rather than the dropbox making the folder and
+finding it".
+
+**Stills.** JPG or PNG, up to 30 MB, on Meta Upload, on a static concept's row on a product, and on static Overall Drop Creative rows
+(public/stills.js, src/lib/conceptStills.js). They go through the same Send to Meta window, as image ads ("Image" in the ad name's media slot).
+
+**AI Ads Builder** (public/clipAds.js, src/routes/aiUploads.js, src/lib/clipUploads.js). Up to 40 clips (MP4 / MOV, 4 GB each, 15 GB in all) make
+1 ad with the cloud video maker, the one Upcoming Drops uses. Style, hook, song and notes are optional; with no style the AI picks one from the
+clips. The old page (Mac + Dropbox folders) is gone; its server routes stay.
+
+- Each person has one open set of clips (`ai_upload_sets`, `ai_upload_clips`). Make ad closes it, so two presses make one ad.
+- Dropbox: `CORE & UGC` sits beside the drops' folders in 1. FOOTAGE IN and 2. ADS OUT, with CORE PRODUCTS, UGC, COLLABS, BRAND and OTHER inside
+  (names picked by WNDRR; `KINDS` in src/lib/clipUploads.js). The person picks which one. Clips upload before anyone has said what they are, so
+  they wait in 1. FOOTAGE IN/CORE & UGC/NOT USED, and Make ad moves them to <folder>/<what it's called>/<date> upload <id>. A clip taken off
+  with ✕ stays in NOT USED: nothing is deleted.
+- Make again, Song & hook, Pick and Download work as on Upcoming Drops. Send to Meta adds the picked ads to Meta Upload
+  (`POST /api/meta-upload/from-ads`, `meta_uploads.ai_video_id`), where what each is for is picked before anything goes to Meta.
+- The page still needs the AI switch in Settings › Users.
+
+**Download fixed.** An ad's saved path is relative to its job's output folder; Download read it as a full path, so every one was refused.
 
 ## v3.0.9: Side bar: Upcoming Drops goes back to the list
 

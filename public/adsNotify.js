@@ -9,19 +9,19 @@
   const TOLD_KEY = 'wndrr-ads-told';
   const EVERY_MS = 20 * 1000;
   // Requests that start ads: Make ads, Redo (Make again with these changes), Song & hook, Make my ads, Overall Drop Creative,
-  // and the Mac's AI ads builder.
-  const STARTS = /^\/(ai-cloud\/(jobs|redo|remake|mine)|drop-creatives\/\d+\/make-ads|ai-builder\/jobs)(\?|$)/;
+  // and the AI Ads Builder page's own clips (v3.1.0).
+  const STARTS = /^\/(ai-cloud\/(jobs|redo|remake|mine)|drop-creatives\/\d+\/make-ads|ai-uploads\/(make|retry)|ai-builder\/jobs)(\?|$)/;
   // The buttons that start them all begin with "Make" ("+ Make ads", "Make again", "Make it with these", "Make my ads", ...).
   const MAKE_BUTTON = /^\+?\s*make\b/i;
 
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const whatOf = (j) => {
-    const concept = j.concept_name || 'Ads';
+    const concept = !j.concept_name ? 'Ads' : j.concept_name === 'AI Pick' ? 'Ad' : j.concept_name; // AI Pick: no style picked (lib/clipUploads.js)
     const product = j.product_name || j.folder_name || '';
     return product ? `${concept} for ${product}` : concept;
   };
   const linkOf = (j) => (j.drop_id && j.product_code ? `#drops/${j.drop_id}/product/${encodeURIComponent(j.product_code)}`
-    : j.drop_id ? `#drops/${j.drop_id}` : '');
+    : j.drop_id ? `#drops/${j.drop_id}` : j.upload_set ? '#ai-builder' : '');
 
   // What changed since last time: the watched jobs that are now made or failed (a cancelled one, or one gone from the list, is
   // just dropped), and what is still being made.
@@ -98,7 +98,8 @@
         });
         n.onclick = () => {
           window.focus();
-          if (msg.link) window.location.hash = msg.link;
+          if (msg.link === '#ai-builder') window.switchTab('ai-builder'); // that page has no address of its own
+          else if (msg.link) window.location.hash = msg.link;
           n.close();
         };
       } catch { /* the in-app message below still shows */ }

@@ -1,9 +1,12 @@
 // Meta Upload (v2.4.6): the small rules behind the Meta Upload page (src/routes/metaUpload.js).
 // A video someone drags in (one the AI didn't make) is saved to Dropbox in pieces, then gets the same Meta template and the
 // same paused-draft queue as the AI ads on Upcoming Drops.
+// v3.1.0: a still image (JPG or PNG) goes the same way, as an image ad.
 const dbx = require('./dropbox');
 
 const VIDEO_EXTENSIONS = ['.mp4', '.mov', '.m4v'];
+const STILL_EXTENSIONS = ['.jpg', '.jpeg', '.png'];
+const MAX_STILL_BYTES = 30 * 1024 * 1024; // 30 MB: Meta's limit for an ad's picture
 const MAX_BYTES = 1024 * 1024 * 1024; // 1 GB: Meta's limit for a video it downloads from a link
 const CHUNK_BYTES = 8 * 1024 * 1024; // each piece the browser sends (a multiple of 4 MB, as Dropbox likes)
 const MAX_THUMB_BYTES = 600 * 1024;
@@ -17,6 +20,30 @@ const extOf = (name) => {
 
 function validVideoName(name) {
   return VIDEO_EXTENSIONS.includes(extOf(name)) && dbx.safeName(name).length > extOf(name).length;
+}
+
+// v3.1.0: a still or a video is told by its file name; the still's first bytes are checked too, as it comes in (stillBytesOk).
+const isStill = (name) => STILL_EXTENSIONS.includes(extOf(name));
+function validStillName(name) {
+  return isStill(name) && dbx.safeName(name).length > extOf(name).length;
+}
+const stillType = (name) => (extOf(name) === '.png' ? 'image/png' : 'image/jpeg');
+const isPng = (buf) => Buffer.isBuffer(buf) && buf.length > 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+// Really a JPG or PNG (an iPhone photo renamed .jpg is still a HEIC inside, and Meta refuses it).
+const stillBytesOk = (buf) => isJpeg(buf) || isPng(buf);
+
+// Why a file can't be uploaded, in plain words, or null when it can. stillsOnly: a concept's row takes stills, not videos.
+function fileProblem({ name, size, stillsOnly = false }) {
+  const still = isStill(name);
+  if (stillsOnly ? !validStillName(name) : !(validStillName(name) || validVideoName(name))) {
+    if (stillsOnly && validVideoName(name)) return 'This concept is a still image, so upload a JPG or PNG here.';
+    if (['.heic', '.heif', '.webp', '.tif', '.tiff', '.psd', '.gif'].includes(extOf(name))) return "Meta doesn't take that kind of picture. Export it as a JPG or PNG first.";
+    return stillsOnly ? 'Only stills (JPG or PNG) can be uploaded here.' : `Only videos (${VIDEO_EXTENSIONS.join(', ')}) and stills (${STILL_EXTENSIONS.join(', ')}) can go to Meta from here.`;
+  }
+  if (!Number.isSafeInteger(size) || size <= 0) return 'That file was empty.';
+  if (still && size > MAX_STILL_BYTES) return 'That still is over 30 MB, which is more than Meta takes. Export a smaller one.';
+  if (!still && size > MAX_BYTES) return 'That video is over 1 GB, which is more than Meta takes. Export a smaller one.';
+  return null;
 }
 
 // Where an uploaded video is kept: <WNDRR>/AI ADS BUILDER/META UPLOADS/<2026-12>/<file name>.
@@ -68,7 +95,22 @@ function approvedConcept(list, value) {
 
 // v2.4.7: reading the words laid over the video (the hook) from a few stills of its first seconds.
 // (WNDRR, 10 Dec 2026: "text on screen, can it not read the video and add it in?")
-function readTextPrompt(stills) {
+// v3.1.0: still: one still image ad, not the start of a video.
+function readTextPrompt(stills, { still = false } = {}) {
+  if (still) {
+    return {
+      system: 'You read the words laid over still image ads for WNDRR, an Australian clothing brand. You copy text exactly; you never write your own.',
+      text: `This is one still image ad.
+
+Write out the main line of text laid over the picture (the hook), exactly as it's written: the same words, spelling, capitals, punctuation and emoji.
+
+Leave out: logos and prints on the clothes (the WNDRR logo, graphics, slogans on a tee), phone or app screens, watermarks, usernames, price tags, and the small print.
+
+If there is no text laid over it, answer with an empty text.
+
+Answer with JSON only: {"text": "the line"}`,
+    };
+  }
   return {
     system: 'You read the words shown on screen in short vertical video ads for WNDRR, an Australian clothing brand. You copy text exactly; you never write your own.',
     text: `${stills === 1 ? 'This is a still' : `These are ${stills} stills, in order,`} from the start of one video ad.
@@ -110,6 +152,7 @@ function frameBuffer(value) {
 }
 
 module.exports = {
+  STILL_EXTENSIONS, MAX_STILL_BYTES, isStill, validStillName, stillType, isPng, stillBytesOk, fileProblem, // v3.1.0
   VIDEO_EXTENSIONS, MAX_BYTES, CHUNK_BYTES, MAX_THUMB_BYTES, MAX_FRAMES, MAX_FRAME_BYTES,
   validVideoName, uploadPath, checkPiece, isJpeg, productList, approvedConcept, readTextPrompt, readTextAnswer, frameBuffer,
 };

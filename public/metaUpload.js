@@ -1,4 +1,4 @@
-// Meta Upload page (v2.4.6). Drag in any video; it goes to Dropbox in pieces (AI ADS BUILDER/META UPLOADS), then the same
+// Meta Upload page (v2.4.6). Drag in any video or still image (v3.1.0: JPG or PNG); it goes to Dropbox in pieces (AI ADS BUILDER/META UPLOADS), then the same
 // Send to Meta window as Upcoming Drops (aimRender in aiBuilder.js, mode 'upload') fills in the team's template and queues
 // it as an ad, switched on (v2.9.7; a paused draft before). Server: src/routes/metaUpload.js.
 const MU_NO_PRODUCT = 'No product (brand or general ad)';
@@ -18,6 +18,7 @@ const muState = {
   pending: Promise.resolve(),
   chunk: 8 * 1024 * 1024,
   maxBytes: 1024 * 1024 * 1024,
+  maxStillBytes: 30 * 1024 * 1024,
   poll: null,
   lastKey: '',
 };
@@ -29,9 +30,27 @@ const muReady = (v) => v.upload_status === 'ready' && !muSent(v);
 const muHasProduct = (v) => v.no_product || Boolean(v.drop_id && v.product_code);
 const muPicked = () => muState.videos.filter((v) => muReady(v) && !muState.unpicked.has(v.id));
 const muExt = (name) => (/\.[a-z0-9]+$/i.exec(name || '') || [''])[0].toLowerCase();
+const MU_VIDEO_EXT = ['.mp4', '.mov', '.m4v'];
+const MU_STILL_EXT = ['.jpg', '.jpeg', '.png'];
+const muIsStill = (name) => MU_STILL_EXT.includes(muExt(name));
+
+// v3.1.0: why a file can't go to Meta, in plain words, or '' when it can (the server checks again). stillsOnly: a still image concept's row.
+function muFileProblem(file, { stillsOnly = false } = {}) {
+  const name = `“${file.name}”`;
+  const ext = muExt(file.name);
+  const still = muIsStill(file.name);
+  if (['.heic', '.heif', '.webp', '.tif', '.tiff', '.psd', '.gif'].includes(ext)) return `Meta doesn't take ${name}. Export it as a JPG or PNG first.`;
+  if (stillsOnly && !still) return `${name} isn't a still (JPG or PNG).`;
+  if (!still && !MU_VIDEO_EXT.includes(ext)) return `${name} isn't a video (MP4 or MOV) or a still (JPG or PNG).`;
+  if (!file.size) return `${name} is empty.`;
+  if (still && file.size > muState.maxStillBytes) return `${name} is over 30 MB, which is more than Meta takes. Export a smaller one.`;
+  if (!still && file.size > muState.maxBytes) return `${name} is over 1 GB, which is more than Meta takes. Export a smaller one.`;
+  return '';
+}
 
 function muSize(bytes) {
   const n = Number(bytes) || 0;
+  if (n > 0 && n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`; // a still can be well under 1 MB
   return n >= 1024 * 1024 * 1024 ? `${(n / 1024 / 1024 / 1024).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1024 / 1024))} MB`;
 }
 function muDuration(seconds) {
@@ -95,6 +114,7 @@ async function muLoad() {
     muState.videos = data.videos;
     muState.chunk = data.chunk_bytes || muState.chunk;
     muState.maxBytes = data.max_bytes || muState.maxBytes;
+    muState.maxStillBytes = data.max_still_bytes || muState.maxStillBytes;
     muState.loaded = true;
     muRender();
   } catch (err) {
@@ -124,10 +144,10 @@ function muRender(full = false) {
   if (!root.querySelector('#mu-drop')) {
     root.innerHTML = `
       <div class="aib-card mu-drop" id="mu-drop">
-        <input type="file" id="mu-file" accept="video/mp4,video/quicktime,.mp4,.mov,.m4v" multiple hidden onchange="muAddFiles(this.files); this.value = ''">
+        <input type="file" id="mu-file" accept="video/mp4,video/quicktime,image/jpeg,image/png,.mp4,.mov,.m4v,.jpg,.jpeg,.png" multiple hidden onchange="muAddFiles(this.files); this.value = ''">
         <div class="mu-drop-box">
-          <div class="mu-drop-title">Drag videos here</div>
-          <div class="aib-muted">or <button type="button" class="aib-link mu-choose" onclick="document.getElementById('mu-file').click()">choose videos</button> · MP4 or MOV, up to 1 GB each. They're kept in Dropbox, in AI ADS BUILDER › META UPLOADS.</div>
+          <div class="mu-drop-title">Drag videos or stills here</div>
+          <div class="aib-muted">or <button type="button" class="aib-link mu-choose" onclick="document.getElementById('mu-file').click()">choose files</button> · Videos: MP4 or MOV, up to 1 GB each. Stills: JPG or PNG, up to 30 MB each. They're kept in Dropbox, in AI ADS BUILDER › META UPLOADS.</div>
         </div>
       </div>
       <div class="aib-card" id="mu-send-card"></div>
@@ -145,7 +165,7 @@ function muRender(full = false) {
         <h2 class="aib-h3">To send${toSend.length ? ` <span class="aib-muted">(${toSend.length})</span>` : ''}</h2>
         <div class="mu-dock" id="mu-dock"></div>
       </div>
-      ${toSend.length ? `<div class="mu-list">${toSend.map(muItemHtml).join('')}</div>` : '<div class="aib-muted">Nothing waiting. Drag a video in above.</div>'}`;
+      ${toSend.length ? `<div class="mu-list">${toSend.map(muItemHtml).join('')}</div>` : '<div class="aib-muted">Nothing waiting. Drag a video or still in above.</div>'}`;
     muRefocus(card, keep);
   }
   muDockRender();
@@ -185,6 +205,7 @@ function muItemHtml(v) {
   const local = muState.local.get(v.id) || {};
   const uploading = v.upload_status !== 'ready';
   const stopped = uploading && !local.file && !local.error;
+  const still = muIsStill(v.file_name); // v3.1.0: a picture: the whole of it shows, and there's nothing to play
   const pct = local.progress != null ? local.progress : Math.round((Number(v.uploaded_bytes) / Math.max(1, Number(v.size))) * 100);
   const thumb = v.has_thumb ? `<img src="/api/meta-upload/videos/${v.id}/thumb" alt="" loading="lazy">` : '<div class="aib-nothumb"></div>';
   const facts = [muDuration(v.seconds), muShape(v), muSize(v.size), v.uploaded_by ? `added by ${v.uploaded_by}` : ''].filter(Boolean).join(' · ');
@@ -198,7 +219,7 @@ function muItemHtml(v) {
   else if (v.meta_status === 'failed') status = aimTileChip(v);
   return `<div class="mu-item${picked ? ' picked' : ''}" data-mu-id="${v.id}">
     <label class="mu-pick" title="${muReady(v) ? 'Send this one' : 'Still uploading'}"><input type="checkbox" ${picked ? 'checked' : ''} ${muReady(v) ? '' : 'disabled'} onchange="muTogglePick(${v.id}, this.checked)"></label>
-    <button type="button" class="aim-thumb mu-thumb" onclick="muPlay(${v.id})" aria-label="Play" ${uploading && !local.url ? 'disabled' : ''}>${thumb}<span class="aib-play">▶</span></button>
+    <button type="button" class="aim-thumb mu-thumb${still ? ' still' : ''}" onclick="muPlay(${v.id})" aria-label="${still ? 'Look at it' : 'Play'}" ${uploading && !local.url ? 'disabled' : ''}>${thumb}${still ? '' : '<span class="aib-play">▶</span>'}</button>
     <div class="aim-fields">
       <div class="mu-title"><b>${escapeHtml(v.file_name)}</b> <span class="aib-muted">${escapeHtml(facts)}</span>
         <button type="button" class="aib-link mu-remove" onclick="muRemove(${v.id})" title="Take it off this page (the file stays in Dropbox)">✕ Remove</button></div>
@@ -216,13 +237,16 @@ function muItemHtml(v) {
           ${muConceptHtml(v)}</label>
         <div class="aim-label">Text on screen <span class="aib-muted">(optional: starts the ad text)</span>
           <div class="mu-hook">
-            <input type="text" class="aic-input" maxlength="300" aria-label="Text on screen" data-mu-hook="${v.id}" placeholder="${reading ? 'Reading the text in the video…' : "The hook, as it's written in the video"}" value="${aibAttr(v.hook || '')}" onchange="muSave(${v.id}, { hook: this.value })">
-            <button type="button" class="btn btn-ghost btn-sm mu-read" id="mu-read-${v.id}" onclick="muReadTextClick(${v.id})" ${reading || (uploading && !local.frames) ? 'disabled' : ''} title="Claude reads the words on screen in the first few seconds">${reading ? 'Reading…' : 'Read from video'}</button>
+            <input type="text" class="aic-input" maxlength="300" aria-label="Text on screen" data-mu-hook="${v.id}" placeholder="${muHookHint(still, reading)}" value="${aibAttr(v.hook || '')}" onchange="muSave(${v.id}, { hook: this.value })">
+            <button type="button" class="btn btn-ghost btn-sm mu-read" id="mu-read-${v.id}" onclick="muReadTextClick(${v.id})" ${reading || (uploading && !local.frames) ? 'disabled' : ''} title="${still ? 'Claude reads the words on the still' : 'Claude reads the words on screen in the first few seconds'}">${muReadLabel(still, reading)}</button>
           </div></div>
       </div>
     </div>
   </div>`;
 }
+
+const muHookHint = (still, reading) => (reading ? `Reading the text ${still ? 'on the still' : 'in the video'}…` : `The hook, as it's written ${still ? 'on the still' : 'in the video'}`);
+const muReadLabel = (still, reading) => (reading ? 'Reading…' : still ? 'Read from still' : 'Read from video');
 
 // The Concept pick list: the team's approved concepts, in their groups. A concept saved before that isn't on the list stays picked.
 function muConceptHtml(v) {
@@ -255,7 +279,7 @@ function muSentRender() {
   card.hidden = false;
   card.innerHTML = `<h2 class="aib-h3">Sent to Meta <span class="aib-muted">(last 60 days)</span></h2>
     <div class="aib-grid">${sent.map((v) => `<div class="aib-tile in-meta">
-      <button type="button" class="aib-thumb" onclick="muPlay(${v.id})" aria-label="Play">${v.has_thumb ? `<img src="/api/meta-upload/videos/${v.id}/thumb" alt="" loading="lazy">` : '<div class="aib-nothumb"></div>'}<span class="aib-play">▶</span></button>
+      <button type="button" class="aib-thumb${muIsStill(v.file_name) ? ' still' : ''}" onclick="muPlay(${v.id})" aria-label="${muIsStill(v.file_name) ? 'Look at it' : 'Play'}">${v.has_thumb ? `<img src="/api/meta-upload/videos/${v.id}/thumb" alt="" loading="lazy">` : '<div class="aib-nothumb"></div>'}${muIsStill(v.file_name) ? '' : '<span class="aib-play">▶</span>'}</button>
       <div class="mu-tile-text"><div class="mu-tile-name" title="${aibAttr(v.meta_ad_name || v.file_name)}">${escapeHtml(v.file_name)}</div>${aimTileChip(v)}</div>
     </div>`).join('')}</div>`;
 }
@@ -400,6 +424,7 @@ async function muRemove(id) {
 function muPlay(id) {
   const v = muState.videos.find((x) => x.id === id);
   const local = muState.local.get(id);
+  if (v && muIsStill(v.file_name)) { aibShowStill(local && local.url ? local.url : `/api/meta-upload/videos/${id}/play`, v.file_name); return; }
   const video = document.getElementById('aib-player-video');
   video.src = local && local.url ? local.url : `/api/meta-upload/videos/${id}/play`;
   document.getElementById('aib-player-caption').textContent = v ? v.file_name : '';
@@ -411,10 +436,20 @@ function muPlay(id) {
 // Stills from the first seconds, where the hook is, sent to Claude to read. Taken here, in the browser, from the file
 // itself while it's on this computer; otherwise from the uploaded copy; otherwise the app reads the saved still.
 const MU_TEXT_TIMES = [0.3, 1.2, 2.5, 4];
+// v3.1.0: "seeked" can come a moment before the frame is drawn (the first video after the page opens came out black), so it also waits for the
+// frame itself, up to 0.4 s.
 function muSeek(v, t) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('seek')), 8000);
-    v.onseeked = () => { clearTimeout(timer); resolve(); };
+    let drawn = !v.requestVideoFrameCallback;
+    let seeked = false;
+    const finish = () => { if (seeked && drawn) { clearTimeout(timer); resolve(); } };
+    if (!drawn) v.requestVideoFrameCallback(() => { drawn = seeked || drawn; finish(); if (!drawn) v.requestVideoFrameCallback(() => { drawn = true; finish(); }); });
+    v.onseeked = () => {
+      seeked = true;
+      finish();
+      setTimeout(() => { drawn = true; finish(); }, 400);
+    };
     v.currentTime = t;
   });
 }
@@ -459,6 +494,51 @@ function muRemoteStills(id) {
   });
 }
 
+// v3.1.0: a still: a small JPEG of it for the lists, and one big enough for Claude to read the words on it. Clear parts of a PNG go white.
+const MU_FRAME_MAX = 600 * 1024; // the biggest picture the app sends Claude
+function muStillJpeg(img, width, quality) {
+  const w = Math.max(1, Math.min(width, img.naturalWidth));
+  const h = Math.max(1, Math.round(img.naturalHeight * (w / img.naturalWidth)));
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, w, h);
+  g.drawImage(img, 0, 0, w, h);
+  return c.toDataURL('image/jpeg', quality);
+}
+function muStillFrame(img) {
+  const bytes = (url) => ((url.length - url.indexOf(',') - 1) * 3) / 4;
+  for (const [w, q] of [[1080, 0.82], [900, 0.75], [720, 0.7], [540, 0.6]]) {
+    const url = muStillJpeg(img, w, q);
+    if (bytes(url) <= MU_FRAME_MAX) return url;
+  }
+  return null;
+}
+function muLoadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const timer = setTimeout(() => reject(new Error('image')), 20000);
+    img.onload = () => { clearTimeout(timer); (img.naturalWidth ? resolve(img) : reject(new Error('image'))); };
+    img.onerror = () => { clearTimeout(timer); reject(new Error('image')); };
+    img.src = src;
+  });
+}
+// The same shape as muReadVideo. bad: the browser couldn't open it as a picture.
+async function muReadStill(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await muLoadImage(url);
+    const small = muStillJpeg(img, 360, 0.82);
+    const thumb = await (await fetch(small)).blob();
+    const frame = muStillFrame(img);
+    return { url, seconds: null, width: img.naturalWidth, height: img.naturalHeight, thumb, frames: frame ? [frame] : [] };
+  } catch (e) {
+    return { url, seconds: null, width: null, height: null, thumb: null, frames: [], bad: true };
+  }
+}
+
 // replace: someone pressed Read from video, so what Claude reads goes in even if the box has words in it.
 async function muReadText(id, frames, replace) {
   if (muState.reading.has(id)) return;
@@ -470,19 +550,21 @@ async function muReadText(id, frames, replace) {
     if (i >= 0) muState.videos[i] = { ...muState.videos[i], hook: data.video.hook };
     const box = document.querySelector(`[data-mu-hook="${id}"]`);
     if (box && data.text && (replace || (!box.value.trim() && document.activeElement !== box))) box.value = data.video.hook || data.text;
-    if (replace && !data.text) toast("Claude couldn't see any text on screen in the first few seconds.");
+    if (replace && !data.text) toast(muStillRow(id) ? "Claude couldn't see any text on the still." : "Claude couldn't see any text on screen in the first few seconds.");
   } catch (err) {
     if (replace) toast(err.message, true);
   }
   muState.reading.delete(id);
   muReadShow(id);
 }
+const muStillRow = (id) => { const v = muState.videos.find((x) => x.id === id); return Boolean(v && muIsStill(v.file_name)); };
 function muReadShow(id) {
+  const still = muStillRow(id);
   const reading = muState.reading.has(id);
   const box = document.querySelector(`[data-mu-hook="${id}"]`);
   const btn = document.getElementById(`mu-read-${id}`);
-  if (box) box.placeholder = reading ? 'Reading the text in the video…' : "The hook, as it's written in the video";
-  if (btn) { btn.disabled = reading; btn.textContent = reading ? 'Reading…' : 'Read from video'; }
+  if (box) box.placeholder = muHookHint(still, reading);
+  if (btn) { btn.disabled = reading; btn.textContent = muReadLabel(still, reading); }
 }
 async function muReadTextClick(id) {
   await muState.pending; // a hook being saved goes in first
@@ -491,7 +573,9 @@ async function muReadTextClick(id) {
   if (!frames) {
     muState.reading.add(id);
     muReadShow(id);
-    frames = await muRemoteStills(id);
+    frames = muStillRow(id)
+      ? await muLoadImage(`/api/meta-upload/videos/${id}/play`).then((img) => [muStillFrame(img)].filter(Boolean), () => [])
+      : await muRemoteStills(id);
     muState.reading.delete(id);
   }
   muReadText(id, frames, true);
@@ -519,7 +603,8 @@ document.addEventListener('drop', (e) => {
 
 // How long the video is, its size, a still from about a second in, and the stills Claude reads the text from (all taken
 // here, in the browser).
-function muReadVideo(file) {
+// stills: false = only the picture (v3.1.0, the AI Ads Builder's clips, which can be 40 at once)
+function muReadVideo(file, { stills = true } = {}) {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(file);
     const v = document.createElement('video');
@@ -538,7 +623,7 @@ function muReadVideo(file) {
       try {
         await muSeek(v, Math.min(1, (Number.isFinite(v.duration) ? v.duration : 2) / 2));
         thumb = await new Promise((r) => muCanvas(v, 360).toBlob(r, 'image/jpeg', 0.8));
-        frames = await muStills(v);
+        if (stills) frames = await muStills(v);
       } catch (e) { /* keep what there is */ }
       finish();
     };
@@ -551,11 +636,11 @@ function muReadVideo(file) {
 async function muAddFiles(fileList) {
   const files = Array.from(fileList || []);
   for (const file of files) {
-    if (!['.mp4', '.mov', '.m4v'].includes(muExt(file.name))) { toast(`“${file.name}” isn't a video (MP4 or MOV).`, true); continue; }
-    if (file.size > muState.maxBytes) { toast(`“${file.name}” is over 1 GB, which is more than Meta takes. Export a smaller one.`, true); continue; }
-    if (!file.size) { toast(`“${file.name}” is empty.`, true); continue; }
+    const problem = muFileProblem(file);
+    if (problem) { toast(problem, true); continue; }
     try {
-      const info = await muReadVideo(file);
+      const info = await (muIsStill(file.name) ? muReadStill(file) : muReadVideo(file));
+      if (info.bad) { toast(`“${file.name}” couldn't be opened as a picture. Export it again as a JPG or PNG.`, true); continue; }
       const { video } = await api('/meta-upload/videos', {
         method: 'POST',
         body: JSON.stringify({ file_name: file.name, size: file.size, seconds: info.seconds, width: info.width, height: info.height }),
@@ -607,25 +692,34 @@ async function muNextUpload() {
   muNextUpload();
 }
 
-async function muSendPieces(id, local) {
-  const { file } = local;
+function muSendPieces(id, local) {
   const v = muState.videos.find((x) => x.id === id);
-  let offset = Number(v && v.uploaded_bytes) || 0;
+  return muSendFile({
+    id,
+    file: local.file,
+    offset: Number(v && v.uploaded_bytes) || 0,
+    cancelled: () => local.cancelled,
+    show: (done) => {
+      local.progress = done;
+      const bar = document.getElementById(`mu-bar-${id}`);
+      const pct = document.getElementById(`mu-pct-${id}`);
+      if (bar) bar.style.width = `${done}%`;
+      if (pct) pct.textContent = `Uploading ${done}%`;
+    },
+  });
+}
+
+// One file, piece by piece, to an upload the app has started. base: where (v3.1.0: a still on its concept's row goes to /api/concept-stills).
+async function muSendFile({ base = '/api/meta-upload', id, file, offset = 0, show: showPct, cancelled = () => false }) {
   let tries = 0;
-  const show = () => {
-    local.progress = Math.round((offset / file.size) * 100);
-    const bar = document.getElementById(`mu-bar-${id}`);
-    const pct = document.getElementById(`mu-pct-${id}`);
-    if (bar) bar.style.width = `${local.progress}%`;
-    if (pct) pct.textContent = `Uploading ${local.progress}%`;
-  };
+  const show = () => showPct(Math.round((offset / file.size) * 100));
   show();
   while (offset < file.size) {
-    if (local.cancelled) return;
+    if (cancelled()) return;
     let res;
     let body = {};
     try {
-      res = await fetch(`/api/meta-upload/videos/${id}/data?offset=${offset}`, {
+      res = await fetch(`${base}/videos/${id}/data?offset=${offset}`, {
         method: 'PUT',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/octet-stream' },
@@ -646,7 +740,7 @@ async function muSendPieces(id, local) {
     if (res && res.status === 409 && Number.isFinite(Number(body.uploaded_bytes))) {
       offset = Number(body.uploaded_bytes); // carry on from where the app has got to
     } else if (res && res.status >= 400 && res.status < 500) {
-      throw new Error(body.error || `the app said no (${res.status})`);
+      throw Object.assign(new Error(body.error || `the app said no (${res.status})`), { status: res.status });
     }
     tries += 1;
     if (tries > 5) throw new Error((body && body.error) || 'the connection keeps dropping');
@@ -662,7 +756,7 @@ async function muOpenSend() {
   const missing = picked.filter((v) => !muHasProduct(v));
   if (missing.length) {
     missing.forEach((v) => { const el = document.querySelector(`[data-mu-id="${v.id}"] .mu-for`); if (el) el.classList.add('need'); });
-    toast(`Pick what ${missing.length === 1 ? 'the video is' : `${missing.length} videos are`} for first (red box): a product, or No product.`, true);
+    toast(`Pick what ${missing.length === 1 ? `“${missing[0].file_name}” is` : `${missing.length} of them are`} for first (red box): a product, or No product.`, true);
     return;
   }
   Object.assign(aimState, { mode: 'upload', items: [], data: null, loading: true, error: null, errorCode: null, adset: '', newName: '', sending: false, problems: {} });

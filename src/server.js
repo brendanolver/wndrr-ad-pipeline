@@ -167,9 +167,13 @@ app.use('/api/editing', requireAuth, requireModuleAccess('editing'), editingRout
 app.use('/api/ai-builder', requireAuth, requireAnyModuleAccess(...AI_ADS_MODULES), aiBuilderRoutes.userRouter);
 // v2.0.7: Generate on each Creative Production concept (the cloud video maker + Dropbox).
 app.use('/api/ai-cloud', requireAuth, requireAnyModuleAccess(...AI_ADS_MODULES), require('./routes/aiCloud').router);
+// v3.1.0: the AI Ads Builder page's own clips, so only people with that page (Settings › Users, "AI")
+app.use('/api/ai-uploads', requireAuth, requireModuleAccess('ai-builder'), require('./routes/aiUploads').router);
 app.use('/api/ai-meta', requireAuth, requireAnyModuleAccess(...AI_ADS_MODULES), require('./routes/aiMeta').router);
 // v2.4.6: Meta Upload, its own page: a video dragged in goes to Meta through the same template and queue as the AI ads.
 app.use('/api/meta-upload', requireAuth, requireModuleAccess('meta-upload'), require('./routes/metaUpload').router);
+// v3.1.0: a still uploaded on a static concept's own row (a product's, or Overall Drop Creative) goes to Meta the same way as its video ads.
+app.use('/api/concept-stills', requireAuth, requireAnyModuleAccess(...AI_ADS_MODULES), require('./routes/metaUpload').conceptStills);
 // UGC: creators, briefs (Claude), gifting (ApparelMagic + Shippit, each off until switched on), content review. See docs/ugc-module.md.
 app.use('/api/ugc', requireAuth, requireModuleAccess('ugc'), require('./routes/ugc'));
 // v2.1.4: Overall Drop Creative on Upcoming Drops (making their AI ads checks the Editing module itself).

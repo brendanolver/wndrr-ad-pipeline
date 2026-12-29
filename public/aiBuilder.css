@@ -1,4 +1,4 @@
-/* AI Ads Builder page (v2.0.4). Uses the design tokens from styles.css. */
+/* AI ads: the AI Ads Builder page (v2.0.4; your own clips since v3.1.0, .ca-* at the end) and Upcoming Drops. Uses the design tokens from styles.css. */
 .aib-root{display:flex;flex-direction:column;gap:var(--sp-4);max-width:1180px;}
 .aib-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:var(--sp-4) var(--sp-5);box-shadow:var(--shadow-xs);}
 .aib-h2{font-size:var(--fs-lg);font-weight:700;margin:0 0 var(--sp-1);}
@@ -8,7 +8,7 @@
 .aib-link{background:none;border:none;padding:0;color:var(--accent-text);font:inherit;font-size:var(--fs-md);font-weight:600;cursor:pointer;margin-top:var(--sp-2);}
 .aib-link:hover{text-decoration:underline;}
 
-/* Mac status pill in the page header */
+/* Video maker pill in the page header */
 .aib-mac{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:var(--r-pill);font-size:var(--fs-sm);font-weight:600;background:var(--surface2);border:1px solid var(--border);color:var(--text-secondary);}
 .aib-mac::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--text-muted);}
 .aib-mac.on::before{background:var(--green);}
@@ -18,48 +18,19 @@
 .aib-banner.warn{background:var(--amber-light);border-color:#f6d58a;color:#7a4a05;}
 .aib-banner.quiet{background:var(--surface2);border-color:var(--border);color:var(--text-secondary);} /* v2.8.8: Creative Production's notes */
 
-/* Connect */
 .aib-steps{margin:var(--sp-2) 0;padding-left:20px;font-size:var(--fs-md);color:var(--text-secondary);display:flex;flex-direction:column;gap:4px;}
-.aib-code{display:flex;align-items:center;gap:var(--sp-2);margin:var(--sp-2) 0;}
-.aib-code code{flex:1;font-size:var(--fs-sm);background:var(--surface2);border:1px solid var(--border);border-radius:var(--r);padding:8px 10px;word-break:break-all;user-select:all;}
-.aib-connect .btn{margin-top:var(--sp-2);}
 
-/* Footage folders */
-.aib-folder{border-top:1px solid var(--border);}
-.aib-folder:first-of-type{margin-top:var(--sp-3);}
-.aib-folder-row{display:grid;grid-template-columns:minmax(200px,1.2fr) minmax(0,1.5fr) auto;align-items:center;gap:var(--sp-3);padding:10px 0;}
-.aib-folder-name{font-weight:600;font-size:var(--fs-md);}
-.aib-folder-action{text-align:right;}
+/* Status chips */
 .aib-chip{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 9px;border-radius:var(--r-pill);font-size:var(--fs-sm);font-weight:600;background:var(--surface2);color:var(--text-secondary);border:1px solid var(--border);}
 .aib-chip.wait{background:var(--amber-light);color:var(--amber);border-color:transparent;}
 .aib-chip.busy{background:var(--accent-soft);color:var(--accent-text);border-color:transparent;}
 .aib-chip.done{background:var(--green-light);color:var(--green);border-color:transparent;}
 .aib-chip.fail{background:var(--red-light);color:var(--red);border-color:transparent;}
 
-/* Make ads form */
-.aib-form{background:var(--surface2);border:1px solid var(--border);border-radius:var(--r);padding:var(--sp-3) var(--sp-4);margin-bottom:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-2);}
-.aib-form-title{font-size:var(--fs-md);font-weight:600;}
-.aib-search,.aib-form textarea{font-family:inherit;font-size:var(--fs-md);padding:7px 10px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);}
-.aib-form textarea{resize:vertical;width:100%;box-sizing:border-box;}
-.aib-concepts{display:flex;flex-direction:column;gap:6px;max-height:320px;overflow-y:auto;}
-.aib-concept{display:flex;gap:var(--sp-2);align-items:flex-start;font-size:var(--fs-md);background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:8px 10px;cursor:pointer;}
-.aib-concept input{margin-top:3px;}
-.aib-hooks{display:block;color:var(--text-secondary);font-size:var(--fs-sm);margin-top:2px;}
-.aib-check{display:flex;gap:var(--sp-2);align-items:center;font-size:var(--fs-md);}
-.aib-notes-label{display:flex;flex-direction:column;gap:4px;font-size:var(--fs-md);font-weight:600;}
 .aib-form-actions{display:flex;justify-content:flex-end;gap:var(--sp-2);}
 
 /* Ads */
-.aib-ads-head{display:flex;align-items:baseline;gap:var(--sp-3);margin-top:var(--sp-2);}
-.aib-job-head{display:flex;align-items:baseline;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-2);}
-.aib-job .aib-job{border:none;box-shadow:none;padding:var(--sp-3) 0 0;border-top:1px dashed var(--border);border-radius:0;}
-.aib-concept-block{padding:var(--sp-3) 0;border-top:1px solid var(--border);}
-.aib-concept-head{display:flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-md);}
 .aib-why{font-size:var(--fs-md);color:var(--text-secondary);margin:4px 0 var(--sp-2);}
-.aib-badge{padding:2px 8px;border-radius:var(--r-pill);font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:0.3px;background:var(--border);color:var(--text-secondary);}
-.aib-badge.team_brief{background:var(--blue-light);color:var(--blue);}
-.aib-badge.new_idea{background:var(--purple-light);color:var(--purple);}
-.aib-badge.standard_format{background:var(--accent-soft);color:var(--accent-text);}
 .aib-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:12px;margin-top:var(--sp-2);}
 .aib-tile{position:relative;display:flex;flex-direction:column;border:1px solid var(--border);border-radius:10px;padding:0;background:var(--surface);overflow:hidden;transition:border-color .12s,box-shadow .12s;}
 .aib-tile:hover{border-color:var(--border-strong);}
@@ -95,6 +66,8 @@
 .aib-player[hidden]{display:none;}
 .aib-player-box{position:relative;display:flex;flex-direction:column;align-items:center;gap:var(--sp-2);}
 .aib-player-box video{max-height:82vh;max-width:92vw;border-radius:var(--r-lg);background:black;}
+.aib-player-box img{max-height:82vh;max-width:92vw;border-radius:var(--r-lg);background:white;} /* v3.1.0: a still */
+.aib-player-box [hidden]{display:none;}
 .aib-player-caption{color:white;font-size:var(--fs-md);font-weight:600;text-align:center;max-width:420px;}
 .aib-player-close{position:absolute;top:-14px;right:-14px;width:32px;height:32px;border-radius:50%;border:none;background:white;font-size:20px;line-height:1;cursor:pointer;box-shadow:var(--shadow);}
 
@@ -112,7 +85,6 @@
 .aibp-folder-path{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .aibp-root{display:flex;flex-direction:column;gap:var(--sp-2);margin-bottom:10px;}
 .aibp-root:empty{display:none;}
-.aibp-card .aib-form{margin:var(--sp-3) 0 0;}
 .aibp-card p{margin:0 0 var(--sp-2);}
 .aibp-footage{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1.4fr) auto;align-items:center;gap:var(--sp-3);}
 .aibp-footage-name{font-size:var(--fs-md);min-width:0;overflow:hidden;text-overflow:ellipsis;}
@@ -125,14 +97,10 @@
 .aibp-choose{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap;color:var(--text-secondary);}
 .aibp-choose select{font:inherit;font-size:var(--fs-md);padding:5px 8px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);max-width:100%;}
 .aibp-tip{margin:0;}
-.aibp .aib-job{margin:0;}
 
 @media (max-width:760px){
   .aibp-footage{grid-template-columns:1fr;gap:6px;}
-  .aib-folder-row{grid-template-columns:1fr;gap:6px;}
-  .aib-folder-action{text-align:left;}
 }
-.aib-missing{margin:0 0 var(--sp-2);}
 
 /* v2.0.7: the AI Ads column on each Creative Production concept (the cloud ads maker); the buttons match the Reference column's "View video" */
 .aibp-chip-slot{display:flex;align-items:center;flex-wrap:wrap;gap:6px;}
@@ -296,6 +264,12 @@ a.aim-chip:hover{text-decoration:underline;}
 .mu-pick input{width:18px;height:18px;cursor:pointer;}
 .mu-thumb{flex:0 0 80px;height:142px;}
 .mu-thumb:disabled{cursor:default;}
+/* v3.1.0: a still shows all of the picture, whatever its shape */
+.aim-thumb.still,.aib-thumb.still{background:var(--surface2);}
+.aim-thumb.still{height:auto;aspect-ratio:4/5;align-self:start;}
+.mu-thumb.still{height:100px;aspect-ratio:auto;}
+.aim-thumb.still img,.aib-thumb.still img{object-fit:contain;}
+.aim-from.check{padding:6px 9px;border-radius:7px;background:#fff7e6;color:#874d00;} /* text from another drop's ad: read it before it goes live */
 .mu-title{display:flex;align-items:baseline;gap:var(--sp-2);flex-wrap:wrap;}
 .mu-title b{word-break:break-all;}
 .mu-remove{margin:0 0 0 auto;font-weight:500;color:var(--text-muted);}
@@ -311,3 +285,45 @@ a.aim-chip:hover{text-decoration:underline;}
 @media (max-width:640px){.mu-item{flex-wrap:wrap;}.mu-progress{flex-basis:120px;}}
 /* the search glass stays on a red (not picked yet) box */
 .aim-label.need .mu-search .mpm-search-input{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%237c829a' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:11px 50%;}
+
+/* v3.1.0: AI Ads Builder page (public/clipAds.js): your own clips in, one ad out. */
+.ca-form{display:flex;flex-direction:column;gap:var(--sp-4);}
+.ca-form .mu-drop{padding:0;}
+.ca-clips-head{display:flex;align-items:baseline;gap:var(--sp-2);margin-bottom:var(--sp-2);font-size:var(--fs-md);}
+.ca-clip-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:12px;}
+.ca-clip{position:relative;min-width:0;display:flex;flex-direction:column;gap:3px;}
+.ca-clip-thumb{position:relative;display:block;width:100%;aspect-ratio:3/4;padding:0;border:0;border-radius:var(--r);overflow:hidden;background:var(--ds-navy-800,#1c1c22);cursor:pointer;}
+.ca-clip-thumb:disabled{cursor:default;}
+.ca-clip-thumb:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+.ca-clip-thumb img{width:100%;height:100%;object-fit:cover;display:block;}
+.ca-clip.busy .ca-clip-thumb img{opacity:.55;}
+.ca-clip-x{position:absolute;top:6px;right:6px;width:24px;height:24px;border-radius:50%;border:0;padding:0;background:rgba(17,17,22,.62);color:#fff;font-size:11px;line-height:24px;cursor:pointer;}
+.ca-clip-x:hover{background:var(--red);}
+.ca-clip-x:focus-visible{outline:2px solid var(--accent);outline-offset:1px;}
+.ca-clip-name{font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.ca-clip-state{display:flex;flex-direction:column;align-items:flex-start;gap:3px;font-size:11.5px;line-height:1.35;}
+.ca-clip-state .aib-muted,.ca-clip-state .aib-link{font-size:11.5px;margin:0;}
+.ca-clip-bad{color:var(--red);}
+.mu-progress.ca-progress{flex:none;width:100%;margin-top:3px;}
+.ca-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--sp-3) var(--sp-4);align-items:start;}
+.ca-wide{grid-column:1/-1;}
+.ca-fields .aic-input{flex:none;height:36px;}
+.ca-fields textarea.aic-input{height:auto;min-height:58px;line-height:1.45;}
+.ca-kinds{display:flex;flex-wrap:wrap;gap:8px;}
+.ca-kind{height:36px;padding:0 14px;border:1px solid var(--border);border-radius:var(--r);background:var(--card,#fff);color:inherit;font:inherit;font-size:var(--fs-md);font-weight:500;cursor:pointer;}
+.ca-kind:hover{border-color:var(--accent);}
+.ca-kind:focus-visible{outline:2px solid var(--accent);outline-offset:1px;}
+.ca-kind[aria-checked="true"]{border-color:var(--accent);background:var(--accent);color:#fff;font-weight:600;}
+.ca-song{display:flex;align-items:center;justify-content:space-between;gap:8px;height:36px;box-sizing:border-box;min-width:0;padding:0 5px 0 10px;border:1px solid var(--border);border-radius:var(--r);}
+.ca-song .aib-muted{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.ca-song .aic-upload{flex:none;align-self:center;}
+.ca-go{display:flex;align-items:center;justify-content:flex-end;gap:var(--sp-3);flex-wrap:wrap;}
+.ca-ads{display:flex;flex-direction:column;gap:var(--sp-3);}
+.ca-ads-head{display:flex;align-items:center;gap:var(--sp-3);flex-wrap:wrap;margin-top:var(--sp-2);}
+.ca-ads-head .aib-h2{margin:0;}
+.ca-ads-head .btn{margin-left:auto;}
+.ca-set-head{display:flex;align-items:baseline;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-3);padding-bottom:var(--sp-3);border-bottom:1px solid var(--border);}
+.ca-set-head .btn{margin-left:auto;align-self:center;}
+.aib-tile-foot .aib-dl{margin:0;padding:3px 0;font-size:12px;text-align:center;}
+.ca-set .aib-grid{grid-template-columns:repeat(auto-fill,150px);margin-top:0;}
+@media (max-width:820px){.ca-fields{grid-template-columns:minmax(0,1fr);}}

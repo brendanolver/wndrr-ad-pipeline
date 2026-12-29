@@ -60,7 +60,11 @@ async function loadDropCreatives(dropId) {
     return;
   }
   if (dcState.dropId !== dropId) return;
+  const before = dcState.data;
   dcState.data = data;
+  // v3.1.0: a still that reached Meta ticks its own concept: the drop's Creatives total counts it
+  const doneCount = (d) => d.creatives.filter((c) => c.stage === 'uploaded').length;
+  if (before && doneCount(before) !== doneCount(data)) dcTotalsChanged();
   // someone typing feedback under an ad: don't redraw under them (the next refresh after they leave the box catches up)
   const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest('#dc-section .dpv-ads');
   if (!typing) dcRender();
@@ -71,7 +75,7 @@ async function loadDropCreatives(dropId) {
 // While ads are being made, check every 8 seconds (only while the drop page is open).
 function dcSchedule() {
   clearTimeout(dcState.timer);
-  if (!((dcState.data && dcState.data.jobs) || []).some(dcBusy)) return;
+  if (!((dcState.data && dcState.data.jobs) || []).some(dcBusy) && !csBusy('drop')) return; // v3.1.0: or a still is on its way to Meta
   dcState.timer = setTimeout(() => {
     if (dcVisible() && dcState.dropId) loadDropCreatives(dcState.dropId);
   }, 8000);
@@ -165,7 +169,12 @@ function dcRefHtml(c) {
 function dcAdsCellsHtml(c) {
   const cells = (gen, make) => `<span class="dpv-c-gen">${gen}</span><span class="dpv-c-make">${make}</span>`;
   if (!dcState.data.can_make_ads || typeof aibGenHtml !== 'function') return cells('', '');
-  if (dcIsStatic(c)) { const dash = AIB_NO_ADS('A still image: AI ads are videos only'); return cells(dash, dash); }
+  // v3.1.0: a still image: the stills uploaded for it, and Upload still -> the check window -> Meta (stills.js)
+  if (dcIsStatic(c)) {
+    const dash = AIB_NO_ADS('A still image: AI ads are videos only');
+    if (!Array.isArray(dcState.data.stills)) return cells(dash, dash);
+    return cells(csThumbsHtml('drop', c.id, { count: false }) || dash, `<span class="cs-cell">${csActionHtml('drop', c.id, { ticked: dcDone(c.stage, 'uploaded'), compact: true })}</span>`);
+  }
   const jobs = dcJobsFor(c.id);
   const job = jobs[0];
   const withVideos = jobs.find((j) => (j.videos || []).length);

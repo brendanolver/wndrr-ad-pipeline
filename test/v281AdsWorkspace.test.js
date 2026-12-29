@@ -162,7 +162,9 @@ test('POST /regenerate checks the ad, the song and the footage, and queues one s
 test('Download gives the full-size ad from Dropbox, after checking it is there', async () => {
   const at = route.indexOf("router.get('/videos/:id/download'");
   const body = route.slice(at, route.indexOf('function learnFrom'));
-  assert.match(body, /dbx\.isInside\(v\.file_path, base\)/);
+  // v3.1.0: the saved path is relative to the job's output folder; read as a full path before, so every download was refused
+  assert.match(body, /videoDropboxPath\(v, v, base\)/);
+  assert.match(body, /!filePath \|\| !dbx\.isInside\(filePath, base\)/);
   assert.match(body, /req\.query\.check/);
   assert.match(body, /Content-Disposition', `attachment;/);
   assert.match(body, /await pipeline\(file\.stream, res\)/);

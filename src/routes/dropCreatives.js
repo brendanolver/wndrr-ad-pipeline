@@ -149,6 +149,7 @@ router.get('/', route(async (req, res) => {
     shown,
     creatives,
     jobs,
+    stills: await require('../lib/conceptStills').forDropCreatives(pool, creatives.filter((c) => c.format === 'static').map((c) => c.id)), // v3.1.0
     can_make_ads: canMakeAds,
     worker,
     max_songs: cloud.MAX_SONGS,

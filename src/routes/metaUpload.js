@@ -9,17 +9,23 @@
 //   PATCH  /videos/:id          what it's for (a product, or no product), the concept, the text on screen
 //   POST   /videos/:id/read-text  Claude reads the words on screen from a few stills of the video's first seconds (v2.4.7)
 //   DELETE /videos/:id          takes it off the page (the file stays in Dropbox)
+//   POST   /from-ads            ads made on the AI Ads Builder page (from clips uploaded there), added here to send (v3.1.0)
 //   POST   /preview, /write-copy, /send   the same check window as Upcoming Drops (src/routes/aiMeta.js): the team's Meta
 //                               template filled in, then queued as ads in the Creative Library campaign
 //                               (switched on since v2.9.7; paused drafts before).
+// v3.1.0 (WNDRR, 29 Dec 2026: "need to be able to upload a still here too"): a still image (JPG or PNG) goes the same way, as an image ad.
+// Also mounted at /api/concept-stills (conceptStills, below) behind the same access as the AI ads on Upcoming Drops: a still uploaded on a
+// static concept's own row (a product's Creative Production, or Overall Drop Creative). There, only those stills can be seen or sent.
 const express = require('express');
 const { pool } = require('../db');
 const ab = require('../lib/aiBuilder');
 const am = require('../lib/aiMeta');
 const mu = require('../lib/metaUpload');
+const cs = require('../lib/conceptStills');
 const meta = require('../lib/metaWrite');
 const store = require('../lib/dropboxStore');
-const dbx = require('../lib/dropbox');
+const { receivePiece } = require('../lib/pieceUpload');
+const { AI_PICK } = require('../lib/clipUploads');
 const providers = require('../lib/aiProviders');
 const copyAi = require('../lib/copyAi');
 const vocab = require('../lib/metaMatchingVocab');
@@ -34,6 +40,7 @@ const onOff = (status) => (status === 'ACTIVE' ? true : status ? false : null);
 
 const COLUMNS = `u.id, u.file_name, u.size, u.file_path, u.upload_status, u.uploaded_bytes, (u.thumb IS NOT NULL) AS has_thumb,
   u.seconds, u.width, u.height, u.drop_id, u.product_code, u.no_product, u.concept_name, u.hook, u.created_at,
+  u.from_concept, u.creative_asset_id, u.drop_creative_id,
   u.meta_status, u.meta_step, u.meta_error, u.meta_warnings, u.meta_payload, u.meta_ad_id, u.meta_ad_name, u.meta_adset_name,
   u.meta_sent_at, u.meta_done_at, us.name AS uploaded_by`;
 
@@ -44,17 +51,32 @@ async function uploadsByIds(ids) {
       WHERE u.id = ANY($1::int[]) AND u.hidden_at IS NULL ORDER BY u.id`, [ids]
   )).rows;
 }
+// v3.1.0: the rows this address may use: at /api/concept-stills, only stills uploaded on a concept's row.
+const uploadsFor = async (req, ids) => (await uploadsByIds(ids)).filter((v) => !req.conceptStills || v.from_concept);
+const gone = (req) => (req.conceptStills ? "That still isn't there any more. Refresh the page." : "That video isn't on Meta Upload any more.");
+const isStill = (v) => mu.isStill(v && v.file_name);
+// The same messages for a still: "This video is already in Meta." -> "This still is already in Meta."
+const wordFor = (v, text) => (isStill(v) ? text.replace(/\bvideo\b/g, 'still') : text);
+
+// At /api/concept-stills, an id that isn't a concept's still isn't there (every /videos/:id address below).
+router.param('id', (req, res, next, value) => {
+  if (!req.conceptStills) return next();
+  const id = ab.positiveId(value);
+  return (id ? uploadsFor(req, [id]) : Promise.resolve([]))
+    .then((rows) => (rows.length ? next() : res.status(404).json({ error: gone(req) })))
+    .catch(next);
+});
 
 async function oneUpload(req) {
   const id = ab.positiveId(req.params.id);
-  const [v] = id ? await uploadsByIds([id]) : [];
-  if (!v) throw fail(404, "That video isn't on Meta Upload any more.");
+  const [v] = id ? await uploadsFor(req, [id]) : [];
+  if (!v) throw fail(404, gone(req));
   return v;
 }
 
 const publicRow = (v) => {
   const { meta_payload: payload, file_path: filePath, ...rest } = v;
-  return { ...rest, size: Number(v.size), uploaded_bytes: Number(v.uploaded_bytes), seconds: v.seconds == null ? null : Number(v.seconds), in_dropbox: Boolean(filePath) };
+  return { ...rest, is_still: isStill(v), size: Number(v.size), uploaded_bytes: Number(v.uploaded_bytes), seconds: v.seconds == null ? null : Number(v.seconds), in_dropbox: Boolean(filePath) };
 };
 
 // ---------- What to pick from ----------
@@ -79,32 +101,66 @@ router.get('/concepts', route(async (req, res) => {
 router.get('/videos', route(async (req, res) => {
   const rows = (await pool.query(
     `SELECT ${COLUMNS} FROM meta_uploads u LEFT JOIN users us ON us.id = u.uploaded_by_user_id
-      WHERE u.hidden_at IS NULL AND (u.meta_status IS DISTINCT FROM 'done' OR u.meta_done_at > now() - interval '60 days')
+      WHERE u.hidden_at IS NULL AND NOT u.from_concept AND (u.meta_status IS DISTINCT FROM 'done' OR u.meta_done_at > now() - interval '60 days')
       ORDER BY u.created_at DESC, u.id DESC LIMIT 300`
   )).rows;
-  res.json({ videos: rows.map(publicRow), chunk_bytes: mu.CHUNK_BYTES, max_bytes: mu.MAX_BYTES });
+  res.json({ videos: rows.map(publicRow), chunk_bytes: mu.CHUNK_BYTES, max_bytes: mu.MAX_BYTES, max_still_bytes: mu.MAX_STILL_BYTES });
 }));
 
 // Starts an upload. The same file dragged in again by the same person (an upload that stopped part-way) carries on where it was.
 router.post('/videos', route(async (req, res) => {
   const name = String((req.body && req.body.file_name) || '').trim().slice(0, 200);
   const size = Number(req.body && req.body.size);
-  if (!mu.validVideoName(name)) throw fail(400, `Only videos (${mu.VIDEO_EXTENSIONS.join(', ')}) can go to Meta from here.`);
-  if (!Number.isSafeInteger(size) || size <= 0) throw fail(400, 'That file was empty.');
-  if (size > mu.MAX_BYTES) throw fail(400, 'That video is over 1 GB, which is more than Meta takes. Export a smaller one.');
+  const problem = mu.fileProblem({ name, size, stillsOnly: Boolean(req.conceptStills) });
+  if (problem) throw fail(400, problem);
+  // v3.1.0: a still uploaded on a concept's row belongs to that concept: its drop, product and name come from there
+  const concept = req.conceptStills ? await cs.target(pool, req.body) : null;
   const num = (v, max) => (Number.isFinite(Number(v)) && Number(v) > 0 && Number(v) < max ? Number(v) : null);
   const userId = req.user ? req.user.id : null;
   const again = (await pool.query(
     `SELECT id FROM meta_uploads WHERE upload_status = 'uploading' AND hidden_at IS NULL AND file_name = $1 AND size = $2
         AND uploaded_by_user_id IS NOT DISTINCT FROM $3 AND created_at > now() - interval '2 days'
-      ORDER BY id DESC LIMIT 1`, [name, size, userId]
+        AND from_concept = $4 AND creative_asset_id IS NOT DISTINCT FROM $5 AND drop_creative_id IS NOT DISTINCT FROM $6
+      ORDER BY id DESC LIMIT 1`, [name, size, userId, Boolean(concept), concept ? concept.creative_asset_id : null, concept ? concept.drop_creative_id : null]
   )).rows[0];
   const id = again ? again.id : (await pool.query(
-    `INSERT INTO meta_uploads (file_name, size, seconds, width, height, uploaded_by_user_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-    [name, size, num(req.body.seconds, 100000), num(req.body.width, 20000), num(req.body.height, 20000), userId]
+    `INSERT INTO meta_uploads (file_name, size, seconds, width, height, uploaded_by_user_id, from_concept, creative_asset_id, drop_creative_id, drop_id, product_code, concept_name)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
+    [name, size, num(req.body.seconds, 100000), num(req.body.width, 20000), num(req.body.height, 20000), userId,
+      Boolean(concept), ...(concept ? [concept.creative_asset_id, concept.drop_creative_id, concept.drop_id, concept.product_code, concept.concept_name] : [null, null, null, null, null])]
   )).rows[0].id;
   const [v] = await uploadsByIds([id]);
   res.status(201).json({ video: publicRow(v), chunk_bytes: mu.CHUNK_BYTES });
+}));
+
+// v3.1.0: ads made from someone's own clips on the AI Ads Builder page (routes/aiUploads.js). They aren't a drop product's, so they're added
+// here, where what each is for gets picked, and go to Meta like any other video. The file is the finished ad in 2. ADS OUT: nothing is copied.
+router.post('/from-ads', route(async (req, res) => {
+  const ids = idList(req.body && req.body.video_ids);
+  if (!ids.length) throw fail(400, 'Pick at least one ad first.');
+  const ads = (await pool.query(
+    `SELECT v.id, v.file_path, v.hook, v.seconds, v.concept_name, v.thumb, j.runner, j.brief
+       FROM ai_builder_videos v JOIN ai_builder_jobs j ON j.id = v.job_id
+      WHERE v.id = ANY($1::int[]) AND v.hidden_at IS NULL AND j.runner = 'cloud' AND j.brief->'cloud' ? 'upload_set' ORDER BY v.id`, [ids]
+  )).rows;
+  if (!ads.length) throw fail(404, "Those ads aren't there any more. Refresh the page.");
+  const { client, base } = await store.connected();
+  const approved = await vocab.listConcepts();
+  let added = 0;
+  for (const ad of ads) {
+    const filePath = am.videoDropboxPath(ad, ad, base);
+    const file = filePath ? await client.getMetadata(filePath) : null;
+    if (!file || file['.tag'] !== 'file') throw fail(409, `“${ad.hook || 'That ad'}” isn't in Dropbox where it was saved (it may have been moved or renamed).`);
+    const style = ad.brief.cloud.concept_name;
+    added += (await pool.query(
+      `INSERT INTO meta_uploads (file_name, size, file_path, upload_status, uploaded_bytes, thumb, seconds, concept_name, hook, uploaded_by_user_id, ai_video_id)
+       VALUES ($1, $2, $3, 'ready', $2, $4, $5, $6, $7, $8, $9)
+       ON CONFLICT (ai_video_id) WHERE ai_video_id IS NOT NULL AND hidden_at IS NULL DO NOTHING`,
+      // shown as what the person called the clips: the file's own name ("v1_song-from-….mp4") says little
+      [`${ad.brief.cloud.product_name || 'Ad'}.mp4`, file.size || 0, file.path_display || filePath, ad.thumb, ad.seconds, style && style !== AI_PICK ? mu.approvedConcept(approved, style) : null, ad.hook || null, req.user ? req.user.id : null, ad.id]
+    )).rowCount;
+  }
+  res.status(201).json({ added, already: ads.length - added });
 }));
 
 // One piece of the video. Pieces come in order; a piece that isn't the next one gets 409 with where to carry on from.
@@ -113,51 +169,32 @@ router.put('/videos/:id/data', express.raw({ type: () => true, limit: mu.CHUNK_B
   const v = id ? (await pool.query(
     `SELECT id, file_name, size, upload_status, upload_session, uploaded_bytes, created_at FROM meta_uploads WHERE id = $1 AND hidden_at IS NULL`, [id]
   )).rows[0] : null;
-  if (!v) throw fail(404, "That video isn't on Meta Upload any more.");
+  if (!v) throw fail(404, gone(req));
   if (v.upload_status !== 'uploading') return res.json({ uploaded_bytes: Number(v.uploaded_bytes), done: true });
-  const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-  const piece = mu.checkPiece({ size: v.size, uploaded: v.uploaded_bytes, offset: Number(req.query.offset), length: body.length });
-  if (!piece.ok) return res.status(409).json({ error: 'That piece came out of order.', code: piece.error, uploaded_bytes: Number(v.uploaded_bytes) });
-
-  const offset = Number(req.query.offset);
-  const { client, base } = await store.connected();
-  const target = mu.uploadPath(base, v.file_name, am.todayInAustralia());
-  let session = v.upload_session;
-  let saved = null;
-  try {
-    if (piece.first && piece.last) saved = await client.upload(target, body);
-    else if (piece.first) session = await client.uploadStart(body);
-    else if (!piece.last) await client.uploadAppend(session, offset, body);
-    else saved = await client.uploadFinish(session, offset, target, body);
-  } catch (err) {
-    // Dropbox lost the upload (it keeps an unfinished one for a few days, or the offsets no longer match): start again from the top.
-    if (err instanceof dbx.DropboxError && err.status === 409 && !piece.first) {
-      await pool.query(`UPDATE meta_uploads SET uploaded_bytes = 0, upload_session = NULL WHERE id = $1`, [v.id]);
-      return res.status(409).json({ error: 'Dropbox lost the upload, so it starts again.', code: 'restart', uploaded_bytes: 0 });
-    }
-    throw err;
-  }
-  const r = saved
-    ? await pool.query(
-      `UPDATE meta_uploads SET uploaded_bytes = $3, upload_session = NULL, upload_status = 'ready', file_path = $4
-        WHERE id = $1 AND uploaded_bytes = $2 RETURNING id`, [v.id, offset, piece.end, saved.path_display || saved.path_lower || target]
-    )
-    : await pool.query(
-      `UPDATE meta_uploads SET uploaded_bytes = $3, upload_session = $4 WHERE id = $1 AND uploaded_bytes = $2 RETURNING id`,
-      [v.id, offset, piece.end, session]
-    );
-  if (!r.rowCount) {
-    const now = (await pool.query('SELECT uploaded_bytes FROM meta_uploads WHERE id = $1', [v.id])).rows[0];
-    return res.status(409).json({ error: 'That piece came out of order.', code: 'out_of_order', uploaded_bytes: now ? Number(now.uploaded_bytes) : 0 });
-  }
-  res.json({ uploaded_bytes: piece.end, done: Boolean(saved) });
+  const done = await receivePiece({
+    db: pool,
+    table: 'meta_uploads',
+    row: v,
+    offset: Number(req.query.offset),
+    buffer: req.body,
+    check: async (first) => {
+      if (!isStill(v) || mu.stillBytesOk(first)) return;
+      await pool.query('UPDATE meta_uploads SET hidden_at = now() WHERE id = $1', [v.id]);
+      throw fail(400, "It isn't really a JPG or PNG inside (an iPhone photo with its name changed, perhaps). Export it as a JPG, then upload that.");
+    },
+    place: async () => {
+      const { client, base } = await store.connected();
+      return { client, target: mu.uploadPath(base, v.file_name, am.todayInAustralia()) };
+    },
+  });
+  res.status(done.status).json(done.body);
 }));
 
 router.put('/videos/:id/thumb', express.raw({ type: () => true, limit: mu.MAX_THUMB_BYTES }), route(async (req, res) => {
   const id = ab.positiveId(req.params.id);
   if (!id || !mu.isJpeg(req.body)) throw fail(400, 'That still has to be a JPEG.');
   const r = await pool.query('UPDATE meta_uploads SET thumb = $2 WHERE id = $1 AND hidden_at IS NULL', [id, req.body]);
-  if (!r.rowCount) throw fail(404, "That video isn't on Meta Upload any more.");
+  if (!r.rowCount) throw fail(404, gone(req));
   res.json({ ok: true });
 }));
 
@@ -172,18 +209,27 @@ router.get('/videos/:id/thumb', (req, res) => {
   }).catch(() => res.status(500).end());
 });
 
-// Watching it: the full-size file, from a 4-hour Dropbox link.
+// Watching it: the full-size file, from a 4-hour Dropbox link. A still (v3.1.0) comes through the app, so the browser can read it too.
 router.get('/videos/:id/play', route(async (req, res) => {
   const v = await oneUpload(req);
-  if (v.upload_status !== 'ready') throw fail(409, "That video hasn't finished uploading.");
+  if (v.upload_status !== 'ready') throw fail(409, wordFor(v, "That video hasn't finished uploading."));
   const { client } = await store.connected();
   const full = (await pool.query('SELECT file_path FROM meta_uploads WHERE id = $1', [v.id])).rows[0];
+  if (isStill(v)) {
+    const file = await client.openDownload(full.file_path);
+    res.set({ 'Content-Type': mu.stillType(v.file_name), 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff' });
+    if (file.size) res.set('Content-Length', String(file.size));
+    file.stream.on('error', () => res.destroy());
+    res.on('close', () => file.stream.destroy());
+    file.stream.pipe(res);
+    return;
+  }
   res.redirect(await client.playLink(full.file_path));
 }));
 
 router.patch('/videos/:id', route(async (req, res) => {
   const v = await oneUpload(req);
-  if (['queued', 'working', 'done'].includes(v.meta_status)) throw fail(409, 'That video has already gone to Meta.');
+  if (['queued', 'working', 'done'].includes(v.meta_status)) throw fail(409, wordFor(v, 'That video has already gone to Meta.'));
   const body = req.body || {};
   const sets = [];
   const vals = [v.id];
@@ -217,15 +263,15 @@ router.patch('/videos/:id', route(async (req, res) => {
 // someone pressed Read from video (replace).
 router.post('/videos/:id/read-text', route(async (req, res) => {
   const v = await oneUpload(req);
-  if (['queued', 'working', 'done'].includes(v.meta_status)) throw fail(409, 'That video has already gone to Meta.');
+  if (['queued', 'working', 'done'].includes(v.meta_status)) throw fail(409, wordFor(v, 'That video has already gone to Meta.'));
   const body = req.body || {};
   let frames = (Array.isArray(body.frames) ? body.frames : []).slice(0, mu.MAX_FRAMES).map(mu.frameBuffer).filter(Boolean);
   if (!frames.length) {
     const saved = (await pool.query('SELECT thumb FROM meta_uploads WHERE id = $1', [v.id])).rows[0];
     if (saved && saved.thumb) frames = [saved.thumb];
   }
-  if (!frames.length) throw fail(409, "There's no still of this video to read yet. Try again once it has uploaded.");
-  const prompt = mu.readTextPrompt(frames.length);
+  if (!frames.length) throw fail(409, isStill(v) ? "This still can't be read yet. Try again once it has uploaded." : "There's no still of this video to read yet. Try again once it has uploaded.");
+  const prompt = mu.readTextPrompt(frames.length, { still: isStill(v) });
   let answer;
   try {
     answer = await copyAi.callModel({
@@ -255,29 +301,57 @@ router.post('/videos/:id/read-text', route(async (req, res) => {
 
 router.delete('/videos/:id', route(async (req, res) => {
   const v = await oneUpload(req);
-  if (['queued', 'working'].includes(v.meta_status)) throw fail(409, "That video is being sent to Meta, so it can't come off the page yet.");
+  if (['queued', 'working'].includes(v.meta_status)) throw fail(409, wordFor(v, "That video is being sent to Meta, so it can't come off the page yet."));
+  // v3.1.0: a concept's still that's in Meta is what its row counts as uploaded, so it stays
+  if (req.conceptStills && v.meta_status === 'done') throw fail(409, "That still is already in Meta, so it stays on the concept. Switch the ad off in Ads Manager instead.");
   await pool.query('UPDATE meta_uploads SET hidden_at = now() WHERE id = $1', [v.id]);
   res.json({ ok: true });
 }));
 
 // ---------- The check window (the same one as Upcoming Drops) ----------
-const productChosen = (v) => v.no_product || Boolean(v.drop_id && v.product_code);
+const productChosen = (v) => v.no_product || Boolean(v.drop_id && v.product_code) || v.from_concept;
+const groupOf = (v) => (v.drop_id && v.product_code ? `${v.drop_id}|${v.product_code}` : v.from_concept && v.drop_id ? `drop|${v.drop_id}|${v.concept_name}` : 'none');
+
+// v3.1.0: an Overall Drop Creative still is for the whole drop, not one product: named the way the team names them
+// ("…_DECEMBER DROP 2_OTHER_*_Image_Single_*_RANGE LAYOUT_New Arrivals"), with the text, headline and link of the team's last ad of the
+// same concept to start from (one light look in Meta). Nothing is made up: with no such ad the text is left to write.
+async function wholeDropCopy(conceptName) {
+  let last = null;
+  try {
+    const ad = await cs.lastAdOf(pool, conceptName);
+    if (ad) last = await meta.adCopy(ad.meta_ad_id);
+  } catch (err) {
+    if (err && err.rateLimited) throw err;
+    last = null;
+  }
+  const from = last && (last.primary_text || last.link || last.headline) ? last : null;
+  const what = conceptName || 'whole-drop';
+  return {
+    primary_text: from ? from.primary_text : '',
+    headline: from ? from.headline : '',
+    link: (from && from.link) || 'https://www.wndrr.com',
+    check_text: true, // shown in amber: it isn't this drop's own text, and the ad goes in switched on
+    text_note: from
+      ? `From your last ${what} ad (${from.ad_name}). Change anything that was about that drop${from.link ? ', and check the link' : ". That ad's link couldn't be read, so check the link"}.`
+      : `No past ${what} ad to copy from, so write the ad text and headline, and check the link.`,
+  };
+}
 
 router.post('/preview', route(async (req, res) => {
   if (!meta.configured()) throw meta.notConfigured();
   const ids = idList(req.body && req.body.video_ids);
-  if (!ids.length) throw fail(400, 'Pick at least one video first.');
-  const videos = (await uploadsByIds(ids)).filter((v) => v.upload_status === 'ready');
-  if (!videos.length) throw fail(404, "Those videos aren't on Meta Upload any more.");
+  if (!ids.length) throw fail(400, req.conceptStills ? 'Upload a still first.' : 'Pick at least one video or still first.');
+  const videos = (await uploadsFor(req, ids)).filter((v) => v.upload_status === 'ready');
+  if (!videos.length) throw fail(404, req.conceptStills ? "Those stills aren't there any more. Refresh the page." : "Those aren't on Meta Upload any more.");
   const unset = videos.filter((v) => !productChosen(v));
-  if (unset.length) throw fail(400, `Pick what ${unset.length === 1 ? `“${unset[0].file_name}” is` : `${unset.length} of the videos are`} for first: a product, or No product.`);
+  if (unset.length) throw fail(400, `Pick what ${unset.length === 1 ? `“${unset[0].file_name}” is` : `${unset.length} of them are`} for first: a product, or No product.`);
 
   const { campaign, sets, defaults, nextBatch } = await aim.metaBasics();
   const date = am.todayInAustralia();
   const creators = await aim.creatorNames();
   const groups = new Map();
   videos.forEach((v) => {
-    const key = v.no_product ? 'none' : `${v.drop_id}|${v.product_code}`;
+    const key = v.no_product ? 'none' : groupOf(v);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(v);
   });
@@ -285,13 +359,31 @@ router.post('/preview', route(async (req, res) => {
   const byId = new Map();
   const types = new Set();
   let firstDrop = null;
+  const media = (v) => (isStill(v) ? 'image' : 'video');
   for (const [key, list] of groups) {
+    if (key.startsWith('drop|')) {
+      const drop = await aim.dropInfo(list[0].drop_id);
+      if (!firstDrop) firstDrop = drop;
+      const conceptName = await cs.approvedName(pool, list[0].concept_name);
+      const copy = await wholeDropCopy(conceptName);
+      list.forEach((v) => {
+        byId.set(v.id, {
+          product_label: `${drop.label || 'Whole drop'} · whole drop`,
+          name: (creator) => am.aiAdName({ date, productName: drop.label || '', productCategory: 'OTHER', productType: 'OTHER', hook: v.hook, conceptName, creator, urlLinkPage: 'new_arrivals', mediaType: media(v) }),
+          product_type: 'OTHER',
+          ...copy,
+          text_from_hook: false,
+          can_write_copy: false,
+        });
+      });
+      continue;
+    }
     if (key === 'none') {
       list.forEach((v) => {
         const hookText = am.hookCopy({ hook: v.hook, productName: '', colours: [] });
         byId.set(v.id, {
           product_label: 'No product',
-          name: (creator) => am.aiAdName({ date, productName: '', productCategory: '', productType: '', hook: v.hook, conceptName: v.concept_name, creator, urlLinkPage: 'home' }),
+          name: (creator) => am.aiAdName({ date, productName: '', productCategory: '', productType: '', hook: v.hook, conceptName: v.concept_name, creator, urlLinkPage: 'home', mediaType: media(v) }),
           product_type: '',
           primary_text: hookText,
           text_from_hook: Boolean(hookText),
@@ -305,6 +397,8 @@ router.post('/preview', route(async (req, res) => {
     }
     const info = await aim.productInfo(list[0].drop_id, list[0].product_code);
     if (!firstDrop) firstDrop = info.drop;
+    const spelt = new Map(); // v3.1.0: a concept row's still has the concept's own name; the ad name has the team's approved spelling
+    for (const v of list) if (v.from_concept) spelt.set(v.id, await cs.approvedName(pool, v.concept_name));
     if (info.productType) types.add(info.productType);
     const { texts } = await aim.hookTextsFor(list, info);
     const needCopy = list.some((v) => !texts.get(v.id));
@@ -317,7 +411,7 @@ router.post('/preview', route(async (req, res) => {
       const fromHook = texts.get(v.id);
       byId.set(v.id, {
         product_label: `${am.productTitle(info.fullName)} · ${info.drop.label || ''}`.replace(/ · $/, ''),
-        name: (creator) => am.aiAdName({ date, productName: info.productName, productCategory: info.productCategory, productType: info.productType, hook: v.hook, conceptName: v.concept_name, creator }),
+        name: (creator) => am.aiAdName({ date, productName: info.productName, productCategory: info.productCategory, productType: info.productType, hook: v.hook, conceptName: spelt.get(v.id) || v.concept_name, creator, mediaType: media(v) }),
         product_type: info.productType || '',
         primary_text: fromHook || pc.primaryText,
         text_from_hook: Boolean(fromHook),
@@ -333,11 +427,13 @@ router.post('/preview', route(async (req, res) => {
     const f = byId.get(v.id);
     // A video that didn't reach Meta keeps what was typed for it last time.
     const was = v.meta_status === 'failed' && v.meta_payload ? v.meta_payload : null;
-    const creator = (v.meta_payload && v.meta_payload.creator) || '';
+    // v3.1.0: a still starts with "*" (no one on camera), as the team names its stills; anyone in it can be typed over it
+    const creator = (v.meta_payload && v.meta_payload.creator) || (isStill(v) ? '*' : '');
     return {
       video_id: v.id,
+      is_still: isStill(v),
       has_thumb: v.has_thumb,
-      thumb_url: `/api/meta-upload/videos/${v.id}/thumb`,
+      thumb_url: `${req.baseUrl || '/api/meta-upload'}/videos/${v.id}/thumb`,
       file_name: v.file_name,
       concept_name: v.concept_name,
       hook: v.hook,
@@ -352,6 +448,7 @@ router.post('/preview', route(async (req, res) => {
       primary_text: (was && was.primary_text) || f.primary_text,
       text_from_hook: f.text_from_hook,
       text_note: was ? 'What was typed last time (it didn’t reach Meta).' : f.text_note,
+      check_text: !was && Boolean(f.check_text),
       headline: (was && was.headline) || f.headline,
       description: (was && was.description) || am.DROP_DESCRIPTION,
       link: (was && was.link) || f.link,
@@ -373,7 +470,8 @@ router.post('/preview', route(async (req, res) => {
       : am.newAdSetName({ dropName: 'Misc', launchDate: date, batchNumber: nextBatch }),
     page: { id: defaults.page_id, name: defaults.page_name },
     instagram: { id: defaults.instagram_user_id, username: defaults.instagram_username },
-    note: 'Each ad is filled in from what you picked for its video. Check every box, then press Create.',
+    note: req.conceptStills ? 'Filled in from the concept. Check every box, then press Create.'
+      : `Each ad is filled in from what you picked for ${videos.every(isStill) ? 'its still' : videos.some(isStill) ? 'it' : 'its video'}. Check every box, then press Create.`,
     display_link: am.DISPLAY_LINK,
     product_types: [...new Set([...types, ...am.PRODUCT_TYPES])],
     creators,
@@ -385,10 +483,10 @@ router.post('/preview', route(async (req, res) => {
 
 router.post('/write-copy', route(async (req, res) => {
   const id = ab.positiveId(req.body && req.body.video_id);
-  const [v] = id ? await uploadsByIds([id]) : [];
-  if (!v) throw fail(404, "That video isn't on Meta Upload any more.");
+  const [v] = id ? await uploadsFor(req, [id]) : [];
+  if (!v) throw fail(404, gone(req));
   if (!v.drop_id || !v.product_code) throw fail(400, 'New text needs a product. With no product, write it yourself.');
-  res.json({ options: await aim.writeCopyOptions({ dropId: v.drop_id, productCode: v.product_code, video: v, previous: req.body.previous }) });
+  res.json({ options: await aim.writeCopyOptions({ dropId: v.drop_id, productCode: v.product_code, video: { ...v, still: isStill(v) }, previous: req.body.previous }) });
 }));
 
 router.post('/send', route(async (req, res) => {
@@ -396,16 +494,16 @@ router.post('/send', route(async (req, res) => {
   const raw = Array.isArray(req.body && req.body.ads) ? req.body.ads.slice(0, MAX_ADS) : [];
   if (!raw.length) throw fail(400, 'No ads to send.');
   const cleaned = raw.map(am.cleanAd);
-  const videos = await uploadsByIds(cleaned.map((c) => c.ad.video_id).filter(Boolean));
+  const videos = await uploadsFor(req, cleaned.map((c) => c.ad.video_id).filter(Boolean));
   const byId = new Map(videos.map((v) => [v.id, v]));
   const problems = [];
   cleaned.forEach((c, i) => {
     const v = byId.get(c.ad.video_id);
     const list = [...c.problems];
-    if (!v) list.push("This video isn't on Meta Upload any more.");
+    if (!v) list.push(gone(req).replace(/^That/, 'This'));
     else if (v.upload_status !== 'ready') list.push("This video hasn't finished uploading.");
     else if (busyOrDone(v)) list.push(v.meta_status === 'done' ? 'This video is already in Meta.' : 'This video is already being sent.');
-    if (list.length) problems.push({ index: i, video_id: c.ad.video_id, problems: list });
+    if (list.length) problems.push({ index: i, video_id: c.ad.video_id, problems: list.map((t) => wordFor(v, t)) });
   });
   const names = cleaned.map((c) => c.ad.name.toLowerCase());
   names.forEach((n, i) => { if (n && names.indexOf(n) !== i) problems.push({ index: i, video_id: cleaned[i].ad.video_id, problems: ['Two ads have the same name. Change one.'] }); });
@@ -430,4 +528,18 @@ router.post('/send', route(async (req, res) => {
   res.json({ queued, campaign: { id: campaign.id, name: campaign.name }, adset: { id: adSet.id, name: adSet.name, new: !chosen.id } }); // new: made now, switched off (v2.9.9)
 }));
 
-module.exports = { router };
+// ---------- v3.1.0: /api/concept-stills ----------
+// The same upload, check window and queue for a still uploaded on its concept's row, open to everyone who can send that page's video ads to
+// Meta (Upcoming Drops), without opening the rest of Meta Upload to them: only these addresses, and only stills from a concept's row.
+const conceptStills = express.Router();
+const CONCEPT_STILLS_ALLOWED = [
+  ['POST', /^\/videos$/], ['PUT', /^\/videos\/\d+\/(data|thumb)$/], ['GET', /^\/videos\/\d+\/(thumb|play)$/], ['DELETE', /^\/videos\/\d+$/],
+  ['POST', /^\/(preview|write-copy|send)$/],
+];
+conceptStills.use((req, res, next) => {
+  if (!CONCEPT_STILLS_ALLOWED.some(([method, path]) => method === req.method && path.test(req.path))) return res.status(404).json({ error: 'Not found' });
+  req.conceptStills = true;
+  return next();
+}, router);
+
+module.exports = { router, conceptStills };

@@ -1,24 +1,18 @@
-// AI Ads Builder page (v2.0.4) and Make ads on Upcoming Drops product pages (v2.0.7, the cloud ads maker). Uses api(), escapeHtml() and toast() from app.js.
-// The Video Engine on a Mac does the work; this page queues jobs, shows the videos and records picks.
+// The AI ads shown on Upcoming Drops, under Overall Drop Creative and on the AI Ads Builder page (that page itself is clipAds.js since v3.1.0),
+// and Make ads on Upcoming Drops product pages (v2.0.7, the cloud ads maker). Uses api(), escapeHtml() and toast() from app.js.
 // See docs/ai-ads-builder.md.
 
+// The AI Ads Builder page's ads (clipAds.js fills it in)
 const aibState = {
-  data: null,
-  openFolder: null, // folder whose "Make ads" form is open
-  concepts: [], // team concepts for that folder, best match first
-  showAllConcepts: false,
-  conceptFilter: '',
-  connectCode: null,
+  data: null, // /ai-uploads
   timer: null,
-  showEarlier: new Set(),
+  showEarlier: new Set(), // upload sets whose earlier ads are open
 };
 
 // For text inside an HTML attribute (escapeHtml leaves quotes alone).
 function aibAttr(value) {
   return String(value == null ? '' : value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
-
-const AIB_SOURCE_LABEL = { team_brief: 'Team concept', standard_format: 'AI', new_idea: 'New idea' };
 
 function aibAgo(when) {
   if (!when) return 'never';
@@ -27,261 +21,6 @@ function aibAgo(when) {
   if (s < 3600) return `${Math.round(s / 60)} min ago`;
   if (s < 86400) return `${Math.round(s / 3600)} h ago`;
   return new Date(when).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
-}
-
-async function loadAiBuilderPage() {
-  const root = document.getElementById('aib-root');
-  if (!aibState.data) root.innerHTML = '<div class="aib-card aib-muted">Loading…</div>';
-  try {
-    aibState.data = await api('/ai-builder');
-  } catch (err) {
-    root.innerHTML = `<div class="aib-card aib-muted">${escapeHtml(err.status === 403 ? "You don't have access to the AI Ads Builder (it's part of Editing)." : err.message)}</div>`;
-    return;
-  }
-  renderAiBuilder();
-  aibSchedule();
-}
-
-// Refresh while the page is open: quickly while something is being made, slowly otherwise.
-function aibSchedule() {
-  clearTimeout(aibState.timer);
-  const panel = document.getElementById('tab-ai-builder');
-  if (!panel || !panel.classList.contains('active')) return;
-  const busy = (aibState.data.jobs || []).some((j) => j.status === 'queued' || j.status === 'working');
-  aibState.timer = setTimeout(() => {
-    // not while the Make ads form is open: a reload would wipe what's being typed
-    if (document.getElementById('tab-ai-builder').classList.contains('active') && !document.hidden && !aibState.openFolder) loadAiBuilderPage();
-    else aibSchedule();
-  }, busy ? 8000 : 30000);
-}
-
-function renderAiBuilder() {
-  const d = aibState.data;
-  const pill = document.getElementById('aib-mac-pill');
-  if (d.machine) {
-    pill.className = `aib-mac ${d.machine.online ? 'on' : 'off'}`;
-    pill.textContent = d.machine.online ? `${d.machine.name} online` : `${d.machine.name} offline`;
-    pill.title = d.machine.online ? (d.machine.activity || 'Ready') : `Last seen ${aibAgo(d.machine.last_seen_at)}`;
-  } else {
-    pill.className = 'aib-mac off';
-    pill.textContent = 'No Mac connected';
-  }
-  document.getElementById('aib-root').innerHTML = [aibMacCard(d), aibFoldersCard(d), aibAdsSection(d)].join('');
-}
-
-function aibMacCard(d) {
-  if (aibState.connectCode) {
-    return `<div class="aib-card aib-connect">
-      <h2 class="aib-h2">Connect the Mac</h2>
-      <ol class="aib-steps">
-        <li>On the Mac, open the <b>Video Engine</b> folder and open <b>pipeline-key.txt</b>.</li>
-        <li>Delete what's in it, paste this code and save (Cmd + S):</li>
-      </ol>
-      <div class="aib-code"><code id="aib-code">${escapeHtml(aibState.connectCode)}</code><button type="button" class="btn btn-ghost btn-sm" onclick="aibCopyCode()">Copy</button></div>
-      <p class="aib-muted">This code is shown once. It works like a password, so only paste it into that file. Then double-click <b>7 - AI ads builder</b> on the Mac.</p>
-      <button type="button" class="btn btn-primary btn-sm" onclick="aibState.connectCode = null; loadAiBuilderPage();">Done</button>
-    </div>`;
-  }
-  if (!d.machine) {
-    return `<div class="aib-card aib-connect">
-      <h2 class="aib-h2">Connect the Mac that makes the videos</h2>
-      <p class="aib-muted">The videos are made on a Mac with the Video Engine and Dropbox. Connect it once, then everything happens from this page.</p>
-      ${d.can_connect ? '<button type="button" class="btn btn-primary btn-sm" onclick="aibConnect()">Connect a Mac</button>' : '<p class="aib-muted">Ask an admin to connect the Mac.</p>'}
-    </div>`;
-  }
-  if (!d.machine.online) {
-    return `<div class="aib-banner warn">The Mac is offline (last seen ${escapeHtml(aibAgo(d.machine.last_seen_at))}). Turn it on, then double-click <b>7 - AI ads builder</b> in the Video Engine folder. Jobs you start now will wait for it.</div>`;
-  }
-  return d.machine.activity ? `<div class="aib-banner">${escapeHtml(d.machine.activity)}</div>` : '';
-}
-
-function aibFoldersCard(d) {
-  if (!d.machine) return '';
-  const rows = d.folders.map((f) => {
-    const job = d.jobs.find((j) => j.id === f.job_id);
-    let state = '';
-    let action = `<button type="button" class="btn btn-primary btn-sm" data-folder="${aibAttr(f.name)}" onclick="aibOpenForm(this.dataset.folder)">Make ads</button>`;
-    if (f.status === 'queued') {
-      state = '<span class="aib-chip wait">Waiting for the Mac</span>';
-      action = `<button type="button" class="btn btn-ghost btn-sm" onclick="aibCancel(${job.id})">Cancel</button>`;
-    } else if (f.status === 'working') {
-      state = `<span class="aib-chip busy">Making… ${escapeHtml(job.progress || '')}</span>`;
-      action = '';
-    } else if (f.status === 'done') {
-      state = `<span class="aib-chip done">${job.videos.length} ads ready</span>`;
-      action = `<button type="button" class="btn btn-ghost btn-sm" data-folder="${aibAttr(f.name)}" onclick="aibOpenForm(this.dataset.folder)">Make again</button>`;
-    } else if (f.status === 'failed') {
-      state = `<span class="aib-chip fail" title="${aibAttr(job.error || '')}">Didn't work: ${escapeHtml(job.error || 'unknown problem')}</span>`;
-    } else if (f.status === 'made_outside_app') {
-      state = '<span class="aib-chip">Made before (in Dropbox)</span>';
-      action = `<button type="button" class="btn btn-ghost btn-sm" data-folder="${aibAttr(f.name)}" onclick="aibOpenForm(this.dataset.folder)">Make again</button>`;
-    }
-    const form = aibState.openFolder === f.name ? aibFormHtml(f) : '';
-    return `<div class="aib-folder${form ? ' open' : ''}">
-      <div class="aib-folder-row">
-        <div class="aib-folder-name">${escapeHtml(f.name)}<span class="aib-muted"> · ${f.videos} video${f.videos === 1 ? '' : 's'}</span></div>
-        <div class="aib-folder-state">${state}</div>
-        <div class="aib-folder-action">${action}</div>
-      </div>${form}
-    </div>`;
-  }).join('');
-  return `<div class="aib-card">
-    <h2 class="aib-h2">Footage in Dropbox</h2>
-    <p class="aib-muted">Folders in <b>WNDRR / AI ADS BUILDER / 1. FOOTAGE IN</b>. Add one folder per product, named after it, with its raw clips inside.</p>
-    ${rows || '<div class="aib-empty">No footage folders yet. Make a folder for a product in Dropbox and drop the raw clips in. It shows up here within a minute.</div>'}
-  </div>`;
-}
-
-function aibFormHtml(folder) {
-  const filter = aibState.conceptFilter.trim().toLowerCase();
-  let list = aibState.concepts;
-  if (filter) list = list.filter((c) => `${c.concept_name} ${c.product_name || ''}`.toLowerCase().includes(filter));
-  else if (!aibState.showAllConcepts) list = list.filter((c) => c.score >= 0.5).slice(0, 12);
-  const items = list.map((c) => `<label class="aib-concept">
-      <input type="checkbox" value="${c.id}" ${c.checked ? 'checked' : ''} onchange="aibToggleConcept(${c.id}, this.checked)">
-      <span><b>${escapeHtml(c.concept_name)}</b><span class="aib-muted"> · ${escapeHtml(c.product_name || 'no product')}</span>
-      <span class="aib-hooks">${c.hooks.map((h) => `“${escapeHtml(h)}”`).join(' · ')}</span></span>
-    </label>`).join('');
-  return `<div class="aib-form">
-    <div class="aib-form-title">Team concepts to use <span class="aib-muted">(the AI makes these first and uses their hooks word for word)</span></div>
-    <input type="search" class="aib-search" placeholder="Search all concepts…" value="${aibAttr(aibState.conceptFilter)}" oninput="aibState.conceptFilter = this.value; aibRerenderForm()">
-    <div class="aib-concepts">${items || `<div class="aib-muted">${filter ? 'No concepts match.' : 'No team concepts match this product yet.'}</div>`}</div>
-    ${!filter && !aibState.showAllConcepts && aibState.concepts.length ? '<button type="button" class="aib-link" onclick="aibState.showAllConcepts = true; aibRerenderForm()">Show all concepts</button>' : ''}
-    <label class="aib-check"><input type="checkbox" id="aib-new-ideas" checked> Let the AI add its own concepts and one new idea</label>
-    <label class="aib-notes-label"><span>Notes for the AI <span class="aib-muted">(optional)</span></span>
-      <textarea id="aib-notes" rows="2" maxlength="2000" placeholder="e.g. focus on the back print, no model shots"></textarea></label>
-    <div class="aib-form-actions">
-      <button type="button" class="btn btn-ghost btn-sm" onclick="aibState.openFolder = null; loadAiBuilderPage()">Cancel</button>
-      <button type="button" class="btn btn-primary btn-sm" id="aib-start" data-folder="${aibAttr(folder.name)}" onclick="aibStart(this.dataset.folder)">Make ads</button>
-    </div>
-  </div>`;
-}
-
-// Re-render just the open form, keeping what was typed in the notes.
-function aibRerenderForm() {
-  const notes = document.getElementById('aib-notes');
-  const ideas = document.getElementById('aib-new-ideas');
-  const kept = { notes: notes ? notes.value : '', ideas: ideas ? ideas.checked : true };
-  const search = document.activeElement && document.activeElement.classList.contains('aib-search');
-  renderAiBuilder();
-  document.getElementById('aib-notes').value = kept.notes;
-  document.getElementById('aib-new-ideas').checked = kept.ideas;
-  if (search) {
-    const el = document.querySelector('.aib-search');
-    el.focus();
-    el.setSelectionRange(el.value.length, el.value.length);
-  }
-}
-
-async function aibOpenForm(folderName) {
-  aibState.openFolder = folderName;
-  aibState.showAllConcepts = false;
-  aibState.conceptFilter = '';
-  aibState.concepts = [];
-  renderAiBuilder();
-  try {
-    const { concepts } = await api(`/ai-builder/concepts?folder=${encodeURIComponent(folderName)}`);
-    // Tick the clear matches for this product (at most 3) so the team's hooks are used by default.
-    aibState.concepts = concepts.map((c, i) => ({ ...c, checked: c.score >= 0.75 && i < 3 }));
-  } catch (err) {
-    toast(err.message, true);
-  }
-  if (aibState.openFolder === folderName) aibRerenderForm();
-}
-
-function aibToggleConcept(id, checked) {
-  const c = aibState.concepts.find((x) => x.id === id);
-  if (c) c.checked = checked;
-}
-
-async function aibStart(folderName) {
-  const btn = document.getElementById('aib-start');
-  btn.disabled = true;
-  const folder = aibState.data.folders.find((f) => f.name === folderName);
-  try {
-    await api('/ai-builder/jobs', {
-      method: 'POST',
-      body: JSON.stringify({
-        folder_name: folderName,
-        concept_ids: aibState.concepts.filter((c) => c.checked).map((c) => c.id),
-        allow_new_ideas: document.getElementById('aib-new-ideas').checked,
-        notes: document.getElementById('aib-notes').value,
-        remake: Boolean(folder && folder.status !== 'new'),
-      }),
-    });
-    aibState.openFolder = null;
-    toast(aibState.data.machine && aibState.data.machine.online ? 'Started. The Mac is on it.' : 'Queued. It starts when the Mac is back online.');
-    loadAiBuilderPage();
-  } catch (err) {
-    btn.disabled = false;
-    toast(err.message, true);
-  }
-}
-
-async function aibCancel(jobId) {
-  try {
-    await api(`/ai-builder/jobs/${jobId}/cancel`, { method: 'POST' });
-    loadAiBuilderPage();
-  } catch (err) {
-    toast(err.message, true);
-  }
-}
-
-function aibAdsSection(d) {
-  const withVideos = d.jobs.filter((j) => j.videos.length || j.status === 'working');
-  if (!withVideos.length) return '';
-  // Newest run per folder first; earlier runs fold away.
-  const seen = new Set();
-  const latest = [];
-  const earlier = [];
-  withVideos.forEach((j) => { (seen.has(j.folder_name) ? earlier : latest).push(j); seen.add(j.folder_name); });
-  const picked = d.jobs.reduce((n, j) => n + j.videos.filter((v) => v.picked).length, 0);
-  return `<div class="aib-ads-head">
-      <h2 class="aib-h2">Ads</h2>
-      <span class="aib-muted">${picked} picked</span>
-    </div>
-    <div class="aib-banner">Tick the ads you want. Uploading the picked ads to Meta is the next update. Until then the full-size files are in Dropbox: <b>AI ADS BUILDER / 2. ADS OUT</b>.</div>
-    ${latest.map((j) => aibJobHtml(j, earlier.filter((e) => e.folder_name === j.folder_name))).join('')}`;
-}
-
-function aibJobHtml(job, earlierRuns) {
-  const groups = new Map();
-  job.videos.forEach((v) => {
-    if (!groups.has(v.concept_name)) groups.set(v.concept_name, []);
-    groups.get(v.concept_name).push(v);
-  });
-  const concepts = (job.result && job.result.concepts) || [];
-  const cost = job.result && job.result.ai_cost_usd != null ? ` · AI cost US$${Number(job.result.ai_cost_usd).toFixed(2)}` : '';
-  const conceptHtml = [...groups.entries()].map(([name, videos]) => {
-    const info = concepts.find((c) => c.name === name) || {};
-    const source = videos[0].concept_source;
-    return `<div class="aib-concept-block">
-      <div class="aib-concept-head">
-        <b>${escapeHtml(name || 'Concept')}</b>
-        ${source ? `<span class="aib-badge ${aibAttr(source)}">${escapeHtml(AIB_SOURCE_LABEL[source] || source)}</span>` : ''}
-        ${videos[0].concept_format ? `<span class="aib-muted">${escapeHtml(videos[0].concept_format)}</span>` : ''}
-      </div>
-      ${info.why ? `<div class="aib-why">${escapeHtml(info.why)}</div>` : ''}
-      <div class="aib-grid">${videos.map(aibTileHtml).join('')}</div>
-    </div>`;
-  }).join('');
-  const working = job.status === 'working' ? `<div class="aib-muted">Still making… ${escapeHtml(job.progress || '')}</div>` : '';
-  // A ticked team concept the AI left out (team concepts are T1, T2… in the order they were sent).
-  const made = new Set(concepts.map((c) => String(c.team_ref || '').toUpperCase()));
-  const notMade = job.status === 'done' && job.result
-    ? ((job.brief && job.brief.team_concepts) || []).filter((c, i) => !made.has(`T${i + 1}`)).map((c) => c.concept_name)
-    : [];
-  const missing = notMade.length
-    ? `<div class="aib-banner warn aib-missing">Ticked but not made this time: <b>${notMade.map(escapeHtml).join(', ')}</b>. The AI's notes below say why (usually the footage doesn't have the shots it needs).</div>`
-    : '';
-  const showEarlier = aibState.showEarlier.has(job.folder_name);
-  return `<div class="aib-card aib-job">
-    <div class="aib-job-head"><h3 class="aib-h3">${escapeHtml(job.folder_name)}</h3>
-      <span class="aib-muted">${escapeHtml(aibAgo(job.finished_at || job.created_at))}${job.requested_by ? ` · by ${escapeHtml(job.requested_by)}` : ''}${cost}</span></div>
-    ${working}${missing}${conceptHtml}
-    ${earlierRuns.length ? `<button type="button" class="aib-link" data-folder="${aibAttr(job.folder_name)}" onclick="aibToggleEarlier(this.dataset.folder)">${showEarlier ? 'Hide' : 'Show'} earlier runs (${earlierRuns.length})</button>` : ''}
-    ${showEarlier ? earlierRuns.map((e) => aibJobHtml(e, [])).join('') : ''}
-  </div>`;
 }
 
 // v2.1.7: ads hidden with ✕ (kept in Dropbox; "Bring back" undoes it)
@@ -309,7 +48,7 @@ function aibTileHtml(v) {
     <div class="aib-tile-body">
       <div class="aib-hook" title="${aibAttr(v.hook || '')}">${escapeHtml(v.hook || '')}</div>
       ${v.song ? `<div class="aib-meta" title="${aibAttr(v.song)}">${AIB_MUSIC_SVG}<span>${escapeHtml(v.song)}</span></div>` : ''}
-      <div class="aib-tile-foot">${aimInMetaOrSending(v) ? aimTileChip(v) : `<label class="aib-pick"><input type="checkbox" ${v.picked ? 'checked' : ''} onchange="aibPick(${v.id}, this.checked)"><span>${v.picked ? 'Picked' : 'Pick'}</span></label>${aimTileChip(v)}`}</div>
+      <div class="aib-tile-foot">${aimInMetaOrSending(v) ? aimTileChip(v) : `<label class="aib-pick"><input type="checkbox" ${v.picked ? 'checked' : ''} onchange="aibPick(${v.id}, this.checked)"><span>${v.picked ? 'Picked' : 'Pick'}</span></label>${aimTileChip(v)}`}${aicOnBuilderPage() ? `<button type="button" class="aib-link aib-dl" onclick="awDownload(${v.id}, this)" title="The full-size ad, from Dropbox">Download</button>` : ''}</div>
     </div>
   </div>`;
 }
@@ -321,16 +60,9 @@ function aibAllVideos() {
   return [aibState.data, aibpState.data, wholeDrop].filter(Boolean).flatMap((d) => d.jobs.flatMap((j) => j.videos));
 }
 function aibRedraw() {
-  const page = document.getElementById('tab-ai-builder');
-  if (aibState.data && page && page.classList.contains('active')) renderAiBuilder();
+  if (aicOnBuilderPage()) renderAiBuilder();
   if (aibpState.data && aibpVisible()) renderProductAiAds();
   if (typeof dcRedraw === 'function') dcRedraw();
-}
-
-function aibToggleEarlier(folder) {
-  if (aibState.showEarlier.has(folder)) aibState.showEarlier.delete(folder);
-  else aibState.showEarlier.add(folder);
-  aibRedraw();
 }
 
 async function aibPick(id, picked) {
@@ -352,26 +84,27 @@ function aibPlay(id) {
   video.play().catch(() => {});
 }
 
+// v3.1.0: a still image, in the same viewer
+function aibShowStill(src, caption) {
+  const img = document.getElementById('aib-player-img');
+  document.getElementById('aib-player-video').hidden = true;
+  img.src = src;
+  img.alt = caption || 'Still';
+  img.hidden = false;
+  document.getElementById('aib-player-caption').textContent = caption || '';
+  document.getElementById('aib-player').hidden = false;
+}
+
 function aibClosePlayer() {
+  const img = document.getElementById('aib-player-img');
+  img.hidden = true;
+  img.removeAttribute('src');
   const video = document.getElementById('aib-player-video');
+  video.hidden = false;
   video.pause();
   video.removeAttribute('src');
   video.load();
   document.getElementById('aib-player').hidden = true;
-}
-
-async function aibConnect() {
-  try {
-    const { token } = await api('/ai-builder/machines', { method: 'POST', body: JSON.stringify({ name: 'Mac' }) });
-    aibState.connectCode = `${window.location.origin}#${token}`;
-    renderAiBuilder();
-  } catch (err) {
-    toast(err.message, true);
-  }
-}
-
-function aibCopyCode() {
-  navigator.clipboard.writeText(aibState.connectCode).then(() => toast('Copied'), () => toast('Select the code and copy it', true));
 }
 
 // ---------- Upcoming Drops product page: Make ads on each concept (v2.0.7, the cloud ads maker) ----------
@@ -469,7 +202,8 @@ const aicConcept = (assetId) => ((aibpState.data && aibpState.data.concepts) || 
 function aibpSchedule() {
   clearTimeout(aibpState.timer);
   if (!aibpState.data || !aibpVisible()) return;
-  const busy = aibpState.data.jobs.some(aicBusy) || aibpState.data.jobs.some((j) => j.videos.some(aimBusyVideo));
+  const busy = aibpState.data.jobs.some(aicBusy) || aibpState.data.jobs.some((j) => j.videos.some(aimBusyVideo))
+    || (aibpState.data.stills || []).some(aimBusyVideo); // v3.1.0: a still on its way to Meta
   const key = aibpState.key;
   aibpState.timer = setTimeout(() => {
     if (aibpState.key !== key || !aibpVisible()) return;
@@ -663,8 +397,7 @@ async function aicRedo(jobId, btn) {
     delete aicFeedbackDrafts[jobId];
     toast('Making them again with your changes. They show here when they\'re ready (usually about 10 minutes).');
     if (box) box.blur();
-    if (aibpState.data && aibpVisible()) await loadProductAiAds(aibpState.dropId, aibpState.product);
-    if (typeof dcState !== 'undefined' && dcState.dropId && typeof dcVisible === 'function' && dcVisible()) await loadDropCreatives(dcState.dropId);
+    await aicReload();
   } catch (err) {
     if (btn) btn.disabled = false;
     toast(err.message, true);
@@ -727,14 +460,23 @@ function aicSongHookHtml(job) {
   </div>`;
 }
 
-const aicJobById = (jobId) => {
-  const all = [...((aibpState.data && aibpState.data.jobs) || []), ...((typeof dcState !== 'undefined' && dcState.data && dcState.data.jobs) || [])];
-  return all.find((j) => j.id === jobId) || null;
+const aicJobById = (jobId) => [aibState.data, aibpState.data, typeof dcState !== 'undefined' ? dcState.data : null].filter(Boolean)
+  .flatMap((d) => d.jobs || []).find((j) => j.id === jobId) || null;
+const aicOnBuilderPage = () => {
+  const page = document.getElementById('tab-ai-builder');
+  return Boolean(aibState.data && page && page.classList.contains('active'));
 };
 // redraws whichever page the card is on
 function aicShRedraw() {
+  if (aicOnBuilderPage()) renderAiBuilder();
   if (aibpState.data && aibpVisible()) aicFillPanels();
   if (typeof dcState !== 'undefined' && dcState.data && typeof dcVisible === 'function' && dcVisible()) dcRender();
+}
+// loads it again, once ads were asked for
+async function aicReload() {
+  if (aicOnBuilderPage()) await loadAiBuilderPage();
+  if (aibpState.data && aibpVisible()) await loadProductAiAds(aibpState.dropId, aibpState.product);
+  if (typeof dcState !== 'undefined' && dcState.dropId && typeof dcVisible === 'function' && dcVisible()) await loadDropCreatives(dcState.dropId);
 }
 function aicShPick(jobId, videoId) {
   const job = aicJobById(jobId);
@@ -761,7 +503,7 @@ function aicShSong(jobId, song) {
 function aicShUpload(jobId, file) {
   const job = aicJobById(jobId);
   if (!job || !file) return;
-  const maxMb = (aibpState.data && aibpState.data.max_song_mb) || (typeof dcState !== 'undefined' && dcState.data && dcState.data.max_song_mb) || 60;
+  const maxMb = (aibState.data && aibState.data.max_song_mb) || (aibpState.data && aibpState.data.max_song_mb) || (typeof dcState !== 'undefined' && dcState.data && dcState.data.max_song_mb) || 60;
   const song = { name: file.name, path: null, uploading: true, error: null };
   aicShState(job).st.song = song;
   if (file.size > maxMb * 1024 * 1024) {
@@ -793,8 +535,7 @@ async function aicShGo(jobId, btn) {
     const what = newSong && newHook ? 'your song and hook line' : newSong ? 'your song' : 'your hook line';
     toast(`Making it again with ${what}. It shows here ${r.same_clips ? 'in a few minutes' : 'when it\'s ready (usually about 10 minutes)'}.`);
     if (document.activeElement) document.activeElement.blur();
-    if (aibpState.data && aibpVisible()) await loadProductAiAds(aibpState.dropId, aibpState.product);
-    if (typeof dcState !== 'undefined' && dcState.dropId && typeof dcVisible === 'function' && dcVisible()) await loadDropCreatives(dcState.dropId);
+    await aicReload();
   } catch (err) {
     if (btn) btn.disabled = false;
     toast(err.message, true);
@@ -1281,10 +1022,12 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !documen
 // them; the app uploads each video and makes the ad, switched on (v2.9.7), so it runs once Meta has reviewed it if its ad set and the
 // campaign are on. Nothing here switches on or off an ad set or campaign already in Meta: the window says when one is off.
 // v2.4.6: mode 'upload' = the same window opened from the Meta Upload page (public/metaUpload.js), for videos dragged in there.
+// v3.1.0: mode 'stills' = opened for the stills uploaded on a still image concept's own row (public/stills.js; aimState.stills says which).
 const aimState = { mode: 'drop', items: [], data: null, loading: false, error: null, errorCode: null, adset: '', newName: '', sending: false, problems: {} };
 const aimBusyVideo = (v) => v.meta_status === 'queued' || v.meta_status === 'working';
 const aimInMetaOrSending = (v) => v.meta_status === 'done' || aimBusyVideo(v);
 const AIM_STEPS = { upload: 'Sending the video to Meta…', processing: 'Meta is processing the video…', creative: 'Making the ad…', ad: 'Making the ad…' };
+const aimStepText = (v) => (v.is_still && v.meta_step === 'upload' ? 'Sending the still to Meta…' : AIM_STEPS[v.meta_step] || 'Sending to Meta…');
 
 function aimAllProductVideos(d) {
   return ((d && d.jobs) || []).flatMap((j) => j.videos);
@@ -1300,7 +1043,7 @@ function aimTileChip(v) {
   // v3.0.6: Meta's limit for the ad account is used up; it carries on by itself
   if (v.meta_status === 'queued' && v.meta_step === 'waiting') return `<span class="aib-chip wait aim-chip" title="${aibAttr(v.meta_error || '')}">Waiting for Meta's limit</span>`;
   if (v.meta_status === 'queued') return '<span class="aib-chip wait aim-chip">Waiting to send to Meta</span>';
-  if (v.meta_status === 'working') return `<span class="aib-chip busy aim-chip">${escapeHtml(AIM_STEPS[v.meta_step] || 'Sending to Meta…')}</span>`;
+  if (v.meta_status === 'working') return `<span class="aib-chip busy aim-chip">${escapeHtml(aimStepText(v))}</span>`;
   if (v.meta_status === 'failed') return `<span class="aib-chip fail aim-chip" title="${aibAttr(v.meta_error || '')}">Didn't reach Meta: ${escapeHtml(v.meta_error || 'unknown problem')}</span>`;
   return '';
 }
@@ -1411,6 +1154,7 @@ function aimNamePart(name, which, value) {
   parts[which === 'type' ? 4 : parts.length - 3] = String(value || '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase() || '?';
   return parts.join('_');
 }
+const aimAllStills = () => aimState.items.length > 0 && aimState.items.every((it) => it.is_still); // v3.1.0
 const aimMissingCreators = () => aimState.items.filter((it) => !String(it.creator || '').trim()).length;
 function aimShowName(i) {
   const el = document.querySelector(`[data-aim-name="${i}"]`);
@@ -1421,7 +1165,8 @@ function aimRefreshSend() {
   const note = document.getElementById('aim-need-note');
   const missing = aimMissingCreators();
   if (btn) btn.disabled = aimState.sending || !aimBatch() || !aimState.items.length || missing > 0;
-  if (note) note.textContent = missing ? `Type who's in ${aimState.items.length === 1 ? 'the video' : 'each video'} first (red box).` : '';
+  const what = aimAllStills() ? 'still' : aimState.items.some((it) => it.is_still) ? 'one' : 'video';
+  if (note) note.textContent = missing ? `Type who's in ${aimState.items.length === 1 ? `the ${what}` : `each ${what}`} first (red box).` : '';
 }
 // Typing who's in one video also fills the other ads made from the same footage that nobody has typed in yet and that
 // still say the same thing (so typing once fills them all; one typed in by hand keeps its own name).
@@ -1452,7 +1197,7 @@ function aimSetCreator(i, value) {
 }
 function aimSameCreatorForAll() {
   const first = aimState.items[0];
-  if (!first || !String(first.creator || '').trim()) { toast("Type who's in the first video, then press this.", true); return; }
+  if (!first || !String(first.creator || '').trim()) { toast("Type who's in the first one, then press this.", true); return; }
   aimState.items.forEach((it, i) => { if (i) { it.creator = first.creator; it.creator_from = null; it.name = aimNamePart(it.name, 'creator', first.creator); } });
   aimRender();
 }
@@ -1482,8 +1227,8 @@ async function aimWriteCopy(i) {
     it._copyError = null;
     aimRender();
     try {
-      const r = aimState.mode === 'upload'
-        ? await api('/meta-upload/write-copy', { method: 'POST', body: JSON.stringify({ video_id: it.video_id, previous: it._seen.slice(-9) }) })
+      const r = aimState.mode !== 'drop'
+        ? await api(aimState.mode === 'stills' ? '/concept-stills/write-copy' : '/meta-upload/write-copy', { method: 'POST', body: JSON.stringify({ video_id: it.video_id, previous: it._seen.slice(-9) }) })
         : await api('/ai-meta/write-copy', {
           method: 'POST',
           body: JSON.stringify({ drop_id: aibpState.dropId, product_code: aibpState.product.product_code, video_id: it.video_id, previous: it._seen.slice(-9) }),
@@ -1527,7 +1272,7 @@ function aimSetupHtml() {
 function aimRender() {
   const body = document.getElementById('aim-modal-body');
   if (!body) return;
-  const product = aimState.mode === 'upload' ? 'Meta Upload'
+  const product = aimState.mode === 'upload' ? 'Meta Upload' : aimState.mode === 'stills' ? escapeHtml(aimState.stills.title)
     : escapeHtml((aibpState.product && (aibpState.product.product_name || aibpState.product.product_code)) || '');
   if (aimState.loading) { body.innerHTML = `<div class="aic-product">${product}</div><div class="aib-muted">Getting the Creative Library from Meta…</div>`; return; }
   if (aimState.error) {
@@ -1563,7 +1308,7 @@ function aimRender() {
       : d.copy_source === 'written' ? `${hookAds ? 'The others use' : 'The ad text is'} this product's latest copy from Ad Setup (not approved yet).`
         : d.copy_source === 'creative_library' ? `This product has no ad text in Ad Setup yet, so the ${hookAds ? 'others\' ' : ''}text${d.link_note ? '' : ' and link'} come from its newest Creative Library ad${d.copy_from_ad ? ` (${escapeHtml(d.copy_from_ad)})` : ''}. Check they fit this video.`
           : `This product has no ad text in Ad Setup yet, so write ${hookAds ? 'the others' : 'it'} below.`;
-  const copyNote = aimState.mode === 'upload' ? escapeHtml(d.note || '') : [hookNote, ownNote].filter(Boolean).join(' ');
+  const copyNote = aimState.mode !== 'drop' ? escapeHtml(d.note || '') : [hookNote, ownNote].filter(Boolean).join(' ');
   body.innerHTML = `
     <div class="aic-product">${product}</div>
     <div class="aim-facts">
@@ -1581,7 +1326,7 @@ function aimRender() {
       <input type="text" class="aic-input" value="${aibAttr(aimState.newName)}" oninput="aimTypeNewName(this.value)"></label>` : ''}
     ${offText ? `<div class="aib-banner warn">${offText}</div>` : ''}
     ${batch ? '' : '<div class="aib-banner warn">This ad set has no #batch number in its name, so pick another or add one.</div>'}
-    <div class="aib-muted">${copyNote}${d.link_note ? ` Link: ${escapeHtml(d.link_note)}` : ''}${already ? ` ${already} picked ${aimState.mode === 'upload' ? 'video' : 'ad'}${already === 1 ? ' is' : 's are'} already in Meta and left out.` : ''}</div>
+    <div class="aib-muted">${copyNote}${d.link_note ? ` Link: ${escapeHtml(d.link_note)}` : ''}${already ? ` ${already} ${aimState.mode === 'stills' ? 'still' : aimState.mode === 'upload' ? 'picked upload' : 'picked ad'}${already === 1 ? ' is' : 's are'} already in Meta and left out.` : ''}</div>
     <datalist id="aim-creators">${(d.creators || []).map((c) => `<option value="${aibAttr(c)}">${c === '*' ? 'no one on camera' : ''}</option>`).join('')}</datalist>
     <div class="aim-list">${aimState.items.map(aimItemHtml).join('')}</div>
     <div class="aib-form-actions">
@@ -1597,7 +1342,8 @@ function aimItemHtml(it, i) {
   const d = aimState.data || {};
   const problems = aimState.problems[it.video_id] || [];
   const thumb = it.has_thumb ? `<img src="${aibAttr(it.thumb_url || `/api/ai-builder/videos/${it.video_id}/thumb`)}" alt="" loading="lazy">` : '<div class="aib-nothumb"></div>';
-  const upload = aimState.mode === 'upload';
+  const upload = aimState.mode !== 'drop';
+  const view = aimState.mode === 'stills' ? 'csView' : upload ? 'muPlay' : 'aibPlay';
   const many = aimState.items.length > 1;
   const types = d.product_types || [];
   const typeOptions = (it.product_type ? '' : '<option value="" selected>Pick one</option>')
@@ -1607,20 +1353,20 @@ function aimItemHtml(it, i) {
   const ctaOptions = ctas.map((c) => `<option value="${aibAttr(c.value)}" ${c.value === (it.cta || 'SHOP_NOW') ? 'selected' : ''}>${escapeHtml(c.label)}</option>`).join('');
   const needCreator = !String(it.creator || '').trim();
   return `<div class="aim-item${problems.length ? ' bad' : ''}">
-    <button type="button" class="aim-thumb" onclick="${upload ? 'muPlay' : 'aibPlay'}(${it.video_id})" aria-label="Play">${thumb}<span class="aib-play">▶</span></button>
+    <button type="button" class="aim-thumb${it.is_still ? ' still' : ''}" onclick="${view}(${it.video_id})" aria-label="${it.is_still ? 'Look at it' : 'Play'}">${thumb}${it.is_still ? '' : '<span class="aib-play">▶</span>'}</button>
     <div class="aim-fields">
-      ${upload ? `<div class="aim-for"><b>${escapeHtml(it.product_label || '')}</b> <span class="aib-muted">${escapeHtml(it.file_name || '')}</span></div>` : ''}
+      ${upload ? `<div class="aim-for"><b>${escapeHtml(it.product_label || '')}</b> <span class="aib-muted">${escapeHtml(it.file_name || '')}</span>${aimState.mode === 'stills' ? `<button type="button" class="aib-link mu-remove" onclick="csRemove(${it.video_id})" title="Uploaded by mistake? Takes this still off its concept (the file stays in Dropbox)">✕ Remove</button>` : ''}</div>` : ''}
       <div class="aib-muted">${escapeHtml(it.concept_name || '')}${it.hook ? ` · “${escapeHtml(it.hook)}”` : ''}</div>
       <label class="aim-label">Ad name<input type="text" class="aic-input aim-mono" data-aim-name="${i}" value="${aibAttr(it.name)}" oninput="aimEdit(${i}, 'name', this.value)"></label>
       <div class="aim-row">
-        <label class="aim-label${needCreator ? ' need' : ''}">Who's in the video?
+        <label class="aim-label${needCreator ? ' need' : ''}">${it.is_still ? "Who's in it?" : "Who's in the video?"}
           <input type="text" class="aic-input" list="aim-creators" autocomplete="off" placeholder="e.g. MARK, or * if no one" data-aim-creator="${i}" value="${aibAttr(it.creator || '')}" oninput="aimSetCreator(${i}, this.value)"></label>
         <label class="aim-label">Product type<select class="aic-input" onchange="aimSetType(${i}, this.value)">${typeOptions}</select></label>
       </div>
       ${it.creator_from === 'same_footage' ? `<div class="aim-from" data-aim-from="${i}">Filled in from an earlier ad made from the same footage. Change it if someone else is in this one.</div>` : ''}
       ${i === 0 && many ? '<button type="button" class="aib-link aim-left" onclick="aimSameCreatorForAll()">Same person in all the ads</button>' : ''}
       <label class="aim-label">Ad text<textarea class="aic-input aim-text" data-aim-fit rows="3" oninput="aimEdit(${i}, 'primary_text', this.value); aimFit(this)">${escapeHtml(it.primary_text || '')}</textarea></label>
-      ${it.text_note ? `<div class="aim-from">${escapeHtml(it.text_note)}</div>` : ''}
+      ${it.text_note ? `<div class="aim-from${it.check_text ? ' check' : ''}">${escapeHtml(it.text_note)}</div>` : ''}
       <div class="aim-actions">
         ${d.can_write_copy && it.can_write_copy !== false ? `<button type="button" class="btn btn-ghost btn-sm" onclick="aimWriteCopy(${i})" ${it._writing ? 'disabled' : ''}>${it._writing ? 'Writing…' : '✨ Write new text'}</button>` : ''}
         ${it._history && it._history.length ? `<button type="button" class="aib-link" onclick="aimUndoCopy(${i})">↩ Undo</button>` : ''}
@@ -1652,14 +1398,16 @@ async function aimSend() {
       video_id: it.video_id, name: it.name, creator: it.creator, product_type: it.product_type,
       primary_text: it.primary_text, headline: it.headline, description: it.description, link: it.link, cta: it.cta,
     }));
-    const upload = aimState.mode === 'upload';
-    const r = await api(upload ? '/meta-upload/send' : '/ai-meta/send', {
+    const stills = aimState.mode === 'stills' ? aimState.stills : null; // v3.1.0
+    const upload = aimState.mode !== 'drop';
+    const r = await api(stills ? '/concept-stills/send' : upload ? '/meta-upload/send' : '/ai-meta/send', {
       method: 'POST',
       body: JSON.stringify(upload ? { adset, ads } : { drop_id: aibpState.dropId, product_code: aibpState.product.product_code, adset, ads }),
     });
     toast(`Sending ${r.queued} ad${r.queued === 1 ? '' : 's'} to Meta, into ${r.adset.new ? 'the new ad set ' : ''}“${r.adset.name}”, switched on. Each takes a minute or two, then Meta reviews it.${r.adset.new ? ' The new ad set is switched off: switch it on in Ads Manager when they should run.' : ''}`);
     aimClose();
-    if (upload) muLoad();
+    if (stills) csRefresh(stills.kind);
+    else if (upload) muLoad();
     else loadProductAiAds(aibpState.dropId, aibpState.product);
   } catch (err) {
     aimState.sending = false;

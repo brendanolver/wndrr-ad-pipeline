@@ -74,17 +74,19 @@ function prodRow(s) {
   const footage = isStatic ? { status: 'not_required' } : (d && d.footage && id && d.footage.concepts[id]) || { status: d ? 'checking' : 'unknown' };
   const jobs = d && id ? aicJobsFor(id) : [];
   const latest = jobs[0] || null;
+  // v3.1.0: a still image has no edits: what goes to Meta is the stills uploaded on its row (stills.js)
+  const stills = isStatic && d && id ? (d.stills || []).filter((v) => Number(v.creative_asset_id) === id) : [];
   const videos = jobs.flatMap((j) => j.videos || []);
   const shown = videos.filter((v) => !v.hidden_at);
   const picked = shown.filter((v) => v.picked && !v.meta_status);
   const metaFailed = shown.filter((v) => v.picked && v.meta_status === 'failed');
   const sending = videos.filter((v) => v.meta_status === 'queued' || v.meta_status === 'working');
-  const inMeta = videos.filter((v) => v.meta_status === 'done');
+  const inMeta = (isStatic ? stills : videos).filter((v) => v.meta_status === 'done');
   const busy = latest && (latest.status === 'queued' || latest.status === 'working') ? latest : null;
   const r = {
     s, id, isStatic, footage, jobs, latest, busy,
     failed: latest && latest.status === 'failed' ? latest : null,
-    ads: shown.length, hasVideos: videos.length > 0, picked, metaFailed, sending, inMeta,
+    ads: shown.length, hasVideos: videos.length > 0, picked, metaFailed, sending, inMeta, stills,
     clips: Number(footage.videos) || 0,
     uploadedByHand: prodAtLeast(s.asset_status, 'uploaded_live'),
   };
@@ -100,7 +102,7 @@ function prodRow(s) {
   // v2.7.3: every ad picked so far (sent or not), and the picked ads Meta knows about or will (for Partially uploaded X of Y)
   r.pickedCount = shown.filter((v) => v.picked).length;
   r.metaTotal = new Set([...picked, ...metaFailed, ...sending, ...inMeta].map((v) => v.id)).size;
-  r.fullyUploaded = isStatic ? r.uploadedByHand : r.uploaded && !picked.length && !metaFailed.length && !sending.length;
+  r.fullyUploaded = isStatic ? r.uploaded && stills.every((v) => v.meta_status === 'done') : r.uploaded && !picked.length && !metaFailed.length && !sending.length;
   // v2.8.4: the edits in the newest finished set (Latest Edits in View Edits): 1, or the 3 variations made together. Not a set still being made.
   const latestDone = jobs.find((j) => j.status !== 'queued' && j.status !== 'working' && (j.videos || []).some((v) => !v.hidden_at));
   r.latestCount = latestDone ? latestDone.videos.filter((v) => !v.hidden_at).length : 0;
@@ -169,6 +171,8 @@ function prodEditPercent(job) {
 
 function prodAdsHtml(r) {
   const sub = (text, cls = '', title = '') => `<small class="cpd-sub${cls ? ` ${cls}` : ''}"${title ? ` title="${prodAttr(title)}"` : ''}>${text}</small>`;
+  // v3.1.0: the stills uploaded for it, small
+  if (r.isStatic && r.stills && r.stills.length) return csThumbsHtml('asset', r.id);
   if (r.isStatic) return `<span class="cpd-na" title="A still image: the video maker makes videos">Not applicable</span>${sub('&mdash;')}`;
   if (!r.id || !prodData()) return '';
   const more = `<button type="button" class="cpd-more-btn" onclick="prodMakeOne(${r.id})" title="Make more variations (the edits made already stay)" aria-label="Make more variations">${AIB_PLUS_SVG}</button>`;
@@ -222,11 +226,20 @@ function prodMetaHtml(r) {
   if (r.isStatic) {
     // a still image keeps its own tick (the same Uploaded to Meta box as before)
     // v3.0.5 (WNDRR: "why do they look different? (Uploaded)"): once ticked it shows the same green ✓ Uploaded as a video concept
-    // (no number: the app never sends a still image). Clicking it still unticks it, after asking.
+    // (no number: it was put in Meta by hand). Clicking it still unticks it, after asking.
+    // v3.1.0: Upload still puts it in Meta from here (stills.js); the tick is for one uploaded another way
     if (!s.asset_id) return '';
+    const canUpload = Boolean(prodData() && Array.isArray(prodData().stills));
     const done = r.uploadedByHand;
     const box = `<input type="checkbox" data-asset-id="${s.asset_id}" data-ms="uploaded" aria-label="Uploaded to Meta: ${prodAttr(s.concept_name)}"${done ? ' checked' : ''} onchange="prodStaticUploaded(this)">`;
-    if (done) return `<label class="dpv-ms cpd-static-ms cpd-static-up done cpd-meta-state" title="Uploaded to Meta (ticked by hand for a still image). Click to untick.">${box}<span class="cpd-tick">${PROD_CHECK_SVG}</span>Uploaded</label>`;
+    const ticked = `<label class="dpv-ms cpd-static-ms cpd-static-up done cpd-meta-state" title="Uploaded to Meta (ticked by hand for a still image). Click to untick.">${box}<span class="cpd-tick">${PROD_CHECK_SVG}</span>Uploaded</label>`;
+    if (canUpload) {
+      return csActionHtml('asset', r.id, {
+        ticked: done,
+        none: done ? ticked : `<label class="dpv-ms cs-tick" title="Tick this if the still went into Meta another way">${box}<span class="dpv-ms-box">${PROD_CHECK_SVG}</span><span>Already uploaded</span></label>`,
+      });
+    }
+    if (done) return ticked;
     return `<label class="dpv-ms cpd-static-ms" title="Uploaded to Meta (ticked by hand for a still image)">${box}<span class="dpv-ms-box">${PROD_CHECK_SVG}</span></label><small class="cpd-sub">Tick when uploaded</small>`;
   }
   if (!r.id || !prodData()) return '';

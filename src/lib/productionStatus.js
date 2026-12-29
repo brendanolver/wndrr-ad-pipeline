@@ -2,7 +2,8 @@
 // by hand: footage in its Dropbox folder = Filmed, ads made by the video maker = Edited, an ad that reached Meta = Uploaded to Meta.
 // They are the concept's one asset status (the same one Shooting, Editing, Final Approval and the Board use), so this only ever moves a
 // status FORWARD, the same as ticking the box would (routes/creativeAssets.js PATCH /:id/status), with a line in its status history.
-// Nothing is ever moved back, and a concept someone has moved further on by hand stays where it is. Still images keep their manual tick.
+// Nothing is ever moved back, and a concept someone has moved further on by hand stays where it is. Still images keep their manual tick;
+// v3.1.0: one uploaded and sent to Meta from its own row is Uploaded to Meta by itself too (afterStillDone).
 const { STATUSES } = require('./statuses');
 const { assertCanEnterFilming } = require('./rules');
 
@@ -25,7 +26,8 @@ function nextStatus(current, atLeast) {
 
 // Moves one concept on to at least `atLeast`. Returns the new status, or null when nothing changed (already there, archived, killed, a still
 // image, or a rule that keeps it out of filming: a New Drop style's untested concept stays for a person to decide).
-async function advance(pool, assetId, atLeast, why = WHY[atLeast]) {
+// still: a still image is moved on too (only when the app itself sent it to Meta: v3.1.0).
+async function advance(pool, assetId, atLeast, why = WHY[atLeast], { still = false } = {}) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -33,7 +35,7 @@ async function advance(pool, assetId, atLeast, why = WHY[atLeast]) {
       `SELECT ca.id, ca.status, ca.format, ca.archived_at, ca.concept_dev_status, ca.concept_classification, ca.is_deliberate_trial, s.tier AS style_tier
          FROM creative_assets ca LEFT JOIN styles s ON s.id = ca.style_id WHERE ca.id = $1 FOR UPDATE OF ca`, [assetId]
     )).rows[0];
-    const next = a && !a.archived_at && a.concept_dev_status !== 'killed' && a.format !== 'static' ? nextStatus(a.status, atLeast) : null;
+    const next = a && !a.archived_at && a.concept_dev_status !== 'killed' && (still || a.format !== 'static') ? nextStatus(a.status, atLeast) : null;
     if (!next) { await client.query('ROLLBACK'); return null; }
     if (next === FILMED) {
       try {
@@ -119,9 +121,27 @@ async function afterMetaDone(pool, videoId) {
   return advance(pool, Number(r.asset_id), UPLOADED);
 }
 
+// v3.1.0: a still image uploaded on its concept's row reached Meta: that concept is Uploaded to Meta. A product concept moves on like a video
+// one; an Overall Drop Creative one gets its Uploaded to Meta tick. A still sent from the Meta Upload page belongs to no concept.
+async function afterStillDone(pool, uploadId) {
+  const r = (await pool.query(
+    `SELECT creative_asset_id, drop_creative_id FROM meta_uploads WHERE id = $1 AND from_concept AND meta_status = 'done'`, [uploadId]
+  )).rows[0];
+  if (!r) return null;
+  if (r.creative_asset_id) return advance(pool, Number(r.creative_asset_id), UPLOADED, 'Automatic: still sent to Meta', { still: true });
+  if (r.drop_creative_id) {
+    const d = await pool.query(
+      `UPDATE drop_creatives SET stage = 'uploaded', updated_at = now() WHERE id = $1 AND format = 'static' AND stage <> 'uploaded' RETURNING id`, [r.drop_creative_id]
+    );
+    return d.rows.length ? 'uploaded' : null;
+  }
+  return null;
+}
+
 // Never lets a status update get in the way of what called it: a problem is logged instead.
 const quietly = (what, fn) => fn().catch((err) => console.error(`production status: ${what}:`, err.message));
 const jobDoneLater = (pool, jobId) => quietly(`job ${jobId}`, () => afterJobDone(pool, jobId));
 const metaDoneLater = (pool, videoId) => quietly(`video ${videoId}`, () => afterMetaDone(pool, videoId));
+const stillDoneLater = (pool, uploadId) => quietly(`still ${uploadId}`, () => afterStillDone(pool, uploadId));
 
-module.exports = { FILMED, EDITED, UPLOADED, WHY, nextStatus, advance, targets, reconcileDrop, afterJobDone, afterMetaDone, jobDoneLater, metaDoneLater };
+module.exports = { FILMED, EDITED, UPLOADED, WHY, nextStatus, advance, targets, reconcileDrop, afterJobDone, afterMetaDone, afterStillDone, jobDoneLater, metaDoneLater, stillDoneLater };

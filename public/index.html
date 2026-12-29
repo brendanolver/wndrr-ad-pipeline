@@ -1231,7 +1231,7 @@
       <div class="ux-page-header">
         <div class="ux-page-header-text">
           <h1 class="ux-page-title">AI Ads Builder</h1>
-          <p class="ux-page-desc">Turn raw footage from Dropbox into ads. The AI sorts the clips, plans the concepts, uses your hooks (or writes its own) and makes 5 videos per concept.</p>
+          <p class="ux-page-desc">Upload your own clips and get an ad. For one-off ideas and anything that isn't on an upcoming drop.</p>
         </div>
         <div class="ux-page-header-actions"><span class="aib-mac" id="aib-mac-pill"></span></div>
       </div>
@@ -1243,7 +1243,7 @@
       <div class="ux-page-header">
         <div class="ux-page-header-text">
           <h1 class="ux-page-title">Meta Upload</h1>
-          <p class="ux-page-desc">Drag in any video to send it to Meta as an ad, switched on. Pick what it's for, and the ad name, text, headline and link fill in the same way as on Upcoming Drops.</p>
+          <p class="ux-page-desc">Drag in any video or still image to send it to Meta as an ad, switched on. Pick what it's for, and the ad name, text, headline and link fill in the same way as on Upcoming Drops.</p>
         </div>
       </div>
       <div id="mu-root" class="aib-root mu-root"></div>
@@ -4602,9 +4602,10 @@
   </div>
 </div>
 <div class="aib-player" id="aib-player" hidden>
-  <div class="aib-player-box" role="dialog" aria-modal="true" aria-label="Video preview">
+  <div class="aib-player-box" role="dialog" aria-modal="true" aria-label="Preview">
     <button type="button" class="aib-player-close" id="aib-player-close" aria-label="Close">&times;</button>
     <video id="aib-player-video" controls playsinline></video>
+    <img id="aib-player-img" alt="" hidden>
     <div class="aib-player-caption" id="aib-player-caption"></div>
   </div>
 </div>
@@ -4616,6 +4617,8 @@
 <script src="production.js"></script>
 <script src="adsWorkspace.js"></script>
 <script src="metaUpload.js"></script>
+<script src="stills.js"></script>
+<script src="clipAds.js"></script>
 <script src="dropCreatives.js"></script>
 <script src="examplePreview.js"></script>
 <script src="adsNotify.js"></script>

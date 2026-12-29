@@ -130,6 +130,19 @@ a.cpd-meta-state.done:hover{text-decoration:underline;}
 .cpd-static-up:hover{text-decoration:underline;}
 .cpd-static-up input:focus-visible ~ .cpd-tick{outline:2px solid var(--accent);outline-offset:2px;}
 .cpd-static-up.saving{opacity:.55;}
+/* v3.1.0: the stills uploaded on a still image concept's row (stills.js; Overall Drop Creative uses these too) */
+.cs-thumbs{display:inline-flex;align-items:center;gap:4px;}
+.cs-thumb{flex:none;width:34px;height:42px;padding:0;border:1px solid var(--border);border-radius:6px;background:var(--surface2);overflow:hidden;cursor:pointer;}
+.cs-thumb:hover{border-color:var(--accent);}
+.cs-thumb:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+.cs-thumb img{display:block;width:100%;height:100%;object-fit:cover;}
+.cs-more{font-size:11.5px;font-weight:600;color:var(--text-muted);}
+.cs-cell{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;max-width:100%;}
+.cs-warn{color:#92400e;}
+.cs-cell .cpd-meta-btn{padding:0 8px;} /* the drop table's narrower Action column */
+.cs-another{font-size:11.5px;}
+.cs-tick{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-muted);white-space:nowrap;cursor:pointer;}
+.cs-tick.saving{opacity:.55;}
 /* v2.7.3: why there's nothing to upload yet, and Partially uploaded (X of Y) */
 .cpd-meta-none{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500;color:var(--text-muted);white-space:nowrap;}
 .cpd-meta-none .cpd-meta-ic{color:#b8bdcc;}

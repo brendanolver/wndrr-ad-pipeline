@@ -15,6 +15,7 @@ const { pool } = require('../db');
 const ab = require('../lib/aiBuilder');
 const am = require('../lib/aiMeta');
 const meta = require('../lib/metaWrite');
+const mu = require('../lib/metaUpload');
 const store = require('../lib/dropboxStore');
 const dbx = require('../lib/dropbox');
 const apparelmagic = require('../lib/apparelmagic');
@@ -63,12 +64,18 @@ function productKey(source) {
 
 const idList = (v) => [...new Set((Array.isArray(v) ? v : []).map(ab.positiveId).filter(Boolean))].slice(0, MAX_ADS);
 
-// The drop and the product: its name split for Meta naming ("STREAM PANEL" + "BOX FIT TEES"), its full name for the headline.
-async function productInfo(dropId, productCode) {
+// The drop, with the name it's shown by (an unnamed drop is "December Drop 2").
+async function dropInfo(dropId) {
   const drop = (await pool.query('SELECT id, name, launch_date FROM drops WHERE id = $1', [dropId])).rows[0];
   if (!drop) throw fail(404, "That drop isn't there any more.");
   // An unnamed drop is shown as "December Drop 2": that name finds its ad set ("2026-L December … Drop 2 Creatives").
   drop.label = drop.name || computeDropDisplayNames((await pool.query('SELECT id, name, launch_date FROM drops')).rows).get(drop.id) || null;
+  return drop;
+}
+
+// The drop and the product: its name split for Meta naming ("STREAM PANEL" + "BOX FIT TEES"), its full name for the headline.
+async function productInfo(dropId, productCode) {
+  const drop = await dropInfo(dropId);
   const styles = (await pool.query(
     `SELECT s.style_code, s.name, c.name AS category_name FROM styles s LEFT JOIN categories c ON c.id = s.category_id
       WHERE s.drop_id = $1 ORDER BY s.style_code`, [dropId]
@@ -291,7 +298,7 @@ router.post('/write-copy', route(async (req, res) => {
   res.json({ options: await writeCopyOptions({ dropId, productCode, video, previous: req.body.previous }) });
 }));
 
-// Three new ad texts for one video of a product (v2.4.6: shared with Meta Upload). video = { concept_name, hook }.
+// Three new ad texts for one video of a product (v2.4.6: shared with Meta Upload). video = { concept_name, hook, still (v3.1.0) }.
 async function writeCopyOptions({ dropId, productCode, video, previous: asked }) {
   const provider = providers.DEFAULT_PROVIDER;
   const cfg = providers.providerConfig(provider);
@@ -310,7 +317,7 @@ async function writeCopyOptions({ dropId, productCode, video, previous: asked })
     productName: info.fullName, productNames: [info.fullName], productCategory: info.styles[0] && info.styles[0].category_name ? info.styles[0].category_name : info.productCategory,
     adCategoryLabel: 'New Drop', copyType: type.type, copyTypeLabel: type.label, newnessAllowed: type.newnessAllowed,
     dropName: info.drop.label, dropLaunch: info.drop.launch_date ? new Date(info.drop.launch_date).toISOString().slice(0, 10) : null,
-    format: 'video', verifiedFeatures: [], conceptName: video.concept_name, hook: video.hook, isPromotion: false,
+    format: video.still ? 'image' : 'video', verifiedFeatures: [], conceptName: video.concept_name, hook: video.hook, isPromotion: false,
   };
   const examples = library.selectExamples(all, { copyType: type.type, stageType: null, productName: facts.productName, productCategory: facts.productCategory, limit: 6 });
   const plan = copyTypes.TAB_PLAN[type.type] || copyTypes.TAB_PLAN.general;
@@ -412,12 +419,31 @@ const QUEUES = [
   },
   {
     table: 'meta_uploads',
-    columns: 'id, file_path, meta_payload, meta_adset_id, meta_video_id, meta_creative_id',
+    columns: 'id, file_name, file_path, meta_payload, meta_adset_id, meta_video_id, meta_image_hash, meta_creative_id', // file_name: a still or a video (v3.1.0)
     async dropboxPath(v) {
       return v.file_path || null;
     },
   },
 ];
+
+// v3.1.0: the whole still, from Dropbox (30 MB at most, checked when it was uploaded). Meta takes a picture in the call itself.
+async function readStill(client, filePath) {
+  let file;
+  try {
+    file = await client.openDownload(filePath);
+  } catch (err) {
+    if (err.status === 409) throw new meta.MetaWriteError("The still isn't in Dropbox where it was saved (it may have been moved or renamed).", { status: 409 });
+    throw err;
+  }
+  const parts = [];
+  let size = 0;
+  for await (const part of file.stream) {
+    size += part.length;
+    if (size > mu.MAX_STILL_BYTES) { file.stream.destroy(); throw new meta.MetaWriteError('That still is over 30 MB, which is more than Meta takes. Export a smaller one.', { status: 400 }); }
+    parts.push(part);
+  }
+  return Buffer.concat(parts);
+}
 
 async function processOne() {
   for (const q of QUEUES) {
@@ -437,8 +463,16 @@ async function processFrom({ table, columns, dropboxPath }) {
   try {
     const ad = v.meta_payload || {};
     if (!v.meta_adset_id || !ad.name) throw new meta.MetaWriteError('This ad lost its details. Send it again.', { status: 400 });
+    const still = mu.isStill(v.file_name); // v3.1.0: an image ad. Meta needs no time to process a picture, so it goes straight on to the ad
+    let imageHash = v.meta_image_hash;
+    if (still && !imageHash) {
+      if (!v.file_path) throw new meta.MetaWriteError("Couldn't tell where this still is in Dropbox.", { status: 409 });
+      const { client } = await store.connected();
+      imageHash = await meta.uploadImage(await readStill(client, v.file_path));
+      await pool.query(`UPDATE ${table} SET meta_image_hash = $2 WHERE id = $1`, [v.id, imageHash]);
+    }
     let videoId = v.meta_video_id;
-    if (!videoId) {
+    if (!still && !videoId) {
       const { client, base } = await store.connected();
       const filePath = await dropboxPath(v, base);
       if (!filePath) throw new meta.MetaWriteError("Couldn't tell where this video is in Dropbox.", { status: 409 });
@@ -452,17 +486,23 @@ async function processFrom({ table, columns, dropboxPath }) {
       videoId = await meta.uploadVideo(link, ad.name);
       await pool.query(`UPDATE ${table} SET meta_video_id = $2 WHERE id = $1`, [v.id, videoId]);
     }
-    await setStep(v.id, 'processing');
-    const thumb = await meta.waitForVideo(videoId);
+    let thumb = null;
+    if (!still) {
+      await setStep(v.id, 'processing');
+      thumb = await meta.waitForVideo(videoId);
+    }
     await setStep(v.id, 'creative');
     const defaults = await accountDefaults();
-    const creative = await meta.createCreative(ad, defaults, videoId, thumb);
+    const creative = still
+      ? await meta.createImageCreative(ad, defaults, imageHash)
+      : await meta.createCreative(ad, defaults, videoId, thumb);
     await pool.query(`UPDATE ${table} SET meta_creative_id = $2, meta_step = $3 WHERE id = $1`, [v.id, creative.id, 'ad']);
     const adId = await meta.createAd(v.meta_adset_id, creative.id, ad.name);
     const check = await meta.enhancementCheck(creative.id);
     const warnings = [];
     if (check.left_on.length) warnings.push(`Meta left these switched on, so check them in Ads Manager: ${check.left_on.join(', ')}.`);
     if (check.not_on.includes('inline_comment')) warnings.push("Relevant comments didn't switch on, so switch it on in Ads Manager.");
+    if (creative.display_link_set === false) warnings.push(`Meta didn't take the display link (${ad.display_link}), so add it in Ads Manager.`);
     if (!defaults.instagram_user_id) warnings.push("No Instagram account was found, so attach it in Ads Manager.");
     await pool.query(
       `UPDATE ${table} SET meta_status = 'done', meta_step = NULL, meta_ad_id = $2, meta_warnings = $3, meta_done_at = now() WHERE id = $1`,
@@ -470,6 +510,7 @@ async function processFrom({ table, columns, dropboxPath }) {
     );
     // v2.6.8: the product concept is Uploaded to Meta on its product page (lib/productionStatus.js), in the background
     if (table === 'ai_builder_videos') require('../lib/productionStatus').metaDoneLater(pool, v.id);
+    else if (still) require('../lib/productionStatus').stillDoneLater(pool, v.id); // v3.1.0: a still from its concept's row, the same
   } catch (err) {
     // v3.0.6: Meta's limit for the ad account is used up: the ad goes back in the queue (keeping the video already in Meta) and the
     // queue carries on by itself when Meta says the limit is back. Nothing is made twice: Meta refused this step, so it wasn't made.
@@ -538,5 +579,5 @@ async function startQueue() {
 module.exports = {
   router, startQueue, kick, _processOne: processOne,
   // v2.4.6: shared with Meta Upload (src/routes/metaUpload.js)
-  route, fail, idList, MAX_ADS, busyOrDone, productInfo, creatorNames, metaBasics, hookTextsFor, productCopy, writeCopyOptions, chooseAdSet,
+  route, fail, idList, MAX_ADS, busyOrDone, dropInfo, productInfo, creatorNames, metaBasics, hookTextsFor, productCopy, writeCopyOptions, chooseAdSet,
 };

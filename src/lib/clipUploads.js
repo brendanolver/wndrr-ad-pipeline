@@ -1,0 +1,108 @@
+// v3.1.0: AI Ads Builder, "upload your own clips" (WNDRR, 29 Dec 2026: "its for like random uploads, so lets have it so you just upload
+// what you want rather than the dropbox making the folder and finding it").
+// The small rules behind routes/aiUploads.js: which files are clips, where they're kept, and what the video maker is told. Pure functions,
+// so they can be tested without a database or Dropbox.
+const dbx = require('./dropbox');
+const cloud = require('./aiCloud');
+const ab = require('./aiBuilder');
+
+const CLIP_EXTENSIONS = ['.mp4', '.mov', '.m4v']; // what phones and cameras save, and every browser can show a picture of
+const MAX_CLIPS = 40; // the video maker's own limit for one ad (scripts/worker.mjs MAX_FOOTAGE_FILES)
+const MAX_CLIP_BYTES = 4 * 1024 ** 3;
+const MAX_TOTAL_BYTES = 15 * 1024 ** 3; // the video maker's limit again (MAX_FOOTAGE_BYTES)
+const MAX_NAME = 80;
+// Where these ads live in Dropbox (WNDRR, 29 Dec 2026: "we need to have a folder called like miscellaneous ... since they are usually ongoing
+// core products or like UGC", and "folders inside that to split them up"; the names are the ones picked). It sits beside the drops' folders:
+//   1. FOOTAGE IN/CORE & UGC/UGC/RODEO CAP/2026-12-29 upload 12/   the clips
+//   2. ADS OUT/CORE & UGC/UGC/RODEO CAP/RUG DROP/Run 3 - …/        the ads
+const FOLDER = 'CORE & UGC';
+const KINDS = [
+  { key: 'core', label: 'Core products', folder: 'CORE PRODUCTS' },
+  { key: 'ugc', label: 'UGC', folder: 'UGC' },
+  { key: 'collabs', label: 'Collabs', folder: 'COLLABS' },
+  { key: 'brand', label: 'Brand', folder: 'BRAND' },
+  { key: 'other', label: 'Other', folder: 'OTHER' },
+];
+const NOT_USED = 'NOT USED'; // in the footage folder: clips still waiting for Make ad, and the ones taken off with ✕
+const AI_PICK = 'AI Pick'; // the style when nobody picked one: the video maker looks at the clips and chooses
+
+const extOf = (name) => {
+  const m = /\.[a-z0-9]+$/i.exec(String(name || ''));
+  return m ? m[0].toLowerCase() : '';
+};
+
+// Why a file can't be one of the clips, in plain words, or null when it can.
+function clipProblem({ name, size }) {
+  const ext = extOf(name);
+  if (['.jpg', '.jpeg', '.png', '.heic', '.heif', '.webp', '.gif'].includes(ext)) return "That's a photo. The ads are made from video clips (MP4 or MOV).";
+  if (!CLIP_EXTENSIONS.includes(ext) || dbx.safeName(name).length <= ext.length) return 'Only video clips (MP4 or MOV) can go in here.';
+  if (!Number.isSafeInteger(size) || size <= 0) return 'That file was empty.';
+  if (size > MAX_CLIP_BYTES) return 'That clip is over 4 GB. Trim it or export a smaller one.';
+  return null;
+}
+
+// Is there room for one more clip in the set? clips: [{ size }]
+function setProblem(clips, size) {
+  if (clips.length >= MAX_CLIPS) return `Up to ${MAX_CLIPS} clips for one ad.`;
+  if (clips.reduce((n, c) => n + Number(c.size), 0) + size > MAX_TOTAL_BYTES) return 'Those clips come to more than 15 GB together. Leave some out.';
+  return null;
+}
+
+const kindOf = (key) => KINDS.find((k) => k.key === key) || null;
+
+// The clips of one ad are a folder of their own (the video maker uses all of it). They upload before anyone has said what they are, so they
+// wait in NOT USED, and Make ad moves the whole folder to its place.
+const root = (base) => dbx.joinPath(cloud.paths(base).footageIn, FOLDER);
+const waitingFolder = (base, date, setId) => dbx.joinPath(root(base), NOT_USED, `${date} upload ${setId}`);
+const homeFolder = (base, kind, name, waiting) => dbx.joinPath(root(base), kind.folder, cloud.upperName(name), String(waiting).split('/').pop());
+const outFolder = (base, kind, name, style) => dbx.joinPath(cloud.paths(base).out, FOLDER, kind.folder, cloud.upperName(name), cloud.upperName(style));
+// Where a clip taken off again (✕) goes, out of that folder. Nothing is deleted.
+const removedPath = (base, clip) => dbx.joinPath(root(base), NOT_USED, `${clip.id} ${dbx.safeName(clip.file_name)}`);
+// CORE & UGC and the folders inside it, on both sides, so they're there to see before the first ad.
+const standingFolders = (base) => [root(base), dbx.joinPath(cloud.paths(base).out, FOLDER)]
+  .flatMap((top) => KINDS.map((k) => dbx.joinPath(top, k.folder)));
+
+const cleanName = (text) => String(text == null ? '' : text).replace(/\s+/g, ' ').trim().slice(0, MAX_NAME);
+
+// What the video maker reads as the concept (its name, and what the team wrote about it).
+function teamConcept({ name, style }) {
+  return {
+    id: null,
+    concept_name: style || AI_PICK,
+    product_name: name,
+    angle: null,
+    execution: style ? null
+      : "The team hasn't picked a concept for these clips. Look at what was filmed and plan the edit that suits it best: a piece dropped or laid flat is a "
+        + 'flat lay or rug drop edit, someone wearing it out and about is in the wild, someone posing or trying it on is model, an outfit or mirror shot is styled.',
+    hook_variations: [],
+  };
+}
+
+// The brief of one uploaded ad: like a product concept's (routes/aiCloud.js createProductJob), with no drop, product or concept row behind it.
+function briefFor({ base, footagePath, setId, clipCount, kind, name, style, hook, musicPaths, notes, lessons, template }) {
+  const concept = teamConcept({ name, style });
+  const brief = ab.buildBrief({ concepts: [concept], allowNewIdeas: false, notes });
+  cloud.withHook(brief.team_concepts[0], hook);
+  brief.cloud = {
+    product_name: name,
+    concept_name: concept.concept_name,
+    format_hint: style ? cloud.formatHint(style) : null,
+    footage_path: footagePath,
+    music_paths: musicPaths,
+    examples_root: cloud.paths(base).examples,
+    output_root: outFolder(base, kind, name, concept.concept_name),
+    videos: cloud.videosFor(),
+    hook: hook || null,
+    lessons,
+    ...template,
+    upload_kind: kind.label,
+    upload_set: setId, // kept by Make again and Song & hook, so every version stays with these clips
+    clip_count: clipCount,
+  };
+  return brief;
+}
+
+module.exports = {
+  CLIP_EXTENSIONS, MAX_CLIPS, MAX_CLIP_BYTES, MAX_TOTAL_BYTES, MAX_NAME, FOLDER, KINDS, NOT_USED, AI_PICK,
+  clipProblem, setProblem, kindOf, root, waitingFolder, homeFolder, outFolder, removedPath, standingFolders, cleanName, teamConcept, briefFor,
+};

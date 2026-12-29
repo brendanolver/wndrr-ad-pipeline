@@ -219,11 +219,14 @@ router.get('/product', route(async (req, res) => {
   const jobs = (await jobsWithVideos(`WHERE j.drop_id = $1 AND j.product_code = $2 AND j.runner = 'cloud'`, [dropId, productCode], 100)).map(forBrowser);
   await withVersions(dropId, productCode, jobs);
   const who = await myAds.whoOf(pool, req.user.id);
+  // v3.1.0: the stills uploaded on a still image concept's row, and where each is up to in Meta
+  const stills = await require('../lib/conceptStills').forAssets(pool, concepts.filter((c) => c.format !== 'video').map((c) => c.id));
   res.json({
     dropbox: { ...(await store.status()), can_connect: isAdmin(req) },
     worker: await workerSummary(),
     concepts,
     jobs,
+    stills,
     footage: await footageOf(dropId, concepts, productCode), // v2.6.8: each concept's footage, from the kept Dropbox listing
     me: { assignee: who.assignee }, // v2.6.8: for "Assigned to me"
     max_songs: cloud.MAX_SONGS,
@@ -524,7 +527,10 @@ router.post('/jobs', route(async (req, res) => {
 async function makeAgainProblem(prev) {
   if (prev.status === 'queued' || prev.status === 'working') return { status: 409, error: 'These ads are still being made.' };
   let busy;
-  if (prev.drop_creative_id) {
+  const uploadSet = ab.positiveId(prev.brief.cloud.upload_set);
+  if (uploadSet) { // v3.1.0: clips uploaded on the AI Ads Builder page: no drop, product or concept row to check
+    busy = await pool.query(`SELECT id FROM ai_builder_jobs WHERE runner = 'cloud' AND status IN ('queued', 'working') AND brief->'cloud'->>'upload_set' = $1`, [String(uploadSet)]);
+  } else if (prev.drop_creative_id) {
     const c = (await pool.query('SELECT id, format FROM drop_creatives WHERE id = $1', [prev.drop_creative_id])).rows[0];
     if (!c) return { status: 404, error: "That concept isn't on the drop any more." };
     if (c.format === 'static') return { status: 400, error: 'This one is a still image, so there are no videos to make.' };
@@ -537,10 +543,12 @@ async function makeAgainProblem(prev) {
       `SELECT id FROM ai_builder_jobs WHERE runner = 'cloud' AND status IN ('queued', 'working') AND drop_id = $1 AND product_code = $2
          AND brief->'team_concepts'->0->>'creative_asset_id' = $3`, [prev.drop_id, prev.product_code, String(concept.id)]);
   }
-  if (busy.rows.length) return { status: 409, error: 'Ads for this concept are already being made.' };
+  if (busy.rows.length) return { status: 409, error: uploadSet ? 'An ad from these clips is already being made.' : 'Ads for this concept are already being made.' };
   const { client } = await store.connected();
   const footage = await client.getMetadata(prev.brief.cloud.footage_path);
-  if (!footage || footage['.tag'] !== 'folder') return { status: 400, error: "That footage folder isn't in Dropbox any more. Use Make ads to pick the footage again." };
+  if (!footage || footage['.tag'] !== 'folder') {
+    return { status: 400, error: uploadSet ? "Those clips aren't in Dropbox any more. Upload them again." : "That footage folder isn't in Dropbox any more. Use Make ads to pick the footage again." };
+  }
   return null;
 }
 
@@ -736,17 +744,20 @@ router.post('/regenerate', route(async (req, res) => {
 router.get('/videos/:id/download', route(async (req, res) => {
   const id = ab.positiveId(req.params.id);
   const v = id ? (await pool.query(
-    `SELECT v.file_path FROM ai_builder_videos v JOIN ai_builder_jobs j ON j.id = v.job_id WHERE v.id = $1 AND j.runner = 'cloud'`, [id])).rows[0] : null;
+    `SELECT v.file_path, j.runner, j.brief FROM ai_builder_videos v JOIN ai_builder_jobs j ON j.id = v.job_id WHERE v.id = $1 AND j.runner = 'cloud'`, [id])).rows[0] : null;
   if (!v || !v.file_path) return res.status(404).json({ error: "That ad isn't there any more." });
   const { client, base } = await store.connected();
-  if (!dbx.isInside(v.file_path, base)) return res.status(404).json({ error: "That ad isn't in the WNDRR Dropbox folder." });
-  const name = v.file_path.split('/').pop().replace(/["\r\n\\/]/g, '') || `ad-${id}.mp4`;
+  // v3.1.0: the saved path is inside the job's own output folder ("Run 105 - …/v1_….mp4"), as Send to Meta reads it. It was read as a full
+  // path before, so every download said the ad wasn't in the WNDRR Dropbox folder.
+  const filePath = require('../lib/aiMeta').videoDropboxPath(v, v, base);
+  if (!filePath || !dbx.isInside(filePath, base)) return res.status(404).json({ error: "That ad isn't in the WNDRR Dropbox folder." });
+  const name = filePath.split('/').pop().replace(/["\r\n\\/]/g, '') || `ad-${id}.mp4`;
   if (req.query.check) {
-    const meta = await client.getMetadata(v.file_path);
+    const meta = await client.getMetadata(filePath);
     if (!meta || meta['.tag'] !== 'file') return res.status(404).json({ error: `${name} isn't in Dropbox any more (it may have been moved or renamed).` });
     return res.json({ name, size: meta.size || null });
   }
-  const file = await client.openDownload(v.file_path);
+  const file = await client.openDownload(filePath);
   res.set('Content-Disposition', `attachment; filename="${name.replace(/[^\x20-\x7E]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`);
   res.set('Cache-Control', 'private, no-store');
   res.type(/\.mov$/i.test(name) ? 'video/quicktime' : 'video/mp4');
@@ -843,6 +854,7 @@ router.get('/my-jobs', route(async (req, res) => {
     `SELECT j.id, j.status, j.runner, j.drop_id, j.product_code, j.drop_creative_id, j.folder_name, j.finished_at,
             left(j.error, 200) AS error,
             j.brief->'cloud'->>'concept_name' AS concept_name, j.brief->'cloud'->>'product_name' AS product_name,
+            j.brief->'cloud'->>'upload_set' AS upload_set,
             (SELECT count(*)::int FROM ai_builder_videos v WHERE v.job_id = j.id) AS videos
        FROM ai_builder_jobs j
       WHERE j.requested_by_user_id = $1
@@ -1218,4 +1230,4 @@ function startFootageScheduler() {
   setInterval(run, FOOTAGE_EVERY_MS).unref();
 }
 
-module.exports = { router, shootsInWeek, dropName, productNames, startFootageScheduler, syncUpcomingFootage };
+module.exports = { router, shootsInWeek, dropName, productNames, startFootageScheduler, syncUpcomingFootage, route, workerSummary, forBrowser, makeAgainProblem, templateFor };

@@ -153,6 +153,6 @@ test('wiring: AI ads in the Creative Production card (v2.1.9: its top strip), pl
   assert.match(schema, /ALTER TABLE ai_builder_jobs ADD COLUMN IF NOT EXISTS product_code VARCHAR\(64\);/);
   const routes = read('src/routes/aiBuilder.js');
   assert.match(routes, /userRouter\.get\('\/product', safe\(async/);
-  // the page's 30-second refresh never wipes a form someone is typing in
-  assert.match(read('public/aiBuilder.js'), /!aibState\.openFolder\) loadAiBuilderPage\(\)/);
+  // the page's own refresh never wipes a form someone is typing in (v3.1.0: the page is clipAds.js; its form is drawn once, then left alone)
+  assert.match(read('public/clipAds.js'), /if \(!document\.getElementById\('ca-form'\)\)/);
 });
