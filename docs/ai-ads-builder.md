@@ -1,5 +1,11 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## v3.2.4: Links for products outside a drop
+
+The live app has no Shopify connection, so a link comes from past ads, and `productAd` only looks in the drops' library. When there's still no link,
+`allProducts.linkFromLastAd` uses the product's own newest ad (matched to that one product in Ad Matching, up to 3 looked at), only if it goes to a wndrr.com product
+page, without its tracking bits. The note under Ad text says which page, as each colour has its own.
+
 ## v3.2.3: Every product on Meta Upload, and concepts you can search
 
 WNDRR, 30 Dec 2026: "why arent all the products coming up? also when you select what type of video it is eg in the wild and so on would be good if you can type

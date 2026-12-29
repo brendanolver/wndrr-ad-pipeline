@@ -404,7 +404,7 @@ router.post('/preview', route(async (req, res) => {
     if (info.productType) types.add(info.productType);
     const { texts } = await aim.hookTextsFor(list, info);
     const needCopy = list.some((v) => !texts.get(v.id));
-    const pc = await aim.productCopy({ productCode: list[0].product_code, fullName: info.fullName, campaignId: dropCampaign && dropCampaign.id, needCopy });
+    const pc = await aim.productCopy({ productCode: list[0].product_code, fullName: info.fullName, campaignId: info.drop.id && dropCampaign ? dropCampaign.id : null, needCopy }); // no drop: not in the drops' library
     const ownNote = pc.copySource === 'approved' ? "From this product's approved copy in Ad Setup."
       : pc.copySource === 'written' ? "From this product's latest copy in Ad Setup (not approved yet)."
         : pc.copySource === 'creative_library' ? `This product has no copy in Ad Setup, so it's from its newest Creative Library ad${pc.fromAd && pc.fromAd.ad_name ? ` (${pc.fromAd.ad_name})` : ''}. Check it fits.`

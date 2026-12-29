@@ -78,4 +78,27 @@ function adNameSlot(name, type) {
   return full.split(' ').slice(0, -upper(type).split(' ').length).join(' ');
 }
 
-module.exports = { list, find, catalogueList, codeOf, typeInName, adNameSlot };
+// v3.2.4: a WNDRR product page from a past ad's link, without its tracking or test bits ("?abtr=true&view=…"), or null for any other link.
+function productPage(link) {
+  let u;
+  try { u = new URL(String(link || '').trim()); } catch (e) { return null; }
+  if (u.protocol !== 'https:' || !/^(www\.)?wndrr\.com$/i.test(u.hostname) || !/\/products\/[^/]+\/?$/.test(u.pathname)) return null;
+  return `${u.origin}${u.pathname.replace(/\/$/, '')}`;
+}
+
+// The product page this product's own newest ads go to: ads matched to this one product only (Ad Matching), newest first, up to 3 looked at.
+// adCopy: Meta's look-up of one ad (metaWrite.adCopy). { url, page } or null.
+async function linkFromLastAd(db, productCode, adCopy) {
+  const ads = (await db.query(
+    `SELECT a.meta_ad_id FROM meta_ad_products p JOIN meta_ads a ON a.meta_ad_id = p.meta_ad_id
+      WHERE p.product_code = $1 AND NOT EXISTS (SELECT 1 FROM meta_ad_products o WHERE o.meta_ad_id = p.meta_ad_id AND o.product_code <> p.product_code)
+      ORDER BY a.created_time DESC NULLS LAST, a.id DESC LIMIT 3`, [upper(productCode)]
+  )).rows;
+  for (const ad of ads) {
+    const url = productPage((await adCopy(ad.meta_ad_id)).link);
+    if (url) return { url, page: url.split('/').pop() };
+  }
+  return null;
+}
+
+module.exports = { list, find, catalogueList, codeOf, typeInName, adNameSlot, productPage, linkFromLastAd };

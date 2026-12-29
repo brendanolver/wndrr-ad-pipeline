@@ -129,3 +129,23 @@ test('the concept box: typing finds it, by part of the name or its first letters
   assert.match(p.run("muConceptHtml({ id: 7, concept_name: 'In the wild' })"), /value="IN THE WILD"/);
   assert.match(p.run("muConceptHtml({ id: 7, concept_name: 'Old one' })"), /value="Old one"/, 'one saved before that isn\'t on the list stays');
 });
+
+// v3.2.4: a product outside a drop gets its link from its own newest ad.
+test('only a WNDRR product page counts as the link, without its tracking bits', () => {
+  assert.equal(all.productPage('https://www.wndrr.com/products/reaper-carpenter-short-blue'), 'https://www.wndrr.com/products/reaper-carpenter-short-blue');
+  assert.equal(all.productPage('https://www.wndrr.com/products/halo-jumbo-trackpant-black?abtr=true&view=eab-test'), 'https://www.wndrr.com/products/halo-jumbo-trackpant-black');
+  ['https://www.wndrr.com', 'https://www.wndrr.com/collections/sale', 'https://wndrr.com.evil.example/products/x', 'http://www.wndrr.com/products/x', '', null].forEach((l) => assert.equal(all.productPage(l), null, String(l)));
+});
+
+test('the newest of its own ads that goes to a product page', async () => {
+  const links = { 3: 'https://www.wndrr.com/collections/sale', 2: 'https://www.wndrr.com/products/reaper-carpenter-short-blue', 1: 'https://www.wndrr.com/products/old' };
+  const asked = [];
+  const db = (ids) => ({ query: async (sql, vals) => { asked.push(vals[0]); assert.match(sql, /NOT EXISTS[\s\S]*ORDER BY a\.created_time DESC/); return { rows: ids.map((id) => ({ meta_ad_id: id })) }; } });
+  const looked = [];
+  const adCopy = async (id) => { looked.push(id); return { link: links[id] }; };
+  assert.deepEqual(await all.linkFromLastAd(db([3, 2, 1]), 'w26gk019', adCopy), { url: links[2], page: 'reaper-carpenter-short-blue' });
+  assert.deepEqual(asked, ['W26GK019']);
+  assert.deepEqual(looked, [3, 2], 'it stops at the first one');
+  assert.equal(await all.linkFromLastAd(db([]), 'W26GK019', adCopy), null);
+  assert.equal(await all.linkFromLastAd(db([3]), 'W26GK019', adCopy), null);
+});

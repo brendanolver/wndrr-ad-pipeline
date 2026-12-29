@@ -288,6 +288,12 @@ async function productCopy({ productCode, fullName, campaignId, needCopy }) {
   }
   const primaryText = copy ? copy.primary_text : (fromAd && fromAd.primary_text) || '';
   if (!link && fromAd && fromAd.link) { link = fromAd.link; linkNote = null; }
+  if (!link) { // v3.2.4: a core or older product's ads aren't in the drops' library: the page its own newest ad goes to
+    try {
+      const own = await allProducts.linkFromLastAd(pool, productCode, meta.adCopy);
+      if (own) { link = own.url; linkNote = `from this product's last ad (${own.page}). Check it's the right colour.`; }
+    } catch (e) { /* the link is left to type, with the note above */ }
+  }
   const copySource = !needCopy ? null : copy ? (copy.approved ? 'approved' : 'written') : (fromAd && fromAd.primary_text ? 'creative_library' : null);
   return { headline, primaryText, link, linkNote, copySource, fromAd };
 }

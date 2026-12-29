@@ -2,6 +2,15 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "3.2.4",
+      "date": "2026-12-30",
+      "title": "Links for products outside a drop",
+      "changes": [
+        "A core or older product on Meta Upload gets its link from its own newest ad in Meta. It was left empty, as only the drops' ads were looked at.",
+        "It says which page it picked, so you can check it's the right colour."
+      ]
+    },
+    {
       "version": "3.2.3",
       "date": "2026-12-30",
       "title": "Every product on Meta Upload, and concepts you can search",
