@@ -11,6 +11,7 @@ const MAX_CLIPS = 40; // the video maker's own limit for one ad (scripts/worker.
 const MAX_CLIP_BYTES = 4 * 1024 ** 3;
 const MAX_TOTAL_BYTES = 15 * 1024 ** 3; // the video maker's limit again (MAX_FOOTAGE_BYTES)
 const MAX_NAME = 80;
+const MAX_ADS = 20; // on one person's page at once (v3.1.1); they're made one after another, a few minutes each
 // Where these ads live in Dropbox (WNDRR, 29 Dec 2026: "we need to have a folder called like miscellaneous ... since they are usually ongoing
 // core products or like UGC", and "folders inside that to split them up"; the names are the ones picked). It sits beside the drops' folders:
 //   1. FOOTAGE IN/CORE & UGC/UGC/RODEO CAP/2026-12-29 upload 12/   the clips
@@ -24,7 +25,7 @@ const KINDS = [
   { key: 'other', label: 'Other', folder: 'OTHER' },
 ];
 const NOT_USED = 'NOT USED'; // in the footage folder: clips still waiting for Make ad, and the ones taken off with ✕
-const AI_PICK = 'AI Pick'; // the style when nobody picked one: the video maker looks at the clips and chooses
+const AI_PICK = 'AI Pick'; // the style when nobody picked one: the video maker looks at the clips and chooses (v3.1.1: one of the team's own, when they fit)
 
 const extOf = (name) => {
   const m = /\.[a-z0-9]+$/i.exec(String(name || ''));
@@ -62,6 +63,15 @@ const removedPath = (base, clip) => dbx.joinPath(root(base), NOT_USED, `${clip.i
 const standingFolders = (base) => [root(base), dbx.joinPath(cloud.paths(base).out, FOLDER)]
   .flatMap((top) => KINDS.map((k) => dbx.joinPath(top, k.folder)));
 
+// v3.1.1: what's typed and picked for an ad that isn't made yet, kept so a refresh doesn't lose it. Only ever shown back to the same person;
+// Make ads sends it all again and checks it properly then.
+function cleanDetails(b) {
+  const text = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+  const d = b && typeof b === 'object' ? b : {};
+  const song = d.song && typeof d.song === 'object' && typeof d.song.path === 'string' && d.song.path ? { name: text(d.song.name, 200), path: text(d.song.path, 500) } : null;
+  return { name: text(d.name, MAX_NAME), kind: kindOf(d.kind) ? d.kind : null, style: text(d.style, 100), hook: text(d.hook, 150), notes: text(d.notes, 2000), song };
+}
+
 const cleanName = (text) => String(text == null ? '' : text).replace(/\s+/g, ' ').trim().slice(0, MAX_NAME);
 
 // What the video maker reads as the concept (its name, and what the team wrote about it).
@@ -79,7 +89,7 @@ function teamConcept({ name, style }) {
 }
 
 // The brief of one uploaded ad: like a product concept's (routes/aiCloud.js createProductJob), with no drop, product or concept row behind it.
-function briefFor({ base, footagePath, setId, clipCount, kind, name, style, hook, musicPaths, notes, lessons, template }) {
+function briefFor({ base, footagePath, setId, clipCount, kind, name, style, hook, musicPaths, notes, training }) {
   const concept = teamConcept({ name, style });
   const brief = ab.buildBrief({ concepts: [concept], allowNewIdeas: false, notes });
   cloud.withHook(brief.team_concepts[0], hook);
@@ -93,8 +103,7 @@ function briefFor({ base, footagePath, setId, clipCount, kind, name, style, hook
     output_root: outFolder(base, kind, name, concept.concept_name),
     videos: cloud.videosFor(),
     hook: hook || null,
-    lessons,
-    ...template,
+    ...training, // what the team has taught the AI (lib/uploadTraining.js)
     upload_kind: kind.label,
     upload_set: setId, // kept by Make again and Song & hook, so every version stays with these clips
     clip_count: clipCount,
@@ -102,7 +111,26 @@ function briefFor({ base, footagePath, setId, clipCount, kind, name, style, hook
   return brief;
 }
 
+// v3.1.1: the brief of an ad left to the AI, once it has picked a style from the clips (lib/uploadTraining.js pickedFor): the same brief as if that
+// style had been picked on the page, so it's made, saved and made again later under that style.
+function withStyle(brief, { base, style, training }) {
+  const c = brief.cloud;
+  const kind = KINDS.find((k) => k.label === c.upload_kind);
+  const as = teamConcept({ name: c.product_name, style });
+  return {
+    ...brief,
+    team_concepts: (brief.team_concepts || []).map((t, i) => (i === 0 ? { ...t, concept_name: as.concept_name, execution: as.execution } : t)),
+    cloud: {
+      ...c,
+      ...training,
+      concept_name: style,
+      format_hint: cloud.formatHint(style),
+      ...(kind ? { output_root: outFolder(base, kind, c.product_name, style) } : {}),
+    },
+  };
+}
+
 module.exports = {
-  CLIP_EXTENSIONS, MAX_CLIPS, MAX_CLIP_BYTES, MAX_TOTAL_BYTES, MAX_NAME, FOLDER, KINDS, NOT_USED, AI_PICK,
-  clipProblem, setProblem, kindOf, root, waitingFolder, homeFolder, outFolder, removedPath, standingFolders, cleanName, teamConcept, briefFor,
+  CLIP_EXTENSIONS, MAX_CLIPS, MAX_CLIP_BYTES, MAX_TOTAL_BYTES, MAX_NAME, MAX_ADS, FOLDER, KINDS, NOT_USED, AI_PICK,
+  clipProblem, setProblem, kindOf, root, waitingFolder, homeFolder, outFolder, removedPath, standingFolders, cleanDetails, cleanName, teamConcept, briefFor, withStyle,
 };

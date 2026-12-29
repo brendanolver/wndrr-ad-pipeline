@@ -24,6 +24,8 @@ const provenHooks = require('../lib/provenHooks'); // v2.7.7: the hooks of the c
 const hookFonts = require('../lib/hookFonts'); // v2.7.8: the hook text fonts the Make Edits window offers
 const copyAi = require('../lib/copyAi');
 const { jobsWithVideos } = require('./aiBuilder');
+const { songsHad } = require('../lib/songsHad'); // v3.1.1: "change the song" never goes back to one the ad has had
+const uploadTraining = require('../lib/uploadTraining');
 const regenerate = require('../lib/regenerate'); // v2.8.1: Generate New Version in the View Ads workspace
 
 const router = express.Router();
@@ -182,7 +184,7 @@ async function syncFootage(dropId) {
 // ---------- One product: its concepts, Dropbox, the video maker, and the ads made so far ----------
 // v2.8.1: what the page shows of a set. The edit template, its reference ad, the lessons and the ad a Redo started from are only for the
 // video maker (and a few KB each), so they aren't sent to the browser every few seconds.
-const BRIEF_FOR_VIDEO_MAKER = ['template', 'reference', 'template_notes', 'template_problem', 'template_when_fits', 'lessons', 'before', 'keep', 'examples_root'];
+const BRIEF_FOR_VIDEO_MAKER = ['template', 'reference', 'template_notes', 'template_problem', 'template_when_fits', 'lessons', 'before', 'keep', 'examples_root', 'songs_had', 'style_choices', 'proven_hooks'];
 const RESULT_FOR_VIDEO_MAKER = ['engine', 'examples', 'template'];
 function forBrowser(job) {
   const out = { ...job };
@@ -592,7 +594,12 @@ function productTypeLater(dropId, productCode) {
   return fn;
 }
 // an earlier job's product type: kept in its brief (v2.5.9), or found
-const typeOfJob = (prev) => prev.brief.cloud.product_type || productTypeLater(prev.drop_id, prev.product_code);
+// v3.1.1: an uploaded ad has no product behind it, so its type comes from the name typed (lib/uploadTraining.js)
+const typeOfJob = (prev) => prev.brief.cloud.product_type
+  || (prev.brief.cloud.upload_set ? () => uploadTraining.typeOf(prev.brief.cloud.product_name) : productTypeLater(prev.drop_id, prev.product_code));
+
+// A song's own name, without the date it was saved under in the songs folder
+const songFileName = (p) => p.split('/').pop().replace(/^\d{4}-\d{2}-\d{2}\s+/, '');
 
 // ---------- v2.1.6: Make again with changes ----------
 // Not happy with a run? The team types what to change; the same footage folder and songs are made again, with the feedback for the AI
@@ -605,6 +612,9 @@ router.post('/redo', route(async (req, res) => {
   if (!feedback) return res.status(400).json({ error: 'Say what to change first.' });
   const prev = (await jobsWithVideos(`WHERE j.id = $1 AND j.runner = 'cloud'`, [jobId], 1))[0];
   if (!prev || !prev.brief || !prev.brief.cloud || !prev.brief.cloud.footage_path) return res.status(404).json({ error: "Those ads aren't there any more." });
+  // v3.1.1 (Edit ads on the AI Ads Builder page sends everything written for an ad together): a new hook line and/or song with the note
+  const musicPath = typeof b.music_path === 'string' ? b.music_path.trim() : '';
+  if (musicPath && !dbx.isInside(musicPath, cloud.paths((await store.connected()).base).music)) return res.status(400).json({ error: 'Upload the song again.' });
   const problem = await makeAgainProblem(prev);
   if (problem) return res.status(problem.status).json({ error: problem.error });
   // v2.5.0: redoing an ad made with Song & hook plans it afresh (not the same clips again), with that ad's song
@@ -615,14 +625,27 @@ router.post('/redo', route(async (req, res) => {
     'SELECT id, hook, song, seconds, file_path, recipe, hidden_at FROM ai_builder_videos WHERE job_id = $1 ORDER BY video_number, id', [prev.id])).rows;
   const before = cloud.beforeFor(prev, shown);
   const originalNotes = cloud.originalNotesOf(prev.brief);
+  const typed = cloud.cleanHook(b.hook);
+  const newHook = typed && !shown.some((v) => !v.hidden_at && cloud.cleanHook(v.hook).toLowerCase() === typed.toLowerCase()) ? typed : '';
+  const team = (prev.brief.team_concepts || []).map((c) => ({ ...c, hooks: [...(c.hooks || [])] }));
+  if (team[0]) cloud.withHook(team[0], newHook);
+  if (musicPath) delete earlier.song_source; // the new song, not the one it had
   const brief = {
     ...prev.brief,
+    team_concepts: team,
     notes: cloud.feedbackNotes(feedback, prev.videos.map((v) => v.hook), originalNotes),
     cloud: {
       ...earlier,
-      ...(songSource ? { song_source: songSource } : {}),
+      ...(musicPath ? { music_paths: [musicPath] } : songSource ? { song_source: songSource } : {}),
+      ...(newHook ? { hook: newHook } : {}),
       videos: cloud.videosFor(), // v2.5.0: 1, even when the ads being redone were a set of 5
-      feedback: { text: feedback, from_job_id: prev.id },
+      feedback: {
+        text: feedback,
+        from_job_id: prev.id,
+        ...(newHook ? { new_hook: newHook } : {}),
+        ...(musicPath ? { new_song: songFileName(musicPath) } : {}),
+      },
+      songs_had: await songsHad(pool, prev.id), // v3.1.1
       history: cloud.redoHistory(prev.brief.cloud), // v2.5.4: the notes before this one, oldest first
       original_notes: originalNotes,
       ...(before ? { before } : {}),
@@ -676,7 +699,7 @@ router.post('/remake', route(async (req, res) => {
       // the new song; else (same clips) the ad's own song, which the video maker finds from the recipe; else the songs it had
       music_paths: musicPath ? [musicPath] : keep ? [] : (earlier.music_paths || []),
       ...(keep ? { keep } : {}),
-      remake: { from_job_id: prev.id, from_video_id: v.id, video_number: v.video_number, new_song: musicPath ? musicPath.split('/').pop().replace(/^\d{4}-\d{2}-\d{2}\s+/, '') : null, new_hook: newHook ? hook : null, same_clips: Boolean(keep) },
+      remake: { from_job_id: prev.id, from_video_id: v.id, video_number: v.video_number, new_song: musicPath ? songFileName(musicPath) : null, new_hook: newHook ? hook : null, same_clips: Boolean(keep) },
       lessons: await aiLessons.loadFor(pool, earlier.concept_name),
       ...(await templateFor(prev.brief.cloud, assetOf(prev), typeOfJob(prev), formatOfJob(prev))), // v2.5.5: the edit template as it is now (its song, and the shots when it's planned again)
     },
@@ -727,6 +750,7 @@ router.post('/regenerate', route(async (req, res) => {
     conceptHooks: concept ? ab.hooksOf(concept) : [], usedHooks: used ? used.hooks : [],
   });
   plan.brief.cloud.lessons = await aiLessons.loadFor(pool, prev.brief.cloud.concept_name);
+  if (instructions) plan.brief.cloud.songs_had = await songsHad(pool, prev.id); // v3.1.1
   Object.assign(plan.brief.cloud, await templateFor(prev.brief.cloud, assetOf(prev), typeOfJob(prev), formatOfJob(prev))); // the edit template as it is now
   // one set per concept at a time, under the same lock as Make Edits, so two presses make one
   const job = await insertUnlessBusy({ dropId: prev.drop_id, productCode: prev.product_code, assetId }, (db) => db.query(
@@ -765,12 +789,18 @@ router.get('/videos/:id/download', route(async (req, res) => {
   await pipeline(file.stream, res);
 }));
 
+// v3.1.1: one note at a time. Edit ads can send ten together, and each one is read against the lessons the one before it left (side by side,
+// they'd write the same lesson ten times). One that takes over 2 minutes stops holding the others up.
+let learning = Promise.resolve();
 function learnFrom(args) {
-  setImmediate(() => {
-    aiLessons.learn(pool, { ...args, call: require('../lib/copyAi').callModel })
+  learning = learning.then(() => {
+    let timer;
+    const learnt = aiLessons.learn(pool, { ...args, call: require('../lib/copyAi').callModel })
       .then((r) => { if (r.added || r.changed || r.removed) console.log(`AI lessons from job ${args.jobId}: ${r.added} added, ${r.changed} changed, ${r.removed || 0} removed`); })
-      .catch((err) => console.error(`AI lessons: couldn't learn from job ${args.jobId}:`, err.code || '', err.message));
-  });
+      .catch((err) => console.error(`AI lessons: couldn't learn from job ${args.jobId}:`, err.code || '', err.message))
+      .finally(() => clearTimeout(timer));
+    return Promise.race([learnt, new Promise((resolve) => { timer = setTimeout(resolve, 120000); })]);
+  }).catch((err) => console.error('AI lessons:', err.message));
 }
 
 // ---------- v2.4.1: Make my ads ----------

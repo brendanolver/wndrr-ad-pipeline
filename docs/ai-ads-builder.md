@@ -1,5 +1,27 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## v3.1.1: Many ads at once, songs that change, and all the training on AI Ads Builder
+
+WNDRR, 29 Dec 2026: "would be good if i can upload footage and put the info on for more than one video i need to make, press make ads and it makes
+all 10 ... then press edit ads and it does them all", then "all the training we did in the upcoming drops, needs to be the same as the AI ads
+builder ... i keep asking it to change the song and it wont".
+
+**Many ads at once** (public/clipAds.js, src/routes/aiUploads.js). A person can have up to 20 open ads (`ai_upload_sets.details` keeps what's typed).
+Make ads makes every ready one, and one still uploading starts by itself. Edit ads sends every note written, with its new hook and song
+(`/api/ai-cloud/redo` takes `hook` and `music_path`).
+
+**Change the song.** The video maker understood the note and left the old song out, but the next song in line was the edit template's own: the same
+song. Now `/redo` and `/regenerate` send `songs_had` (src/lib/songsHad.js: every song of every earlier version), and the video maker (its
+scripts/songs.mjs) uses none of them, nor any that sounds the same. Upcoming Drops had the same fault and gets the same fix.
+
+**The training** (src/lib/uploadTraining.js). An upload has no product behind it, so these didn't reach it: the example for its product type, the
+style's font, the Concrete zoom rule, the hooks of the best-selling past ads. The type now comes from the name typed (stock system first, then its
+words). "Let the AI pick" had no style, so no template at all: the job now carries `style_choices` (the styles switched on), the video maker picks
+the one the clips were filmed for and asks `POST /api/ai-builder/machine/jobs/:id/style`, which saves and returns the brief as if that style had
+been picked on the page (`ai_picked` says so on the card). None fits: planned from the clips, as before.
+
+Rolling back: v3.1.0 starts on this database, but uploads on AI Ads Builder fail there (it relied on one open set per person).
+
 ## v3.1.0: Stills to Meta, and AI Ads Builder from your own clips
 
 WNDRR, 29 Dec 2026: "need to be able to upload a still here too" (Meta Upload, a product's still rows, Overall Drop Creative), and of the AI

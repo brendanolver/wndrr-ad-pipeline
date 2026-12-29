@@ -1,15 +1,18 @@
 // AI Ads Builder page (v3.1.0): /api/ai-uploads. Upload your own clips, get an ad.
 // (WNDRR, 29 Dec 2026: "this doesnt really work, because its for like random uploads, so lets have it so you just upload what you want
 // rather than the dropbox making the folder and finding it")
-//   GET    /                    the page: the clips on it now, the ads made from uploaded clips, the edit styles to pick from
-//   POST   /videos              starts a clip (name, size); PUT /videos/:id/data?offset=N sends it in 8 MB pieces to Dropbox, the same way as
+//   GET    /                    the page: the ads being set up on it (their clips and what's typed), the ads made, the edit styles to pick from
+//   POST   /ads                 one more ad to set up; PUT /ads/:id keeps what's typed; DELETE /ads/:id takes it off the page
+//   POST   /videos              starts a clip of an ad (set_id, name, size); PUT /videos/:id/data?offset=N sends it in 8 MB pieces to Dropbox, the same way as
 //                               Meta Upload (public/metaUpload.js muSendFile); PUT /videos/:id/thumb is a still the browser takes
 //   GET    /videos/:id/thumb, /videos/:id/play
 //   DELETE /videos/:id          takes a clip off (its file moves out of the ad's folder; nothing is deleted)
-//   POST   /make                makes 1 ad from the clips on the page, with the cloud video maker (the one Upcoming Drops uses)
+//   POST   /make                makes one of the ads (set_id), with the cloud video maker (the one Upcoming Drops uses). Make ads on the page
+//                               asks once for each ad that's ready, so one that can't start doesn't stop the others
 //   POST   /retry               an ad that didn't get made, asked for again as it was
-// Each person has one open set of clips: the ones on their page. Make ad closes it, so the page is ready for the next lot, and moves the clips
-// from CORE & UGC/NOT USED to the folder picked (Core products, UGC, Collabs, Brand, Other), under what they're called (lib/clipUploads.js).
+// v3.1.1 (WNDRR, 29 Dec 2026: "would be good if i can upload footage and put the in for on for more than one video ... press make ads and it makes
+// all 10"): each ad being set up is an open set of its own, up to 20 on a person's page. Making it closes the set and moves its clips from
+// CORE & UGC/NOT USED to the folder picked (Core products, UGC, Collabs, Brand, Other), under what they're called (lib/clipUploads.js).
 // Make again with changes and Song & hook are the same as everywhere else (/api/ai-cloud/redo, /remake). Sending to Meta goes through Meta
 // Upload (POST /api/meta-upload/from-ads), where what the ad is for gets picked.
 const express = require('express');
@@ -22,30 +25,41 @@ const mu = require('../lib/metaUpload');
 const dbx = require('../lib/dropbox');
 const store = require('../lib/dropboxStore');
 const aiLessons = require('../lib/aiLessons');
+const training = require('../lib/uploadTraining');
 const { receivePiece } = require('../lib/pieceUpload');
 const { jobsWithVideos } = require('./aiBuilder');
 const { route, workerSummary, forBrowser, makeAgainProblem, templateFor } = require('./aiCloud');
 
 const router = express.Router();
 const fail = (status, message) => Object.assign(new Error(message), { status });
-const MAX_JOBS = 100;
+const MAX_JOBS = 200;
 const GONE = "That clip isn't there any more. Refresh the page.";
 
 const CLIP_COLUMNS = 'c.id, c.set_id, c.file_name, c.size, c.upload_status, c.uploaded_bytes, c.seconds, (c.thumb IS NOT NULL) AS has_thumb';
 const publicClip = (c) => ({ ...c, size: Number(c.size), uploaded_bytes: Number(c.uploaded_bytes), seconds: c.seconds == null ? null : Number(c.seconds) });
 
-// The clips on this person's page, in the order they were added.
-async function openClips(userId, db = pool) {
-  return (await db.query(
-    `SELECT ${CLIP_COLUMNS} FROM ai_upload_clips c JOIN ai_upload_sets s ON s.id = c.set_id
-      WHERE s.created_by_user_id = $1 AND s.used_at IS NULL AND c.hidden_at IS NULL ORDER BY c.id`, [userId]
-  )).rows;
+// The clips of one ad, in the order they were added.
+async function clipsOf(setId) {
+  return (await pool.query(`SELECT ${CLIP_COLUMNS} FROM ai_upload_clips c WHERE c.set_id = $1 AND c.hidden_at IS NULL ORDER BY c.id`, [setId])).rows;
 }
 
-// This person's open set, started when there isn't one (one each: idx_ai_upload_sets_open).
-async function openSet(userId) {
-  await pool.query('INSERT INTO ai_upload_sets (created_by_user_id) VALUES ($1) ON CONFLICT (created_by_user_id) WHERE used_at IS NULL DO NOTHING', [userId]);
-  return (await pool.query('SELECT id, folder_path FROM ai_upload_sets WHERE created_by_user_id = $1 AND used_at IS NULL', [userId])).rows[0];
+// The ads this person is setting up, in the order they were added, each with its clips.
+async function openAds(userId) {
+  const sets = (await pool.query('SELECT id, details FROM ai_upload_sets WHERE created_by_user_id = $1 AND used_at IS NULL ORDER BY id', [userId])).rows;
+  if (!sets.length) return [];
+  const clips = (await pool.query(
+    `SELECT ${CLIP_COLUMNS} FROM ai_upload_clips c WHERE c.set_id = ANY($1::int[]) AND c.hidden_at IS NULL ORDER BY c.id`, [sets.map((s) => s.id)])).rows;
+  return sets.map((s) => ({ id: s.id, details: cu.cleanDetails(s.details), clips: clips.filter((c) => c.set_id === s.id).map(publicClip) }));
+}
+
+// One of the ads this person is setting up (nobody can add to or make someone else's). made: what to say when it's been made already.
+async function oneSet(req, setId, made = 'That ad is already being made.') {
+  const id = ab.positiveId(setId);
+  if (!id) throw fail(400, 'This page has been updated. Refresh it, then try again.'); // a page from before v3.1.1, still open
+  const s = (await pool.query('SELECT id, folder_path, used_at, job_id FROM ai_upload_sets WHERE id = $1 AND created_by_user_id = $2', [id, req.user.id])).rows[0];
+  if (!s || (s.used_at && !s.job_id)) throw fail(404, "That ad isn't on the page any more. Refresh the page.");
+  if (s.used_at) throw fail(409, made);
+  return s;
 }
 
 // One clip on this person's page (nobody can add to, look in or change someone else's).
@@ -101,12 +115,35 @@ router.get('/', route(async (req, res) => {
     styles: await styles(),
     kinds: cu.KINDS.map(({ key, label }) => ({ key, label })),
     folder: cu.FOLDER,
-    clips: (await openClips(req.user.id)).map(publicClip),
+    ads: await openAds(req.user.id),
+    max_ads: cu.MAX_ADS,
     jobs: await uploadJobs(),
     chunk_bytes: mu.CHUNK_BYTES,
     max_clips: cu.MAX_CLIPS,
     max_song_mb: Math.floor(cloud.MAX_MUSIC_BYTES / 1024 / 1024),
   });
+}));
+
+// ---------- The ads being set up (v3.1.1) ----------
+router.post('/ads', route(async (req, res) => {
+  const open = (await pool.query('SELECT count(*)::int AS n FROM ai_upload_sets WHERE created_by_user_id = $1 AND used_at IS NULL', [req.user.id])).rows[0].n;
+  if (open >= cu.MAX_ADS) throw fail(400, `Up to ${cu.MAX_ADS} ads at once. Make these first, then add more.`);
+  const s = (await pool.query('INSERT INTO ai_upload_sets (created_by_user_id, details) VALUES ($1, $2) RETURNING id', [req.user.id, JSON.stringify(cu.cleanDetails(req.body))])).rows[0];
+  res.status(201).json({ id: s.id });
+}));
+
+router.put('/ads/:id', route(async (req, res) => {
+  const s = await oneSet(req, req.params.id);
+  await pool.query('UPDATE ai_upload_sets SET details = $2 WHERE id = $1 AND used_at IS NULL', [s.id, JSON.stringify(cu.cleanDetails(req.body))]);
+  res.json({ ok: true });
+}));
+
+// Off the page without being made. Its clips are in CORE & UGC/NOT USED already, and stay there.
+router.delete('/ads/:id', route(async (req, res) => {
+  const s = await oneSet(req, req.params.id);
+  const gone = await pool.query('UPDATE ai_upload_sets SET used_at = now() WHERE id = $1 AND used_at IS NULL RETURNING id', [s.id]);
+  if (!gone.rowCount) throw fail(409, 'That ad is already being made.');
+  res.json({ ok: true });
 }));
 
 // ---------- The clips ----------
@@ -117,8 +154,8 @@ router.post('/videos', route(async (req, res) => {
   const problem = cu.clipProblem({ name, size });
   if (problem) throw fail(400, problem);
   const seconds = Number(req.body.seconds);
-  const set = await openSet(req.user.id);
-  const clips = await openClips(req.user.id);
+  const set = await oneSet(req, req.body.set_id);
+  const clips = await clipsOf(set.id);
   const same = clips.find((c) => c.file_name === name && Number(c.size) === size);
   if (same) return res.json({ video: publicClip(same), already: same.upload_status === 'ready', chunk_bytes: mu.CHUNK_BYTES });
   const full = cu.setProblem(clips, size);
@@ -210,6 +247,13 @@ const newJob = (db, { folderName, brief, userId }) => db.query(
   [folderName, JSON.stringify(brief), userId]
 );
 
+// v3.1.1: what the team has taught the AI, for an ad of this style; left to the AI, the styles for it to pick from (lib/uploadTraining.js)
+async function knownFor({ style, name, hook }) {
+  if (style) return { training: await training.trainingFor(pool, { style, productName: name, hook, templateFor }) };
+  const choices = await training.styleChoices(pool, name);
+  return { training: { lessons: await aiLessons.loadFor(pool, cu.AI_PICK), ...(choices.length ? { style_choices: choices } : {}) } };
+}
+
 router.post('/make', route(async (req, res) => {
   const b = req.body || {};
   const name = cu.cleanName(b.name);
@@ -218,23 +262,20 @@ router.post('/make', route(async (req, res) => {
   if (!kind) throw fail(400, 'Pick which folder it goes in first.');
   const style = String(b.style || '').trim();
   if (style && !(await styles()).includes(style)) throw fail(400, "That edit style isn't there any more. Pick another.");
-  const clips = await openClips(req.user.id);
+  const set = await oneSet(req, b.set_id);
+  const clips = await clipsOf(set.id);
   if (!clips.length) throw fail(400, 'Add at least one clip first.');
   const left = clips.filter((c) => c.upload_status !== 'ready').length;
   if (left) throw fail(409, `${left === 1 ? "1 clip hasn't" : `${left} clips haven't`} finished uploading. Wait for ${left === 1 ? 'it' : 'them'}, or take ${left === 1 ? 'it' : 'them'} off with ✕.`);
   const { client, base } = await store.connected();
   const song = typeof b.music_path === 'string' ? b.music_path.trim() : '';
   if (song && !dbx.isInside(song, cloud.paths(base).music)) throw fail(400, 'Upload the song again.');
-  const setNow = async () => (await pool.query('SELECT id, folder_path, used_at FROM ai_upload_sets WHERE id = $1', [clips[0].set_id])).rows[0];
-  const set = await setNow();
-  if (set.used_at) throw fail(409, 'That ad is already being made.');
   const folder = set.folder_path ? await client.getMetadata(set.folder_path) : null;
-  if ((!folder || folder['.tag'] !== 'folder') && (await setNow()).used_at) throw fail(409, 'That ad is already being made.'); // a second press, just behind the first
+  if (!folder || folder['.tag'] !== 'folder') await oneSet(req, set.id); // a second press, just behind the first, hears that it's being made
   if (!folder || folder['.tag'] !== 'folder') throw fail(400, "Those clips aren't in Dropbox any more. Take them off with ✕ and upload them again.");
 
   const home = cu.homeFolder(base, kind, name, set.folder_path);
   const hook = cloud.cleanHook(b.hook);
-  const conceptName = style || cu.AI_PICK;
   const brief = cu.briefFor({
     base,
     footagePath: home,
@@ -246,8 +287,7 @@ router.post('/make', route(async (req, res) => {
     hook,
     musicPaths: song ? [song] : [],
     notes: b.notes,
-    lessons: await aiLessons.loadFor(pool, conceptName),
-    template: style ? await templateFor({ concept_name: style, product_name: name }) : {},
+    ...(await knownFor({ style, name, hook })),
   });
 
   // closing the set, moving its folder and queueing the ad go together, so two presses make one ad (the second waits here, then finds it closed)
@@ -285,12 +325,15 @@ router.post('/retry', route(async (req, res) => {
   const problem = await makeAgainProblem(prev);
   if (problem) throw fail(problem.status, problem.error);
   const c = prev.brief.cloud;
-  const picked = c.concept_name !== cu.AI_PICK;
-  const { template: _t, reference: _r, template_notes: _n, template_problem: _p, template_when_fits: _w, ...asked } = c;
-  const brief = {
-    ...prev.brief,
-    cloud: { ...asked, retry_of: prev.id, lessons: await aiLessons.loadFor(pool, c.concept_name), ...(picked ? await templateFor(c) : {}) },
-  };
+  const { template: _t, reference: _r, template_notes: _n, template_problem: _p, template_when_fits: _w, proven_hooks: _h, style_choices: _c, ...asked } = c;
+  // a version of an ad (a note, or a new song or hook) stays as that ad is; one that was never made gets everything known now
+  const again = Boolean(c.feedback || c.remake);
+  const style = c.concept_name !== cu.AI_PICK ? c.concept_name : '';
+  const known = again
+    ? { lessons: await aiLessons.loadFor(pool, c.concept_name), ...(style ? await templateFor(c, null, c.product_type || null) : {}) }
+    : (await knownFor({ style, name: c.product_name, hook: c.hook })).training;
+  if (!style && !again) delete asked.ai_picked; // it picks again
+  const brief = { ...prev.brief, cloud: { ...asked, retry_of: prev.id, ...known } };
   res.status(201).json({ job: (await newJob(pool, { folderName: prev.folder_name, brief, userId: req.user.id })).rows[0] });
 }));
 

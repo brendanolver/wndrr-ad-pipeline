@@ -282,7 +282,7 @@ function aicRunHtml(job, { label = 'Latest ads' } = {}) {
   const unhide = hidden.length ? `<button type="button" class="aic-act aic-unhide" onclick="aibUnhideJob(${job.id})" title="Show the ads hidden with ✕ again">${hidden.length} hidden · Bring back</button>` : '';
   return `<div class="aic-run">
     <div class="aic-run-head"><b>${escapeHtml(label)}</b><span class="aic-run-when">${escapeHtml(aibAgo(job.finished_at || job.created_at))}${job.requested_by ? ` · by ${escapeHtml(job.requested_by)}` : ''}${cost}</span>${state}${unhide || pickAll ? `<span class="aic-run-acts">${unhide}${pickAll}</span>` : ''}</div>
-    ${fb && fb.text ? `<div class="aic-run-fb">Made again with your changes: “${escapeHtml(fb.text)}”</div>` : ''}
+    ${fb && fb.text ? `<div class="aic-run-fb">Made again with your changes: “${escapeHtml(fb.text)}”${[fb.new_song ? `your song “${escapeHtml(fb.new_song)}”` : '', fb.new_hook ? `your hook line “${escapeHtml(fb.new_hook)}”` : ''].filter(Boolean).join(' and ').replace(/^(?=.)/, ', with ')}</div>` : ''}
     ${aicRemadeLine(job)}
     ${job.result && job.result.why && !job.result.remade ? `<div class="aib-why">${escapeHtml(job.result.why)}</div>` : ''}
     ${videos.length ? `<div class="aib-grid">${videos.map(aibTileHtml).join('')}</div>` : ''}
@@ -291,15 +291,15 @@ function aicRunHtml(job, { label = 'Latest ads' } = {}) {
 }
 
 // Edit & regenerate (beside the ads): say what to change and the same footage and songs are made again with that for the AI.
-function aicFeedbackHtml(job) {
+function aicFeedbackHtml(job, together = false) {
   if (!job || job.status !== 'done' || !(job.videos || []).length) return '';
   const draft = aicFeedbackDrafts[job.id] || '';
   return `<div class="aic-card aic-fb">
     <label class="aic-card-title" for="aic-fb-${job.id}">Edit &amp; regenerate</label>
-    <p class="aic-card-text">Not quite right? Say what to change. The AI starts from this ad, changes what you ask and keeps the rest.</p>
+    <p class="aic-card-text">Not quite right? Say what to change. The AI starts from this ad, changes what you ask and keeps the rest.${together ? ' It goes when you press Edit ads.' : ''}</p>
     <div class="aic-compose">
-      <textarea id="aic-fb-${job.id}" rows="3" maxlength="1000" placeholder="e.g. Quicker cuts at the start, show the back print more, end on the full outfit" oninput="aicFeedbackDrafts[${job.id}] = this.value">${escapeHtml(draft)}</textarea>
-      <div class="aic-compose-bar"><button type="button" class="btn btn-primary btn-sm" onclick="aicRedo(${job.id}, this)">Make again with these changes</button></div>
+      <textarea id="aic-fb-${job.id}" rows="3" maxlength="1000" placeholder="e.g. Quicker cuts at the start, show the back print more, end on the full outfit" oninput="${together ? `caNote(${job.id}, this.value)` : `aicFeedbackDrafts[${job.id}] = this.value`}">${escapeHtml(draft)}</textarea>
+      ${together ? '' : `<div class="aic-compose-bar"><button type="button" class="btn btn-primary btn-sm" onclick="aicRedo(${job.id}, this)">Make again with these changes</button></div>`}
     </div>
   </div>`;
 }
@@ -332,11 +332,12 @@ function aicSendHtml(jobs) {
 
 // The whole panel under a concept: the newest batch, earlier batches behind a toggle, and beside them Edit & regenerate
 // (and, on a product, Send to Meta). On a narrow screen the side cards go under the ads.
-function aicRunsHtml(jobs, { earlierOpen = false, toggleEarlier = '', send = false } = {}) {
+// together (v3.1.1, the AI Ads Builder page): no buttons on the cards; what's written on every ad goes with that page's one Edit ads button.
+function aicRunsHtml(jobs, { earlierOpen = false, toggleEarlier = '', send = false, together = false } = {}) {
   if (!jobs.length) return '';
   const [latest, ...earlier] = jobs;
   const lastDone = jobs.find((j) => j.status === 'done' && (j.videos || []).length);
-  const side = (aicBusy(latest) ? '' : aicFeedbackHtml(lastDone) + aicSongHookHtml(lastDone)) + (send ? aicSendHtml(jobs) : '');
+  const side = (aicBusy(latest) ? '' : aicFeedbackHtml(lastDone, together) + aicSongHookHtml(lastDone, together)) + (send ? aicSendHtml(jobs) : '');
   const earlierHtml = earlier.length
     ? `<div class="aic-earlier"><button type="button" class="aic-act aic-earlier-btn${earlierOpen ? ' open' : ''}" onclick="${toggleEarlier}" aria-expanded="${earlierOpen}">${DPV_CHEVRON}${earlierOpen ? 'Hide' : 'Show'} earlier ads (${earlier.length} batch${earlier.length === 1 ? '' : 'es'})</button>
       ${earlierOpen ? earlier.map((j) => aicRunHtml(j, { label: 'Earlier ads' })).join('') : ''}</div>`
@@ -435,7 +436,7 @@ function aicShReady(job) {
   return Boolean(st.song && st.song.path) || (Boolean(typed) && typed.toLowerCase() !== String(video.hook || '').replace(/\s+/g, ' ').trim().toLowerCase());
 }
 
-function aicSongHookHtml(job) {
+function aicSongHookHtml(job, together = false) {
   if (!job || job.status !== 'done') return '';
   const { st, videos, video } = aicShState(job);
   if (!video) return '';
@@ -456,7 +457,7 @@ function aicSongHookHtml(job) {
     ${pickAd}
     <label class="aic-sh-field"><span>Hook line</span><input type="text" class="aic-sh-hook" maxlength="150" value="${aibAttr(hook)}" placeholder="The words on screen" oninput="aicShHook(${job.id}, this.value)"></label>
     <div class="aic-sh-field"><span>Song</span>${songHtml}</div>
-    <div class="aic-compose-bar"><button type="button" class="btn btn-primary btn-sm" id="aic-sh-go-${job.id}" onclick="aicShGo(${job.id}, this)"${aicShReady(job) ? '' : ' disabled'}>Make it with these</button></div>
+    ${together ? '' : `<div class="aic-compose-bar"><button type="button" class="btn btn-primary btn-sm" id="aic-sh-go-${job.id}" onclick="aicShGo(${job.id}, this)"${aicShReady(job) ? '' : ' disabled'}>Make it with these</button></div>`}
   </div>`;
 }
 
@@ -493,11 +494,13 @@ function aicShHook(jobId, value) {
   aicShState(job).st.hook = value;
   const btn = document.getElementById(`aic-sh-go-${jobId}`);
   if (btn) btn.disabled = !aicShReady(job);
+  if (aicOnBuilderPage()) { caEditsKeep(); caBarRender(); }
 }
 function aicShSong(jobId, song) {
   const job = aicJobById(jobId);
   if (!job) return;
   aicShState(job).st.song = song;
+  if (aicOnBuilderPage()) caEditsKeep();
   aicShRedraw();
 }
 function aicShUpload(jobId, file) {
@@ -519,20 +522,25 @@ function aicShUpload(jobId, file) {
       Object.assign(song, { uploading: false, path: body.path });
     })
     .catch((err) => Object.assign(song, { uploading: false, error: err.message }))
-    .finally(() => aicShRedraw());
+    .finally(() => { if (aicOnBuilderPage()) caEditsKeep(); aicShRedraw(); });
+}
+// What's new for an ad: its hook line as it's typed now (newHook: is it a different one?), and the new song's file, if there is one.
+function aicShChanges(job) {
+  const { st, video } = aicShState(job);
+  const same = (a, b) => String(a || '').replace(/\s+/g, ' ').trim().toLowerCase() === String(b || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const own = (video && video.hook) || '';
+  const hook = st.hook == null ? own : st.hook;
+  return { video, hook, newHook: Boolean(hook.trim()) && !same(hook, own), song: st.song && st.song.path ? st.song.path : null };
 }
 async function aicShGo(jobId, btn) {
   const job = aicJobById(jobId);
   if (!job || !aicShReady(job)) return;
-  const { st, video } = aicShState(job);
+  const { video, hook, newHook, song } = aicShChanges(job);
   if (btn) btn.disabled = true;
   try {
-    const hook = st.hook == null ? video.hook || '' : st.hook;
-    const newSong = Boolean(st.song && st.song.path);
-    const newHook = hook.replace(/\s+/g, ' ').trim().toLowerCase() !== String(video.hook || '').replace(/\s+/g, ' ').trim().toLowerCase();
-    const r = await api('/ai-cloud/remake', { method: 'POST', body: JSON.stringify({ video_id: video.id, hook, music_path: newSong ? st.song.path : null }) });
+    const r = await api('/ai-cloud/remake', { method: 'POST', body: JSON.stringify({ video_id: video.id, hook, music_path: song }) });
     delete aicSongHook[jobId];
-    const what = newSong && newHook ? 'your song and hook line' : newSong ? 'your song' : 'your hook line';
+    const what = song && newHook ? 'your song and hook line' : song ? 'your song' : 'your hook line';
     toast(`Making it again with ${what}. It shows here ${r.same_clips ? 'in a few minutes' : 'when it\'s ready (usually about 10 minutes)'}.`);
     if (document.activeElement) document.activeElement.blur();
     await aicReload();

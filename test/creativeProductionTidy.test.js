@@ -63,7 +63,7 @@ test('one Creative Production card: the AI ads strip (made / picked / in Meta, v
 });
 
 test('the panel under a concept: the ads, then Edit & regenerate and (on a product) Send to Meta beside them', () => {
-  assert.match(aib, /function aicRunsHtml\(jobs, \{ earlierOpen = false, toggleEarlier = '', send = false \} = \{\}\)/);
+  assert.match(aib, /function aicRunsHtml\(jobs, \{ earlierOpen = false, toggleEarlier = '', send = false, together = false \} = \{\}\)/);
   assert.match(aib, /toggleEarlier: `aicToggleEarlier\(\$\{id\}\)`, send: true \}\)/, 'product concepts get Send to Meta');
   assert.match(dc, /aicRunsHtml\(jobs, \{ earlierOpen: dcState\.showEarlier\.has\(c\.id\), toggleEarlier: `dcToggleEarlier\(\$\{c\.id\}\)` \}\)/, 'Overall Drop Creative: no Send, as before');
   assert.match(aib, /onclick="aicRedo\(\$\{job\.id\}, this\)">Make again with these changes<\/button>/, 'the same redo as before');

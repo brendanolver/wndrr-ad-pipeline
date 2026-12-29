@@ -61,7 +61,7 @@ test('a clip taken off leaves its ad\'s folder', () => {
 // ---------- What the video maker is told ----------
 const briefOf = (more = {}) => cu.briefFor({
   base: BASE, footagePath: cu.homeFolder(BASE, cu.kindOf('ugc'), 'Rodeo Cap, black', WAITING), setId: 12, clipCount: 3, kind: cu.kindOf('ugc'), name: 'Rodeo Cap, black', style: '', hook: null,
-  musicPaths: [], notes: '', lessons: [], template: {}, ...more,
+  musicPaths: [], notes: '', training: { lessons: [] }, ...more,
 });
 
 test('with no style picked, the AI is told to look at the clips and choose', () => {
@@ -156,7 +156,7 @@ test("nobody can touch someone else's clips, and two presses of Make ad make one
   assert.match(make, /ROLLBACK[\s\S]*if \(moved\) await client\.move\(home, set\.folder_path\)/);
   assert.match(make, /dbx\.isInside\(song, cloud\.paths\(base\)\.music\)/);
   assert.match(read('src/server.js'), /'\/api\/ai-uploads', requireAuth, requireModuleAccess\('ai-builder'\)/);
-  assert.match(read('db/schema.sql'), /CREATE UNIQUE INDEX IF NOT EXISTS idx_ai_upload_sets_open ON ai_upload_sets\(created_by_user_id\) WHERE used_at IS NULL;/);
+  assert.match(read('db/schema.sql'), /CREATE INDEX IF NOT EXISTS idx_ai_upload_sets_open ON ai_upload_sets\(created_by_user_id\) WHERE used_at IS NULL;/);
 });
 
 test('an ad goes to Meta Upload once, from where the video maker saved it', () => {
@@ -173,7 +173,7 @@ test('an ad goes to Meta Upload once, from where the video maker saved it', () =
 // ---------- The page ----------
 test('the page has no Mac or Dropbox-folder steps left', () => {
   const html = read('public/index.html');
-  assert.match(html, /Upload your own clips and get an ad\./);
+  assert.match(html, /Upload your own clips and get ads\./);
   assert.ok(html.indexOf('<script src="clipAds.js"></script>') > html.indexOf('<script src="metaUpload.js"></script>'), 'it uses Meta Upload\'s sender');
   const words = page.replace(/^\s*\/\/.*$/gm, '');
   assert.doesNotMatch(words, /\bMac\b|Make a folder|last seen/);

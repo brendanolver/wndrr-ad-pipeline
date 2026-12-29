@@ -2,6 +2,14 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "3.1.1",
+      "date": "2026-12-29",
+      "title": "Many ads at once, new songs that stick, and all the AI's training on AI Ads Builder",
+      "changes": [
+        "On AI Ads Builder you can set up lots of ads, make them with one press and edit them with one press. Asking for a different song always gives one the ad hasn't had. Ads from your own clips now use everything the AI has been taught on Upcoming Drops, and Let the AI pick chooses one of your trained edit styles from the clips."
+      ]
+    },
+    {
       "version": "3.1.0",
       "date": "2026-12-29",
       "title": "Upload stills to Meta, and make ads from your own clips",

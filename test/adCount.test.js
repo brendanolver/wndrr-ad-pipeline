@@ -53,7 +53,7 @@ test('both Make ads routes send the video maker 1 and the hook (songs beside the
   // the songs found beside the footage are added to musicPaths before the count
   assert.ok(aiCloudRoute.indexOf('beside.forEach((p)') < aiCloudRoute.lastIndexOf('const job = await createProductJob({'));
   assert.ok(dcRoute.indexOf("entries.filter((e) => cloud.SONG_FILE.test(e.name))") < dcRoute.indexOf('videos: videos || cloud.videosFor('));
-  assert.match(aiCloudRoute, /cloud: \{\n\s+\.\.\.earlier,\n\s+\.\.\.\(songSource \? \{ song_source: songSource \} : \{\}\),\n\s+videos: cloud\.videosFor\(\),[^\n]*\n\s+feedback:/, 'Edit & regenerate keeps the hook and makes 1');
+  assert.match(aiCloudRoute, /cloud: \{\n\s+\.\.\.earlier,\n\s+\.\.\.\(musicPath \? \{ music_paths: \[musicPath\] \} : songSource \? \{ song_source: songSource \} : \{\}\),\n\s+\.\.\.\(newHook \? \{ hook: newHook \} : \{\}\),\n\s+videos: cloud\.videosFor\(\),[^\n]*\n\s+feedback:/, 'Edit & regenerate keeps the hook and makes 1');
 });
 
 test('the window says what the 1 ad is made with', () => {

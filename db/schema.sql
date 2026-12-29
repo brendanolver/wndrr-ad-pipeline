@@ -1572,7 +1572,7 @@ CREATE INDEX IF NOT EXISTS idx_meta_uploads_list ON meta_uploads(created_at DESC
 
 -- v3.1.0 (WNDRR, 29 Dec 2026, AI Ads Builder: "its for like random uploads, so lets have it so you just upload what you want"): the clips for
 -- one ad are uploaded in the app, which keeps them in their own Dropbox folder (1. FOOTAGE IN/CORE & UGC/…, src/lib/clipUploads.js).
--- ai_upload_sets: the clips of one ad. Each person has one open set (used_at NULL): the clips on their page now. Make ad closes it
+-- ai_upload_sets: the clips of one ad. Each person's open sets (used_at NULL) are the ads on their page now. Make ads closes one
 -- (used_at, job_id). ai_upload_clips: the clips, sent in pieces like meta_uploads. ✕ hides one and moves its file out of the folder.
 CREATE TABLE IF NOT EXISTS ai_upload_sets (
   id SERIAL PRIMARY KEY,
@@ -1582,7 +1582,15 @@ CREATE TABLE IF NOT EXISTS ai_upload_sets (
   used_at TIMESTAMPTZ,
   job_id INTEGER REFERENCES ai_builder_jobs(id) ON DELETE SET NULL
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_ai_upload_sets_open ON ai_upload_sets(created_by_user_id) WHERE used_at IS NULL;
+-- v3.1.1: several ads at once on one page, so a person can have more than one open set. details: what's typed and picked for that ad so far.
+-- The index was unique (one open set each) in v3.1.0. It keeps its name on purpose: going back to v3.1.0 finds it there and starts up.
+ALTER TABLE ai_upload_sets ADD COLUMN IF NOT EXISTS details JSONB NOT NULL DEFAULT '{}'::jsonb;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = 'idx_ai_upload_sets_open' AND i.indisunique) THEN
+    DROP INDEX idx_ai_upload_sets_open;
+  END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS idx_ai_upload_sets_open ON ai_upload_sets(created_by_user_id) WHERE used_at IS NULL;
 CREATE TABLE IF NOT EXISTS ai_upload_clips (
   id SERIAL PRIMARY KEY,
   set_id INTEGER NOT NULL REFERENCES ai_upload_sets(id) ON DELETE CASCADE,

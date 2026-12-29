@@ -77,7 +77,7 @@ test('POST /remake makes 1 ad again with the song or hook line, with the same ch
 });
 
 test('the Song & hook card sits beside the newest ads, on product pages and Overall Drop Creative', () => {
-  assert.match(aib, /aicFeedbackHtml\(lastDone\) \+ aicSongHookHtml\(lastDone\)/);
+  assert.match(aib, /aicFeedbackHtml\(lastDone, together\) \+ aicSongHookHtml\(lastDone, together\)/);
   assert.match(aib, /<div class="aic-card-title">Song &amp; hook<\/div>/);
   assert.match(aib, /api\('\/ai-cloud\/remake', \{ method: 'POST'/);
   assert.match(aib, /fetch\(`\/api\/ai-cloud\/music\?file_name=\$\{encodeURIComponent\(file\.name\)\}`/);

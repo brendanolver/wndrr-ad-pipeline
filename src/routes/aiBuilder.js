@@ -422,6 +422,21 @@ machineRouter.post('/templates', safe(async (req, res) => {
   res.json({ ok: true, shots: saved.shots.length });
 }));
 
+// v3.1.1: an ad left to the AI on the AI Ads Builder page: the video maker has seen the clips and picked one of the team's edit styles (or none).
+// Answers with the job's brief as if that style had been picked on the page (lib/uploadTraining.js), which the ad is then made from.
+machineRouter.post('/jobs/:id/style', safe(async (req, res) => {
+  const job = await machineJob(req, res);
+  if (!job) return;
+  const b = req.body || {};
+  const style = typeof b.style === 'string' && b.style.trim() ? b.style.trim() : null;
+  const brief = await require('../lib/uploadTraining').pickedFor(pool, job, {
+    style, why: b.why, base: (await dropboxStore.connected()).base, templateFor: require('./aiCloud').templateFor,
+  });
+  if (!brief) return res.status(400).json({ error: "That isn't one of the edit styles to pick from." });
+  await pool.query('UPDATE ai_builder_jobs SET brief = $2, updated_at = now() WHERE id = $1', [job.id, JSON.stringify(brief)]);
+  res.json({ cloud: brief.cloud, team: (brief.team_concepts || [])[0] || null });
+}));
+
 machineRouter.post('/jobs/:id/finish', safe(async (req, res) => {
   const job = await machineJob(req, res);
   if (!job) return;
