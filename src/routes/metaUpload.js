@@ -1,7 +1,7 @@
 // Meta Upload (v2.4.6): /api/meta-upload, its own page in the sidebar.
 // (WNDRR, 10 Dec 2026: "a section … that does exactly what it does in the upcoming drops when we are sending ads to meta, but its
 // more for like miscellaneous ones, so shez can drag/upload a video in and then it fills out the template and can get sent to meta")
-//   GET    /products            the drops' products to pick from (newest drop first)
+//   GET    /products            the products to pick from: the drops' (newest drop first), then every other one (v3.2.3)
 //   GET    /videos              the videos dragged in, newest first, with where each is up to in Meta
 //   POST   /videos              starts one (name, size); PUT /videos/:id/data?offset=N sends it in 8 MB pieces to Dropbox
 //                               (AI ADS BUILDER/META UPLOADS/<month>); PUT /videos/:id/thumb is a still the browser takes
@@ -10,8 +10,8 @@
 //   POST   /videos/:id/read-text  Claude reads the words on screen from a few stills of the video's first seconds (v2.4.7)
 //   DELETE /videos/:id          takes it off the page (the file stays in Dropbox)
 //   POST   /from-ads            ads made on the AI Ads Builder page (from clips uploaded there), added here to send (v3.1.0)
-//   POST   /preview, /write-copy, /send   the same check window as Upcoming Drops (src/routes/aiMeta.js): the team's Meta
-//                               template filled in, then queued as ads in the Creative Library campaign
+//   POST   /preview, /library, /write-copy, /send   the same check window as Upcoming Drops (src/routes/aiMeta.js): the team's Meta
+//                               template filled in, then queued as ads in the creative library picked there
 //                               (switched on since v2.9.7; paused drafts before).
 // v3.1.0 (WNDRR, 29 Dec 2026: "need to be able to upload a still here too"): a still image (JPG or PNG) goes the same way, as an image ad.
 // Also mounted at /api/concept-stills (conceptStills, below) behind the same access as the AI ads on Upcoming Drops: a still uploaded on a
@@ -30,13 +30,12 @@ const providers = require('../lib/aiProviders');
 const copyAi = require('../lib/copyAi');
 const vocab = require('../lib/metaMatchingVocab');
 const { deriveProductCode } = require('../lib/apparelmagic');
+const allProducts = require('../lib/allProducts');
 const { computeDropDisplayNames } = require('./drops');
 const aim = require('./aiMeta');
 
 const { route, fail, idList, MAX_ADS, busyOrDone } = aim;
 const router = express.Router();
-// A Meta object's own on/off switch (`status`), or null when Meta didn't say.
-const onOff = (status) => (status === 'ACTIVE' ? true : status ? false : null);
 
 const COLUMNS = `u.id, u.file_name, u.size, u.file_path, u.upload_status, u.uploaded_bytes, (u.thumb IS NOT NULL) AS has_thumb,
   u.seconds, u.width, u.height, u.drop_id, u.product_code, u.no_product, u.concept_name, u.hook, u.created_at,
@@ -89,7 +88,8 @@ router.get('/products', route(async (req, res) => {
        FROM styles s JOIN drops d ON d.id = s.drop_id
       ORDER BY d.launch_date DESC NULLS LAST, d.id DESC, s.style_code`
   )).rows.map((r) => ({ ...r, drop_label: label.get(r.drop_id) }));
-  res.json({ products: mu.productList(rows, deriveProductCode) });
+  const inDrops = mu.productList(rows, deriveProductCode);
+  res.json({ products: [...inDrops, ...(await allProducts.list(pool, new Set(inDrops.map((p) => p.product_code))))] });
 }));
 
 router.get('/concepts', route(async (req, res) => {
@@ -244,10 +244,11 @@ router.patch('/videos/:id', route(async (req, res) => {
     const p = body.product;
     if (p === 'none') { set('no_product', true); set('drop_id', null); set('product_code', null); }
     else if (p && typeof p === 'object') {
-      const dropId = ab.positiveId(p.drop_id);
+      const dropId = ab.positiveId(p.drop_id) || null;
       const code = String(p.product_code || '').trim().toUpperCase().slice(0, 64);
-      if (!dropId || !code) throw fail(400, 'Pick a product from the list.');
-      const ok = (await pool.query('SELECT style_code FROM styles WHERE drop_id = $1', [dropId])).rows.some((s) => deriveProductCode(s.style_code) === code);
+      if (!code || (p.drop_id && !dropId)) throw fail(400, 'Pick a product from the list.');
+      if (!dropId && !(await allProducts.find(pool, code))) throw fail(400, "That product isn't in the product list. Pick another."); // v3.2.3: a product with no drop
+      const ok = !dropId || (await pool.query('SELECT style_code FROM styles WHERE drop_id = $1', [dropId])).rows.some((s) => deriveProductCode(s.style_code) === code);
       if (!ok) throw fail(400, "That product isn't on that drop any more. Pick another.");
       set('no_product', false); set('drop_id', dropId); set('product_code', code);
     } else { set('no_product', false); set('drop_id', null); set('product_code', null); }
@@ -309,8 +310,8 @@ router.delete('/videos/:id', route(async (req, res) => {
 }));
 
 // ---------- The check window (the same one as Upcoming Drops) ----------
-const productChosen = (v) => v.no_product || Boolean(v.drop_id && v.product_code) || v.from_concept;
-const groupOf = (v) => (v.drop_id && v.product_code ? `${v.drop_id}|${v.product_code}` : v.from_concept && v.drop_id ? `drop|${v.drop_id}|${v.concept_name}` : 'none');
+const productChosen = (v) => v.no_product || Boolean(v.product_code) || v.from_concept;
+const groupOf = (v) => (v.product_code ? `${v.drop_id || ''}|${v.product_code}` : v.from_concept && v.drop_id ? `drop|${v.drop_id}|${v.concept_name}` : 'none');
 
 // v3.1.0: an Overall Drop Creative still is for the whole drop, not one product: named the way the team names them
 // ("…_DECEMBER DROP 2_OTHER_*_Image_Single_*_RANGE LAYOUT_New Arrivals"), with the text, headline and link of the team's last ad of the
@@ -346,7 +347,8 @@ router.post('/preview', route(async (req, res) => {
   const unset = videos.filter((v) => !productChosen(v));
   if (unset.length) throw fail(400, `Pick what ${unset.length === 1 ? `“${unset[0].file_name}” is` : `${unset.length} of them are`} for first: a product, or No product.`);
 
-  const { campaign, sets, defaults, nextBatch } = await aim.metaBasics();
+  // v3.1.8: a still on a drop's concept starts on the DROPS library; on Meta Upload the person picks (UGC, core, promotions, a drop)
+  const { libraries, campaign, dropCampaign, nextBatch } = await aim.metaBasics({ drop: Boolean(req.conceptStills), choose: Boolean(req.body.choose_library) });
   const date = am.todayInAustralia();
   const creators = await aim.creatorNames();
   const groups = new Map();
@@ -396,13 +398,13 @@ router.post('/preview', route(async (req, res) => {
       continue;
     }
     const info = await aim.productInfo(list[0].drop_id, list[0].product_code);
-    if (!firstDrop) firstDrop = info.drop;
+    if (!firstDrop && info.drop.id) firstDrop = info.drop;
     const spelt = new Map(); // v3.1.0: a concept row's still has the concept's own name; the ad name has the team's approved spelling
     for (const v of list) if (v.from_concept) spelt.set(v.id, await cs.approvedName(pool, v.concept_name));
     if (info.productType) types.add(info.productType);
     const { texts } = await aim.hookTextsFor(list, info);
     const needCopy = list.some((v) => !texts.get(v.id));
-    const pc = await aim.productCopy({ productCode: list[0].product_code, fullName: info.fullName, campaignId: campaign.id, needCopy });
+    const pc = await aim.productCopy({ productCode: list[0].product_code, fullName: info.fullName, campaignId: info.drop.id && dropCampaign ? dropCampaign.id : null, needCopy }); // no drop: not in the drops' library
     const ownNote = pc.copySource === 'approved' ? "From this product's approved copy in Ad Setup."
       : pc.copySource === 'written' ? "From this product's latest copy in Ad Setup (not approved yet)."
         : pc.copySource === 'creative_library' ? `This product has no copy in Ad Setup, so it's from its newest Creative Library ad${pc.fromAd && pc.fromAd.ad_name ? ` (${pc.fromAd.ad_name})` : ''}. Check it fits.`
@@ -457,19 +459,15 @@ router.post('/preview', route(async (req, res) => {
     };
   });
 
-  const suggested = firstDrop ? am.suggestAdSet(sets, firstDrop.label) : null;
   res.json({
     mode: 'upload',
-    // v2.9.7: new ads go in switched on; whether the campaign and each ad set are on in Meta (their own switch), so the window can
-    // say when an ad won't run yet. null = Meta didn't say.
-    campaign: { id: campaign.id, name: campaign.name, on: onOff(campaign.status) },
-    adsets: sets.slice(0, 60).map((s) => ({ id: s.id, name: s.name, ad_count: s.ad_count, created_time: s.created_time, batch: am.batchFromAdSetName(s.name), on: onOff(s.status) })),
-    suggested_adset_id: suggested ? suggested.id : null,
+    libraries, // v3.1.8: to pick from
+    drop_id: firstDrop ? firstDrop.id : null,
+    ...(await aim.libraryView(campaign, firstDrop ? firstDrop.label : null)),
+    next_batch: nextBatch, // v3.1.9
     new_adset_name: firstDrop
       ? am.newAdSetName({ dropName: firstDrop.label, launchDate: firstDrop.launch_date, batchNumber: nextBatch })
       : am.newAdSetName({ dropName: 'Misc', launchDate: date, batchNumber: nextBatch }),
-    page: { id: defaults.page_id, name: defaults.page_name },
-    instagram: { id: defaults.instagram_user_id, username: defaults.instagram_username },
     note: req.conceptStills ? 'Filled in from the concept. Check every box, then press Create.'
       : `Each ad is filled in from what you picked for ${videos.every(isStill) ? 'its still' : videos.some(isStill) ? 'it' : 'its video'}. Check every box, then press Create.`,
     display_link: am.DISPLAY_LINK,
@@ -481,11 +479,13 @@ router.post('/preview', route(async (req, res) => {
   });
 }));
 
+router.post('/library', aim.libraryRoute); // v3.1.8: another creative library was picked in the window
+
 router.post('/write-copy', route(async (req, res) => {
   const id = ab.positiveId(req.body && req.body.video_id);
   const [v] = id ? await uploadsFor(req, [id]) : [];
   if (!v) throw fail(404, gone(req));
-  if (!v.drop_id || !v.product_code) throw fail(400, 'New text needs a product. With no product, write it yourself.');
+  if (!v.product_code) throw fail(400, 'New text needs a product. With no product, write it yourself.');
   res.json({ options: await aim.writeCopyOptions({ dropId: v.drop_id, productCode: v.product_code, video: { ...v, still: isStill(v) }, previous: req.body.previous }) });
 }));
 
@@ -508,13 +508,13 @@ router.post('/send', route(async (req, res) => {
   const names = cleaned.map((c) => c.ad.name.toLowerCase());
   names.forEach((n, i) => { if (n && names.indexOf(n) !== i) problems.push({ index: i, video_id: cleaned[i].ad.video_id, problems: ['Two ads have the same name. Change one.'] }); });
 
-  const { campaign, sets, adSet: chosen, batch } = await aim.chooseAdSet(req.body.adset);
+  const { campaign, sets, adSet: chosen, batch } = await aim.chooseAdSet(req.body);
   if (problems.length) return res.status(400).json({ error: 'Some ads need fixing first.', problems });
-  const adSet = chosen.id ? chosen : { id: await meta.createAdSet(campaign.id, chosen.name, sets[0]), name: chosen.name };
+  const adSet = chosen.id ? chosen : { id: await meta.createAdSet(campaign.id, chosen.name, (await aim.adSetToCopy(campaign, sets)).template), name: chosen.name };
 
   let queued = 0;
   for (const c of cleaned) {
-    const ad = { ...c.ad, name: am.withBatch(c.ad.name, batch) };
+    const ad = { ...c.ad, name: am.withBatch(c.ad.name, batch), campaign_id: campaign.id };
     const r = await pool.query(
       `UPDATE meta_uploads SET meta_status = 'queued', meta_step = NULL, meta_error = NULL, meta_warnings = '[]'::jsonb,
               meta_payload = $2, meta_adset_id = $3, meta_adset_name = $4, meta_ad_name = $5,
@@ -534,7 +534,7 @@ router.post('/send', route(async (req, res) => {
 const conceptStills = express.Router();
 const CONCEPT_STILLS_ALLOWED = [
   ['POST', /^\/videos$/], ['PUT', /^\/videos\/\d+\/(data|thumb)$/], ['GET', /^\/videos\/\d+\/(thumb|play)$/], ['DELETE', /^\/videos\/\d+$/],
-  ['POST', /^\/(preview|write-copy|send)$/],
+  ['POST', /^\/(preview|library|write-copy|send)$/],
 ];
 conceptStills.use((req, res, next) => {
   if (!CONCEPT_STILLS_ALLOWED.some(([method, path]) => method === req.method && path.test(req.path))) return res.status(404).json({ error: 'Not found' });

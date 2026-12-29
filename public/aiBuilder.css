@@ -160,6 +160,7 @@ a.aim-chip:hover{text-decoration:underline;}
 .aim-modal .modal-body{display:flex;flex-direction:column;gap:var(--sp-3);max-height:calc(100vh - 140px);overflow-y:auto;}
 .aim-facts{display:flex;flex-direction:column;gap:4px;font-size:var(--fs-md);}
 .aim-label{display:flex;flex-direction:column;gap:4px;font-size:var(--fs-sm);font-weight:600;color:var(--text-secondary);flex:1;min-width:0;}
+.aim-label[hidden]{display:none;}
 .aim-label .aic-input,.aim-label textarea{width:100%;min-width:0;font-weight:400;color:var(--text);}
 .aim-label textarea{resize:vertical;}
 .aim-mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px !important;}
@@ -177,6 +178,7 @@ a.aim-chip:hover{text-decoration:underline;}
 .aim-actions{display:flex;align-items:center;gap:var(--sp-3);flex-wrap:wrap;}
 .aim-actions:empty{display:none;}
 .aim-left{align-self:flex-start;}
+.aim-same .aib-link{flex:1;min-width:0;text-align:left;} /* each under its own box */
 .aim-row .aim-grow{flex:2;}
 .aim-row .aim-cta{flex:0 0 150px;}
 .aim-from{font-size:var(--fs-sm);color:var(--text-secondary);margin-top:-2px;}
@@ -257,6 +259,7 @@ a.aim-chip:hover{text-decoration:underline;}
 .mu-choose{margin-top:0;}
 .mu-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);margin-bottom:var(--sp-3);flex-wrap:wrap;}
 .mu-dock{display:flex;align-items:center;gap:var(--sp-3);}
+.mu-next{margin:0 0 var(--sp-3);}
 .mu-list{display:flex;flex-direction:column;gap:var(--sp-3);}
 .mu-item{display:flex;gap:var(--sp-3);align-items:flex-start;border:1px solid var(--border);border-radius:var(--r);padding:var(--sp-3);background:var(--surface);}
 .mu-item.picked{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);}
@@ -279,6 +282,7 @@ a.aim-chip:hover{text-decoration:underline;}
 .mu-hook{display:flex;gap:var(--sp-2);align-items:center;}
 .mu-hook .aic-input{flex:1;}
 .mu-read{flex:none;white-space:nowrap;}
+.mu-search .mu-group{padding-top:9px;font-size:11px;font-weight:600;letter-spacing:.03em;}
 .mu-tile-text{display:flex;flex-direction:column;gap:4px;padding:6px 8px 8px;min-width:0;}
 .mu-tile-name{font-size:var(--fs-sm);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .aim-for{display:flex;gap:var(--sp-2);align-items:baseline;flex-wrap:wrap;}

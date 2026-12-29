@@ -1,12 +1,12 @@
-// Meta WRITES for AI Ads (v2.0.9): turns picked AI-made videos into ads in the Creative Library campaign.
+// Meta WRITES for AI Ads (v2.0.9): turns picked AI-made videos into ads in a Creative Library campaign (v3.1.8: the one picked in the window).
 // Since v2.9.7 a new ad goes in switched on (ACTIVE): it runs once Meta has reviewed it, if its ad set and the campaign are on.
 // A new ad set the app makes for it always goes in switched off (PAUSED): WNDRR, 18 Dec 2026, "the ad set is to never be switched on,
 // only the ad" (v2.9.9). Before v2.9.7, everything went in PAUSED.
 //
 // Kept apart from lib/metaAds.js on purpose: that client is read-only (test/noWritesGuard.test.js) and uses META_ACCESS_TOKEN,
 // which only has ads_read. This one uses its own token, META_WRITE_TOKEN (a system user token with ads_management), and can only:
-//   * read the Creative Library campaign, its ad sets and its newest ad (to copy the Page, Instagram account and tracking tags),
-//   * create an ad set inside that campaign (copying the settings of its newest ad set), always switched off,
+//   * read the Creative Library campaigns, their ad sets and newest ads (to copy the Page, Instagram account and tracking tags),
+//   * create an ad set inside one of them (copying the settings of its newest ad set), always switched off,
 //   * upload a video from a download link, or a still image (v3.1.0), and create an ad creative and an ad, switched on.
 // The one Advantage+ creative enhancement it switches on is "Relevant comments" (ENHANCEMENTS_ON), as the team does.
 // It never edits or deletes anything already in Meta: a status is only ever sent when creating an ad (on) or an ad set (off), never to
@@ -115,7 +115,7 @@ const limitState = () => ({ ...limit, waitMs: waitMs() });
 const _resetLimit = () => { Object.assign(limit, { regainAt: 0, usedPct: null, tier: null, seenAt: 0 }); lookups.clear(); };
 
 // ---------- v3.0.6: lookups kept for a while ----------
-// Opening Send to Meta and then sending read the same things (the Creative Library campaign, its ad sets, the batch numbers, the
+// Opening Send to Meta and then sending read the same things (the Creative Library campaigns, the picked one's ad sets, the batch numbers, the
 // Page and Instagram account, the product's newest ad), so they're kept for a while instead of asked for again each time.
 // A new ad or ad set clears the ad sets and batch numbers (their counts change). Stand-in Meta calls (tests) are never kept.
 const LOOKUP_MS = 10 * 60 * 1000;
@@ -214,24 +214,41 @@ const post = (path, params, opts) => call('POST', path, params, opts);
 
 // ---------- Reading the Creative Library ----------
 
-// The Creative Library campaign new ads go into: META_CREATIVE_LIBRARY_CAMPAIGN_ID if set, else the newest campaign whose name
-// has "Creative Library" in it (the team starts "#000 v2", "v3" … when one fills up, and the newest is the one in use).
-function findCreativeLibrary(opts = {}) {
-  return remembered('library', LOOKUP_MS, opts, () => findCreativeLibraryNow(opts));
+// v3.1.8 (WNDRR, 29 Dec 2026: "we now have many creative libraries so we need to be able to select which creative library it goes
+// into"): the team has one per kind of ad ("#000 DROPS - …", "#000 CORE - …", "#000 UGC - …", "#000 BUNDLES & PROMOTIONS - …"), and the
+// person sending picks one in the window. Each is a campaign with "Creative Library" in its name.
+const LIBRARY_FIELDS = 'id,name,status,effective_status,objective,created_time';
+// Every campaign with that name, newest first, kept for a while (one call shared by the pick list and the batch numbers).
+function libraryCampaigns(opts = {}) {
+  return remembered('library-campaigns', LOOKUP_MS, opts, async () => {
+    const r = await get(`${accountPath()}/campaigns`, {
+      fields: LIBRARY_FIELDS,
+      filtering: [{ field: 'name', operator: 'CONTAIN', value: 'Creative Library' }],
+      limit: 50,
+    }, opts);
+    return (r.data || []).slice().sort((a, b) => String(b.created_time || '').localeCompare(String(a.created_time || '')));
+  });
 }
-async function findCreativeLibraryNow(opts = {}) {
-  const fields = 'id,name,status,effective_status,objective,created_time';
-  const pinned = process.env.META_CREATIVE_LIBRARY_CAMPAIGN_ID;
-  if (pinned) return get(`/${pinned}`, { fields }, opts);
-  const r = await get(`${accountPath()}/campaigns`, {
-    fields,
-    filtering: [{ field: 'name', operator: 'CONTAIN', value: 'Creative Library' }],
-    limit: 50,
-  }, opts);
-  const live = (r.data || []).filter((c) => !['DELETED', 'ARCHIVED'].includes(c.effective_status || c.status));
-  live.sort((a, b) => String(b.created_time).localeCompare(String(a.created_time)));
-  if (!live.length) throw new MetaWriteError("Couldn't find a campaign with \"Creative Library\" in its name in the ad account.", { status: 409 });
-  return live[0];
+// One the team has finished with says so in its name: "#000 - OLD WNDRR Creative Library EE".
+const isOldLibrary = (c) => /\bOLD\b/i.test((c && c.name) || '');
+
+// The libraries to pick from: newest first, any OLD one last. The one in META_CREATIVE_LIBRARY_CAMPAIGN_ID (if set) is marked `pinned`.
+async function creativeLibraries(opts = {}) {
+  const live = (await libraryCampaigns(opts)).filter((c) => !['DELETED', 'ARCHIVED'].includes(c.effective_status || c.status));
+  const pinnedId = process.env.META_CREATIVE_LIBRARY_CAMPAIGN_ID;
+  let list = [...live.filter((c) => !isOldLibrary(c)), ...live.filter(isOldLibrary)];
+  if (pinnedId) {
+    const pinned = list.find((c) => c.id === pinnedId)
+      || await remembered(`library:${pinnedId}`, LOOKUP_MS, opts, () => get(`/${pinnedId}`, { fields: LIBRARY_FIELDS }, opts));
+    list = [{ ...pinned, pinned: true }, ...list.filter((c) => c.id !== pinnedId)];
+  }
+  if (!list.length) throw new MetaWriteError("Couldn't find a campaign with \"Creative Library\" in its name in the ad account.", { status: 409 });
+  return list;
+}
+
+// The one used when nobody has said which (a window opened before v3.1.8, or an ad queued before it): the pinned one, else the newest.
+async function findCreativeLibrary(opts = {}) {
+  return (await creativeLibraries(opts))[0];
 }
 
 // The campaign's ad sets, newest first, with their settings (the newest one is the template for a new ad set).
@@ -303,26 +320,19 @@ async function adSetsNow(campaignId, opts = {}) {
 function usedBatchNumbers(opts = {}) {
   return remembered('batches', LOOKUP_MS, opts, () => usedBatchNumbersNow(opts));
 }
-// v3.0.6: an older Creative Library campaign (not the newest one, which new ads go into) doesn't change, so its names are kept a day.
+// v3.0.6: a library the team has finished with doesn't change, so its names are kept a day (v3.1.8: one with OLD in its name; every other
+// one is in use now, and the numbers run across all of them).
 const DAY_MS = 24 * 60 * 60 * 1000;
 async function usedBatchNumbersNow(opts = {}) {
-  const camps = await get(`${accountPath()}/campaigns`, {
-    fields: 'id,created_time', filtering: [{ field: 'name', operator: 'CONTAIN', value: 'Creative Library' }], limit: 50,
-  }, opts);
-  const list = camps.data || [];
-  const newest = list.slice().sort((a, b) => String(b.created_time || '').localeCompare(String(a.created_time || '')))[0];
-  const numbers = [];
-  for (const c of list) {
-    const names = await remembered(`batch-names:${c.id}`, newest && c.id === newest.id ? LOOKUP_MS : DAY_MS, opts, async () => {
-      const r = await get(`/${c.id}/adsets`, { fields: 'name', limit: 500 }, opts);
-      return (r.data || []).map((s) => s.name || '');
-    });
-    names.forEach((n) => { const m = /#\s*(\d{2,5})/.exec(n); if (m) numbers.push(Number(m[1])); });
-  }
-  return numbers;
+  const names = await Promise.all((await libraryCampaigns(opts)).map((c) => remembered(`batch-names:${c.id}`, isOldLibrary(c) ? DAY_MS : LOOKUP_MS, opts, async () => {
+    const r = await get(`/${c.id}/adsets`, { fields: 'name', limit: 500 }, opts);
+    return (r.data || []).map((s) => s.name || '');
+  })));
+  return names.flat().map((n) => /#\s*(\d{2,5})/.exec(n)).filter(Boolean).map((m) => Number(m[1]));
 }
 
 // The Page, Instagram account and tracking tags the team's ads use, copied from the newest ad in the campaign.
+// v3.1.8: what a library's own ads don't say (a new library may have none yet) comes from the newest ads in the other libraries.
 // META_PAGE_ID / META_INSTAGRAM_USER_ID / META_URL_TAGS override them.
 function adDefaults(campaignId, opts = {}) {
   return remembered(`defaults:${campaignId}`, LOOKUP_MS, opts, () => adDefaultsNow(campaignId, opts));
@@ -333,8 +343,9 @@ async function adDefaultsNow(campaignId, opts = {}) {
     instagram_user_id: process.env.META_INSTAGRAM_USER_ID || null,
     url_tags: process.env.META_URL_TAGS || null,
   };
-  if (!out.page_id || !out.instagram_user_id || out.url_tags === null) {
-    const r = await get(`/${campaignId}/ads`, {
+  const missing = () => !out.page_id || !out.instagram_user_id || out.url_tags === null;
+  const lookIn = async (id) => {
+    const r = await get(`/${id}/ads`, {
       fields: 'created_time,creative{object_story_spec,instagram_user_id,url_tags}',
       limit: 10,
     }, opts);
@@ -346,13 +357,21 @@ async function adDefaultsNow(campaignId, opts = {}) {
       if (!out.instagram_user_id && (oss.instagram_user_id || cr.instagram_user_id)) out.instagram_user_id = String(oss.instagram_user_id || cr.instagram_user_id);
       if (out.url_tags === null && cr.url_tags) out.url_tags = cr.url_tags;
     }
+  };
+  if (missing()) await lookIn(campaignId);
+  if (missing()) {
+    for (const other of await creativeLibraries(opts)) {
+      if (!missing()) break;
+      if (other.id !== campaignId) await lookIn(other.id);
+    }
   }
   if (out.url_tags === null) out.url_tags = '';
   // Names, so the preview can say which Page and Instagram account the ads will run from. A missing permission isn't fatal here.
   out.page_name = null;
   out.instagram_username = null;
-  if (out.page_id) { try { out.page_name = (await get(`/${out.page_id}`, { fields: 'name' }, opts)).name || null; } catch (e) { /* shown as the id */ } }
-  if (out.instagram_user_id) { try { out.instagram_username = (await get(`/${out.instagram_user_id}`, { fields: 'username' }, opts)).username || null; } catch (e) { /* shown as the id */ } }
+  const named = (id, field) => remembered(`${field}:${id}`, LOOKUP_MS, opts, async () => (await get(`/${id}`, { fields: field }, opts))[field] || null);
+  if (out.page_id) { try { out.page_name = await named(out.page_id, 'name'); } catch (e) { /* shown as the id */ } }
+  if (out.instagram_user_id) { try { out.instagram_username = await named(out.instagram_user_id, 'username'); } catch (e) { /* shown as the id */ } }
   return out;
 }
 
@@ -375,7 +394,7 @@ async function adSetTemplate(adSetId, opts = {}) {
 }
 
 async function createAdSet(campaignId, name, template, opts = {}) {
-  if (!template) throw new MetaWriteError('The Creative Library has no ad set to copy the settings from. Make the first one in Ads Manager.', { status: 409 });
+  if (!template) throw new MetaWriteError('This creative library has no ad set to copy the settings from, and neither has any other. Make the first one in Ads Manager.', { status: 409 });
   if (!template.targeting && template.id) template = { ...template, ...(await adSetTemplate(template.id, opts)) }; // v3.0.6: the list is light
   const params = {
     name,
@@ -564,6 +583,7 @@ module.exports = {
   GRAPH_API_VERSION, NEW_AD_STATUS, NEW_ADSET_STATUS, ENHANCEMENTS_OFF, ENHANCEMENTS_ON, IMAGE_ENHANCEMENTS_OFF, MetaWriteError,
   configured, notConfigured, accountId,
   readUsage, waitMs, limitState, _resetLimit, adSetTemplate, // v3.0.6
+  creativeLibraries, isOldLibrary, // v3.1.8
   findCreativeLibrary, adSets, usedBatchNumbers, adDefaults, productAd,
   uploadImage, createImageCreative, imageCreativeParams, adCopy, // v3.1.0: still image ads
   createAdSet, uploadVideo, waitForVideo, createCreative, creativeParams, rejectedEnhancement, enhancementCheck, enhancementsLeftOn, createAd, adsManagerLink,

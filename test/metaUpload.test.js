@@ -83,8 +83,7 @@ test('the page, the sidebar item, the module switch and the shared queue', () =>
   assert.match(queue, /table: 'meta_uploads'/);
   assert.match(read('db/schema.sql'), /CREATE TABLE IF NOT EXISTS meta_uploads/);
   const win = read('public/aiBuilder.js');
-  assert.match(win, /upload \? '\/meta-upload\/send' : '\/ai-meta\/send'/);
-  assert.match(win, /'\/meta-upload\/write-copy'/);
+  assert.match(win, /upload: '\/meta-upload'/); // v3.1.8: aimApi(), then /preview, /library, /write-copy or /send
 });
 
 // v2.4.7: Concept is a pick list; Claude reads the text on screen.
@@ -130,7 +129,7 @@ test('the page offers the approved concepts and Read from video', () => {
   const big = server.indexOf("app.use('/api/meta-upload/videos', cookieParser(), requireAuth, express.json({ limit: '4mb' }))");
   assert.ok(big > 0 && big < server.indexOf('app.use(express.json());'), 'the stills get their own JSON limit, before the default one');
   const page = read('public/metaUpload.js');
-  assert.match(page, /<select class="aic-input mu-concept"/);
+  assert.match(page, /muSearchHtml\(v\.id, 'concept'/); // v3.2.3: type to search (it was a drop-down)
   assert.match(page, /Read from video/);
   assert.match(page, /muReadText\(video\.id, info\.frames, false\)/);
 });

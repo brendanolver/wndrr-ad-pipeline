@@ -1023,15 +1023,15 @@ document.getElementById('aib-player-close').addEventListener('click', aibClosePl
 document.getElementById('aib-player').addEventListener('click', (e) => { if (e.target.id === 'aib-player') aibClosePlayer(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.getElementById('aib-player').hidden) aibClosePlayer(); });
 
-// ---------- v2.0.9: Send picked ads to Meta (ads in the Creative Library: switched on since v2.9.7, paused drafts before) ----------
+// ---------- v2.0.9: Send picked ads to Meta (ads in a creative library, picked in the window since v3.1.8: switched on since v2.9.7, paused drafts before) ----------
 // The bar in AI Ads opens a preview of every picked ad: its name in the team's Meta template, who's in the video (filled in
 // from earlier ads of the same footage, v2.1.3, else typed by a person: red until filled), Product Type, text (shown in full, with "Write new text"), headline, description, link and
-// button, all editable, and the Creative Library ad set to put them in (the drop's own one suggested). Confirm queues
+// button, all editable, the creative library to put them in (v3.1.8) and its ad set (the drop's own one suggested). Confirm queues
 // them; the app uploads each video and makes the ad, switched on (v2.9.7), so it runs once Meta has reviewed it if its ad set and the
 // campaign are on. Nothing here switches on or off an ad set or campaign already in Meta: the window says when one is off.
 // v2.4.6: mode 'upload' = the same window opened from the Meta Upload page (public/metaUpload.js), for videos dragged in there.
 // v3.1.0: mode 'stills' = opened for the stills uploaded on a still image concept's own row (public/stills.js; aimState.stills says which).
-const aimState = { mode: 'drop', items: [], data: null, loading: false, error: null, errorCode: null, adset: '', newName: '', sending: false, problems: {} };
+const aimState = { mode: 'drop', items: [], data: null, loading: false, error: null, errorCode: null, adset: '', newName: '', batchNo: '', sending: false, problems: {}, library: '', libraryLoading: false, libraryError: null };
 const aimBusyVideo = (v) => v.meta_status === 'queued' || v.meta_status === 'working';
 const aimInMetaOrSending = (v) => v.meta_status === 'done' || aimBusyVideo(v);
 const AIM_STEPS = { upload: 'Sending the video to Meta…', processing: 'Meta is processing the video…', creative: 'Making the ad…', ad: 'Making the ad…' };
@@ -1068,7 +1068,7 @@ function aimDockRender() {
   if (!sendable && !sending) { dock.hidden = true; dock.innerHTML = ''; return; }
   dock.innerHTML = (sending ? `<span class="aim-dock-status"><span class="aibp-spin" aria-hidden="true"></span>Sending ${sending} to Meta…</span>` : '')
     + (sendable ? `<button type="button" class="aim-dock-clear" onclick="aimUnpickAll()">Clear picks</button>
-       <button type="button" class="btn btn-primary btn-sm aim-dock-send" onclick="aimOpen()" title="They go into the Creative Library switched on, and run once Meta has reviewed them. You check everything first.">Send ${sendable} picked ad${sendable === 1 ? '' : 's'} to Meta</button>` : '');
+       <button type="button" class="btn btn-primary btn-sm aim-dock-send" onclick="aimOpen()" title="You pick the creative library and check everything first. The ads go in switched on, and run once Meta has reviewed them.">Send ${sendable} picked ad${sendable === 1 ? '' : 's'} to Meta</button>` : '');
   dock.hidden = false;
 }
 
@@ -1090,18 +1090,25 @@ async function aimUnpickAll() {
 async function aimOpen(only) {
   const ids = aimSendable(aibpState.data).map((v) => v.id).filter((id) => !Array.isArray(only) || only.includes(id));
   if (!ids.length) return;
-  Object.assign(aimState, { mode: 'drop', items: [], data: null, loading: true, error: null, errorCode: null, adset: '', newName: '', sending: false, problems: {} });
+  await aimLoad({ mode: 'drop' }, { drop_id: aibpState.dropId, product_code: aibpState.product.product_code, video_ids: ids });
+}
+
+// Where the window's requests go: a drop product's video ads, Meta Upload, or the stills on a concept's row.
+const aimApi = () => ({ drop: '/ai-meta', upload: '/meta-upload', stills: '/concept-stills' })[aimState.mode];
+
+// Opens the window and gets what would be made (all three modes). what: { mode, stills }; body: which videos or stills.
+async function aimLoad(what, body) {
+  Object.assign(aimState, { ...what, items: [], data: null, loading: true, error: null, errorCode: null, adset: '', newName: '', sending: false, problems: {}, library: '', libraryLoading: false, libraryError: null, batchNo: '' });
   aimRender();
   openModal('aim-modal');
   try {
-    const data = await api('/ai-meta/preview', {
-      method: 'POST',
-      body: JSON.stringify({ drop_id: aibpState.dropId, product_code: aibpState.product.product_code, video_ids: ids }),
-    });
+    const data = await api(`${aimApi()}/preview`, { method: 'POST', body: JSON.stringify({ ...body, choose_library: true }) });
     aimState.data = data;
     aimState.items = data.items.filter((it) => !it.already).map((it) => ({ ...it }));
+    aimState.library = data.campaign ? data.campaign.id : '';
     aimState.adset = data.suggested_adset_id || 'new';
     aimState.newName = data.new_adset_name || '';
+    aimState.batchNo = data.next_batch ? String(data.next_batch) : ''; // v3.1.9
   } catch (err) {
     aimState.error = err.message;
     aimState.errorCode = err.data && err.data.code;
@@ -1110,18 +1117,50 @@ async function aimOpen(only) {
   aimRender();
 }
 
+// v3.1.8 (WNDRR: "we need to be able to select which creative library it goes into"): picking one gets its ad sets from Meta.
+// Everything typed into the ads stays; the ad set starts again (the drop's own one if that library has it, else a new one).
+let aimLibraryAsk = 0;
+async function aimChooseLibrary(id) {
+  const d = aimState.data;
+  if (!d || !id) return;
+  aimLibraryAsk += 1;
+  const ask = aimLibraryAsk;
+  const late = () => ask !== aimLibraryAsk || aimState.data !== d; // another one was picked, or the window was closed, in the meantime
+  Object.assign(aimState, { library: id, libraryLoading: true, libraryError: null });
+  aimRender();
+  try {
+    const got = await api(`${aimApi()}/library`, { method: 'POST', body: JSON.stringify({ campaign_id: id, drop_id: d.drop_id || null }) });
+    if (late()) return;
+    Object.assign(d, got);
+    aimState.adset = got.suggested_adset_id || 'new';
+  } catch (err) {
+    if (late()) return;
+    Object.assign(d, { campaign: null, adsets: [], suggested_adset_id: null });
+    Object.assign(aimState, { library: '', libraryError: err.message, adset: 'new' });
+  }
+  aimState.libraryLoading = false;
+  aimRender();
+}
+const aimLibraryReady = () => Boolean(aimState.data && aimState.data.campaign && !aimState.libraryLoading);
+
 function aimClose() {
   closeModal('aim-modal');
   aimState.data = null;
 }
 
 // The batch number the ad names start with: from the chosen ad set's name, or the new one's.
-function aimBatch() {
+// v3.1.9: most ad sets in CORE, UGC and BUNDLES & PROMOTIONS have no number in their name ("#C MARCH 2027 UGC"). Every ad name still
+// starts with one, so for those it's the Batch number box: the next free one, unless someone changes it.
+function aimNameBatch() {
   const d = aimState.data;
   if (!d) return null;
   const name = aimState.adset === 'new' ? aimState.newName : ((d.adsets.find((s) => s.id === aimState.adset) || {}).name || '');
   const m = /#\s*(\d{1,5})/.exec(name);
   return m ? Number(m[1]) : null;
+}
+function aimBatch() {
+  const typed = /^\s*#?\s*(\d{1,5})\s*$/.exec(aimState.batchNo || '');
+  return aimNameBatch() || (aimState.data && typed && Number(typed[1])) || null;
 }
 function aimWithBatch(name, batch) {
   const s = String(name || '');
@@ -1140,18 +1179,46 @@ function aimChooseAdset(value) {
 }
 function aimTypeNewName(value) {
   aimState.newName = value;
-  const batch = aimBatch();
-  document.querySelectorAll('[data-aim-name]').forEach((el) => {
-    const i = Number(el.dataset.aimName);
-    aimState.items[i].name = aimWithBatch(aimState.items[i].name, batch);
-    el.value = aimState.items[i].name;
-  });
+  const box = document.getElementById('aim-batch-row');
+  if (box) box.hidden = Boolean(aimNameBatch());
+  aimBatchChanged();
 }
-function aimSameTextForAll() {
+function aimTypeBatch(value) { // v3.1.9
+  aimState.batchNo = value;
+  aimBatchChanged();
+}
+function aimBatchChanged() {
+  const batch = aimBatch();
+  const box = document.getElementById('aim-batch-row');
+  if (box) box.classList.toggle('need', !batch);
+  aimState.items.forEach((it) => { it.name = aimWithBatch(it.name, batch); });
+  document.querySelectorAll('[data-aim-name]').forEach((el) => {
+    const it = aimState.items[Number(el.dataset.aimName)];
+    if (it) el.value = it.name;
+  });
+  aimRefreshSend();
+}
+// v3.2.2 (WNDRR: "can the same for all ads also work for product type, ad text, headline, & link"): the first ad's box goes on every ad.
+// Each button copies only its own box, over whatever was there; an empty box asks for it first and wipes nothing.
+const AIM_SAME = {
+  product_type: { say: 'Pick a product type', name: 'product type' },
+  primary_text: { say: 'Write the ad text', name: 'ad text' },
+  headline: { say: 'Type a headline', name: 'headline' },
+  link: { say: 'Type a link', name: 'link' },
+};
+function aimSameForAll(field) {
   const first = aimState.items[0];
-  if (!first) return;
-  aimState.items.forEach((it) => { it.primary_text = first.primary_text; it.headline = it.headline || first.headline; });
+  const what = AIM_SAME[field];
+  if (!first || !what) return;
+  if (!String(first[field] || '').trim()) { toast(`${what.say} in the first ad, then press this.`, true); return; }
+  aimState.items.forEach((it, i) => {
+    if (!i) return;
+    it[field] = first[field];
+    if (field === 'product_type') it.name = aimNamePart(it.name, 'type', first.product_type); // it's in the ad name too
+    delete aimState.problems[it.video_id];
+  });
   aimRender();
+  toast(`That ${what.name} is on all ${aimState.items.length} ads now.`);
 }
 
 // v2.1.2: the creator and Product Type slots of the ad name follow what's typed ("?" until someone says who's in the video).
@@ -1172,9 +1239,13 @@ function aimRefreshSend() {
   const btn = document.getElementById('aim-send');
   const note = document.getElementById('aim-need-note');
   const missing = aimMissingCreators();
-  if (btn) btn.disabled = aimState.sending || !aimBatch() || !aimState.items.length || missing > 0;
+  if (btn) btn.disabled = aimState.sending || !aimLibraryReady() || !aimBatch() || !aimState.items.length || missing > 0;
   const what = aimAllStills() ? 'still' : aimState.items.some((it) => it.is_still) ? 'one' : 'video';
-  if (note) note.textContent = missing ? `Type who's in ${aimState.items.length === 1 ? `the ${what}` : `each ${what}`} first (red box).` : '';
+  if (note) {
+    note.textContent = aimState.libraryLoading ? '' : !aimLibraryReady() ? 'Pick a creative library first (red box at the top).'
+      : !aimBatch() ? 'Type a batch number first (red box at the top).'
+      : missing ? `Type who's in ${aimState.items.length === 1 ? `the ${what}` : `each ${what}`} first (red box).` : '';
+  }
 }
 // Typing who's in one video also fills the other ads made from the same footage that nobody has typed in yet and that
 // still say the same thing (so typing once fills them all; one typed in by hand keeps its own name).
@@ -1236,7 +1307,7 @@ async function aimWriteCopy(i) {
     aimRender();
     try {
       const r = aimState.mode !== 'drop'
-        ? await api(aimState.mode === 'stills' ? '/concept-stills/write-copy' : '/meta-upload/write-copy', { method: 'POST', body: JSON.stringify({ video_id: it.video_id, previous: it._seen.slice(-9) }) })
+        ? await api(`${aimApi()}/write-copy`, { method: 'POST', body: JSON.stringify({ video_id: it.video_id, previous: it._seen.slice(-9) }) })
         : await api('/ai-meta/write-copy', {
           method: 'POST',
           body: JSON.stringify({ drop_id: aibpState.dropId, product_code: aibpState.product.product_code, video_id: it.video_id, previous: it._seen.slice(-9) }),
@@ -1282,7 +1353,7 @@ function aimRender() {
   if (!body) return;
   const product = aimState.mode === 'upload' ? 'Meta Upload' : aimState.mode === 'stills' ? escapeHtml(aimState.stills.title)
     : escapeHtml((aibpState.product && (aibpState.product.product_name || aibpState.product.product_code)) || '');
-  if (aimState.loading) { body.innerHTML = `<div class="aic-product">${product}</div><div class="aib-muted">Getting the Creative Library from Meta…</div>`; return; }
+  if (aimState.loading) { body.innerHTML = `<div class="aic-product">${product}</div><div class="aib-muted">Getting your creative libraries from Meta…</div>`; return; }
   if (aimState.error) {
     body.innerHTML = aimState.errorCode === 'meta_write_not_configured'
       ? aimSetupHtml()
@@ -1300,7 +1371,7 @@ function aimRender() {
   // v2.9.7: ads go in switched on. They only run if their ad set and the campaign are on too; the app never switches those on.
   // v2.9.9 (WNDRR: "the ad set is to never be switched on, only the ad"): a new ad set goes in switched off, so it says so.
   const chosenSet = aimState.adset && aimState.adset !== 'new' ? d.adsets.find((s) => s.id === aimState.adset) : null;
-  const offNote = [
+  const offNote = !d.campaign ? [] : [
     d.campaign.on === false ? `The campaign <b>${escapeHtml(d.campaign.name)}</b> is switched off in Meta.` : '',
     aimState.adset === 'new' ? 'The new ad set goes in <b>switched off</b>.'
       : chosenSet && chosenSet.on === false ? `The ad set <b>${escapeHtml(chosenSet.name)}</b> is switched off in Meta.` : '',
@@ -1320,20 +1391,30 @@ function aimRender() {
   body.innerHTML = `
     <div class="aic-product">${product}</div>
     <div class="aim-facts">
-      <div>Into <b>${escapeHtml(d.campaign.name)}</b>, every ad <b>switched on</b>: it runs once Meta has reviewed it${aimState.adset === 'new' ? ' and the new ad set is switched on' : ''}.</div>
-      <div class="aib-muted">From the Page <b>${escapeHtml(d.page.name || d.page.id || '?')}</b>${d.instagram.id ? ` and Instagram <b>${escapeHtml(d.instagram.username ? `@${d.instagram.username}` : d.instagram.id)}</b>` : ' (no Instagram account found: attach it in Ads Manager)'}. Display link <b>${escapeHtml(d.display_link || 'wndrr.com')}</b>. Only <b>Relevant comments</b> on; every other Advantage+ enhancement off.</div>
+      <div>Each ad goes in <b>switched on</b>: it runs once Meta has reviewed it${aimState.adset === 'new' ? ' and the new ad set is switched on' : ''}.</div>
+      ${!d.page ? '' : `<div class="aib-muted">From the Page <b>${escapeHtml(d.page.name || d.page.id || '?')}</b>${d.instagram.id ? ` and Instagram <b>${escapeHtml(d.instagram.username ? `@${d.instagram.username}` : d.instagram.id)}</b>` : ' (no Instagram account found: attach it in Ads Manager)'}. Display link <b>${escapeHtml(d.display_link || 'wndrr.com')}</b>. Only <b>Relevant comments</b> on; every other Advantage+ enhancement off.</div>`}
     </div>
-    <label class="aim-label">Ad set
+    <label class="aim-label${aimState.library ? '' : ' need'}">Creative library
+      <select class="aic-input" id="aim-library" onchange="aimChooseLibrary(this.value)" ${aimState.sending ? 'disabled' : ''}>
+        ${aimState.library ? '' : '<option value="" selected disabled>Pick a creative library…</option>'}
+        ${(d.libraries || []).map((l) => `<option value="${aibAttr(l.id)}" ${l.id === aimState.library ? 'selected' : ''}>${escapeHtml(l.name)}</option>`).join('')}
+      </select>
+    </label>
+    ${aimState.libraryError ? `<div class="aib-banner warn" role="alert">Couldn't open that creative library: ${escapeHtml(aimState.libraryError)} Pick it again to retry.</div>` : ''}
+    ${aimState.libraryLoading ? '<div class="aib-muted">Getting its ad sets from Meta…</div>' : ''}
+    ${!aimLibraryReady() ? '' : `<label class="aim-label">Ad set
       <select class="aic-input" onchange="aimChooseAdset(this.value)">
         ${suggested ? opt(suggested, ' · suggested for this drop') : ''}
         <option value="new" ${aimState.adset === 'new' ? 'selected' : ''}>➕ New ad set…</option>
         ${others.map((s) => opt(s)).join('')}
       </select>
     </label>
-    ${aimState.adset === 'new' ? `<label class="aim-label">New ad set name <span class="aib-muted">(keep the #batch number: every ad name starts with it)</span>
+    ${aimState.adset === 'new' ? `<label class="aim-label">New ad set name <span class="aib-muted">(every ad name starts with the #number in it)</span>
       <input type="text" class="aic-input" value="${aibAttr(aimState.newName)}" oninput="aimTypeNewName(this.value)"></label>` : ''}
+    ${aimState.adset === 'new' && d.settings_from ? `<div class="aib-muted">This library has no ad sets yet, so the new one copies its settings (who sees it, what it's optimised for) from the newest ad set in <b>${escapeHtml(d.settings_from)}</b>.</div>` : ''}
     ${offText ? `<div class="aib-banner warn">${offText}</div>` : ''}
-    ${batch ? '' : '<div class="aib-banner warn">This ad set has no #batch number in its name, so pick another or add one.</div>'}
+    <label class="aim-label${batch ? '' : ' need'}" id="aim-batch-row" ${aimNameBatch() ? 'hidden' : ''}>Batch number <span class="aib-muted">(this ad set has no #number in its name, so every ad name starts with this one. It's the next free number)</span>
+      <input type="text" inputmode="numeric" maxlength="7" class="aic-input" value="${aibAttr(aimState.batchNo)}" oninput="aimTypeBatch(this.value)"></label>`}
     <div class="aib-muted">${copyNote}${d.link_note ? ` Link: ${escapeHtml(d.link_note)}` : ''}${already ? ` ${already} ${aimState.mode === 'stills' ? 'still' : aimState.mode === 'upload' ? 'picked upload' : 'picked ad'}${already === 1 ? ' is' : 's are'} already in Meta and left out.` : ''}</div>
     <datalist id="aim-creators">${(d.creators || []).map((c) => `<option value="${aibAttr(c)}">${c === '*' ? 'no one on camera' : ''}</option>`).join('')}</datalist>
     <div class="aim-list">${aimState.items.map(aimItemHtml).join('')}</div>
@@ -1372,23 +1453,26 @@ function aimItemHtml(it, i) {
         <label class="aim-label">Product type<select class="aic-input" onchange="aimSetType(${i}, this.value)">${typeOptions}</select></label>
       </div>
       ${it.creator_from === 'same_footage' ? `<div class="aim-from" data-aim-from="${i}">Filled in from an earlier ad made from the same footage. Change it if someone else is in this one.</div>` : ''}
-      ${i === 0 && many ? '<button type="button" class="aib-link aim-left" onclick="aimSameCreatorForAll()">Same person in all the ads</button>' : ''}
+      ${i === 0 && many ? `<div class="aim-row aim-same"><button type="button" class="aib-link" onclick="aimSameCreatorForAll()">Same person in all the ads</button>
+        <button type="button" class="aib-link" onclick="aimSameForAll('product_type')">Same product type in all the ads</button></div>` : ''}
       <label class="aim-label">Ad text<textarea class="aic-input aim-text" data-aim-fit rows="3" oninput="aimEdit(${i}, 'primary_text', this.value); aimFit(this)">${escapeHtml(it.primary_text || '')}</textarea></label>
       ${it.text_note ? `<div class="aim-from${it.check_text ? ' check' : ''}">${escapeHtml(it.text_note)}</div>` : ''}
       <div class="aim-actions">
         ${d.can_write_copy && it.can_write_copy !== false ? `<button type="button" class="btn btn-ghost btn-sm" onclick="aimWriteCopy(${i})" ${it._writing ? 'disabled' : ''}>${it._writing ? 'Writing…' : '✨ Write new text'}</button>` : ''}
         ${it._history && it._history.length ? `<button type="button" class="aib-link" onclick="aimUndoCopy(${i})">↩ Undo</button>` : ''}
-        ${i === 0 && many ? '<button type="button" class="aib-link" onclick="aimSameTextForAll()">Use this text for all the ads</button>' : ''}
+        ${i === 0 && many ? '<button type="button" class="aib-link" onclick="aimSameForAll(\'primary_text\')">Use this text for all the ads</button>' : ''}
       </div>
       ${it._copyError ? `<div class="aim-copy-err" role="alert">New text didn't work: ${escapeHtml(it._copyError)}</div>` : ''}
       <div class="aim-row">
         <label class="aim-label">Headline<input type="text" class="aic-input" value="${aibAttr(it.headline)}" oninput="aimEdit(${i}, 'headline', this.value)"></label>
         <label class="aim-label">Description<input type="text" class="aic-input" value="${aibAttr(it.description || '')}" oninput="aimEdit(${i}, 'description', this.value)"></label>
       </div>
+      ${i === 0 && many ? '<button type="button" class="aib-link aim-left" onclick="aimSameForAll(\'headline\')">Use this headline for all the ads</button>' : ''}
       <div class="aim-row">
         <label class="aim-label aim-grow">Link<input type="url" class="aic-input" value="${aibAttr(it.link)}" placeholder="https://www.wndrr.com/products/…" oninput="aimEdit(${i}, 'link', this.value)"></label>
         <label class="aim-label aim-cta">Button<select class="aic-input" onchange="aimEdit(${i}, 'cta', this.value)">${ctaOptions}</select></label>
       </div>
+      ${i === 0 && many ? '<button type="button" class="aib-link aim-left" onclick="aimSameForAll(\'link\')">Use this link for all the ads</button>' : ''}
       ${problems.length ? `<div class="aib-banner warn">${problems.map(escapeHtml).join(' ')}</div>` : ''}
     </div>
   </div>`;
@@ -1396,7 +1480,8 @@ function aimItemHtml(it, i) {
 
 async function aimSend() {
   const d = aimState.data;
-  if (!d || aimState.sending) return;
+  if (!d || aimState.sending || !aimLibraryReady()) return;
+  const campaignId = d.campaign.id; // v3.1.8
   const adset = aimState.adset === 'new' ? { name: aimState.newName } : { id: aimState.adset };
   aimState.sending = true;
   aimState.problems = {};
@@ -1408,11 +1493,11 @@ async function aimSend() {
     }));
     const stills = aimState.mode === 'stills' ? aimState.stills : null; // v3.1.0
     const upload = aimState.mode !== 'drop';
-    const r = await api(stills ? '/concept-stills/send' : upload ? '/meta-upload/send' : '/ai-meta/send', {
+    const r = await api(`${aimApi()}/send`, {
       method: 'POST',
-      body: JSON.stringify(upload ? { adset, ads } : { drop_id: aibpState.dropId, product_code: aibpState.product.product_code, adset, ads }),
+      body: JSON.stringify({ ...(upload ? {} : { drop_id: aibpState.dropId, product_code: aibpState.product.product_code }), campaign_id: campaignId, adset, batch: aimBatch(), ads }),
     });
-    toast(`Sending ${r.queued} ad${r.queued === 1 ? '' : 's'} to Meta, into ${r.adset.new ? 'the new ad set ' : ''}“${r.adset.name}”, switched on. Each takes a minute or two, then Meta reviews it.${r.adset.new ? ' The new ad set is switched off: switch it on in Ads Manager when they should run.' : ''}`);
+    toast(`Sending ${r.queued} ad${r.queued === 1 ? '' : 's'} to Meta, into ${r.adset.new ? 'the new ad set ' : ''}“${r.adset.name}” in ${r.campaign.name}, switched on. Each takes a minute or two, then Meta reviews it.${r.adset.new ? ' The new ad set is switched off: switch it on in Ads Manager when they should run.' : ''}`);
     aimClose();
     if (stills) csRefresh(stills.kind);
     else if (upload) muLoad();

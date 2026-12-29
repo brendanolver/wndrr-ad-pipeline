@@ -1,9 +1,10 @@
 // AI Ads → Meta (v2.0.9): /api/ai-meta, behind the Editing module.
-// Picked AI-made videos on an Upcoming Drops product become ads in the Creative Library campaign (switched on since v2.9.7; paused before):
+// Picked AI-made videos on an Upcoming Drops product become ads in a Creative Library campaign (switched on since v2.9.7; paused before):
 //   POST /preview     what would be made: each ad's name (the team's Meta template), text, headline, description, link and
-//                     button, the Product Type and creator lists, the Creative Library's ad sets with the drop's own one
-//                     suggested, and the Page / Instagram account used. Who is in the video is filled in from the newest
+//                     button, the Product Type and creator lists, the creative libraries to pick from (v3.1.8: the DROPS one
+//                     to start with), its ad sets with the drop's own one suggested, and the Page / Instagram account used. Who is in the video is filled in from the newest
 //                     ad already sent from the same footage (v2.1.3), else left for a person to type.
+//   POST /library     another creative library was picked: its ad sets, and whether it's on in Meta (v3.1.8)
 //   POST /write-copy  new ad text for one video, written by the app's copy assistant (same rules and library as Ad Setup)
 //   POST /send        checks every ad, finds or makes the ad set (a new one goes in switched off: v2.9.9), and queues the videos
 // The queue (below) sends one video at a time: Meta downloads the full-size file from a 4-hour Dropbox link, processes it,
@@ -19,6 +20,7 @@ const mu = require('../lib/metaUpload');
 const store = require('../lib/dropboxStore');
 const dbx = require('../lib/dropbox');
 const apparelmagic = require('../lib/apparelmagic');
+const allProducts = require('../lib/allProducts');
 const { deriveProductCode } = apparelmagic;
 const vocab = require('../lib/metaMatchingVocab');
 const copyAi = require('../lib/copyAi');
@@ -73,8 +75,23 @@ async function dropInfo(dropId) {
   return drop;
 }
 
+// v3.2.3: a product that isn't in a drop (a core or older one, from allProducts.js), picked on Meta Upload: the same facts, with no drop.
+async function catalogueProductInfo(productCode) {
+  const catalogue = await stockCatalogue([productCode]);
+  const p = await allProducts.find(pool, productCode, catalogue);
+  if (!p) throw fail(404, "That product isn't in the product list any more. Pick another.");
+  const codes = p.styleCodes.length ? p.styleCodes : [p.code];
+  const { category } = deriveProductNameAndCategory([{ style_code: p.code, name: p.name, category_name: p.category }], null, null, null);
+  const styles = codes.map((c) => ({ style_code: c, name: p.name, category_name: p.category || category }));
+  const productType = am.productTypeFor({ amCategory: stockCategory(catalogue, codes) || allProducts.typeInName(p.name, am.PRODUCT_TYPES), category });
+  const drop = { id: null, name: null, label: null, launch_date: null };
+  // productCategory '': adNameSlot has already left out what the type says, so the naming step takes nothing more off the name
+  return { drop, styles, fullName: p.name, productName: allProducts.adNameSlot(p.name, productType), productCategory: '', productType, codes, catalogue };
+}
+
 // The drop and the product: its name split for Meta naming ("STREAM PANEL" + "BOX FIT TEES"), its full name for the headline.
 async function productInfo(dropId, productCode) {
+  if (!dropId) return catalogueProductInfo(productCode);
   const drop = await dropInfo(dropId);
   const styles = (await pool.query(
     `SELECT s.style_code, s.name, c.name AS category_name FROM styles s LEFT JOIN categories c ON c.id = s.category_id
@@ -166,14 +183,80 @@ async function productVideos(dropId, productCode, ids) {
 
 const busyOrDone = (v) => ['queued', 'working', 'done'].includes(v.meta_status);
 
-// The Creative Library campaign, its ad sets, the Page / Instagram account the ads use, and the next free #batch number.
+// ---------- v3.1.8: which creative library ----------
+// (WNDRR, 29 Dec 2026: "we now have many creative libraries so we need to be able to select which creative library it goes into".)
+// What the window shows about one library: whether it's on in Meta, its ad sets (the drop's own one suggested) and the Page and
+// Instagram account. settings_from: a library with no ad sets yet; a new one copies its settings from this other library.
+async function libraryView(campaign, dropLabel) {
+  if (!campaign) return { campaign: null, adsets: [], suggested_adset_id: null, settings_from: null, page: null, instagram: null };
+  const [sets, defaults] = await Promise.all([meta.adSets(campaign.id), meta.adDefaults(campaign.id)]);
+  const suggested = am.suggestAdSet(sets, dropLabel);
+  const from = sets.length ? null : (await adSetToCopy(campaign, sets)).library;
+  return {
+    // v2.9.7: new ads go in switched on; whether the campaign and each ad set are on in Meta (their own switch), so the window can
+    // say when an ad won't run yet. null = Meta didn't say.
+    campaign: { id: campaign.id, name: campaign.name, on: onOff(campaign.status) },
+    adsets: sets.slice(0, 60).map((s) => ({ id: s.id, name: s.name, ad_count: s.ad_count, created_time: s.created_time, batch: am.batchFromAdSetName(s.name), on: onOff(s.status) })),
+    suggested_adset_id: suggested ? suggested.id : null,
+    settings_from: from ? from.name : null,
+    page: { id: defaults.page_id, name: defaults.page_name },
+    instagram: { id: defaults.instagram_user_id, username: defaults.instagram_username },
+  };
+}
+
+// The ad set a new one copies its settings from: the library's newest, or, in a library with none yet, the newest one in another
+// library with the same objective (an ad set's settings only fit a campaign of the same kind).
+async function adSetToCopy(campaign, sets) {
+  if (sets.length) return { template: sets[0], library: campaign };
+  for (const other of await meta.creativeLibraries()) {
+    if (other.id === campaign.id || (other.objective || null) !== (campaign.objective || null)) continue;
+    const [newest] = await meta.adSets(other.id);
+    if (newest) return { template: newest, library: other };
+  }
+  return { template: null, library: null };
+}
+
+// The library an ad goes into: the one picked. A window opened before v3.1.8 doesn't say, so it gets the one it was showing (the newest).
+async function pickedLibrary(body) {
+  if (!('campaign_id' in (body || {}))) return meta.findCreativeLibrary();
+  const id = String(body.campaign_id || '');
+  if (!id) throw fail(400, 'Pick a creative library first.');
+  const campaign = (await meta.creativeLibraries()).find((c) => c.id === id);
+  if (!campaign) throw fail(400, "That creative library isn't in Meta any more. Pick another.");
+  return campaign;
+}
+
+// The window's pick list, in name order with any OLD one last.
+const libraryList = (libraries) => libraries.slice()
+  .sort((a, b) => Number(meta.isOldLibrary(a)) - Number(meta.isOldLibrary(b)) || String(a.name).localeCompare(String(b.name)))
+  .map((c) => ({ id: c.id, name: c.name }));
+
+// Another library was picked in the window. drop_id: the drop the ads are for, so its own ad set is suggested. (Shared with Meta Upload.)
+const libraryRoute = route(async (req, res) => {
+  if (!meta.configured()) throw meta.notConfigured();
+  const body = req.body || {};
+  const campaign = await pickedLibrary({ campaign_id: body.campaign_id });
+  const dropId = ab.positiveId(body.drop_id);
+  res.json(await libraryView(campaign, dropId ? (await dropInfo(dropId)).label : null));
+});
+router.post('/library', libraryRoute);
+
+// The creative libraries, the one the window starts on (null: the person picks), and the next free #batch number.
+// drop: the ads are for a drop. choose: the window has the pick list (one opened before v3.1.8 doesn't, so it gets the newest library).
 // (v2.4.6: shared with Meta Upload.)
-async function metaBasics() {
-  const campaign = await meta.findCreativeLibrary();
-  const [sets, used, defaults] = await Promise.all([meta.adSets(campaign.id), meta.usedBatchNumbers(), meta.adDefaults(campaign.id)]);
-  const appBatches = (await pool.query('SELECT COALESCE(MAX(batch_number), 0) AS n FROM ad_batches')).rows[0].n;
+async function metaBasics({ drop = false, choose = false } = {}) {
+  const libraries = await meta.creativeLibraries();
+  const campaign = choose ? am.suggestLibrary(libraries, { drop }) : await meta.findCreativeLibrary();
+  // (the picked one's ad sets and Page are asked for at the same time; libraryView then has them already)
+  const [used] = await Promise.all([meta.usedBatchNumbers(), ...(campaign ? [meta.adSets(campaign.id), meta.adDefaults(campaign.id)] : [])]);
+  // v3.1.9: and the numbers of ads this app has sent, as an ad set they went into may have no number in its name
+  const appBatches = (await pool.query(`SELECT GREATEST((SELECT COALESCE(MAX(batch_number), 0) FROM ad_batches),
+    (SELECT COALESCE(MAX(substring(meta_payload->>'name' from '^#([0-9]{1,5})_')::int), 0) FROM ai_builder_videos WHERE meta_payload IS NOT NULL),
+    (SELECT COALESCE(MAX(substring(meta_payload->>'name' from '^#([0-9]{1,5})_')::int), 0) FROM meta_uploads WHERE meta_payload IS NOT NULL)) AS n`)).rows[0].n;
   const nextBatch = Math.max(Number(appBatches) || 0, ...used, 0) + 1;
-  return { campaign, sets, defaults, nextBatch };
+  // where a drop product's past ads are, for its text and link when Ad Setup has none
+  const dropCampaign = am.suggestLibrary(libraries, { drop: true }) || campaign;
+  return { libraries: libraryList(libraries), campaign, dropCampaign, nextBatch };
 }
 
 // v2.3.8: a video with a hook starts with the hook copy (am.hookCopy); the others with the product's own copy.
@@ -205,6 +288,12 @@ async function productCopy({ productCode, fullName, campaignId, needCopy }) {
   }
   const primaryText = copy ? copy.primary_text : (fromAd && fromAd.primary_text) || '';
   if (!link && fromAd && fromAd.link) { link = fromAd.link; linkNote = null; }
+  if (!link) { // v3.2.4: a core or older product's ads aren't in the drops' library: the page its own newest ad goes to
+    try {
+      const own = await allProducts.linkFromLastAd(pool, productCode, meta.adCopy);
+      if (own) { link = own.url; linkNote = `from this product's last ad (${own.page}). Check it's the right colour.`; }
+    } catch (e) { /* the link is left to type, with the note above */ }
+  }
   const copySource = !needCopy ? null : copy ? (copy.approved ? 'approved' : 'written') : (fromAd && fromAd.primary_text ? 'creative_library' : null);
   return { headline, primaryText, link, linkNote, copySource, fromAd };
 }
@@ -219,12 +308,12 @@ router.post('/preview', route(async (req, res) => {
   const videos = await productVideos(dropId, productCode, ids);
   if (!videos.length) throw fail(404, "Those ads aren't on this product.");
 
-  const { campaign, sets, defaults, nextBatch } = await metaBasics();
-  const suggested = am.suggestAdSet(sets, info.drop.label);
+  const { libraries, campaign, dropCampaign, nextBatch } = await metaBasics({ drop: true, choose: Boolean(req.body.choose_library) });
+  const library = await libraryView(campaign, info.drop.label);
 
   const { colours, texts: hookTexts } = await hookTextsFor(videos, info);
   const needCopy = videos.some((v) => !hookTexts.get(v.id));
-  const { headline, primaryText, link, linkNote, copySource, fromAd } = await productCopy({ productCode, fullName: info.fullName, campaignId: campaign.id, needCopy });
+  const { headline, primaryText, link, linkNote, copySource, fromAd } = await productCopy({ productCode, fullName: info.fullName, campaignId: dropCampaign && dropCampaign.id, needCopy });
   const date = am.todayInAustralia();
   const creators = await creatorNames();
   // Same footage = same person: who was typed for the newest ad already sent from each footage folder.
@@ -266,14 +355,11 @@ router.post('/preview', route(async (req, res) => {
   });
 
   res.json({
-    // v2.9.7: new ads go in switched on; whether the campaign and each ad set are on in Meta (their own switch), so the window can
-    // say when an ad won't run yet. null = Meta didn't say.
-    campaign: { id: campaign.id, name: campaign.name, on: onOff(campaign.status) },
-    adsets: sets.slice(0, 60).map((s) => ({ id: s.id, name: s.name, ad_count: s.ad_count, created_time: s.created_time, batch: am.batchFromAdSetName(s.name), on: onOff(s.status) })),
-    suggested_adset_id: suggested ? suggested.id : null,
+    libraries, // v3.1.8: to pick from
+    drop_id: info.drop.id,
+    ...library,
+    next_batch: nextBatch, // v3.1.9
     new_adset_name: am.newAdSetName({ dropName: info.drop.label, launchDate: info.drop.launch_date, batchNumber: nextBatch }),
-    page: { id: defaults.page_id, name: defaults.page_name },
-    instagram: { id: defaults.instagram_user_id, username: defaults.instagram_username },
     copy_source: copySource,
     copy_from_ad: copySource === 'creative_library' && fromAd ? fromAd.ad_name : null,
     hook_copy: { ads: videos.length - videos.filter((v) => !hookTexts.get(v.id)).length, colours: colours.length > 0 },
@@ -307,15 +393,17 @@ async function writeCopyOptions({ dropId, productCode, video, previous: asked })
   if (!all || !all.length) throw fail(409, 'The WNDRR copy library has not been loaded yet. An admin loads it in Settings > Copy Library.', { code: 'library_unavailable' });
   const info = await productInfo(dropId, productCode);
 
+  // v3.2.3: with no drop it's an established product, so nothing may call it new
+  const adCategory = info.drop.id ? 'new_drop' : 'core';
   const evidence = {
-    adCategory: 'new_drop', productCount: 1,
+    adCategory, productCount: 1,
     styles: info.styles.map((s) => ({ style_code: s.style_code, name: s.name, drop_name: info.drop.label, drop_launch_date: info.drop.launch_date })),
     texts: { conceptName: video.concept_name, hook: video.hook },
   };
   const type = copyTypes.effectiveCopyType(null, copyTypes.classifyCopyType(evidence));
   const facts = {
     productName: info.fullName, productNames: [info.fullName], productCategory: info.styles[0] && info.styles[0].category_name ? info.styles[0].category_name : info.productCategory,
-    adCategoryLabel: 'New Drop', copyType: type.type, copyTypeLabel: type.label, newnessAllowed: type.newnessAllowed,
+    adCategoryLabel: info.drop.id ? 'New Drop' : 'Core', copyType: type.type, copyTypeLabel: type.label, newnessAllowed: type.newnessAllowed,
     dropName: info.drop.label, dropLaunch: info.drop.launch_date ? new Date(info.drop.launch_date).toISOString().slice(0, 10) : null,
     format: video.still ? 'image' : 'video', verifiedFeatures: [], conceptName: video.concept_name, hook: video.hook, isPromotion: false,
   };
@@ -352,13 +440,13 @@ router.post('/send', route(async (req, res) => {
   const names = cleaned.map((c) => c.ad.name.toLowerCase());
   names.forEach((n, i) => { if (n && names.indexOf(n) !== i) problems.push({ index: i, video_id: cleaned[i].ad.video_id, problems: ['Two ads have the same name. Change one.'] }); });
 
-  const { campaign, sets, adSet: chosen, batch } = await chooseAdSet(req.body.adset);
+  const { campaign, adSet: chosen, sets, batch } = await chooseAdSet(req.body);
   if (problems.length) return res.status(400).json({ error: 'Some ads need fixing first.', problems });
-  const adSet = chosen.id ? chosen : { id: await meta.createAdSet(campaign.id, chosen.name, sets[0]), name: chosen.name };
+  const adSet = chosen.id ? chosen : { id: await meta.createAdSet(campaign.id, chosen.name, (await adSetToCopy(campaign, sets)).template), name: chosen.name };
 
   let queued = 0;
   for (const c of cleaned) {
-    const ad = { ...c.ad, name: am.withBatch(c.ad.name, batch) };
+    const ad = { ...c.ad, name: am.withBatch(c.ad.name, batch), campaign_id: campaign.id };
     const r = await pool.query(
       `UPDATE ai_builder_videos SET meta_status = 'queued', meta_step = NULL, meta_error = NULL, meta_warnings = '[]'::jsonb,
               meta_payload = $2, meta_adset_id = $3, meta_adset_name = $4, meta_ad_name = $5,
@@ -372,38 +460,35 @@ router.post('/send', route(async (req, res) => {
   res.json({ queued, campaign: { id: campaign.id, name: campaign.name }, adset: { id: adSet.id, name: adSet.name, new: !chosen.id } }); // new: made now, switched off (v2.9.9)
 }));
 
-// The ad set: one of the Creative Library's, or a new one in the team's style (it must carry a #batch number).
+// The ad set: one of the picked creative library's, or a new one. Every ad name starts with the #batch number in the ad set's name. v3.1.9:
+// most ad sets in CORE, UGC and BUNDLES & PROMOTIONS have none ("#K - HALO TRACKSHORT"), and the team's ads in them still start with one
+// ("#328_26-WK42_…"), so for those it's the number typed in the window (the next free one unless someone changes it).
 // A new one isn't made here (adSet.id is null): the caller makes it once every ad has been checked.
-async function chooseAdSet(want = {}) {
-  want = want || {};
-  const campaign = await meta.findCreativeLibrary();
+// body: { campaign_id, adset: { id } or { name }, batch }
+async function chooseAdSet(body) {
+  const want = (body && body.adset) || {};
+  const campaign = await pickedLibrary(body);
   const sets = await meta.adSets(campaign.id);
   let adSet = null;
   if (want.id) {
     adSet = sets.find((s) => s.id === String(want.id));
-    if (!adSet) throw fail(400, "That ad set isn't in the Creative Library campaign any more. Pick another.");
+    if (!adSet) throw fail(400, `That ad set isn't in ${campaign.name || 'that creative library'} any more. Pick another.`);
   } else {
     const name = String(want.name || '').replace(/\s+/g, ' ').trim().slice(0, 250);
     if (!name) throw fail(400, 'Pick an ad set, or type a name for a new one.');
-    if (!am.batchFromAdSetName(name)) throw fail(400, 'The new ad set name needs a batch number, like "#349".');
     adSet = sets.find((s) => s.name.trim().toLowerCase() === name.toLowerCase()) || { id: null, name };
   }
-  const batch = am.batchFromAdSetName(adSet.name);
-  if (!batch) throw fail(400, `"${adSet.name}" has no #batch number in its name, so the ad names can't start with one. Pick another ad set.`);
+  const batch = am.batchFromAdSetName(adSet.name) || am.batchTyped(body && body.batch);
+  if (!batch) throw fail(400, `"${adSet.name}" has no #number in its name, so type the batch number the ad names start with, like 349. (No box for it? Refresh the page.)`);
   return { campaign, sets, adSet, batch };
 }
 
 // ---------- The queue: one video at a time ----------
 let running = false;
-let defaultsCache = null; // { at, value }
-const DEFAULTS_TTL_MS = 10 * 60 * 1000;
 
-async function accountDefaults() {
-  if (defaultsCache && Date.now() - defaultsCache.at < DEFAULTS_TTL_MS) return defaultsCache.value;
-  const campaign = await meta.findCreativeLibrary();
-  const value = await meta.adDefaults(campaign.id);
-  defaultsCache = { at: Date.now(), value };
-  return value;
+// The Page, Instagram account and tracking tags for an ad (kept 10 minutes in lib/metaWrite.js). v3.1.8: from the library it goes into.
+async function accountDefaults(campaignId) {
+  return meta.adDefaults(campaignId || (await meta.findCreativeLibrary()).id);
 }
 
 // v2.4.6: two kinds of video share the queue: the AI's (ai_builder_videos) and the ones dragged into Meta Upload (meta_uploads).
@@ -492,7 +577,7 @@ async function processFrom({ table, columns, dropboxPath }) {
       thumb = await meta.waitForVideo(videoId);
     }
     await setStep(v.id, 'creative');
-    const defaults = await accountDefaults();
+    const defaults = await accountDefaults(ad.campaign_id);
     const creative = still
       ? await meta.createImageCreative(ad, defaults, imageHash)
       : await meta.createCreative(ad, defaults, videoId, thumb);
@@ -580,4 +665,5 @@ module.exports = {
   router, startQueue, kick, _processOne: processOne,
   // v2.4.6: shared with Meta Upload (src/routes/metaUpload.js)
   route, fail, idList, MAX_ADS, busyOrDone, dropInfo, productInfo, creatorNames, metaBasics, hookTextsFor, productCopy, writeCopyOptions, chooseAdSet,
+  libraryView, libraryRoute, adSetToCopy, // v3.1.8
 };

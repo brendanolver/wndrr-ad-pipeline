@@ -38,6 +38,12 @@ function batchFromAdSetName(name) {
   return m ? Number(m[1]) : null;
 }
 
+// v3.1.9: the batch number typed in the window, for an ad set with no #number in its name ("#C MARCH 2027 UGC").
+function batchTyped(value) {
+  const s = String(value == null ? '' : value).trim().replace(/^#\s*/, '');
+  return /^\d{1,5}$/.test(s) && Number(s) > 0 ? Number(s) : null;
+}
+
 // The existing ad set a drop's ads belong in: same month and same drop number ("January … Drop 2"), newest first.
 // No guess when the drop name has no drop number or month.
 function suggestAdSet(adSets, dropName) {
@@ -47,6 +53,16 @@ function suggestAdSet(adSets, dropName) {
   const dropRe = new RegExp(`\\bdrop\\s*${dropNumber}\\b`, 'i');
   const hit = (adSets || []).find((s) => monthRe.test(s.name || '') && dropRe.test(s.name || '') && batchFromAdSetName(s.name));
   return hit || null;
+}
+
+// v3.1.8: the creative library the window starts on, or null when the person has to pick. An ad for a drop starts on the DROPS one;
+// anything else (Meta Upload: UGC, core products, promotions) is asked, never guessed. With only one library, it's that one.
+function suggestLibrary(libraries, { drop = false } = {}) {
+  const list = libraries || [];
+  if (list.length === 1) return list[0];
+  const pinned = list.find((c) => c.pinned);
+  if (pinned) return pinned;
+  return (drop && list.find((c) => /\bDROPS?\b/i.test(c.name || '') && !/\bOLD\b/i.test(c.name || ''))) || null;
 }
 
 // The name for a new ad set in the team's style. The month comes from the drop's name, else its launch date.
@@ -251,6 +267,6 @@ function hookCopy({ hook, productName, colours } = {}) {
 
 module.exports = {
   MONTHS, MONTH_LETTERS, CTA_TYPES, CTA_OPTIONS, DISPLAY_LINK, DROP_DESCRIPTION, PRODUCT_TYPES, NO_CREATOR, HOOK_COPY_SITE,
-  parseDrop, batchFromAdSetName, suggestAdSet, newAdSetName, todayInAustralia, aiAdName, withBatch, namePart, withNamePart, productTypeFor, footageKey, creatorsByFootage,
+  parseDrop, batchFromAdSetName, batchTyped, suggestAdSet, suggestLibrary, newAdSetName, todayInAustralia, aiAdName, withBatch, namePart, withNamePart, productTypeFor, footageKey, creatorsByFootage,
   videoDropboxPath, cleanAd, isHttpUrl, hookLine, productTitle, colourList, hookCopy, inStockCodes,
 };

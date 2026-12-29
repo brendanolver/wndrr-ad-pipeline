@@ -1,5 +1,72 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## v3.2.4: Links for products outside a drop
+
+The live app has no Shopify connection, so a link comes from past ads, and `productAd` only looks in the drops' library. When there's still no link,
+`allProducts.linkFromLastAd` uses the product's own newest ad (matched to that one product in Ad Matching, up to 3 looked at), only if it goes to a wndrr.com product
+page, without its tracking bits. The note under Ad text says which page, as each colour has its own.
+
+## v3.2.3: Every product on Meta Upload, and concepts you can search
+
+WNDRR, 30 Dec 2026: "why arent all the products coming up? also when you select what type of video it is eg in the wild and so on would be good if you can type
+and search rather than scroll". `GET /api/meta-upload/products` listed only styles in a drop. It now adds every other product (`src/lib/allProducts.js`): the app's
+own styles, the stock system's catalogue once it's in memory, and the list saved for Ad Matching. One entry per product code, newest season first, after the drops'.
+
+* A product with no drop is saved with `product_code` and no `drop_id`. `aim.productInfo(null, code)` gives the same facts with an empty drop.
+* Its slot in the ad name follows how the team names those ads (`adNameSlot`): tees and sweats leave out the type that comes next (PHANTOM_HEAVY WEIGHT TEES),
+  anything else keeps its full name (REAPER CARPENTER SHORT_SHORTS). Drop products are named as before.
+* Write new text treats it as Core, so launch wording isn't allowed.
+* The Concept box is the same search box (`muSearchHtml`, `muConceptMatches`). Emptying it removes the concept. "shorts" finds SHORT in both.
+
+## v3.2.2: Same for all the ads: product type, text, headline, link
+
+WNDRR, 29 Dec 2026: "can the same for all ads also work for product type, ad text, headline, & link". The first ad in Send to Meta has a button for each
+(`aimSameForAll(field)`, `AIM_SAME`), next to Same person in all the ads. Each copies only its own box over what's in the other ads, and says so. The product
+type goes into each ad name as well. An empty box asks to be filled in first. "Use this text for all the ads" no longer fills in empty headlines: headline has its own.
+
+## v3.2.1: One headline for all the ads
+
+Videos with no product start with an empty headline, and every ad needs one. **Use this headline for all the ads**, under the first ad's Headline, copies only
+the headline, over anything already there. "Use this text for all the ads" still copies the text, and the headline into empty boxes only.
+
+## v3.2.0: Meta Upload says the check comes next
+
+WNDRR, 29 Dec 2026, with 21 videos waiting: "for the stills the section to check all the copy and the links and stuff comes up but no for video why?" It's
+the same window for both, but the button said "Send 20 to Meta", as if it sent straight away, and it hadn't been pressed. Now it says **Check and send**, and a
+line above the list says what comes next and that nothing goes to Meta until Create.
+
+It said 20 of 21 because one row was stuck on "Uploading 100%": the text read from that video came back while its still picture was going in, which swaps the
+row (`muReadText`), and `muNextUpload` marked the old one ready. It looks the row up again now.
+
+## v3.1.9: Any ad set in the library
+
+On live, all 22 of CORE's ad sets, all 6 of UGC's and 16 of the 22 in BUNDLES & PROMOTIONS have no #number in their name ("#K - HALO TRACKSHORT", "#C MARCH
+2027 UGC"), and Send to Meta refused an ad set without one. The team's own ads in them still start with a number ("#328_26-WK42_…"), so now:
+
+- Picking one shows a **Batch number** box, filled in with the next free number (`next_batch`). Change it to carry on an earlier batch. Empty, it's red
+  and Create stays off. An ad set with a number in its name works as before, and that number always wins (`chooseAdSet`).
+- A new ad set can be named that way too.
+- The next free number also counts the ads this app has sent (`meta_payload`), as no ad set carries the number of those.
+
+## v3.1.8: Pick the creative library
+
+WNDRR, 29 Dec 2026: "we now have many creative libraries so we need to be able to select which creative library it goes into". There were
+five ("#000 DROPS", "BUNDLES & PROMOTIONS", "UGC", "CORE" and "OLD", each "- WNDRR Creative Library EE") and the app always used the newest,
+which had become CORE. Now Send to Meta has a **Creative library** pick list above Ad set, in every window (a drop product's ads, the stills on a
+concept's row, Meta Upload):
+
+- The list is every campaign with "Creative Library" in its name that isn't archived or deleted, read from Meta (`creativeLibraries`), so a new one
+  shows by itself (within 10 minutes). One with the word OLD in its name is last.
+- Upcoming Drops starts on the library with DROPS in its name (`suggestLibrary`), with the drop's own ad set suggested as before. Meta Upload never
+  guesses: the box is red and Create stays off until one is picked. When there is only one library, it's used.
+- Changing library fetches its ad sets (`POST /library`) and keeps everything typed in the ads. One library per send.
+- Batch numbers run across all the libraries, so a number is never used twice.
+- A library with no ad sets yet: the new ad set copies its settings from the newest ad set of another library with the same objective
+  (`adSetToCopy`), and the window says which. A Page, Instagram account or tracking tags its ads don't give come from the other libraries.
+- Only a creative library can be picked, and an ad set only from the library picked: the server checks both. A page opened before the update has no
+  list and still sends to the newest library, as it says on it.
+- Unchanged: a new ad set goes in switched off, ads go in switched on, and the campaign is never touched.
+
 ## v3.1.4: Uploads that carry on by themselves
 
 WNDRR, 29 Dec 2026: "fix the uploads so they dont keep stopping". The live log showed the page going silent between two clips for 12 minutes
@@ -118,8 +185,8 @@ account. Please wait a bit and try again."
   ran out was Meta's CPU time and time. Both Meta keys (META_WRITE_TOKEN and META_ACCESS_TOKEN) belong to the WNDRR Creative App, so the
   performance sync shares the same limit.
 - Lighter: the ad set list no longer asks for every ad set's settings (targeting and so on); a new ad set reads them for the one ad set
-  it copies (`adSetTemplate`, in `createAdSet`). An older Creative Library campaign's ad set names (for the batch numbers) are kept a
-  day; the newest campaign's 10 minutes.
+  it copies (`adSetTemplate`, in `createAdSet`). The ad set names of a Creative Library with OLD in its name (for the batch
+  numbers) are kept a day; the others' 10 minutes (v3.1.8).
 - Fewer calls: the Creative Library campaign, its ad sets, the batch numbers, the Page and Instagram account are kept 10 minutes and the
   product's newest ad an hour, shared by opening Send to Meta and sending (a new ad or ad set clears the ad sets and batch numbers).
   Video progress is checked every 10 seconds (was 5).
@@ -997,7 +1064,7 @@ The video maker copies the look of example ads in Dropbox `WNDRR/AI ADS BUILDER/
 On a drop product's page, once ads are picked, **Send N picked ads to Meta** shows in the AI ads strip at the top of Creative Production and beside the concept's ads (v2.1.9; from v2.1.6 it was a dark bar stuck to the bottom of the screen, before that inside the AI Ads section). Pick as many ads as you like, across every concept on the product (**Pick all N** picks a whole batch), and one press sends them all; **Clear picks** unpicks them. It turns the picked videos into **paused** ads in the Creative Library campaign, named in the team's template, so they only need a last look and switching on in Ads Manager.
 
 1. **Pick** the ads to use, then press **Send to Meta (paused)**. A window opens with everything the app will send.
-2. **Ad set.** The Creative Library campaign is the newest campaign with "Creative Library" in its name (`#000 v2 - WNDRR Creative Library EE` today), or `META_CREATIVE_LIBRARY_CAMPAIGN_ID` when set. Its ad sets are listed newest first, and the one for this drop is suggested (same month and drop number, for example `2027-A January #348 Drop 2 Creatives` for JANUARY DROP 2). An unnamed drop uses the name the page shows ("December Drop 2") (v2.1.0). Or type a name for a new one; the app suggests one in the team's style with the next free batch number (`<year>-<month letter> <Month> #<batch> Drop <n> Creatives`, A = January … L = December). A new ad set copies the newest ad set's settings (pixel and purchase event, optimisation, targeting, attribution), is paused, and has no budget of its own because the campaign sets the budget.
+2. **Creative library and ad set.** Pick the Creative Library campaign first (v3.1.8, above). Its ad sets are listed newest first, and the one for this drop is suggested (same month and drop number, for example `2027-A January #348 Drop 2 Creatives` for JANUARY DROP 2). An unnamed drop uses the name the page shows ("December Drop 2") (v2.1.0). Or type a name for a new one; the app suggests one in the team's style with the next free batch number (`<year>-<month letter> <Month> #<batch> Drop <n> Creatives`, A = January … L = December). A new ad set copies the newest ad set's settings (pixel and purchase event, optimisation, targeting, attribution), is paused, and has no budget of its own because the campaign sets the budget.
 3. **Each ad.** The name comes from the Meta ad name template (`buildMetaAdName`): the ad set's batch number, the week code and date, the product, the **Product Type**, the hook, Video, Single, the **creator**, the concept and Product. The Product Type is the product's category in the stock system (ApparelMagic, for example `BOX FIT TEES`), the same values as the team's naming template, and can be changed from a list; if the stock system can't be read in time, the app's own category is made plural (v2.1.2). The creator is **who's in the video**. Same footage means the same person: the app fills it in from the newest ad already sent from the same footage folder (the Dropbox footage folder for cloud jobs, the "1. FOOTAGE IN" folder for Mac jobs) and says so under the box; typing in one ad also fills the other ads in the window made from the same footage, unless someone has typed in them already (v2.1.3). Footage nobody has named yet leaves the box red, and the ad can't be sent until someone types a name (suggestions come from the filming roster and Ad Matching's creators; `*` means no one is on camera, as the team writes it). **Same person in all the ads** copies the first one (v2.1.2). The ad text is the product's approved Ad Setup copy (newest if none is approved yet). A product with no Ad Setup copy, or whose product page can't be looked up, starts from the text and link of its newest ad in the Creative Library (the ad whose headline is the product name), and the window says which ad (v2.1.0). The headline is the product name in capitals, the description is **Elevate your everyday** (the team's line for non-sale ads), the link is the product page, the display link is **wndrr.com**, and the button is **Shop now** (a list offers the others). The whole ad text shows without scrolling. **✨ Write new text** (a failure stays under the button since v2.1.9; an "all workspaces" Claude key needs `ANTHROPIC_WORKSPACE_ID`, see docs/copy-assistant-and-lifecycle.md) asks the app's copy assistant (the same WNDRR copy library, rules and facts check as Ad Setup's) for drop copy for this product and video; each press shows the next of three, then writes three more that differ from all shown, and **↩ Undo** goes back (v2.1.2). All of it can be changed in the window before sending, and **Same text for all** copies one ad's text to the rest.
 4. **Send.** The app checks every ad first (who's in the video, batch number, text, headline, an `https://` link, no two ads with the same name, video not already sent) and shows what needs fixing next to each ad. Then it queues them and the window closes.
 
@@ -1022,7 +1089,7 @@ Without `META_WRITE_TOKEN` the window shows these steps instead of the form.
 4. The **WNDRR Creative App** must be **Live**, not in Development mode: at developers.facebook.com → My Apps → WNDRR Creative App, switch **App Mode** at the top to Live (it may ask for a privacy policy link and a category first). In Development mode Meta refuses to make the ad ("created by an app that is in development mode"), and the tile says how to fix it.
 5. Paste it straight into Railway (wndrr-ad-pipeline → Variables) as `META_WRITE_TOKEN`. Never in chat or email. Don't press **Revoke tokens**: it would also break the read key.
 
-Optional variables: `META_CREATIVE_LIBRARY_CAMPAIGN_ID` (use this campaign instead of the newest Creative Library), `META_PAGE_ID`, `META_INSTAGRAM_USER_ID` and `META_URL_TAGS` (instead of copying them from the newest ads). `META_AD_ACCOUNT_ID` is shared with the read side.
+Optional variables: `META_CREATIVE_LIBRARY_CAMPAIGN_ID` (start on this campaign, first in the Creative library list), `META_PAGE_ID`, `META_INSTAGRAM_USER_ID` and `META_URL_TAGS` (instead of copying them from the newest ads). `META_AD_ACCOUNT_ID` is shared with the read side.
 
 ### API (Send to Meta)
 

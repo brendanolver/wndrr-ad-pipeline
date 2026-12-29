@@ -2,7 +2,7 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
-      "version": "3.1.8",
+      "version": "3.2.5",
       "date": "2026-12-30",
       "title": "UGC Tracker: card date navigation, clearer statuses, suggested actions, attention order",
       "changes": [
@@ -11,6 +11,71 @@
         "Next actions are suggested from the status and follow it as it changes. A typed action is never replaced without asking, and a tick marks an action done.",
         "Action due shows overdue in soft red and due today in amber, with a quiet date picker when unscheduled. Completed actions are no longer overdue.",
         "The default order puts overdue, then due today, then scheduled creators first, and column headings sort the table. Retainers show their monthly commitment with a small progress bar."
+      ]
+    },
+    {
+      "version": "3.2.4",
+      "date": "2026-12-30",
+      "title": "Links for products outside a drop",
+      "changes": [
+        "A core or older product on Meta Upload gets its link from its own newest ad in Meta. It was left empty, as only the drops' ads were looked at.",
+        "It says which page it picked, so you can check it's the right colour."
+      ]
+    },
+    {
+      "version": "3.2.3",
+      "date": "2026-12-30",
+      "title": "Every product on Meta Upload, and concepts you can search",
+      "changes": [
+        "\"What's it for?\" on Meta Upload finds every WNDRR product. It only had the ones in Upcoming Drops, so core and older products like Reaper Carpenter Short were missing.",
+        "A product outside a drop fills in its ad name, headline and link, the same as a drop product. New ad text for it never calls it new.",
+        "The Concept box is type-to-search: type part of the name, or its first letters (\"itw\" finds In the Wild). Clicking in still shows the whole list."
+      ]
+    },
+    {
+      "version": "3.2.2",
+      "date": "2026-12-29",
+      "title": "Same product type, text, headline or link for all the ads",
+      "changes": [
+        "Send to Meta can copy the first ad's product type and link to all the ads, as it does for the person, ad text and headline. The product type changes in each ad name too.",
+        "Each button copies only its own box. If the first ad's box is empty it asks you to fill it in, and nothing is wiped."
+      ]
+    },
+    {
+      "version": "3.2.1",
+      "date": "2026-12-29",
+      "title": "Use one headline for all the ads",
+      "changes": [
+        "Send to Meta has a \"Use this headline for all the ads\" button under the first ad's headline. It copies only the headline, so every ad keeps its own text."
+      ]
+    },
+    {
+      "version": "3.2.0",
+      "date": "2026-12-29",
+      "title": "Meta Upload: clearer that you check everything before it sends",
+      "changes": [
+        "The button on Meta Upload now says \"Check and send\". It opens the window with each ad's name, text, headline and link, for videos and stills. Nothing goes to Meta until you press Create there.",
+        "A video that had finished uploading could stay on \"Uploading 100%\" and be left out of the count until you refreshed. Fixed."
+      ]
+    },
+    {
+      "version": "3.1.9",
+      "date": "2026-12-29",
+      "title": "Send ads into any ad set in a creative library",
+      "changes": [
+        "Ad sets with no #number in their name (like \"#C MARCH 2027 UGC\" or \"#K - HALO TRACKSHORT\") can now be picked in Send to Meta.",
+        "For those, a Batch number box appears with the next free number filled in. Every ad name starts with it, and you can change it."
+      ]
+    },
+    {
+      "version": "3.1.8",
+      "date": "2026-12-29",
+      "title": "Pick which creative library your ads go into",
+      "changes": [
+        "Send to Meta has a Creative library list at the top: DROPS, CORE, UGC, BUNDLES & PROMOTIONS or OLD. New libraries made in Meta show up by themselves.",
+        "Upcoming Drops starts on the DROPS library. Meta Upload asks you to pick one each time, and nothing can be sent until you do.",
+        "Changing library shows that library's own ad sets and keeps everything you typed. Before this, every ad went to the newest library.",
+        "A library with no ad sets yet works too: the new ad set copies its settings from another library, and the window says which one."
       ]
     },
     {
