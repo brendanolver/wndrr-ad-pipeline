@@ -2,6 +2,14 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "3.2.1",
+      "date": "2026-12-29",
+      "title": "Use one headline for all the ads",
+      "changes": [
+        "Send to Meta has a \"Use this headline for all the ads\" button under the first ad's headline. It copies only the headline, so every ad keeps its own text."
+      ]
+    },
+    {
       "version": "3.2.0",
       "date": "2026-12-29",
       "title": "Meta Upload: clearer that you check everything before it sends",

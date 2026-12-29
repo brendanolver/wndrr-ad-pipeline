@@ -1205,6 +1205,15 @@ function aimSameTextForAll() {
   aimRender();
 }
 
+// v3.2.1: only the headline, so every ad keeps its own text (videos with no product start with no headline, and each ad needs one)
+function aimSameHeadlineForAll() {
+  const first = aimState.items[0];
+  if (!first || !String(first.headline || '').trim()) { toast('Type a headline in the first ad, then press this.', true); return; }
+  aimState.items.forEach((it, i) => { if (i) { it.headline = first.headline; delete aimState.problems[it.video_id]; } });
+  aimRender();
+  toast(`That headline is on all ${aimState.items.length} ads now.`);
+}
+
 // v2.1.2: the creator and Product Type slots of the ad name follow what's typed ("?" until someone says who's in the video).
 function aimNamePart(name, which, value) {
   const s = String(name || '');
@@ -1450,6 +1459,7 @@ function aimItemHtml(it, i) {
         <label class="aim-label">Headline<input type="text" class="aic-input" value="${aibAttr(it.headline)}" oninput="aimEdit(${i}, 'headline', this.value)"></label>
         <label class="aim-label">Description<input type="text" class="aic-input" value="${aibAttr(it.description || '')}" oninput="aimEdit(${i}, 'description', this.value)"></label>
       </div>
+      ${i === 0 && many ? '<button type="button" class="aib-link aim-left" onclick="aimSameHeadlineForAll()">Use this headline for all the ads</button>' : ''}
       <div class="aim-row">
         <label class="aim-label aim-grow">Link<input type="url" class="aic-input" value="${aibAttr(it.link)}" placeholder="https://www.wndrr.com/products/…" oninput="aimEdit(${i}, 'link', this.value)"></label>
         <label class="aim-label aim-cta">Button<select class="aic-input" onchange="aimEdit(${i}, 'cta', this.value)">${ctaOptions}</select></label>
