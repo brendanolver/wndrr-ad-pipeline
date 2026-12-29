@@ -67,9 +67,9 @@ test('the import reads Genre and Avatar columns into the tags; Comments and the 
   assert.deepEqual(store.validateCreator(input).genres, ['influencer', 'content']);
 });
 
-test('the profile: Genre (two columns) and Avatar after the socials, as tag boxes with suggestions, a hidden list and Enter that adds', () => {
+test('the profile: Genre and Avatar (Creator information) after the socials, as tag boxes with suggestions, a hidden list and Enter that adds', () => {
   const form = ugc.slice(ugc.indexOf('<form data-form="creator"'), ugc.indexOf('</form>', ugc.indexOf('<form data-form="creator"')));
-  assert.match(form, /TikTok<input[\s\S]*?\$\{tagField\('genres', \(c && c\.genres\) \|\| \[\], 'ugc-span2'\)\}\s*\$\{tagField\('avatars', \(c && c\.avatars\) \|\| \[\]\)\}\s*<label class="ux-field">UGC video rate/);
+  assert.match(form, /TikTok[\s\S]*?\$\{tagField\('genres', \(c && c\.genres\) \|\| \[\]\)\}\s*\$\{tagField\('avatars', \(c && c\.avatars\) \|\| \[\]\)\}[\s\S]*?UGC video rate/);
   assert.match(ugc, /<input type="hidden" name="\$\{field\}" value="\$\{esc\(tags\.join\('\\n'\)\)\}">/);
   assert.match(ugc, /list="ugc-\$\{field\}-list" placeholder="\$\{f\.placeholder\}" maxlength="40"/);
   assert.match(ugc, /if \(e\.key === 'Enter' \|\| e\.key === ','\) \{ e\.preventDefault\(\); addTypedTags\(wrap\); return; \}/);

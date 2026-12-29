@@ -1451,6 +1451,7 @@
       });
       // v3.0.1: the email composer's draft is kept as it is typed, so it is there after the PDF preview or a reload of this tab
       el.addEventListener('input', (e) => { if (/^mail_(to|subject|intro)$/.test(e.target.name || '')) readEmailForm(); });
+      el.addEventListener('input', (e) => creatorFormInput(e.target));
     }
     return el;
   }
@@ -1465,66 +1466,204 @@
   const modalHead = (title, sub) => `<div class="modal-header"><div><h3>${esc(title)}</h3>${sub ? `<div class="ugc-muted ugc-modal-sub">${esc(sub)}</div>` : ''}</div><button type="button" class="modal-close" data-act="modal-close" aria-label="Close">&times;</button></div>`;
 
   // ---------- creator ----------
+  // v3.2.6 profile layout: one wide modal with a fixed header and footer, the middle scrolling. Every field, name and rule is unchanged.
+  const ICONS = {
+    chart: '<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>',
+    user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+    camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+    wallet: '<path d="M20 12V8H6a2 2 0 0 1 0-4h12v4"/><path d="M4 6v12a2 2 0 0 0 2 2h14v-4"/><path d="M18 12a2 2 0 0 0 0 4h4v-4z"/>',
+    shirt: '<path d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/>',
+    truck: '<rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/>',
+    note: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
+    layers: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
+    clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+    mail: '<path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/>',
+    phone: '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>',
+    instagram: '<rect x="2" y="2" width="20" height="20" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1"/>',
+    tiktok: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+    external: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>',
+    down: '<polyline points="6 9 12 15 18 9"/>',
+    right: '<polyline points="9 18 15 12 9 6"/>',
+    trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>',
+    plus: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
+  };
+  const icon = (name, cls = '') => `<svg class="ugc-ico${cls ? ` ${cls}` : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+  const TYPE_LABEL = { prospect: 'New creator', trial: 'Trial creator', rotational: 'Existing creator', retained: 'Monthly retainer' };
+  const RELATIONSHIP_LABEL = { active: 'Active', inactive: 'Inactive', archived: 'Archived' };
+  const creatorTypeOf = (c) => (c && (c.creator_type || (c.status === 'prospect' ? 'prospect' : 'rotational'))) || null;
+  // A handle or a link becomes the profile's address; anything that isn't one gives no link.
+  function socialUrl(kind, value) {
+    const v = String(value || '').trim();
+    if (!v) return null;
+    if (/^https?:\/\/\S+$/i.test(v)) return v;
+    const h = v.replace(/^@/, '');
+    if (!/^[A-Za-z0-9._]{1,60}$/.test(h)) return null;
+    return kind === 'tiktok' ? `https://www.tiktok.com/@${h}` : `https://www.instagram.com/${h}`;
+  }
+  const SHIP_NAMES = ['address_line1', 'address_line2', 'suburb', 'state', 'postcode', 'country'];
+  const shipSummary = (get) => {
+    const street = [get('address_line1'), get('address_line2')].map((s) => String(s || '').trim()).filter(Boolean).join(', ');
+    const place = [get('suburb'), get('state'), get('postcode')].map((s) => String(s || '').trim()).filter(Boolean).join(' ');
+    if (!street && !place) return ''; // a country alone isn't an address
+    return [street, place, String(get('country') || '').trim()].filter(Boolean).join(', ');
+  };
+  const section = (ic, title, body, cls = '', head = '') => `<section class="ugc-cm-sec${cls ? ` ${cls}` : ''}"><div class="ugc-cm-sechead"><h4>${icon(ic)}${esc(title)}</h4>${head}</div>${body}</section>`;
+  const socialField = (kind, label, value) => {
+    const url = socialUrl(kind, value);
+    return `<div class="ux-field"><label for="ugc-cm-${kind}">${label}</label>
+      <span class="ugc-cm-icofield">${icon(kind, 'ugc-cm-fico')}<input type="text" id="ugc-cm-${kind}" name="${kind}_handle" value="${esc(value || '')}" maxlength="100" placeholder="@handle" data-social="${kind}" autocomplete="off">
+      <a class="ugc-cm-ext" data-ext="${kind}" href="${url ? esc(url) : '#'}" target="_blank" rel="noopener"${url ? '' : ' hidden'} title="Open ${label}" aria-label="Open ${label} profile">${icon('external')}</a></span></div>`;
+  };
+
   function creatorForm(c) {
     const v = (k) => esc(c && c[k] != null ? c[k] : '');
     const country = c ? c.country : '';
     const au = isAu(country);
-    return `<form data-form="creator" class="ugc-grid">
-      <label class="ux-field ugc-span2">Name<input type="text" name="name" value="${v('name')}" required maxlength="255"></label>
-      <label class="ux-field">Status<select name="status">${options(['prospect', 'active', 'paused', 'archived'], c ? c.status : 'prospect', CREATOR_LABEL)}</select></label>
-      <label class="ux-field">Email<input type="email" name="email" value="${v('email')}" maxlength="255"></label>
-      <label class="ux-field">Phone<input type="text" name="phone" value="${v('phone')}" maxlength="50"></label>
-      <div class="ugc-form-gap" aria-hidden="true"></div>
-      <label class="ux-field">Instagram<input type="text" name="instagram_handle" value="${v('instagram_handle')}" maxlength="100" placeholder="@handle"></label>
-      <label class="ux-field">TikTok<input type="text" name="tiktok_handle" value="${v('tiktok_handle')}" maxlength="100" placeholder="@handle"></label>
-      <div class="ugc-form-gap" aria-hidden="true"></div>
-      ${tagField('genres', (c && c.genres) || [], 'ugc-span2')}
-      ${tagField('avatars', (c && c.avatars) || [])}
-      <label class="ux-field">UGC video rate (AUD)<input type="text" name="rate_per_video" value="${v('rate_per_video')}" inputmode="decimal" placeholder="Optional: per video made for us"></label>
-      <label class="ux-field">Reel / post rate (AUD)<input type="text" name="reel_rate" value="${v('reel_rate')}" inputmode="decimal" placeholder="Optional"></label>
-      <label class="ux-field">Rate notes<input type="text" name="rate_notes" value="${v('rate_notes')}" maxlength="1000" placeholder="Optional: e.g. 3 videos for $800, or free"></label>
-      <label class="ux-field">Top size<select name="top_size"><option value=""></option>${options(sizesWith(c && c.top_size), c ? c.top_size : '')}</select></label>
-      <label class="ux-field">Bottom size<select name="bottom_alpha_size"><option value=""></option>${options(sizesWith(c && c.bottom_alpha_size), c ? c.bottom_alpha_size : '')}</select></label>
-      <label class="ux-field">Waist<input type="text" name="bottom_waist_size" value="${v('bottom_waist_size')}" maxlength="20" inputmode="numeric" placeholder="e.g. 30"></label>
-      <label class="ux-field ugc-span2">Address<input type="text" name="address_line1" value="${v('address_line1')}" maxlength="255" autocomplete="off"></label>
-      <label class="ux-field">Address line 2<input type="text" name="address_line2" value="${v('address_line2')}" maxlength="255" autocomplete="off"></label>
-      <label class="ux-field" data-addr="suburb">${au ? 'Suburb' : 'Suburb or town'}<input type="text" name="suburb" value="${v('suburb')}" maxlength="120" autocomplete="off"></label>
-      ${stateField(country, c ? c.state : '')}
-      <label class="ux-field">Postcode<input type="text" name="postcode" value="${v('postcode')}" maxlength="12" inputmode="${au || /^new zealand$/i.test(String(country).trim()) ? 'numeric' : 'text'}" autocomplete="off"></label>
-      <label class="ux-field">Country<select name="country">${countryOptions(country)}</select></label>
-      <div class="ugc-span2 ugc-muted ugc-addr-note" data-addr="note"${au ? ' hidden' : ''}>${ABROAD_NOTE}</div>
-      <label class="ux-field ugc-span3">Notes<textarea name="notes" rows="2" maxlength="4000">${v('notes')}</textarea></label>
-      <div class="ugc-actions ugc-span3">
-        ${c && c.id ? '<button type="button" class="btn btn-danger btn-sm" data-act="creator-delete">Delete</button>' : ''}
-        <button type="button" class="btn btn-ghost btn-sm" data-act="modal-close">Cancel</button>
-        <button type="submit" class="btn btn-primary btn-sm">${c && c.id ? 'Save' : 'Add creator'}</button>
+    const summary = shipSummary((k) => (c ? c[k] : ''));
+    const open = !summary; // nothing on file: the fields are open to fill in
+    return `<form data-form="creator" id="ugc-creator-form" class="ugc-cm-form">
+      <section class="ugc-cm-sec">
+        <div class="ugc-cm-sechead"><h4>${icon('user')}Contact details</h4></div>
+        <div class="ugc-cm-grid2">
+          <label class="ux-field">Name<input type="text" name="name" value="${v('name')}" required maxlength="255"></label>
+          <label class="ux-field">Status<select name="status">${options(['prospect', 'active', 'paused', 'archived'], c ? c.status : 'prospect', CREATOR_LABEL)}</select></label>
+          <div class="ux-field"><label for="ugc-cm-email">Email</label><span class="ugc-cm-icofield">${icon('mail', 'ugc-cm-fico')}<input type="email" id="ugc-cm-email" name="email" value="${v('email')}" maxlength="255"></span></div>
+          <div class="ux-field"><label for="ugc-cm-phone">Phone</label><span class="ugc-cm-icofield">${icon('phone', 'ugc-cm-fico')}<input type="text" id="ugc-cm-phone" name="phone" value="${v('phone')}" maxlength="50"></span></div>
+          ${socialField('instagram', 'Instagram', c && c.instagram_handle)}
+          ${socialField('tiktok', 'TikTok', c && c.tiktok_handle)}
+        </div>
+      </section>
+      <div class="ugc-cm-cols">
+        <section class="ugc-cm-card">
+          <div class="ugc-cm-sechead"><h4>${icon('camera')}Creator information</h4></div>
+          <div class="ugc-cm-stack">
+            ${tagField('genres', (c && c.genres) || [])}
+            ${tagField('avatars', (c && c.avatars) || [])}
+          </div>
+        </section>
+        <section class="ugc-cm-card">
+          <div class="ugc-cm-sechead"><h4>${icon('wallet')}Rates &amp; pricing</h4></div>
+          <div class="ugc-cm-grid2 ugc-cm-tight">
+            <label class="ux-field">UGC video rate (AUD)<input type="text" name="rate_per_video" value="${v('rate_per_video')}" inputmode="decimal" placeholder="Optional"></label>
+            <label class="ux-field">Reel / post rate (AUD)<input type="text" name="reel_rate" value="${v('reel_rate')}" inputmode="decimal" placeholder="Optional"></label>
+            <label class="ux-field ugc-cm-wide">Rate notes<textarea name="rate_notes" rows="2" maxlength="1000" placeholder="e.g. 3 videos for $800, or free">${v('rate_notes')}</textarea></label>
+          </div>
+        </section>
+        <section class="ugc-cm-card">
+          <div class="ugc-cm-sechead"><h4>${icon('shirt')}Clothing sizes</h4></div>
+          <div class="ugc-cm-grid3">
+            <label class="ux-field">Top size<select name="top_size"><option value=""></option>${options(sizesWith(c && c.top_size), c ? c.top_size : '')}</select></label>
+            <label class="ux-field">Bottom size<select name="bottom_alpha_size"><option value=""></option>${options(sizesWith(c && c.bottom_alpha_size), c ? c.bottom_alpha_size : '')}</select></label>
+            <label class="ux-field">Waist<input type="text" name="bottom_waist_size" value="${v('bottom_waist_size')}" maxlength="20" inputmode="numeric" placeholder="e.g. 30"></label>
+          </div>
+        </section>
+        <section class="ugc-cm-card ugc-cm-ship" data-ship data-open="${open ? '1' : '0'}">
+          <button type="button" class="ugc-cm-shiphead" data-act="ship-toggle" aria-expanded="${open ? 'true' : 'false'}" aria-controls="ugc-cm-shipfields">
+            <h4>${icon('truck')}Shipping details</h4>${icon('down', 'ugc-cm-chev')}
+          </button>
+          <div class="ugc-cm-shipsum" data-ship-sum>${summary ? esc(summary) : '<span class="ugc-muted">No address yet</span>'}</div>
+          <div class="ugc-cm-grid2 ugc-cm-shipfields" id="ugc-cm-shipfields"${open ? '' : ' hidden'}>
+            <label class="ux-field ugc-cm-wide">Address<input type="text" name="address_line1" value="${v('address_line1')}" maxlength="255" autocomplete="off"></label>
+            <label class="ux-field">Address line 2<input type="text" name="address_line2" value="${v('address_line2')}" maxlength="255" autocomplete="off"></label>
+            <label class="ux-field" data-addr="suburb">${au ? 'Suburb' : 'Suburb or town'}<input type="text" name="suburb" value="${v('suburb')}" maxlength="120" autocomplete="off"></label>
+            ${stateField(country, c ? c.state : '')}
+            <label class="ux-field">Postcode<input type="text" name="postcode" value="${v('postcode')}" maxlength="12" inputmode="${au || /^new zealand$/i.test(String(country).trim()) ? 'numeric' : 'text'}" autocomplete="off"></label>
+            <label class="ux-field ugc-cm-wide">Country<select name="country">${countryOptions(country)}</select></label>
+            <div class="ugc-cm-wide ugc-muted ugc-addr-note" data-addr="note"${au ? ' hidden' : ''}>${ABROAD_NOTE}</div>
+          </div>
+        </section>
       </div>
+      <section class="ugc-cm-sec">
+        <div class="ugc-cm-sechead"><h4>${icon('note')}Notes</h4></div>
+        <label class="ux-field ugc-cm-notes"><span class="ugc-sr">Notes</span><textarea name="notes" rows="3" maxlength="4000">${v('notes')}</textarea></label>
+      </section>
     </form>`;
+  }
+
+  // The five Meta numbers over the stored data (nothing new is calculated here). Redrawn in place when they arrive, so typing isn't lost.
+  function perfHtml(c, perf) {
+    const cell = (value, label) => `<div class="ugc-cm-stat"><strong>${value}</strong><span>${label}</span></div>`;
+    const loading = !perf;
+    const p = perf || {};
+    return `<div class="ugc-cm-sechead"><h4>${icon('chart')}Ad performance</h4><span class="ugc-cm-period">${loading ? '' : `Last ${esc(p.days)} days`}</span></div>
+      <div class="ugc-cm-stats${loading ? ' is-loading' : ''}">
+        ${cell(loading ? '–' : p.ads, 'Ads on Meta')}
+        ${cell(loading ? '–' : money(p.spend) || '$0', 'Spend')}
+        ${cell(loading ? '–' : p.purchases, 'Purchases')}
+        ${cell(loading || p.roas == null ? '–' : `${p.roas}×`, 'ROAS')}
+        ${cell(loading || p.cpa == null ? '–' : money(p.cpa), 'CPA')}
+      </div>
+      <div class="ugc-muted ugc-cm-note">${loading ? 'Loading Meta results…' : `From the stored Meta data: ads Ad Matching names ${esc(c.name)} as Creator, plus ads made from their content.`}</div>`;
+  }
+
+  function creatorHead(c, m) {
+    if (!c) return `<div class="modal-header ugc-cm-head"><div class="ugc-cm-who"><span class="ugc-cm-avatar" aria-hidden="true">${icon('plus')}</span><div><h3>Add a UGC creator</h3><div class="ugc-cm-sub">Add their details now; rates, sizes and briefs can follow.</div></div></div><button type="button" class="modal-close ugc-cm-close" data-act="modal-close" aria-label="Close">&times;</button></div>`;
+    const rel = c.relationship || (c.status === 'archived' ? 'archived' : 'active');
+    const handle = c.instagram_handle ? `@${String(c.instagram_handle).replace(/^@/, '')}` : (c.tiktok_handle ? `TikTok @${String(c.tiktok_handle).replace(/^@/, '')}` : '');
+    const sub = [handle, TYPE_LABEL[creatorTypeOf(c)]].filter(Boolean).join(' · ');
+    const img = c.profile_image_url ? `<img src="${esc(c.profile_image_url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : '';
+    return `<div class="modal-header ugc-cm-head"><div class="ugc-cm-who"><span class="ugc-cm-avatar">${img}<span>${esc(initials(c.name))}</span></span>
+      <div><h3>${esc(c.name)}</h3>${sub ? `<div class="ugc-cm-sub">${esc(sub)}</div>` : ''}</div></div>
+      <div class="ugc-cm-headr"><span class="ugc-cm-state ugc-cm-state-${esc(rel)}" title="${esc(c.relationship_note || '')}"><i></i>${esc(RELATIONSHIP_LABEL[rel] || rel)}</span>
+      <button type="button" class="modal-close ugc-cm-close" data-act="modal-close" aria-label="Close">&times;</button></div></div>`;
   }
 
   function renderCreatorModal() {
     const m = S.modal;
     const c = m.creator;
-    const perf = m.perf;
-    const perfHtml = !c || m.thenGift ? '' : perf ? `<div class="ugc-perf">
-        <div><strong>${perf.ads}</strong><span>${perf.ads === 1 ? 'ad' : 'ads'} on Meta</span></div>
-        <div><strong>${money(perf.spend)}</strong><span>spend, ${perf.days} days</span></div>
-        <div><strong>${perf.purchases}</strong><span>purchases</span></div>
-        <div><strong>${perf.roas == null ? '–' : `${perf.roas}×`}</strong><span>ROAS</span></div>
-        <div><strong>${perf.cpa == null ? '–' : money(perf.cpa)}</strong><span>cost per purchase</span></div>
-      </div><div class="ugc-muted ugc-note">From the stored Meta data: ads Ad Matching names ${esc(c.name)} as Creator, plus ads made from their content.</div>` : '<div class="ugc-muted">Loading Meta results…</div>';
-    const jobs = (m.briefs || []).map((b) => `<li><a href="#" data-act="open-job" data-id="${b.id}">${esc(b.short_label || b.label || b.title || 'Brief')}</a> ${chip(b.state ? b.state.stage.label : JOB_LABEL[b.status], b.state ? b.state.stage.tone : 'neutral')}</li>`).join('');
+    const showMore = c && !m.thenGift;
+    const jobs = (m.briefs || []).map((b) => `<a href="#" class="ugc-cm-brief" data-act="open-job" data-id="${b.id}"><i aria-hidden="true"></i><span class="ugc-cm-bname">${esc(b.short_label || b.label || b.title || 'Brief')}</span>${chip(b.state ? b.state.stage.label : JOB_LABEL[b.status], b.state ? b.state.stage.tone : 'neutral')}${icon('right', 'ugc-cm-go')}</a>`).join('');
+    const newBrief = c && c.status !== 'archived' ? `<button type="button" class="btn btn-ghost btn-sm ugc-cm-newbrief" data-act="new-brief" data-creator="${c.id}">${icon('plus')}New brief</button>` : '';
+    const history = showMore && (m.events || []).length
+      ? `<details class="ugc-cm-sec ugc-cm-history"><summary><h4>${icon('clock')}History</h4>${icon('down', 'ugc-cm-chev')}</summary><ul class="ugc-history">${m.events.map((e) => `<li><span class="ugc-muted">${esc(when(e.created_at))}${e.user_name ? ` · ${esc(e.user_name)}` : ''}</span> ${esc(e.message)}</li>`).join('')}</ul></details>`
+      : '';
+    const foot = `<div class="ugc-modal-foot ugc-cm-foot">
+      ${c && c.id ? `<button type="button" class="btn btn-sm ugc-cm-delete" data-act="creator-delete">${icon('trash')}Delete</button>` : '<span></span>'}
+      <div class="ugc-cm-footr"><button type="button" class="btn btn-ghost btn-sm" data-act="modal-close">Cancel</button>
+      <button type="submit" form="ugc-creator-form" class="btn btn-primary btn-sm">${c && c.id ? 'Save changes' : 'Add creator'}</button></div></div>`;
     showModal(`
-      ${modalHead(c ? c.name : 'Add a UGC creator')}
-      <div class="modal-body">
+      ${creatorHead(c, m)}
+      <div class="modal-body ugc-cm-body">
         ${m.thenBrief ? `<div class="ugc-muted ugc-then-brief">${m.thenBrief.mode === 'change' ? 'Once they\'re added, they\'re put on the brief you\'re building.' : 'Once they\'re added, their brief opens.'}</div>` : ''}
         ${m.thenGift ? '<div class="ugc-muted ugc-then-brief">Saving takes you back to the gift check, with the address checked again.</div>' : ''}
-        ${perfHtml}
+        ${showMore ? `<section class="ugc-cm-sec ugc-cm-perf" id="ugc-cm-perf">${perfHtml(c, m.perf)}</section>` : ''}
         ${creatorForm(c || (m.thenBrief ? { status: 'active' } : null))}
-        ${c && !m.thenGift ? `<div class="ux-section-head"><h4 class="ux-section-title">Briefs</h4>${c.status === 'archived' ? '' : `<button type="button" class="btn btn-ghost btn-sm" data-act="new-brief" data-creator="${c.id}">+ New brief</button>`}</div>
-          ${jobs ? `<ul class="ugc-list">${jobs}</ul>` : '<div class="ugc-muted">No briefs yet.</div>'}` : ''}
-        ${c && !m.thenGift && (m.events || []).length ? `<details><summary>History</summary><ul class="ugc-history">${m.events.map((e) => `<li><span class="ugc-muted">${esc(when(e.created_at))}${e.user_name ? ` · ${esc(e.user_name)}` : ''}</span> ${esc(e.message)}</li>`).join('')}</ul></details>` : ''}
-      </div>`);
+        ${showMore ? section('layers', 'Briefs', jobs ? `<div class="ugc-cm-briefs">${jobs}</div>` : '<div class="ugc-muted">No briefs yet.</div>', '', newBrief) : ''}
+        ${history}
+      </div>
+      ${foot}`, null, 'ugc-modal-creator');
+    const form = document.getElementById('ugc-creator-form');
+    if (form) form.dataset.snap = creatorSnapshot(form);
+  }
+
+  // What the form holds right now, to tell whether anything was changed since it opened.
+  const creatorSnapshot = (form) => JSON.stringify([...new FormData(form).entries()].map(([k, val]) => [k, typeof val === 'string' ? val : '']));
+  function creatorDirty() {
+    const form = document.getElementById('ugc-creator-form');
+    if (!form) return false;
+    return [...form.querySelectorAll('[data-tag-input]')].some((i) => i.value.trim()) || creatorSnapshot(form) !== form.dataset.snap;
+  }
+  // The address summary and the social links follow what is typed.
+  function creatorFormInput(t) {
+    const form = t.form;
+    if (!form || form.dataset.form !== 'creator') return;
+    if (t.dataset && t.dataset.social) {
+      const a = form.querySelector(`[data-ext="${t.dataset.social}"]`);
+      const url = socialUrl(t.dataset.social, t.value);
+      if (a) { a.hidden = !url; a.href = url || '#'; }
+    }
+    if (SHIP_NAMES.includes(t.name)) {
+      const sum = form.querySelector('[data-ship-sum]');
+      const text = shipSummary((k) => (form.elements[k] ? form.elements[k].value : ''));
+      if (sum) sum.innerHTML = text ? esc(text) : '<span class="ugc-muted">No address yet</span>';
+    }
+  }
+  function toggleShipping(btn) {
+    const card = btn.closest('[data-ship]');
+    const open = card.dataset.open !== '1';
+    card.dataset.open = open ? '1' : '0';
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    card.querySelector('.ugc-cm-shipfields').hidden = !open;
   }
 
   async function openCreator(id, extra = {}) {
@@ -1534,11 +1673,14 @@
     S.modal = { kind: 'creator', creator, briefs, events, perf: null, ...extra };
     renderCreatorModal();
     if (extra.thenGift) return;
-    call(`/creators/${id}/performance`).then(({ performance }) => {
-      if (S.modal && S.modal.creator && S.modal.creator.id === id) { S.modal.perf = performance; renderCreatorModal(); }
-    }).catch(() => {
-      if (S.modal && S.modal.creator && S.modal.creator.id === id) { S.modal.perf = { ads: 0, spend: 0, purchases: 0, roas: null, cpa: null, days: 90 }; renderCreatorModal(); }
-    });
+    // The results are drawn into their own block, so anything already typed in the form stays.
+    const showPerf = (perf) => {
+      if (!(S.modal && S.modal.creator && S.modal.creator.id === id)) return;
+      S.modal.perf = perf;
+      const box = document.getElementById('ugc-cm-perf');
+      if (box) box.innerHTML = perfHtml(S.modal.creator, perf);
+    };
+    call(`/creators/${id}/performance`).then(({ performance }) => showPerf(performance)).catch(() => showPerf({ ads: 0, spend: 0, purchases: 0, roas: null, cpa: null, days: 90 }));
   }
 
   // ---------- importing creators from a spreadsheet ----------
@@ -3371,8 +3513,15 @@
 
   // ---------- modal events ----------
   // Closing a creator form opened from a new job goes back to that job form, as it was; one opened from the gift check goes back to the check.
-  function closeModalOrBack() {
+  function closeModalOrBack(discard) {
     const m = S.modal;
+    // A creator profile with changes that aren't saved asks before it closes (the X, Cancel, a click outside, all the same).
+    if (m && m.kind === 'creator' && discard !== true && creatorDirty()) {
+      run(async () => {
+        if (await confirmDialog('You have unsaved changes. Close without saving them?', { okLabel: 'Discard changes', cancelLabel: 'Keep editing' })) closeModalOrBack(true);
+      });
+      return;
+    }
     if (m && m.kind === 'gift' && m.step === 'sending') return; // never closed half way through sending
     if (m && m.kind === 'gift') { S.pick = null; hideModal(); render(); return; }
     if (m && m.kind === 'meta' && m.step === 'uploading') return;
@@ -3429,11 +3578,14 @@
     const act = t.dataset.act;
     const m = S.modal;
     if (m && m.kind === 'gift' && m.step === 'check' && pickerClick(t, act)) return;
+    if (act === 'ship-toggle') { toggleShipping(t); return; }
     if (act === 'modal-close') closeModalOrBack();
     if (act === 'import-back' && m && m.kind === 'import') { m.step = 'input'; renderImportModal(); }
     if (act === 'import-go' && m && m.kind === 'import') run(runImport);
-    if (act === 'open-job') { hideModal(); run(() => openJobOrDraft(Number(t.dataset.id))); }
-    if (act === 'new-brief') run(() => openNewBrief(Number(t.dataset.creator)));
+    // Going to a brief from a profile with unsaved changes asks first.
+    const leaveCreator = async () => !(m && m.kind === 'creator' && creatorDirty()) || confirmDialog('You have unsaved changes. Leave without saving them?', { okLabel: 'Discard changes', cancelLabel: 'Keep editing' });
+    if (act === 'open-job') run(async () => { if (!(await leaveCreator())) return; hideModal(); await openJobOrDraft(Number(t.dataset.id)); });
+    if (act === 'new-brief') run(async () => { if (!(await leaveCreator())) return; await openNewBrief(Number(t.dataset.creator)); });
     if (act === 'pick-creator' && m && m.kind === 'pick-creator') run(() => (m.mode === 'change' ? changeCreator(Number(t.dataset.id)) : openNewBrief(Number(t.dataset.id))));
     if (act === 'pick-new-creator' && m && m.kind === 'pick-creator') run(() => openCreator(null, { thenBrief: { mode: m.mode } }));
     if ((act === 'def-ref-add' || act === 'def-ref-remove') && m && m.kind === 'defaults') {

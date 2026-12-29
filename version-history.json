@@ -2,6 +2,17 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "3.2.6",
+      "date": "2026-12-30",
+      "title": "UGC creator profile: wider, clearer layout",
+      "changes": [
+        "The creator profile pop-up is wider and grouped into clear sections: Ad performance, Contact details, Creator information, Rates and pricing, Clothing sizes, Shipping details, Notes, Briefs and History.",
+        "The header shows the creator's image or initials, name, handle, type and Active, Inactive or Archived badge, and stays in view while you scroll. Delete, Cancel and Save changes sit in a footer that stays in view too.",
+        "Shipping shows the address on one line and opens to all the address fields. Instagram and TikTok link out when the handle is valid.",
+        "Closing with unsaved changes now asks first. Add creator uses the same layout. Every field, saved value and the delete confirmation are unchanged."
+      ]
+    },
+    {
       "version": "3.2.5",
       "date": "2026-12-30",
       "title": "UGC Tracker: card date navigation, clearer statuses, suggested actions, attention order",

@@ -256,6 +256,17 @@ Every creator is **Active**, **Inactive** or **Archived** (`ugc_creators.relatio
 * **Needs review**: an Active creator with no activity for **30 days** (adjustable under *Edit targets*, stored in `ugc_tracker_settings`) shows "No activity N days" and appears under Needs review. It is only a flag: nobody is made inactive or archived automatically. Activity is the latest of: being added, a logged call or note, a status change, any history on the creator or their briefs (briefs sent, content received, shipments, payments), content received, a brief made, or a classification change.
 * **Existing data:** nobody was reclassified by a rule. On first deploy everyone is Active except the explicit decisions already on record: status Archived or closed out as Unsuitable become **Archived**; closed out as Declined or Unresponsive become **Inactive** (these were all listed under Archived in the previous version). The close-out reason is kept as the reason, and the old close-out field is no longer used by the page.
 
+### The creator profile pop-up (v3.2.6)
+
+Opening a creator (from the Creators tab, the Tracker's "Edit details", or "View creator" on a brief) shows one wide pop-up (about 1,080px, full screen on a phone) with a fixed header and footer; only the middle scrolls. It is a layout change: every field, rule and saved value is the same as before, and nothing was added to the database.
+
+* **Header:** profile image or initials, name, Instagram handle (TikTok if there is no Instagram), creator type, and an Active / Inactive / Archived badge (the classification, with the reason on hover). The X closes it.
+* **Ad performance:** Ads on Meta, Spend, Purchases, ROAS and CPA over the last 90 days, from the same stored Meta data and matching as before. The numbers are drawn into their own block when they arrive, so anything already typed is not lost.
+* **Contact details** (Name, Status, Email, Phone, Instagram, TikTok), then **Creator information** (Genre, Avatar) beside **Rates & pricing**, **Clothing sizes** beside **Shipping details**, **Notes**, **Briefs** (each brief a row with its status; **+ New brief** stays) and a collapsible **History**. The Instagram and TikTok boxes get an open-in-new-tab link when the handle (or a pasted link) is valid; nothing is changed in what is stored.
+* **Shipping** shows the address as one line; the arrow opens every address field (address, line 2, suburb, state or region, postcode, country). With no address on file they start open. The fields stay in the form either way, so Save always saves them.
+* **Footer:** Delete (left, with the same "can't be undone" confirmation), Cancel and **Save changes** (right, black). Add creator uses the same layout with **Add creator**; it has no performance, briefs or history yet.
+* **Unsaved changes:** closing with the X, Cancel or a click outside, or opening a brief, asks "You have unsaved changes" with *Discard changes* or *Keep editing*. A form put back as it was closes without asking.
+
 ### Assumptions and limits (read these)
 
 * **Existing creators were typed by a guess**, once, on first deploy: a creator with a live brief is an **Existing creator**, everyone else a **New creator**. Nobody was made a Monthly retainer. Set the real type of each creator (for James: Monthly retainer, existing, 50 a month). Nothing in production is changed by the code beyond adding the columns.
