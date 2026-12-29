@@ -212,7 +212,7 @@ function muDockRender() {
   const picked = muPicked().length;
   const sending = muState.videos.filter(muBusy).length;
   dock.innerHTML = (sending ? `<span class="aim-dock-status"><span class="aibp-spin" aria-hidden="true"></span>Sending ${sending} to Meta…</span>` : '')
-    + `<button type="button" class="btn btn-primary btn-sm" onclick="muOpenSend()" ${picked ? '' : 'disabled'} title="They go into the Creative Library switched on, and run once Meta has reviewed them. You check everything first.">Send ${picked || ''} to Meta</button>`;
+    + `<button type="button" class="btn btn-primary btn-sm" onclick="muOpenSend()" ${picked ? '' : 'disabled'} title="You pick the creative library and check everything first. The ads go in switched on, and run once Meta has reviewed them.">Send ${picked || ''} to Meta</button>`;
 }
 
 function muItemHtml(v) {
@@ -808,19 +808,5 @@ async function muOpenSend() {
     toast(`Pick what ${missing.length === 1 ? `“${missing[0].file_name}” is` : `${missing.length} of them are`} for first (red box): a product, or No product.`, true);
     return;
   }
-  Object.assign(aimState, { mode: 'upload', items: [], data: null, loading: true, error: null, errorCode: null, adset: '', newName: '', sending: false, problems: {} });
-  aimRender();
-  openModal('aim-modal');
-  try {
-    const data = await api('/meta-upload/preview', { method: 'POST', body: JSON.stringify({ video_ids: picked.map((v) => v.id) }) });
-    aimState.data = data;
-    aimState.items = data.items.filter((it) => !it.already).map((it) => ({ ...it }));
-    aimState.adset = data.suggested_adset_id || 'new';
-    aimState.newName = data.new_adset_name || '';
-  } catch (err) {
-    aimState.error = err.message;
-    aimState.errorCode = err.data && err.data.code;
-  }
-  aimState.loading = false;
-  aimRender();
+  await aimLoad({ mode: 'upload' }, { video_ids: picked.map((v) => v.id) });
 }

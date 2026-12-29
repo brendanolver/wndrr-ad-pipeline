@@ -49,6 +49,16 @@ function suggestAdSet(adSets, dropName) {
   return hit || null;
 }
 
+// v3.1.8: the creative library the window starts on, or null when the person has to pick. An ad for a drop starts on the DROPS one;
+// anything else (Meta Upload: UGC, core products, promotions) is asked, never guessed. With only one library, it's that one.
+function suggestLibrary(libraries, { drop = false } = {}) {
+  const list = libraries || [];
+  if (list.length === 1) return list[0];
+  const pinned = list.find((c) => c.pinned);
+  if (pinned) return pinned;
+  return (drop && list.find((c) => /\bDROPS?\b/i.test(c.name || '') && !/\bOLD\b/i.test(c.name || ''))) || null;
+}
+
 // The name for a new ad set in the team's style. The month comes from the drop's name, else its launch date.
 function newAdSetName({ dropName, launchDate, batchNumber }) {
   const { month: namedMonth, dropNumber } = parseDrop(dropName);
@@ -251,6 +261,6 @@ function hookCopy({ hook, productName, colours } = {}) {
 
 module.exports = {
   MONTHS, MONTH_LETTERS, CTA_TYPES, CTA_OPTIONS, DISPLAY_LINK, DROP_DESCRIPTION, PRODUCT_TYPES, NO_CREATOR, HOOK_COPY_SITE,
-  parseDrop, batchFromAdSetName, suggestAdSet, newAdSetName, todayInAustralia, aiAdName, withBatch, namePart, withNamePart, productTypeFor, footageKey, creatorsByFootage,
+  parseDrop, batchFromAdSetName, suggestAdSet, suggestLibrary, newAdSetName, todayInAustralia, aiAdName, withBatch, namePart, withNamePart, productTypeFor, footageKey, creatorsByFootage,
   videoDropboxPath, cleanAd, isHttpUrl, hookLine, productTitle, colourList, hookCopy, inStockCodes,
 };

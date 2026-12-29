@@ -2,6 +2,17 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "3.1.8",
+      "date": "2026-12-29",
+      "title": "Pick which creative library your ads go into",
+      "changes": [
+        "Send to Meta has a Creative library list at the top: DROPS, CORE, UGC, BUNDLES & PROMOTIONS or OLD. New libraries made in Meta show up by themselves.",
+        "Upcoming Drops starts on the DROPS library. Meta Upload asks you to pick one each time, and nothing can be sent until you do.",
+        "Changing library shows that library's own ad sets and keeps everything you typed. Before this, every ad went to the newest library.",
+        "A library with no ad sets yet works too: the new ad set copies its settings from another library, and the window says which one."
+      ]
+    },
+    {
       "version": "3.1.7",
       "date": "2026-12-29",
       "title": "UGC Tracker: clearer layout, one Status, Active / Inactive / Archived",

@@ -83,8 +83,7 @@ test('the page, the sidebar item, the module switch and the shared queue', () =>
   assert.match(queue, /table: 'meta_uploads'/);
   assert.match(read('db/schema.sql'), /CREATE TABLE IF NOT EXISTS meta_uploads/);
   const win = read('public/aiBuilder.js');
-  assert.match(win, /upload \? '\/meta-upload\/send' : '\/ai-meta\/send'/);
-  assert.match(win, /'\/meta-upload\/write-copy'/);
+  assert.match(win, /upload: '\/meta-upload'/); // v3.1.8: aimApi(), then /preview, /library, /write-copy or /send
 });
 
 // v2.4.7: Concept is a pick list; Claude reads the text on screen.

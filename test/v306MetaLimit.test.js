@@ -121,7 +121,7 @@ test('Send to Meta\'s lookups are kept for a while; a new ad or ad set clears th
     await meta.productAd('c1', 'Motor Lodge Box Fit Tee');
     await meta.productAd('c1', 'MOTOR LODGE  BOX FIT TEE');
     const count = (pp) => fake.calls.filter((c) => c.method === 'GET' && c.path === pp).length;
-    assert.equal(count('/act_2336887073101033/campaigns'), 2, 'the campaign once, and once for the batch numbers');
+    assert.equal(count('/act_2336887073101033/campaigns'), 1, 'one list of the libraries, for the pick list and the batch numbers (v3.1.8)');
     assert.equal(count('/c1/adsets'), 2, 'the ad sets once, and once for the batch numbers');
     assert.equal(count('/c1/ads'), 1, 'the product\'s newest ad once (the Page and Instagram come from the settings here)');
     // a new ad: the ad sets and batch numbers are asked for again; the campaign and the product's ad aren't
@@ -131,7 +131,7 @@ test('Send to Meta\'s lookups are kept for a while; a new ad or ad set clears th
     await meta.findCreativeLibrary();
     await meta.productAd('c1', 'Motor Lodge Box Fit Tee');
     assert.equal(count('/c1/adsets'), 4);
-    assert.equal(count('/act_2336887073101033/campaigns'), 3);
+    assert.equal(count('/act_2336887073101033/campaigns'), 1);
     assert.equal(count('/c1/ads'), 1);
     // a stand-in passed in (fetchImpl) is never kept
     const other = fakeMeta(() => ({ body: { data: [] } }));
@@ -219,12 +219,13 @@ test('the ad set list is light; the settings a new ad set copies are read for th
   assert.deepEqual(lines, ['meta-write: GET /c1/adsets · limit used: calls 1% · CPU 12% · time 10%'], 'one line per call, with the limit used');
 }));
 
-test('batch numbers: the newest Creative Library campaign is read again after a new ad set; older ones are kept a day', () => withMeta(async () => {
+test('batch numbers: every library in use is read again after a new ad set (v3.1.8); one with OLD in its name is kept a day', () => withMeta(async () => {
   const fake = fakeMeta((method, p) => {
     if (method === 'POST') return { body: { id: 'x' } };
-    if (p.endsWith('/campaigns')) return { body: { data: [{ id: 'old', created_time: '2025-01-01' }, { id: 'new', created_time: '2026-06-01' }] } };
+    if (p.endsWith('/campaigns')) return { body: { data: [{ id: 'old', name: '#000 - OLD WNDRR Creative Library EE', created_time: '2025-01-01' }, { id: 'ugc', name: '#000 UGC - WNDRR Creative Library EE', created_time: '2026-05-01' }, { id: 'new', name: '#000 DROPS - WNDRR Creative Library EE', created_time: '2026-06-01' }] } };
     if (p === '/old/adsets') return { body: { data: [{ name: '2025 #200 Drop' }] } };
     if (p === '/new/adsets') return { body: { data: [{ name: '2026 #350 Drop' }] } };
+    if (p === '/ugc/adsets') return { body: { data: [{ name: '2026 #349 UGC' }] } };
     return { body: {} };
   });
   const realFetch = global.fetch;
@@ -232,14 +233,15 @@ test('batch numbers: the newest Creative Library campaign is read again after a 
   global.fetch = fake.fetchImpl;
   console.log = () => {};
   try {
-    assert.deepEqual((await meta.usedBatchNumbers()).sort(), [200, 350]);
+    assert.deepEqual((await meta.usedBatchNumbers()).sort(), [200, 349, 350]);
     await meta.createAdSet('new', 'y #351', { id: 's', targeting: {} }); // a write clears the newest campaign's names
-    assert.deepEqual((await meta.usedBatchNumbers()).sort(), [200, 350]);
+    assert.deepEqual((await meta.usedBatchNumbers()).sort(), [200, 349, 350]);
   } finally {
     global.fetch = realFetch;
     console.log = realLog;
   }
   const count = (p) => fake.calls.filter((c) => c.method === 'GET' && c.path === p).length;
   assert.equal(count('/new/adsets'), 2, 'read again after the new ad set');
+  assert.equal(count('/ugc/adsets'), 2, 'so is every other library in use: the numbers run across all of them');
   assert.equal(count('/old/adsets'), 1, 'kept');
 }));

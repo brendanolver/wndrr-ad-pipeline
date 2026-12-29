@@ -174,24 +174,7 @@ async function csOpenSend(kind, id) {
   const target = csTarget(kind, id);
   const ids = csStills(kind, id).filter(csWaiting).map((v) => v.id);
   if (!target || !ids.length) return;
-  Object.assign(aimState, {
-    mode: 'stills', stills: { kind, id, title: target.title },
-    items: [], data: null, loading: true, error: null, errorCode: null, adset: '', newName: '', sending: false, problems: {},
-  });
-  aimRender();
-  openModal('aim-modal');
-  try {
-    const data = await api(`${CS_API}/preview`, { method: 'POST', body: JSON.stringify({ video_ids: ids }) });
-    aimState.data = data;
-    aimState.items = data.items.filter((it) => !it.already).map((it) => ({ ...it }));
-    aimState.adset = data.suggested_adset_id || 'new';
-    aimState.newName = data.new_adset_name || '';
-  } catch (err) {
-    aimState.error = err.message;
-    aimState.errorCode = err.data && err.data.code;
-  }
-  aimState.loading = false;
-  aimRender();
+  await aimLoad({ mode: 'stills', stills: { kind, id, title: target.title } }, { video_ids: ids });
 }
 
 // ✕ Remove in the window: a still uploaded by mistake (one that has gone to Meta can't be taken off here).

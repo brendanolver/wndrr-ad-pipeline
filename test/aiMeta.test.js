@@ -405,8 +405,10 @@ test('page: the Send to Meta bar (v2.1.6: stuck to the bottom of the screen) and
   const js = read('public/aiBuilder.js');
   assert.match(js, /function aimDockRender/);
   assert.match(read('public/index.html'), /id="aim-dock" class="aim-dock" hidden/);
-  assert.match(js, /'\/ai-meta\/preview'/);
-  assert.match(js, /'\/ai-meta\/send'/);
+  // v3.1.8: one address for all three windows (test/v318CreativeLibraries.test.js runs them)
+  assert.match(js, /const aimApi = \(\) => \(\{ drop: '\/ai-meta', upload: '\/meta-upload', stills: '\/concept-stills' \}\)\[aimState\.mode\];/);
+  assert.match(js, /`\$\{aimApi\(\)\}\/preview`/);
+  assert.match(js, /`\$\{aimApi\(\)\}\/send`/);
   assert.match(js, /aimInMetaOrSending\(v\) \? aimTileChip\(v\)/);
   assert.match(js, /\}`\)\}">In Meta<\/a>\$\{warn\}/, 'a sent ad shows In Meta (v2.9.7; it no longer says paused)');
   // v2.1.2: who's in the video (red until typed, blocks sending), Product Type, full ad text, new text, description, button
@@ -415,7 +417,7 @@ test('page: the Send to Meta bar (v2.1.6: stuck to the bottom of the screen) and
   assert.match(js, /aim-label\$\{needCreator \? ' need' : ''\}/);
   assert.match(js, /onchange="aimSetType/);
   assert.match(js, /data-aim-fit/);
-  assert.match(js, /'\/ai-meta\/write-copy'/);
+  assert.match(js, /`\$\{aimApi\(\)\}\/write-copy`/);
   assert.match(js, /Write new text/);
   assert.match(js, />Description<input/);
   assert.match(js, /onchange="aimEdit\(\$\{i\}, 'cta', this\.value\)"/);
@@ -441,6 +443,7 @@ async function withAiMetaRoute(stubs, fn) {
   const swaps = [
     [pool, 'query', async (sql, params) => ({ rows: stubs.query(String(sql), params || []) })],
     [meta, 'configured', () => true],
+    [meta, 'creativeLibraries', async () => [{ id: 'camp_1', name: '#000 v2 - WNDRR Creative Library EE' }]],
     [meta, 'findCreativeLibrary', async () => ({ id: 'camp_1', name: '#000 v2 - WNDRR Creative Library EE' })],
     [meta, 'adSets', async () => [{ id: 'as_1', name: '2026-L December Injection #345 Drop 2 Creatives', ad_count: 30 }]],
     [meta, 'usedBatchNumbers', async () => [345]],
@@ -582,14 +585,13 @@ test('send: an ad with no creator is refused with a plain reason, before anythin
 test('v2.9.7: the send window says ads go in switched on, and warns when the campaign or the chosen ad set is off in Meta (the app never switches those on)', () => {
   const write = read('src/lib/metaWrite.js');
   assert.match(write, /fields: 'id,name,status,effective_status,created_time,/, 'ad sets are read with their own on/off switch');
-  for (const f of ['src/routes/aiMeta.js', 'src/routes/metaUpload.js']) {
-    const r = read(f);
-    assert.match(r, /const onOff = \(status\) => \(status === 'ACTIVE' \? true : status \? false : null\);/, f);
-    assert.match(r, /campaign: \{ id: campaign\.id, name: campaign\.name, on: onOff\(campaign\.status\) \}/, f);
-    assert.match(r, /batch: am\.batchFromAdSetName\(s\.name\), on: onOff\(s\.status\) \}/, f);
-  }
+  const view = read('src/routes/aiMeta.js'); // v3.1.8: one libraryView for every window
+  assert.match(view, /const onOff = \(status\) => \(status === 'ACTIVE' \? true : status \? false : null\);/);
+  assert.match(view, /campaign: \{ id: campaign\.id, name: campaign\.name, on: onOff\(campaign\.status\) \}/);
+  assert.match(view, /batch: am\.batchFromAdSetName\(s\.name\), on: onOff\(s\.status\) \}/);
+  assert.match(read('src/routes/metaUpload.js'), /\.\.\.\(await aim\.libraryView\(campaign, /);
   const js = read('public/aiBuilder.js');
-  assert.match(js, /every ad <b>switched on<\/b>: it runs once Meta has reviewed it/);
+  assert.match(js, /Each ad goes in <b>switched on<\/b>: it runs once Meta has reviewed it/);
   // v2.9.9: the warning, run as written (a new ad set always goes in switched off; WNDRR: "the ad set is to never be switched on, only the ad")
   const start = js.indexOf('  const chosenSet = aimState.adset');
   const end = js.indexOf('\n', js.indexOf('  const offText = '));
