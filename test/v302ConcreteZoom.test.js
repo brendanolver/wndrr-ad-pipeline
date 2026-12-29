@@ -110,7 +110,8 @@ test('one format that can\'t be used (its video fails): the other is sent alone'
 
 test('the seed: Concrete Zoom added once, swap-only, its template on with the Dropbox copy, the Five Point zip for sweats, and the text lesson', () => {
   const schema = read('db', 'schema.sql');
-  const block = schema.slice(schema.indexOf('-- v3.0.2 (WNDRR, 21 Dec 2026'));
+  const from = schema.indexOf('-- v3.0.2 (WNDRR, 21 Dec 2026');
+  const block = schema.slice(from, schema.indexOf('END $$;', from)); // its own block: later releases add theirs after it
   assert.match(block, /change_key = 'v302-concrete-zoom'/);
   assert.match(block, /INSERT INTO app_one_time_changes \(change_key\) VALUES \('v302-concrete-zoom'\)/);
   assert.match(block, /VALUES \('Concrete Zoom',[\s\S]+?, false, 'video', 'tested_proven', ref_id, 'Shez'\)/, 'Inactive: only ever a swap');

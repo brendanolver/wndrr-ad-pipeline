@@ -2,6 +2,14 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "3.1.2",
+      "date": "2026-12-29",
+      "title": "Faceless Try On is a style you can pick",
+      "changes": [
+        "Faceless Try On is now in the style list on AI Ads Builder. It copies your Halo Trackshort ad: colours on hangers, a logo close-up, then quick front, side and back shots of each colour, with no face in shot. Let the AI pick knows it too, even when you only have try-on clips."
+      ]
+    },
+    {
       "version": "3.1.1",
       "date": "2026-12-29",
       "title": "Many ads at once, new songs that stick, and all the AI's training on AI Ads Builder",

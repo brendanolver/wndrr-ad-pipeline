@@ -4224,3 +4224,43 @@ BEGIN
   END IF;
   INSERT INTO app_one_time_changes (change_key) VALUES ('v302-concrete-zoom');
 END $$;
+
+-- v3.1.2 (WNDRR, 29 Dec 2026, of the style list on AI Ads Builder: "why isnt faceless try on here?"). The list is the concepts with an edit template
+-- on, and Faceless Try On had none, nor an example. Its example is now the team's biggest Faceless Try On ad (Halo Trackshort, James, #306), with the
+-- template already studied from it (without the second of plain black it ends on). It stays Inactive: planning still only uses it as the swap for
+-- Rug Drop on SHORTS. An example, description or template it already has is left alone. Added once (the marker row): turned off in Settings, it stays off.
+DO $$
+DECLARE
+  ref_id INTEGER;
+  pw proven_winners%ROWTYPE;
+BEGIN
+  IF EXISTS (SELECT 1 FROM app_one_time_changes WHERE change_key = 'v312-faceless-try-on') THEN
+    RETURN;
+  END IF;
+  SELECT * INTO pw FROM proven_winners WHERE lower(btrim(name)) = 'faceless try on' ORDER BY active DESC, id LIMIT 1;
+  IF pw.id IS NULL THEN
+    RETURN; -- not in this Creative Playbook (yet)
+  END IF;
+  IF pw.reference_id IS NULL THEN
+    INSERT INTO reference_library (link, comment, idea_type, added_by, meta_ad_id, meta_creative_id)
+    VALUES ('https://adsmanager.facebook.com/adsmanager/manage/ads?selected_ad_ids=120254874337080754',
+            'Faceless Try On (Creative Playbook reference): Halo Trackshort, James, #306. The most spend of any Faceless Try On ad.',
+            'bau', 'Faceless Try On (v3.1.2)', '120254874337080754', '1022765624144980')
+    RETURNING id INTO ref_id;
+    UPDATE proven_winners SET reference_id = ref_id, updated_at = now() WHERE id = pw.id;
+  END IF;
+  UPDATE proven_winners SET updated_at = now(),
+         description = 'No face in shot. Each colour held up on a hanger and a close-up of the logo, then each colour worn against a plain wall, framed from the neck or waist down: walking in, front, side, back, walking out.'
+   WHERE id = pw.id AND COALESCE(btrim(description), '') = '';
+  INSERT INTO concept_templates (concept_key, concept_name, is_on, team_notes)
+  VALUES ('faceless try on', btrim(pw.name), true,
+          'Never show a face: use the moments framed from the neck or waist down. Don''t end on a black screen: the ad ends as the last colour walks out of frame. If the footage has no hanger shots, open on the closest shots of the details or on each colour''s front view instead. With fewer colours than the example, use fewer shots rather than showing the same moment twice.')
+  ON CONFLICT (concept_key) DO NOTHING;
+  -- the study of the Halo ad, kept only where that ad is the example and nothing has been studied yet
+  UPDATE concept_templates t
+     SET source_key = 'meta:120254874337080754', built_at = now(), updated_at = now(),
+         template = $tpl${"version": 1, "key": "meta:120254874337080754", "name": "#306_26-WK38_18-09_HALO TRACKSHORT_SHORTS_FIT_Video_Single_JAMES_FACELESS TRY ON_Product – Copy 4", "seconds": 14.23, "summary": "Opens on four quick 0.7s product shots with the hook text on screen: different-coloured shorts held up on hangers and a logo close-up. It then cuts every ~0.7s through 15 more shots of three faceless try-on takes against a plain wall, waist or neck down (walk in, front, side, back, walk out, in grey, black and sage), 19 shots in all, and ends as the last colour walks out of frame.", "text": {"words": "LOVE THE JORT FIT BUT HATE WEARING DENIM?", "style": "tall", "size": "normal", "color": "#FFFFFF", "until_shot": 4}, "shots": [{"n": 1, "start": 0, "seconds": 0.73, "shows": "Grey shorts held up on a hanger in front of the body", "footage": "Holding the shorts up on a hanger at chest height, front facing the camera, face hidden behind them or out of the frame", "same_take": false, "text": true, "drop": false}, {"n": 2, "start": 0.73, "seconds": 0.7, "shows": "Black shorts held up on a hanger showing the back pockets", "footage": "Holding a second colour up on a hanger, back side to the camera to show the pockets and label", "same_take": false, "text": true, "drop": false}, {"n": 3, "start": 1.43, "seconds": 0.74, "shows": "Sage shorts held up on a hanger to one side, turned slightly", "footage": "Holding a third colour up on a hanger, a slight turn of the shorts, no face in the frame", "same_take": false, "text": true, "drop": false}, {"n": 4, "start": 2.17, "seconds": 0.7, "shows": "Close-up of the embroidered logo on a green leg hem", "footage": "Close-up of a hand holding the leg hem to show the embroidered WNDRR logo", "same_take": false, "text": true, "drop": false}, {"n": 5, "start": 2.87, "seconds": 0.7, "shows": "Walks into frame in grey shorts and stops side-on", "footage": "Start of the try-on take: person walking in from the side and stopping, side view, waist down", "same_take": false, "text": false, "drop": false}, {"n": 6, "start": 3.57, "seconds": 0.73, "shows": "Faces the camera, hands go into the pockets", "footage": "Standing front-on, neck down, putting hands into the pockets", "same_take": true, "text": false, "drop": false}, {"n": 7, "start": 4.3, "seconds": 0.73, "shows": "Side view showing the logo on the leg", "footage": "Turned side-on to show the leg logo, hand at the shirt hem", "same_take": true, "text": false, "drop": false}, {"n": 8, "start": 5.03, "seconds": 0.77, "shows": "Back view with hands behind", "footage": "Facing away from the camera, showing the back pockets and label", "same_take": true, "text": false, "drop": false}, {"n": 9, "start": 5.8, "seconds": 0.73, "shows": "Turns side-on and walks out of frame", "footage": "End of the take: turning to the side and walking out of frame", "same_take": true, "text": false, "drop": false}, {"n": 10, "start": 6.53, "seconds": 0.74, "shows": "Walks into frame in black shorts and stops side-on", "footage": "Start of the second colour's take: walking in from the side and stopping", "same_take": false, "text": false, "drop": false}, {"n": 11, "start": 7.27, "seconds": 0.76, "shows": "Faces the camera, hands go into the pockets", "footage": "Standing front-on, neck down, putting hands into the pockets", "same_take": true, "text": false, "drop": false}, {"n": 12, "start": 8.03, "seconds": 0.74, "shows": "Side view showing the logo on the leg", "footage": "Turned side-on to show the leg logo, hand at the shirt hem", "same_take": true, "text": false, "drop": false}, {"n": 13, "start": 8.77, "seconds": 0.76, "shows": "Back view with hands behind", "footage": "Facing away from the camera, showing the back pockets and label", "same_take": true, "text": false, "drop": false}, {"n": 14, "start": 9.53, "seconds": 0.7, "shows": "Turns side-on and walks out of frame", "footage": "End of the take: turning to the side and walking out of frame", "same_take": true, "text": false, "drop": false}, {"n": 15, "start": 10.23, "seconds": 0.74, "shows": "Walks into frame in sage shorts and stops side-on", "footage": "Start of the third colour's take: walking in from the side and stopping", "same_take": false, "text": false, "drop": false}, {"n": 16, "start": 10.97, "seconds": 0.73, "shows": "Faces the camera, hands go into the pockets", "footage": "Standing front-on, neck down, putting hands into the pockets", "same_take": true, "text": false, "drop": false}, {"n": 17, "start": 11.7, "seconds": 0.77, "shows": "Side view showing the logo on the leg", "footage": "Turned side-on to show the leg logo, hand at the shirt hem", "same_take": true, "text": false, "drop": false}, {"n": 18, "start": 12.47, "seconds": 0.86, "shows": "Back view with hands behind", "footage": "Facing away from the camera, showing the back pockets and label", "same_take": true, "text": false, "drop": false}, {"n": 19, "start": 13.33, "seconds": 0.9, "shows": "Turns side-on and walks out of frame", "footage": "End of the take: turning to the side and walking out of frame", "same_take": true, "text": false, "drop": false}]}$tpl$::jsonb
+   WHERE t.concept_key = 'faceless try on' AND t.template IS NULL
+     AND EXISTS (SELECT 1 FROM proven_winners p JOIN reference_library r ON r.id = p.reference_id WHERE p.id = pw.id AND r.meta_ad_id = '120254874337080754');
+  INSERT INTO app_one_time_changes (change_key) VALUES ('v312-faceless-try-on');
+END $$;

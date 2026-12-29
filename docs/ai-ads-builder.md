@@ -1,5 +1,16 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## v3.1.2: Faceless Try On is a style you can pick
+
+WNDRR, 29 Dec 2026, of the style list on AI Ads Builder: "why isnt faceless try on here?". That list is the concepts with an edit template on;
+Faceless Try On had none, nor an example ad. Seeded once in `db/schema.sql` (marker `v312-faceless-try-on`):
+
+- Example: Halo Trackshort, James, #306 (the most spend of any Faceless Try On ad). Its template is stored already studied, without the second of
+  plain black the ad ends on ("Study again" would bring that shot back; the team notes say not to end on black).
+- It stays Inactive in the Creative Playbook: planning still only uses it as the swap for Rug Drop on SHORTS. Those ads now follow the template too.
+- "Let the AI pick": the video maker's style pick took try-on takes with no hanger shots for In the Wild. It's now told that a plain wall isn't a
+  location (video maker, `STYLE_PICK_SYSTEM`).
+
 ## v3.1.1: Many ads at once, songs that change, and all the training on AI Ads Builder
 
 WNDRR, 29 Dec 2026: "would be good if i can upload footage and put the info on for more than one video i need to make, press make ads and it makes
