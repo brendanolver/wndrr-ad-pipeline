@@ -179,6 +179,7 @@ function muRender(full = false) {
         <h2 class="aib-h3">To send${toSend.length ? ` <span class="aib-muted">(${toSend.length})</span>` : ''}</h2>
         <div class="mu-dock" id="mu-dock"></div>
       </div>
+      ${toSend.length ? '<div class="aib-muted mu-next">Next, press <b>Check and send</b> to see each ad\'s name, text, headline and link. Nothing goes to Meta until you press Create there.</div>' : ''}
       ${toSend.length ? `<div class="mu-list">${toSend.map(muItemHtml).join('')}</div>` : '<div class="aib-muted">Nothing waiting. Drag a video or still in above.</div>'}`;
     muRefocus(card, keep);
   }
@@ -212,7 +213,7 @@ function muDockRender() {
   const picked = muPicked().length;
   const sending = muState.videos.filter(muBusy).length;
   dock.innerHTML = (sending ? `<span class="aim-dock-status"><span class="aibp-spin" aria-hidden="true"></span>Sending ${sending} to Meta…</span>` : '')
-    + `<button type="button" class="btn btn-primary btn-sm" onclick="muOpenSend()" ${picked ? '' : 'disabled'} title="You pick the creative library and check everything first. The ads go in switched on, and run once Meta has reviewed them.">Send ${picked || ''} to Meta</button>`;
+    + `<button type="button" class="btn btn-primary btn-sm" onclick="muOpenSend()" ${picked ? '' : 'disabled'} title="You pick the creative library and check everything first. The ads go in switched on, and run once Meta has reviewed them.">Check and send${picked ? ` ${picked}` : ''} to Meta</button>`; // v3.2.0 (WNDRR: the check "comes up" for stills "but not for video"): it says the check comes next
 }
 
 function muItemHtml(v) {
@@ -712,7 +713,10 @@ async function muNextUpload() {
         await fetch(`/api/meta-upload/videos/${next.id}/thumb`, { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'image/jpeg' }, body: local.thumb, signal: AbortSignal.timeout(UP_STALL_MS) }).catch(() => {});
       }
       if (!local.cancelled) upFiles.drop(`meta-${next.id}`);
-      if (v) { v.upload_status = 'ready'; v.uploaded_bytes = v.size; v.has_thumb = Boolean(local.thumb) || v.has_thumb; }
+      // v3.2.0: looked up again. The text read from the video (or a pick being saved) may have swapped the row while its still went in, and
+      // marking the old one left the row stuck on "Uploading 100%", with no tick box and one short on the button.
+      const now = muState.videos.find((x) => x.id === next.id);
+      if (now) { now.upload_status = 'ready'; now.uploaded_bytes = now.size; now.has_thumb = Boolean(local.thumb) || now.has_thumb; }
     }
   } catch (err) {
     if (local) local.error = err.message;

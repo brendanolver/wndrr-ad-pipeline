@@ -2,6 +2,15 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "3.2.0",
+      "date": "2026-12-29",
+      "title": "Meta Upload: clearer that you check everything before it sends",
+      "changes": [
+        "The button on Meta Upload now says \"Check and send\". It opens the window with each ad's name, text, headline and link, for videos and stills. Nothing goes to Meta until you press Create there.",
+        "A video that had finished uploading could stay on \"Uploading 100%\" and be left out of the count until you refreshed. Fixed."
+      ]
+    },
+    {
       "version": "3.1.9",
       "date": "2026-12-29",
       "title": "Send ads into any ad set in a creative library",

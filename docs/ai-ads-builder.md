@@ -1,5 +1,14 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## v3.2.0: Meta Upload says the check comes next
+
+WNDRR, 29 Dec 2026, with 21 videos waiting: "for the stills the section to check all the copy and the links and stuff comes up but no for video why?" It's
+the same window for both, but the button said "Send 20 to Meta", as if it sent straight away, and it hadn't been pressed. Now it says **Check and send**, and a
+line above the list says what comes next and that nothing goes to Meta until Create.
+
+It said 20 of 21 because one row was stuck on "Uploading 100%": the text read from that video came back while its still picture was going in, which swaps the
+row (`muReadText`), and `muNextUpload` marked the old one ready. It looks the row up again now.
+
 ## v3.1.9: Any ad set in the library
 
 On live, all 22 of CORE's ad sets, all 6 of UGC's and 16 of the 22 in BUNDLES & PROMOTIONS have no #number in their name ("#K - HALO TRACKSHORT", "#C MARCH
