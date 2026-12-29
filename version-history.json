@@ -2,6 +2,15 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "3.2.2",
+      "date": "2026-12-29",
+      "title": "Same product type, text, headline or link for all the ads",
+      "changes": [
+        "Send to Meta can copy the first ad's product type and link to all the ads, as it does for the person, ad text and headline. The product type changes in each ad name too.",
+        "Each button copies only its own box. If the first ad's box is empty it asks you to fill it in, and nothing is wiped."
+      ]
+    },
+    {
       "version": "3.2.1",
       "date": "2026-12-29",
       "title": "Use one headline for all the ads",

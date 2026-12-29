@@ -1,9 +1,15 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## v3.2.2: Same for all the ads: product type, text, headline, link
+
+WNDRR, 29 Dec 2026: "can the same for all ads also work for product type, ad text, headline, & link". The first ad in Send to Meta has a button for each
+(`aimSameForAll(field)`, `AIM_SAME`), next to Same person in all the ads. Each copies only its own box over what's in the other ads, and says so. The product
+type goes into each ad name as well. An empty box asks to be filled in first. "Use this text for all the ads" no longer fills in empty headlines: headline has its own.
+
 ## v3.2.1: One headline for all the ads
 
 Videos with no product start with an empty headline, and every ad needs one. **Use this headline for all the ads**, under the first ad's Headline, copies only
-the headline (`aimSameHeadlineForAll`), over anything already there. "Use this text for all the ads" still copies the text, and the headline into empty boxes only.
+the headline, over anything already there. "Use this text for all the ads" still copies the text, and the headline into empty boxes only.
 
 ## v3.2.0: Meta Upload says the check comes next
 

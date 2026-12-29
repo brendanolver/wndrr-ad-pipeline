@@ -1198,20 +1198,27 @@ function aimBatchChanged() {
   });
   aimRefreshSend();
 }
-function aimSameTextForAll() {
+// v3.2.2 (WNDRR: "can the same for all ads also work for product type, ad text, headline, & link"): the first ad's box goes on every ad.
+// Each button copies only its own box, over whatever was there; an empty box asks for it first and wipes nothing.
+const AIM_SAME = {
+  product_type: { say: 'Pick a product type', name: 'product type' },
+  primary_text: { say: 'Write the ad text', name: 'ad text' },
+  headline: { say: 'Type a headline', name: 'headline' },
+  link: { say: 'Type a link', name: 'link' },
+};
+function aimSameForAll(field) {
   const first = aimState.items[0];
-  if (!first) return;
-  aimState.items.forEach((it) => { it.primary_text = first.primary_text; it.headline = it.headline || first.headline; });
+  const what = AIM_SAME[field];
+  if (!first || !what) return;
+  if (!String(first[field] || '').trim()) { toast(`${what.say} in the first ad, then press this.`, true); return; }
+  aimState.items.forEach((it, i) => {
+    if (!i) return;
+    it[field] = first[field];
+    if (field === 'product_type') it.name = aimNamePart(it.name, 'type', first.product_type); // it's in the ad name too
+    delete aimState.problems[it.video_id];
+  });
   aimRender();
-}
-
-// v3.2.1: only the headline, so every ad keeps its own text (videos with no product start with no headline, and each ad needs one)
-function aimSameHeadlineForAll() {
-  const first = aimState.items[0];
-  if (!first || !String(first.headline || '').trim()) { toast('Type a headline in the first ad, then press this.', true); return; }
-  aimState.items.forEach((it, i) => { if (i) { it.headline = first.headline; delete aimState.problems[it.video_id]; } });
-  aimRender();
-  toast(`That headline is on all ${aimState.items.length} ads now.`);
+  toast(`That ${what.name} is on all ${aimState.items.length} ads now.`);
 }
 
 // v2.1.2: the creator and Product Type slots of the ad name follow what's typed ("?" until someone says who's in the video).
@@ -1446,24 +1453,26 @@ function aimItemHtml(it, i) {
         <label class="aim-label">Product type<select class="aic-input" onchange="aimSetType(${i}, this.value)">${typeOptions}</select></label>
       </div>
       ${it.creator_from === 'same_footage' ? `<div class="aim-from" data-aim-from="${i}">Filled in from an earlier ad made from the same footage. Change it if someone else is in this one.</div>` : ''}
-      ${i === 0 && many ? '<button type="button" class="aib-link aim-left" onclick="aimSameCreatorForAll()">Same person in all the ads</button>' : ''}
+      ${i === 0 && many ? `<div class="aim-row aim-same"><button type="button" class="aib-link" onclick="aimSameCreatorForAll()">Same person in all the ads</button>
+        <button type="button" class="aib-link" onclick="aimSameForAll('product_type')">Same product type in all the ads</button></div>` : ''}
       <label class="aim-label">Ad text<textarea class="aic-input aim-text" data-aim-fit rows="3" oninput="aimEdit(${i}, 'primary_text', this.value); aimFit(this)">${escapeHtml(it.primary_text || '')}</textarea></label>
       ${it.text_note ? `<div class="aim-from${it.check_text ? ' check' : ''}">${escapeHtml(it.text_note)}</div>` : ''}
       <div class="aim-actions">
         ${d.can_write_copy && it.can_write_copy !== false ? `<button type="button" class="btn btn-ghost btn-sm" onclick="aimWriteCopy(${i})" ${it._writing ? 'disabled' : ''}>${it._writing ? 'Writing…' : '✨ Write new text'}</button>` : ''}
         ${it._history && it._history.length ? `<button type="button" class="aib-link" onclick="aimUndoCopy(${i})">↩ Undo</button>` : ''}
-        ${i === 0 && many ? '<button type="button" class="aib-link" onclick="aimSameTextForAll()">Use this text for all the ads</button>' : ''}
+        ${i === 0 && many ? '<button type="button" class="aib-link" onclick="aimSameForAll(\'primary_text\')">Use this text for all the ads</button>' : ''}
       </div>
       ${it._copyError ? `<div class="aim-copy-err" role="alert">New text didn't work: ${escapeHtml(it._copyError)}</div>` : ''}
       <div class="aim-row">
         <label class="aim-label">Headline<input type="text" class="aic-input" value="${aibAttr(it.headline)}" oninput="aimEdit(${i}, 'headline', this.value)"></label>
         <label class="aim-label">Description<input type="text" class="aic-input" value="${aibAttr(it.description || '')}" oninput="aimEdit(${i}, 'description', this.value)"></label>
       </div>
-      ${i === 0 && many ? '<button type="button" class="aib-link aim-left" onclick="aimSameHeadlineForAll()">Use this headline for all the ads</button>' : ''}
+      ${i === 0 && many ? '<button type="button" class="aib-link aim-left" onclick="aimSameForAll(\'headline\')">Use this headline for all the ads</button>' : ''}
       <div class="aim-row">
         <label class="aim-label aim-grow">Link<input type="url" class="aic-input" value="${aibAttr(it.link)}" placeholder="https://www.wndrr.com/products/…" oninput="aimEdit(${i}, 'link', this.value)"></label>
         <label class="aim-label aim-cta">Button<select class="aic-input" onchange="aimEdit(${i}, 'cta', this.value)">${ctaOptions}</select></label>
       </div>
+      ${i === 0 && many ? '<button type="button" class="aib-link aim-left" onclick="aimSameForAll(\'link\')">Use this link for all the ads</button>' : ''}
       ${problems.length ? `<div class="aib-banner warn">${problems.map(escapeHtml).join(' ')}</div>` : ''}
     </div>
   </div>`;
