@@ -895,7 +895,7 @@ html:has(.ugc-root .ugc-bbar){scroll-padding-bottom:72px;}
 .tk-type-trial{background-color:var(--amber-light) !important;color:var(--amber) !important;}
 .tk-type-prospect{background-color:var(--surface2) !important;color:var(--text-secondary) !important;}
 .tk-stagewrap{position:relative;display:inline-flex;align-items:center;}
-.tk-stagewrap .tk-select{background-color:var(--surface);border-color:var(--border);padding-left:22px;font-weight:500;font-size:12.5px;max-width:150px;}
+.tk-stagewrap .tk-select{background-color:var(--surface);border-color:var(--border);padding-left:22px;font-weight:500;font-size:12.5px;max-width:172px;}
 .tk-dot{position:absolute;left:10px;width:8px;height:8px;border-radius:50%;background:var(--text-muted);pointer-events:none;}
 .tk-st-contacted .tk-dot,.tk-st-responded .tk-dot,.tk-st-in_discussion .tk-dot{background:var(--blue);}
 .tk-st-awaiting_approval .tk-dot,.tk-st-performance_review .tk-dot{background:var(--amber);}
@@ -968,3 +968,9 @@ html:has(.ugc-root .ugc-bbar){scroll-padding-bottom:72px;}
 .tk-range{margin:-6px 0 8px;}
 .tk-drawer .tk-text{border-color:var(--border-strong) !important;background:var(--surface) !important;}
 .tk-cap{margin:-2px 0 0 4px;font-size:11px;}
+.tk-filters{flex-direction:column;align-items:flex-start;gap:8px;}
+.tk-subrow{align-items:center;}
+.tk-sublabel{font-size:11px;font-weight:650;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;margin-right:4px;}
+.ugc-filter.tk-sub{background:transparent;border-style:dashed;}
+.ugc-filter.tk-sub.active{border-style:solid;}
+.ugc-dot-amber{background:var(--amber);}

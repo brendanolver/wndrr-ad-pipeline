@@ -12,7 +12,8 @@ const DAY_MS = 86400000;
 
 // ---------- vocabularies ----------
 const TYPES = ['prospect', 'trial', 'rotational', 'retained'];
-const TYPE_LABEL = { prospect: 'Prospect', trial: 'Trial', rotational: 'Rotational', retained: 'Retained' };
+// The stored keys never change (they are in the KPI queries and the history); only what people read does.
+const TYPE_LABEL = { prospect: 'New creator', trial: 'Trial creator', rotational: 'Existing creator', retained: 'Monthly retainer' };
 const TYPE_RANK = { retained: 0, rotational: 1, trial: 2, prospect: 3 };
 
 // The nine recruitment stages, in order. A creator is closed out with an OUTCOME instead of a stage, so nothing is deleted and the history stays.
@@ -206,7 +207,7 @@ function planChange(before, input, { now = new Date(), userId = null } = {}) {
       set.creator_type = 'retained';
       set.retained_is_new = input.retained_is_new;
       set.retained_since = since;
-      events.push({ kind: 'tracker', message: `Type: ${TYPE_LABEL[type]} → Retained${input.retained_is_new ? ' (new retainer)' : ' (existing retainer)'}.` });
+      events.push({ kind: 'tracker', message: `Type: ${TYPE_LABEL[type]} → ${TYPE_LABEL.retained}${input.retained_is_new ? ' (new retainer)' : ' (existing retainer)'}.` });
     } else if (to !== (before.creator_type || null)) {
       set.creator_type = to;
       if (to !== type) events.push({ kind: 'tracker', message: `Type: ${TYPE_LABEL[type]} → ${TYPE_LABEL[to]}.` });
@@ -231,6 +232,29 @@ async function updateTracking(db, id, input, userId) {
       [id, plan.stageRow.from, plan.stageRow.to, plan.stageRow.outcome, userId || null]);
   }
   for (const e of plan.events) await store.logEvent(db, { creatorId: id, kind: e.kind, message: e.message, userId });
+  return store.getCreator(db, id);
+}
+
+// Archive / reactivate, from the tracker. Archiving only moves the creator out of the Active view and stops NEW briefs and gifts for them (the existing
+// rule for an archived creator): their briefs, content, notes, stage history and ad results all stay, and none of the KPI queries look at status,
+// so a month's counts are the same before and after. Reactivating also reopens anyone who was closed out (declined, unsuitable, unresponsive), because
+// the Archived view lists both. A creator who has never had a brief comes back as New, anyone else as Active.
+async function setArchived(db, id, archived, userId) {
+  const before = await store.getCreator(db, id);
+  if (typeof archived !== 'boolean') throw new InputError('Say whether to archive or reactivate.');
+  if (archived) {
+    if (before.status === 'archived') return before;
+    await db.query("UPDATE ugc_creators SET status = 'archived', updated_at = now() WHERE id = $1", [id]);
+    await store.logEvent(db, { creatorId: id, kind: 'creator_status', message: `Archived (was ${before.status}). Their history is kept.`, userId });
+    return store.getCreator(db, id);
+  }
+  if (before.recruitment_outcome) await updateTracking(db, id, { recruitment_outcome: null }, userId);
+  if (before.status === 'archived') {
+    const n = (await db.query('SELECT COUNT(*)::int AS n FROM ugc_briefs WHERE creator_id = $1', [id])).rows[0].n;
+    const to = n > 0 ? 'active' : 'prospect';
+    await db.query('UPDATE ugc_creators SET status = $2, updated_at = now() WHERE id = $1', [id, to]);
+    await store.logEvent(db, { creatorId: id, kind: 'creator_status', message: `Reactivated (${to === 'active' ? 'Active' : 'New creator'}).`, userId });
+  }
   return store.getCreator(db, id);
 }
 
@@ -348,6 +372,7 @@ function rowFor(c, jobs, monthReceived, today) {
   let status;
   if (outcome) status = { label: OUTCOME_LABEL[outcome], tone: 'neutral' };
   else if (brief) status = { label: brief.state.stage.label, tone: brief.state.stage.tone };
+  else if (c.status === 'archived') status = { label: 'Archived', tone: 'neutral' };
   else if (followUpDue) status = { label: 'Needs follow-up', tone: 'amber' };
   else if (stage) status = { label: STAGE_STATUS[stage].label, tone: STAGE_STATUS[stage].tone };
   else status = { label: type === 'prospect' ? 'Not started' : 'No open brief', tone: 'neutral' };
@@ -374,7 +399,7 @@ function rowFor(c, jobs, monthReceived, today) {
     status, next_action: nextAction,
     next_follow_up_on: followUp, follow_up_due: followUpDue,
     first_contacted_at: c.first_contacted_at, last_contacted_at: c.last_contacted_at,
-    filters: { needs_follow_up: !outcome && (followUpDue || chasing), overdue: !outcome && Boolean(overdueBrief) },
+    filters: { needs_follow_up: !outcome && c.status !== 'archived' && (followUpDue || chasing), overdue: !outcome && Boolean(overdueBrief) },
   };
 }
 
@@ -505,6 +530,6 @@ async function creatorDrawer(db, id, { today = jobLib.melbourneToday() } = {}) {
 module.exports = {
   creatorDrawer,
   TYPES, TYPE_LABEL, STAGES, STAGE_KEYS, STAGE_LABEL, OUTCOMES, OUTCOME_LABEL, STAGE_STATUS, TARGET_KEYS, TARGET_PERIODS, CHANNELS, CONTACT_KINDS,
-  periodsFor, weekRange, monthRange, quarterRange, planChange, updateTracking, logContact, getTargets, saveTargets, kpis, listRows, rowFor,
+  periodsFor, weekRange, monthRange, quarterRange, planChange, updateTracking, setArchived, logContact, getTargets, saveTargets, kpis, listRows, rowFor,
   performanceTable, creatorAds, outreachByWeek,
 };

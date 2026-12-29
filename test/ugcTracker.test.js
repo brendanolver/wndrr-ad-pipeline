@@ -188,7 +188,10 @@ test('the tracker page edits the one set of records: every control saves through
   assert.match(tk, /\/briefs\/\$\{[^}]+\}/, 'the due date edits the brief itself');
   assert.doesNotMatch(tk, /localStorage|sessionStorage/, 'nothing is kept in the browser');
   for (const col of ['Creator', 'Type', 'Stage', 'Current brief', 'Deliverables', 'Due', 'Status', 'Next action']) assert.ok(tk.includes(`>${col}<`) || tk.includes(`'${col}'`) || tk.includes(`"${col}"`), `column ${col}`);
-  for (const f of ['all', 'retained', 'rotational', 'trial', 'prospect', 'needs_follow_up', 'overdue']) assert.ok(tk.includes(`'${f}'`), `filter ${f}`);
+  const cats = [...tk.matchAll(/\{ key: '(\w+)', label: '([^']+)', test:/g)].map((m) => `${m[1]}:${m[2]}`);
+  assert.deepEqual(cats, ['active:Active creators', 'new:New creators', 'trial:Trial creators', 'existing:Existing creators', 'retainers:Monthly retainers', 'archived:Archived'], 'the main filters, in order');
+  assert.match(tk, /filter: 'active'/, 'Active creators is the default view');
+  assert.match(tk, /SECONDARY = \[\{ key: 'needs_follow_up', label: 'Needs follow-up'.*key: 'overdue', label: 'Overdue'/, 'Needs follow-up and Overdue are secondary');
 });
 
 test('the page never shows the mockup\'s figures and says what it cannot know', () => {
@@ -197,4 +200,31 @@ test('the page never shows the mockup\'s figures and says what it cannot know', 
   assert.match(tk, /Dates in Australian time/);
   assert.match(tk, /ads known to be (theirs|a creator's)/i, 'performance says which ads it counts');
   assert.doesNotMatch(tk, /instagram\.com\/[^'"`$ ]*\/?\?.*(scrape|fetch)|unavatar|picsum|placeholder\.com/i, 'no scraped or invented profile images');
+});
+
+test('the types read New creator, Trial creator, Existing creator and Monthly retainer, while the stored keys stay as they were', () => {
+  assert.deepEqual(t.TYPES, ['prospect', 'trial', 'rotational', 'retained']);
+  assert.deepEqual(t.TYPE_LABEL, { prospect: 'New creator', trial: 'Trial creator', rotational: 'Existing creator', retained: 'Monthly retainer' });
+  const row = t.rowFor({ id: 1, name: 'A', status: 'active', creator_type: 'rotational' }, [], 0, '2026-12-29');
+  assert.equal(row.type, 'rotational');
+  assert.equal(row.type_label, 'Existing creator');
+});
+
+test('an archived creator keeps their row, is flagged archived, and is not asked to follow up', () => {
+  const active = t.rowFor({ id: 1, name: 'A', status: 'active', creator_type: 'trial', next_follow_up_on: '2026-12-01', recruitment_stage: 'contacted' }, [], 0, '2026-12-29');
+  assert.equal(active.archived, false);
+  assert.equal(active.filters.needs_follow_up, true);
+  const archived = t.rowFor({ id: 1, name: 'A', status: 'archived', creator_type: 'trial', next_follow_up_on: '2026-12-01', recruitment_stage: 'contacted' }, [], 0, '2026-12-29');
+  assert.equal(archived.archived, true);
+  assert.equal(archived.type, 'trial', 'archiving keeps the type');
+  assert.equal(archived.stage, 'contacted', 'and the stage');
+  assert.equal(archived.filters.needs_follow_up, false);
+});
+
+test('no KPI query looks at a creator\'s status, so archiving can never change a count', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'lib', 'ugc', 'tracker.js'), 'utf8');
+  const kpi = src.slice(src.indexOf('async function kpiNumbers'), src.indexOf('async function kpis'));
+  assert.ok(kpi.length > 200);
+  assert.doesNotMatch(kpi, /\bstatus\s*(<>|!=|=)\s*'archived'|c\.status|creators? WHERE[^`]*status/i);
+  assert.match(src, /async function setArchived/);
 });

@@ -221,21 +221,31 @@ The UGC page opens on the **Tracker**, the screen for the weekly UGC meeting. It
 | Card | Target | Counts |
 |---|---|---|
 | New creators contacted | 40 a **week** (Mon to Sun) | Creators whose **first** outreach was recorded in the tracker that week. Follow-ups and creators already contacted never count again. |
-| New creators trialled | 8 a **month** | Trials that were **approved** (who and when are recorded) and then **commissioned** that month, for a Prospect or Trial creator only. Rotational and Retained creators never count as new trials. |
+| New creators trialled | 8 a **month** | Trials that were **approved** (who and when are recorded) and then **commissioned** that month, for a New creator or Trial creator only. Existing creators and Monthly retainers never count as new trials. |
 | UGC ads delivered | 150 a **month**, "by March" | Edited videos (`video-1` to `video-20`) whose newest version is approved or sent to Meta, counted in the month it was approved. Raw footage and unmatched content are not counted. |
-| New retained creators | 2 a **quarter** | Creators whose type is Retained, who were marked **new** (not an existing retainer) and whose retained-since date is in the quarter. |
+| New retained creators | 2 a **quarter** | Creators whose type is Monthly retainer, who were marked **new** (not an existing retainer) and whose retained-since date is in the quarter. |
 
 The month chooser sets the periods: the weekly card shows the week that holds today (or the month's last day for a past month), the monthly cards the month, the quarterly card its quarter. Dates are Australian (Melbourne) time.
 
 ### Creator types and recruitment stages
 
-Type is Prospect, Trial, Rotational or Retained. Stages: Shortlisted, Contacted, Responded, In discussion, Awaiting approval, Trial commissioned, Trial completed, Performance review, Rebooked or retained. A creator can be **closed out** as Unsuitable, Declined or Unresponsive without deleting anything (history and notes stay, they can be reopened); a closed-out creator cannot be commissioned or counted, so nobody has to be commissioned just to reach a number. Every stage change is kept in `ugc_stage_history`. The table edits the type, stage, due date (the brief's own due date), next action and follow-up date in place; the profile drawer shows contact details, links, rates, the monthly commitment, briefs, upcoming deliverables, content history, the communication history and the creator's ad results.
+Type is **New creator**, **Trial creator**, **Existing creator** or **Monthly retainer** (stored as `prospect`, `trial`, `rotational` and `retained`; only the words changed). Stages: Shortlisted, Contacted, Responded, In discussion, Awaiting approval, Trial commissioned, Trial completed, Performance review, Rebooked or retained. A creator can be **closed out** as Unsuitable, Declined or Unresponsive without deleting anything (history and notes stay, they can be reopened); a closed-out creator cannot be commissioned or counted, so nobody has to be commissioned just to reach a number. Every stage change is kept in `ugc_stage_history`. The table edits the type, stage, due date (the brief's own due date), next action and follow-up date in place; the profile drawer shows contact details, links, rates, the monthly commitment, briefs, upcoming deliverables, content history, the communication history and the creator's ad results.
 
-Retained creators with a monthly commitment (James: 50 ads a month) show videos received this month against it. A brief holds at most 20 videos, so the monthly figure is the commitment, not one brief.
+Monthly retainers with a monthly commitment (James: 50 ads a month) show videos received this month against it. A brief holds at most 20 videos, so the monthly figure is the commitment, not one brief.
+
+### Filters, archive and reactivate
+
+The table's main view is one of **Active creators** (the default), **New creators**, **Trial creators**, **Existing creators**, **Monthly retainers** or **Archived**, each with its count. **Needs follow-up** and **Overdue** are narrowing filters on top of whichever view is chosen (either or both; their counts are for the current view). Search works across all of them.
+
+* **Active creators** is everyone who is not archived and not closed out, so it is the sum of the four type views. Paused creators stay in it.
+* **Archived** lists archived creators **and** anyone closed out as Unsuitable, Declined or Unresponsive, so the Active view only holds people the team is still working with.
+* **Archive** (row menu or profile) sets the creator's status to Archived, asks first, and says if they have open briefs (those carry on as they are). **Reactivate** brings them back as Active (or as a New creator if they have never had a brief) and also reopens anyone closed out.
+* Archiving deletes and moves nothing: briefs, content, communication history, stage history and ad results stay, and no KPI query looks at status, so a past or current count is the same before and after. An archived creator can't be given new briefs or gifts until reactivated (the existing rule).
+* Nobody is archived automatically. The new terms are labels only; the stored type keys and the KPI queries are unchanged.
 
 ### Assumptions and limits (read these)
 
-* **Existing creators were typed by a guess**, once, on first deploy: a creator with a live brief is **Rotational**, everyone else is **Prospect**. Nobody was made Retained. Set the real type of each creator (for James: Retained, existing, 50 a month). Nothing in production is changed by the code beyond adding the columns.
+* **Existing creators were typed by a guess**, once, on first deploy: a creator with a live brief is an **Existing creator**, everyone else a **New creator**. Nobody was made a Monthly retainer. Set the real type of each creator (for James: Monthly retainer, existing, 50 a month). Nothing in production is changed by the code beyond adding the columns.
 * **"New creators contacted" only counts first outreach recorded here.** Creators who were already in touch before the tracker have no first-contact date and are not counted. A creator who writes in first is not counted as outreach.
 * **Profile images:** there is no Instagram or TikTok integration. Paste an image link on the creator, otherwise their initials show. Nothing is scraped.
 * **Performance** uses only the Meta data already stored (no Meta call) and only ads known to be a creator's: ads Ad Matching names them as Creator, a Meta ad ID typed on their content, or an ad made from their content through Meta Upload. Other ads of theirs are missing, not zero.

@@ -109,6 +109,10 @@ router.patch('/creators/:id/tracking', route(async (req, res) => {
   const creator = await tracker.updateTracking(pool, id(req.params.id), req.body || {}, uid(req));
   res.json({ creator });
 }));
+// Archive or reactivate from the tracker ({ archived: true | false }). Nothing is deleted and no KPI changes (see tracker.setArchived).
+router.post('/creators/:id/archive', route(async (req, res) => {
+  res.json({ creator: await tracker.setArchived(pool, id(req.params.id), (req.body || {}).archived, uid(req)) });
+}));
 router.post('/creators/:id/contact', route(async (req, res) => {
   res.status(201).json(await tracker.logContact(pool, id(req.params.id), req.body || {}, uid(req)));
 }));

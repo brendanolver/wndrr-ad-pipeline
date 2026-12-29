@@ -17,10 +17,18 @@
     retained: { title: 'New retained creators', hint: 'Creators who became retained this quarter. Existing retainers are not counted.', unit: 'this quarter' },
   };
   const PERIOD_LABEL = { weekly: 'Weekly', monthly: 'Monthly', quarterly: 'Quarterly' };
-  const FILTERS = [
-    { key: 'all', label: 'All creators' }, { key: 'retained', label: 'Retained' }, { key: 'rotational', label: 'Rotational' }, { key: 'trial', label: 'Trial' },
-    { key: 'prospect', label: 'Prospects' }, { key: 'needs_follow_up', label: 'Needs follow-up', dot: 'amber' }, { key: 'overdue', label: 'Overdue', dot: 'red' },
+  // The view: one main category (default Active creators), then Needs follow-up and Overdue on top of it, either or both.
+  // Archived holds archived creators and anyone closed out (declined, unsuitable, unresponsive); everything else is "active".
+  const isArchived = (r) => Boolean(r.archived || r.outcome);
+  const CATEGORIES = [
+    { key: 'active', label: 'Active creators', test: (r) => !isArchived(r) },
+    { key: 'new', label: 'New creators', test: (r) => !isArchived(r) && r.type === 'prospect' },
+    { key: 'trial', label: 'Trial creators', test: (r) => !isArchived(r) && r.type === 'trial' },
+    { key: 'existing', label: 'Existing creators', test: (r) => !isArchived(r) && r.type === 'rotational' },
+    { key: 'retainers', label: 'Monthly retainers', test: (r) => !isArchived(r) && r.type === 'retained' },
+    { key: 'archived', label: 'Archived', test: isArchived },
   ];
+  const SECONDARY = [{ key: 'needs_follow_up', label: 'Needs follow-up', dot: 'amber' }, { key: 'overdue', label: 'Overdue', dot: 'red' }];
   const KIND_LABEL = { outreach: 'Reached out', follow_up: 'Followed up', reply: 'Heard back', note: 'Note' };
   const CONTENT_LABEL = { received: 'Ready to review', approved: 'Approved', changes_requested: 'Changes requested', rejected: 'Rejected', sent_to_meta: 'On Meta', missing: 'Not received' };
   const CONTENT_TONE = { received: 'blue', approved: 'green', changes_requested: 'amber', rejected: 'neutral', sent_to_meta: 'purple', missing: 'neutral' };
@@ -30,7 +38,7 @@
   function create(host) {
     const { esc, chip, call } = host;
     const T = {
-      data: null, month: null, filter: 'all', search: '', showClosed: false, loading: false, error: null,
+      data: null, month: null, filter: 'active', sub: {}, search: '', loading: false, error: null,
       drawer: null, perf: null, perfDays: 90, perfOpen: null, bound: false, busy: false,
     };
 
@@ -73,18 +81,18 @@
     }
 
     // ---------- the table ----------
-    const typeRank = { retained: 0, rotational: 1, trial: 2, prospect: 3 };
-    function visibleRows() {
+    function searched() {
       const q = T.search.trim().toLowerCase();
-      return T.data.rows.filter((r) => (T.showClosed || (!r.outcome && !r.archived))
-        && (!q || [r.name, r.instagram_handle, r.current_brief && r.current_brief.label, r.status.label, r.next_action.text].filter(Boolean).join(' ').toLowerCase().includes(q)));
+      return T.data.rows.filter((r) => !q || [r.name, r.instagram_handle, r.current_brief && r.current_brief.label, r.status.label, r.next_action.text].filter(Boolean).join(' ').toLowerCase().includes(q));
     }
-    const inFilter = (r, key) => key === 'all' || (['retained', 'rotational', 'trial', 'prospect'].includes(key) ? r.type === key : Boolean(r.filters[key]));
+    const inCategory = (r, key) => (CATEGORIES.find((c) => c.key === key) || CATEGORIES[0]).test(r);
+    const passesSub = (r) => SECONDARY.every((f) => !T.sub[f.key] || Boolean(r.filters[f.key]));
     function avatarHtml(r, size = '') {
       return r.profile_image_url
         ? `<span class="tk-avatar${size}"><img src="${esc(r.profile_image_url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"><span>${esc(host.initials(r.name))}</span></span>`
         : `<span class="tk-avatar${size}"><span>${esc(host.initials(r.name))}</span></span>`;
     }
+    const typeLabel = (key) => (vocab().types.find((t) => t.key === key) || {}).label || key;
     function typeSelect(r, where) {
       return `<select class="tk-select tk-type tk-type-${r.type}" data-tk="type" data-id="${r.id}" data-where="${where}" aria-label="Type for ${esc(r.name)}">${vocab().types.map((t) => `<option value="${t.key}"${t.key === r.type ? ' selected' : ''}>${esc(t.label)}</option>`).join('')}</select>`;
     }
@@ -120,8 +128,9 @@
     function rowHtml(r) {
       const menu = `<details class="ugc-menu tk-menu"><summary class="ugc-dots" aria-label="More for ${esc(r.name)}">⋯</summary><div class="ugc-menu-list">
         <button type="button" data-tk="open" data-id="${r.id}">View profile</button><button type="button" data-tk="contact" data-id="${r.id}">Log contact</button>
-        <button type="button" data-tk="new-brief" data-id="${r.id}">New brief</button></div></details>`;
-      return `<tr class="tk-row${r.outcome || r.archived ? ' tk-row-closed' : ''}" data-row="${r.id}">
+        <button type="button" data-tk="new-brief" data-id="${r.id}">New brief</button>
+        ${isArchived(r) ? `<button type="button" data-tk="reactivate" data-id="${r.id}">Reactivate</button>` : `<button type="button" data-tk="archive" data-id="${r.id}">Archive</button>`}</div></details>`;
+      return `<tr class="tk-row${isArchived(r) ? ' tk-row-closed' : ''}" data-row="${r.id}">
         <td><div class="tk-who">${avatarHtml(r)}<div><button type="button" class="tk-name" data-tk="open" data-id="${r.id}">${esc(r.name)}</button>${r.instagram_handle ? `<div class="tk-muted">@${esc(r.instagram_handle)}</div>` : ''}</div></div></td>
         <td>${typeSelect(r, 'row')}</td>
         <td>${stageSelect(r, 'row')}</td>
@@ -134,21 +143,23 @@
       </tr>`;
     }
     function tableHtml() {
-      const base = visibleRows();
-      const counts = Object.fromEntries(FILTERS.map((f) => [f.key, base.filter((r) => inFilter(r, f.key)).length]));
-      const list = base.filter((r) => inFilter(r, T.filter));
-      const closedN = T.data.rows.filter((r) => r.outcome || r.archived).length;
-      const chips = FILTERS.map((f) => `<button type="button" class="ugc-filter${T.filter === f.key ? ' active' : ''}" data-tk="filter" data-filter="${f.key}">${f.dot ? `<span class="ugc-dot ugc-dot-${f.dot}"></span>` : ''}${esc(f.label)} <span class="ugc-count">${counts[f.key]}</span></button>`).join('');
-      const body = list.length ? list.map(rowHtml).join('') : `<tr><td colspan="9" class="tk-empty">${T.data.rows.length ? 'No creators match these filters.' : 'No creators yet. Add one, or import them from a spreadsheet on the Creators tab.'}</td></tr>`;
+      const base = searched();
+      const counts = Object.fromEntries(CATEGORIES.map((c) => [c.key, base.filter(c.test).length]));
+      const inView = base.filter((r) => inCategory(r, T.filter));
+      const subCounts = Object.fromEntries(SECONDARY.map((f) => [f.key, inView.filter((r) => r.filters[f.key]).length]));
+      const list = inView.filter(passesSub);
+      const chips = CATEGORIES.map((c) => `<button type="button" class="ugc-filter${T.filter === c.key ? ' active' : ''}" data-tk="filter" data-filter="${c.key}" aria-pressed="${T.filter === c.key}">${esc(c.label)} <span class="ugc-count">${counts[c.key]}</span></button>`).join('');
+      const subs = SECONDARY.map((f) => `<button type="button" class="ugc-filter tk-sub${T.sub[f.key] ? ' active' : ''}" data-tk="sub" data-sub="${f.key}" aria-pressed="${Boolean(T.sub[f.key])}"><span class="ugc-dot ugc-dot-${f.dot}"></span>${esc(f.label)} <span class="ugc-count">${subCounts[f.key]}</span></button>`).join('');
+      const body = list.length ? list.map(rowHtml).join('') : `<tr><td colspan="9" class="tk-empty">${T.data.rows.length ? (T.filter === 'archived' && !T.search ? 'No archived creators.' : 'No creators match these filters.') : 'No creators yet. Add one, or import them from a spreadsheet on the Creators tab.'}</td></tr>`;
       return `<section class="aib-card tk-tablecard">
         <div class="tk-tablehead"><h2 class="tk-h2">Creator Tracker</h2>
           <label class="ugc-searchbox tk-search"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><input type="search" id="tk-search" value="${esc(T.search)}" placeholder="Search creators…" aria-label="Search creators"></label>
           <button type="button" class="btn btn-primary btn-sm" data-tk="add-creator">+ Add creator</button></div>
-        <div class="tk-filters"><div class="ugc-filters">${chips}</div>${closedN ? `<label class="ugc-switch tk-closed"><input type="checkbox" data-tk="show-closed"${T.showClosed ? ' checked' : ''}><span></span>Show closed out and archived (${closedN})</label>` : ''}</div>
+        <div class="tk-filters"><div class="ugc-filters">${chips}</div><div class="ugc-filters tk-subrow" role="group" aria-label="Narrow down"><span class="tk-sublabel">Narrow down</span>${subs}</div></div>
         <div class="tk-scroll"><table class="ugc-table tk-table">
           <thead><tr><th>Creator</th><th>Type</th><th>Stage</th><th>Current brief</th><th>Deliverables</th><th>Due</th><th>Status</th><th>Next action</th><th></th></tr></thead>
           <tbody>${body}</tbody></table></div>
-        <div class="tk-foot">Showing ${list.length} of ${T.data.rows.length} creators · Dates in Australian time</div>
+        <div class="tk-foot">Showing ${list.length} of ${counts[T.filter]} ${esc(CATEGORIES.find((c) => c.key === T.filter).label.toLowerCase())} · Dates in Australian time</div>
       </section>`;
     }
     function renderTracker() {
@@ -172,6 +183,25 @@
       try {
         await call(`/creators/${id}/tracking`, 'PATCH', body);
         if (ok) host.toast(ok);
+        await load({ quiet: true });
+        if (T.drawer && T.drawer.id === Number(id)) await loadDrawer(id, { quiet: true });
+      } catch (err) { host.fail(err); await load({ quiet: true }); }
+      T.busy = false;
+      redraw();
+    }
+    // Archive / reactivate. Nothing is deleted and no KPI moves; a creator with open briefs is asked about first because those briefs carry on.
+    async function archiveCreator(id, archived) {
+      const r = rowById(id) || (T.drawer && T.drawer.data && T.drawer.data.row);
+      if (!r || T.busy) return;
+      if (archived) {
+        const open = r.open_briefs || 0;
+        const yes = await host.confirm(`Archive ${r.name}? They move out of Active creators and can't be given new briefs until reactivated. Their briefs, content, notes and results stay on record.${open ? ` Their ${open} open ${open === 1 ? 'brief carries' : 'briefs carry'} on as they are.` : ''}`, { okLabel: 'Archive' });
+        if (!yes) return;
+      }
+      T.busy = true;
+      try {
+        await call(`/creators/${id}/archive`, 'POST', { archived });
+        host.toast(archived ? `${r.name} archived. Their history is kept.` : `${r.name} reactivated.`);
         await load({ quiet: true });
         if (T.drawer && T.drawer.id === Number(id)) await loadDrawer(id, { quiet: true });
       } catch (err) { host.fail(err); await load({ quiet: true }); }
@@ -210,11 +240,11 @@
     function retainedDialog(id) {
       const r = rowById(id);
       T.dialog = { kind: 'retained', id: Number(id) };
-      dialog(`${head(`Make ${r.name} retained`, 'A retained creator has a standing monthly commitment.')}<form data-tkm="retained"><div class="modal-body tk-form">
+      dialog(`${head(`Make ${r.name} a monthly retainer`, 'A monthly retainer has a standing monthly commitment.')}<form data-tkm="retained"><div class="modal-body tk-form">
         <fieldset class="tk-radios"><legend>Is this a new retainer?</legend>
           <label><input type="radio" name="is_new" value="true" required> <b>New retainer</b> <span class="tk-muted">won now: it counts towards the quarter's new retained creators</span></label>
           <label><input type="radio" name="is_new" value="false"> <b>Existing retainer</b> <span class="tk-muted">already retained: not counted as new</span></label></fieldset>
-        <label class="ux-field">Retained since<input type="date" name="since" value="${esc(T.data.today)}"></label>
+        <label class="ux-field">Retainer since<input type="date" name="since" value="${esc(T.data.today)}"></label>
         <label class="ux-field">Monthly commitment (ads per month)<input type="number" name="commitment" min="1" max="1000" step="1" value="${esc(r.monthly_commitment || '')}" placeholder="e.g. 50"></label></div>
         <div class="ugc-actions"><button type="button" class="btn btn-ghost btn-sm" data-tkm="close">Cancel</button><button type="submit" class="btn btn-primary btn-sm">Save</button></div></form>`);
     }
@@ -317,7 +347,7 @@
       const commit = row.type === 'retained' ? `<div class="tk-sec"><h4>Monthly commitment</h4>
         ${c.monthly_commitment ? `<div class="tk-commit"><b>${row.deliverables ? row.deliverables.received : 0} / ${c.monthly_commitment}</b> ads received this month ${row.deliverables ? `<span class="tk-bar"><i style="width:${Math.min(100, Math.round((row.deliverables.received / c.monthly_commitment) * 100))}%"></i></span>` : ''}</div>` : '<div class="tk-muted">No monthly commitment set.</div>'}
         <label class="tk-inline">Ads per month <input type="number" min="1" max="1000" step="1" data-tk="commitment" data-id="${c.id}" value="${esc(c.monthly_commitment || '')}" placeholder="e.g. 50"></label>
-        <div class="tk-muted">${c.retained_since ? `Retained since ${esc(mdy(c.retained_since))} · ${c.retained_is_new ? 'a new retainer' : 'an existing retainer'}` : ''}</div></div>` : '';
+        <div class="tk-muted">${c.retained_since ? `Retainer since ${esc(mdy(c.retained_since))} · ${c.retained_is_new ? 'a new retainer' : 'an existing retainer'}` : ''}</div></div>` : '';
       const rates = [c.rate_per_video != null ? `${host.money(c.rate_per_video)} per UGC video` : '', c.reel_rate != null ? `${host.money(c.reel_rate)} per Reel / post` : '', c.rate_notes || ''].filter(Boolean);
       const comms = events.filter((e) => HISTORY_KINDS.has(e.kind));
       const perf = d.perf;
@@ -326,7 +356,7 @@
         <div class="tk-muted">Only ads known to be theirs are counted: ads Ad Matching names them as Creator, ads typed on their content, and ads made from it through Meta Upload.</div>` : '<div class="tk-muted">Loading Meta results…</div>';
       return `
         <div class="tk-dhead"><div class="tk-who">${avatarHtml(row, ' tk-avatar-lg')}<div><h3>${esc(c.name)}</h3><div class="tk-muted">${esc([row.type_label, row.stage_label].filter(Boolean).join(' · '))}</div></div></div>
-          <div class="tk-dacts"><button type="button" class="btn btn-ghost btn-sm" data-tk="edit-details" data-id="${c.id}">Edit details</button><button type="button" class="tk-x" data-tk="close-drawer" aria-label="Close">&times;</button></div></div>
+          <div class="tk-dacts"><button type="button" class="btn btn-ghost btn-sm" data-tk="${isArchived(row) ? 'reactivate' : 'archive'}" data-id="${c.id}">${isArchived(row) ? 'Reactivate' : 'Archive'}</button><button type="button" class="btn btn-ghost btn-sm" data-tk="edit-details" data-id="${c.id}">Edit details</button><button type="button" class="tk-x" data-tk="close-drawer" aria-label="Close">&times;</button></div></div>
         <div class="tk-pad">
           <div class="tk-selects"><label>Type ${typeSelect(row, 'drawer')}</label><label>Stage ${stageSelect(row, 'drawer')}</label></div>
           ${row.outcome ? `<div class="tk-note tk-note-closed">${esc(row.outcome_label)}${c.outcome_note ? `: ${esc(c.outcome_note)}` : ''}. They stay on record.</div>` : ''}
@@ -365,7 +395,7 @@
       if (!T.perf) return '<div class="aib-card aib-muted">Loading…</div>';
       const p = T.perf;
       const withAds = p.creators.filter((c) => c.ads > 0);
-      const rows = withAds.map((c) => `<tr class="tk-row" data-perf="${c.id}"><td><button type="button" class="tk-name" data-tk="perf-open" data-id="${c.id}">${esc(c.name)}</button></td><td>${chip(({ retained: 'Retained', rotational: 'Rotational', trial: 'Trial', prospect: 'Prospect' })[c.type], 'neutral')}</td>
+      const rows = withAds.map((c) => `<tr class="tk-row" data-perf="${c.id}"><td><button type="button" class="tk-name" data-tk="perf-open" data-id="${c.id}">${esc(c.name)}</button></td><td>${chip(typeLabel(c.type), 'neutral')}</td>
         <td>${c.ads}${c.ads_with_results < c.ads ? `<div class="tk-muted">${c.ads_with_results} with results</div>` : ''}</td><td>${host.money(c.spend)}</td><td>${c.purchases}</td><td>${roas(c.roas)}</td><td>${c.cpa == null ? '–' : host.money(c.cpa)}</td></tr>
         ${T.perfOpen === c.id ? `<tr class="tk-expand"><td colspan="7">${perfDetail(c.id)}</td></tr>` : ''}`).join('');
       const none = p.creators.length - withAds.length;
@@ -429,7 +459,6 @@
         case 'commitment': patchTracking(id, { monthly_commitment: t.value || null }, { ok: 'Saved.' }); break;
         case 'profile_image_url': patchTracking(id, { profile_image_url: t.value.trim() || null }, { ok: 'Saved.' }); break;
         case 'portfolio_url': patchTracking(id, { portfolio_url: t.value.trim() || null }, { ok: 'Saved.' }); break;
-        case 'show-closed': T.showClosed = t.checked; host.render(); break;
         case 'perf-days': T.perfDays = Number(t.value); T.perfOpen = null; loadPerformance().then(() => host.render()); break;
         default:
       }
@@ -440,6 +469,9 @@
       const id = Number(t.dataset.id);
       switch (t.dataset.tk) {
         case 'filter': T.filter = t.dataset.filter; host.render(); break;
+        case 'sub': T.sub[t.dataset.sub] = !T.sub[t.dataset.sub]; host.render(); break;
+        case 'archive': archiveCreator(id, true); break;
+        case 'reactivate': archiveCreator(id, false); break;
         case 'open': openDrawer(id); break;
         case 'open-brief': closeDrawer(); host.openJob(id); break;
         case 'new-brief': closeDrawer(); host.newBrief(id); break;
