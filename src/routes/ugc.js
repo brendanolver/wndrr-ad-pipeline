@@ -87,11 +87,16 @@ router.get('/people', route(async (req, res) => {
 // ---------- UGC Tracker (docs/ugc-module.md, "UGC Tracker") ----------
 // The Tracker's whole page in one read: the four targets with their counts, and a row per creator. Counts and rows come from the stored
 // creators, briefs and content; nothing is typed in twice.
+// Each KPI card has its own period: ?contacted=-1&delivered=-2 moves those cards back that many weeks / months / quarters (0 or absent = the current one).
+const cardOffsets = (q) => Object.fromEntries(tracker.TARGET_KEYS.map((k) => {
+  const n = q[k] == null || q[k] === '' ? 0 : Number(q[k]);
+  if (!Number.isInteger(n) || n > 0 || n < -520) throw new store.InputError('A card can only move back a whole number of periods.');
+  return [k, n];
+}));
+router.get('/tracker/kpis', route(async (req, res) => { res.json(await tracker.kpis(pool, { offsets: cardOffsets(req.query) })); }));
 router.get('/tracker', route(async (req, res) => {
   const today = jobLib.melbourneToday();
-  const month = req.query.month ? String(req.query.month) : undefined;
-  if (month && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new store.InputError('The month must look like 2027-01.');
-  const [kpis, rows] = await Promise.all([tracker.kpis(pool, { month, today }), tracker.listRows(pool, { today })]);
+  const [kpis, rows] = await Promise.all([tracker.kpis(pool, { today, offsets: cardOffsets(req.query) }), tracker.listRows(pool, { today })]);
   res.json({
     today, kpis, rows,
     vocab: {

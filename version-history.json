@@ -2,6 +2,18 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "3.1.8",
+      "date": "2026-12-30",
+      "title": "UGC Tracker: card date navigation, clearer statuses, suggested actions, attention order",
+      "changes": [
+        "Each KPI card now has its own previous and next arrows (weeks, months or quarters) and shows the percentage of its target beside the progress bar. The page-wide month selector is gone from the Tracker.",
+        "Statuses are clearer: Not contacted, Awaiting reply, No content planned, Brief in progress, Awaiting content, Stock in transit, In production. Small coloured dots mark them.",
+        "Next actions are suggested from the status and follow it as it changes. A typed action is never replaced without asking, and a tick marks an action done.",
+        "Action due shows overdue in soft red and due today in amber, with a quiet date picker when unscheduled. Completed actions are no longer overdue.",
+        "The default order puts overdue, then due today, then scheduled creators first, and column headings sort the table. Retainers show their monthly commitment with a small progress bar."
+      ]
+    },
+    {
       "version": "3.1.7",
       "date": "2026-12-29",
       "title": "UGC Tracker: clearer layout, one Status, Active / Inactive / Archived",

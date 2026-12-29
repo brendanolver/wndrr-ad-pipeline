@@ -19,26 +19,29 @@ const TYPE_RANK = { retained: 0, rotational: 1, trial: 2, prospect: 3 };
 // The statuses a creator can be given by hand (stored in recruitment_stage), in order. Which ones are offered depends on the creator's type
 // (STATUSES_BY_TYPE below). While a creator has an open brief the brief's own status is shown instead, so the two never disagree.
 const STAGES = [
-  { key: 'shortlisted', label: 'Shortlisted' },
-  { key: 'contacted', label: 'Contacted' },
-  { key: 'responded', label: 'Responded' },
+  { key: 'shortlisted', label: 'Not contacted' },
+  { key: 'contacted', label: 'Awaiting reply' },
+  { key: 'responded', label: 'Replied' },
   { key: 'in_discussion', label: 'In discussion' },
   { key: 'awaiting_approval', label: 'Awaiting approval' },
   { key: 'trial_commissioned', label: 'Trial commissioned' },
   { key: 'trial_completed', label: 'Trial completed' },
-  { key: 'performance_review', label: 'Performance review' },
+  { key: 'performance_review', label: 'In review' },
   { key: 'rebooked_retained', label: 'Rebooked or retained' },
-  { key: 'planning_brief', label: 'Planning next brief' },
-  { key: 'retainer_ongoing', label: 'Retainer in place' },
+  { key: 'planning_brief', label: 'No content planned' },
+  { key: 'retainer_ongoing', label: 'No content planned' },
   { key: 'renewal_due', label: 'Renewal due' },
 ];
-// What each type of creator can be set to by hand: new creators work through outreach to a trial; a trial runs to its evaluation; existing creators
-// and retainers are mostly driven by their briefs, so they only need the in-between states.
+// Three stored stages mean "nothing set": Shortlisted (a new creator we haven't contacted), Planning next brief and Retainer in place (an existing creator or
+// retainer with no open brief). They are shown, and offered, as the empty status (Not contacted / No content planned) and stay valid so nothing stored is lost.
+const NO_STATUS = ['shortlisted', 'planning_brief', 'retainer_ongoing'];
+// What each type of creator can be set to by hand besides the empty status: new creators work through outreach to a trial; a trial runs to its
+// evaluation; existing creators and retainers are mostly driven by their briefs, so they only need the in-between states.
 const STATUSES_BY_TYPE = {
-  prospect: ['shortlisted', 'contacted', 'responded', 'in_discussion', 'awaiting_approval', 'trial_commissioned'],
+  prospect: ['contacted', 'responded', 'in_discussion', 'awaiting_approval', 'trial_commissioned'],
   trial: ['trial_commissioned', 'trial_completed', 'performance_review', 'rebooked_retained'],
-  rotational: ['planning_brief', 'in_discussion', 'performance_review'],
-  retained: ['retainer_ongoing', 'renewal_due', 'performance_review'],
+  rotational: ['in_discussion', 'performance_review'],
+  retained: ['renewal_due', 'performance_review'],
 };
 const STAGE_KEYS = STAGES.map((s) => s.key);
 const STAGE_LABEL = Object.fromEntries(STAGES.map((s) => [s.key, s.label]));
@@ -49,18 +52,35 @@ const DEFAULT_REVIEW_DAYS = 30;
 
 // What a creator in each stage shows as Status when there is no brief to show instead, and the next action suggested until someone writes their own.
 const STAGE_STATUS = {
-  shortlisted: { label: 'To contact', tone: 'neutral', action: 'Make first contact' },
-  contacted: { label: 'Awaiting reply', tone: 'neutral', action: 'Follow up' },
-  responded: { label: 'Replied', tone: 'blue', action: 'Continue the conversation' },
-  in_discussion: { label: 'In discussion', tone: 'blue', action: 'Confirm rates and brief' },
-  awaiting_approval: { label: 'Awaiting approval', tone: 'amber', action: 'Approve or decline the trial' },
-  trial_commissioned: { label: 'Trial commissioned', tone: 'purple', action: 'Send the brief' },
-  trial_completed: { label: 'Trial completed', tone: 'green', action: 'Review the results' },
-  performance_review: { label: 'In review', tone: 'amber', action: 'Decide: rebook, retain or stop' },
-  rebooked_retained: { label: 'Rebooked', tone: 'green', action: 'Plan the next brief' },
-  planning_brief: { label: 'Planning next brief', tone: 'blue', action: 'Draft the next brief' },
-  retainer_ongoing: { label: 'Retainer in place', tone: 'green', action: "Check this month's deliverables" },
-  renewal_due: { label: 'Renewal due', tone: 'amber', action: 'Discuss the renewal' },
+  shortlisted: { tone: 'neutral', action: 'Send introduction' },
+  contacted: { tone: 'amber', action: 'Follow up' },
+  responded: { tone: 'blue', action: 'Continue the conversation' },
+  in_discussion: { tone: 'blue', action: 'Confirm rates and deliverables' },
+  awaiting_approval: { tone: 'amber', action: 'Approve trial' },
+  trial_commissioned: { tone: 'purple', action: 'Send the brief' },
+  trial_completed: { tone: 'green', action: 'Evaluate performance' },
+  performance_review: { tone: 'amber', action: 'Decide: rebook, retain or stop' },
+  rebooked_retained: { tone: 'green', action: 'Plan next brief' },
+  planning_brief: { tone: 'neutral', action: 'Plan next brief' },
+  retainer_ongoing: { tone: 'neutral', action: 'Plan next brief' },
+  renewal_due: { tone: 'amber', action: 'Discuss the renewal' },
+};
+// No status set: a new creator we haven't contacted, or anyone else with nothing planned.
+const NONE = {
+  prospect: { label: 'Not contacted', tone: 'neutral', action: 'Send introduction' },
+  other: { label: 'No content planned', tone: 'neutral', action: 'Plan next brief' },
+};
+// While a creator has an open brief the Status is the brief's own (it follows the brief, so the two can't disagree), worded for the tracker. Each has a
+// suggested next action. A brief status not listed (Approved, Changes requested, Needs attention...) keeps its own wording and the brief's own next action.
+const BRIEF_STATUS = {
+  'Draft brief': { label: 'Brief in progress', tone: 'amber', action: 'Finalise brief' },
+  'Brief ready': { label: 'Brief in progress', tone: 'amber', action: 'Finalise brief' },
+  Briefed: { label: 'Awaiting content', tone: 'blue', action: 'Check delivery progress' },
+  Ordered: { label: 'Stock in transit', tone: 'blue', action: 'Confirm stock received' },
+  Shipped: { label: 'Stock in transit', tone: 'blue', action: 'Confirm stock received' },
+  Delivered: { label: 'Awaiting content', tone: 'blue', action: 'Check delivery progress' },
+  'Content due': { label: 'In production', tone: 'green', action: 'Check production progress' },
+  'Content received': { label: 'Content received', tone: 'purple', action: 'Review content' },
 };
 
 // The four targets on the Tracker. period says how often they reset.
@@ -92,24 +112,6 @@ function weekRange(day) {
   return { since: isoOf(ms(day) - dow * DAY_MS), until: isoOf(ms(day) + (6 - dow) * DAY_MS) };
 }
 const dayLabel = (day) => { const [, m, d] = day.split('-').map(Number); return `${d} ${MONTHS[m - 1]}`; };
-
-// The three windows the cards count in, for the month being looked at. The weekly card is the week containing today when the month is
-// the current one, otherwise the last week of that month; the monthly cards are the month; the quarterly card is the quarter it falls in.
-function periodsFor({ month, today = jobLib.melbourneToday() } = {}) {
-  const ym = isMonth(month) ? month : today.slice(0, 7);
-  const m = monthRange(ym);
-  const anchor = ym === today.slice(0, 7) ? today : m.until;
-  const w = weekRange(anchor);
-  const q = quarterRange(ym);
-  const [y, mo] = ym.split('-').map(Number);
-  return {
-    month: ym,
-    current: ym === today.slice(0, 7),
-    weekly: { ...w, label: ym === today.slice(0, 7) ? 'This week' : `Week of ${dayLabel(w.since)}` },
-    monthly: { ...m, label: ym === today.slice(0, 7) ? 'This month' : `${MONTHS[mo - 1]} ${y}` },
-    quarterly: { since: q.since, until: q.until, label: q.label },
-  };
-}
 
 // ---------- the rules for changing a creator's pipeline fields (pure) ----------
 const has = (o, k) => o != null && Object.prototype.hasOwnProperty.call(o, k);
@@ -150,6 +152,12 @@ function planChange(before, input, { now = new Date(), userId = null } = {}) {
 
   if (has(input, 'next_action')) set.next_action = clean(input.next_action, 300, 'Next action');
   if (has(input, 'next_follow_up_on')) set.next_follow_up_on = dayOrNull(input.next_follow_up_on, 'Action due');
+  // Marking the action done clears it and its date (so it is no longer overdue or due) and goes on record. The suggestion for the status shows again.
+  if (input.complete_action === true) {
+    if (before.next_action || before.next_follow_up_on) events.push({ kind: 'tracker', message: `Action done${before.next_action ? `: ${before.next_action}` : ''}.` });
+    set.next_action = null;
+    set.next_follow_up_on = null;
+  }
   if (has(input, 'profile_image_url')) set.profile_image_url = urlOrNull(input.profile_image_url, 'Profile image link');
   if (has(input, 'portfolio_url')) set.portfolio_url = urlOrNull(input.portfolio_url, 'Portfolio link');
   if (has(input, 'monthly_commitment')) {
@@ -197,7 +205,8 @@ function planChange(before, input, { now = new Date(), userId = null } = {}) {
       if (['responded', 'in_discussion', 'awaiting_approval'].includes(to) && !before.responded_at) set.responded_at = nowIso;
       if (to === 'trial_completed' && !before.trial_completed_at) set.trial_completed_at = nowIso;
       stageRow = { from: before.recruitment_stage || null, to, outcome: null };
-      events.push({ kind: 'tracker', message: `Status: ${before.recruitment_stage ? STAGE_LABEL[before.recruitment_stage] : 'none'} → ${to ? STAGE_LABEL[to] : 'none'}.` });
+      const none = (type === 'prospect' ? NONE.prospect : NONE.other).label;
+      events.push({ kind: 'tracker', message: `Status: ${before.recruitment_stage ? STAGE_LABEL[before.recruitment_stage] : none} → ${to ? STAGE_LABEL[to] : none}.` });
     }
   } else if (input.approve_trial === true && !before.trial_approved_at) {
     if (relationship !== 'active') throw new InputError(`${RELATIONSHIP_LABEL[relationship]} creators can't be approved for a trial. Reactivate them first.`, 409);
@@ -373,15 +382,26 @@ async function kpiNumbers(db, w) {
   return { contacted: c.rows[0].n, trialled: t.rows[0].n, delivered: d.rows[0].n, retained: r.rows[0].n };
 }
 
-// The window a card counts in. A target can start on a date (the retained target starts in Q1 2027): a period before that is not counted against it,
-// so the card shows the first period it applies to instead (Q1 2027 while it is still December 2026).
-function windowFor(target, p) {
-  const win = p[target.period];
+// Each card has its own period and its own position in time, so the four cards never depend on one another. offset is how many periods back from the
+// card's current one (0 = current, -1 = the one before). A target can start on a date (the retained target starts in Q1 2027): until then the card's
+// current period is the first one it applies to (Q1 2027 while it is still December 2026), and it can't be moved back past the start.
+const MAX_BACK = 520;
+function shiftWindow(period, anchor, n) {
+  if (period === 'weekly') return weekRange(isoOf(ms(anchor) + n * 7 * DAY_MS));
+  const [y, m] = anchor.slice(0, 7).split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + (period === 'monthly' ? n : 3 * n), 1));
+  const ym = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}`;
+  return period === 'monthly' ? monthRange(ym) : quarterRange(ym);
+}
+function windowFor(target, today, offset = 0) {
   const start = target.starts_on ? String(target.starts_on).slice(0, 10) : null;
-  if (!start || win.since >= start) return { win, clamped: false };
-  const ym = start.slice(0, 7);
-  const first = target.period === 'weekly' ? weekRange(start) : target.period === 'monthly' ? monthRange(ym) : quarterRange(ym);
-  return { win: { since: first.since, until: first.until, label: first.label || win.label }, clamped: true };
+  let anchor = today;
+  let clamped = false;
+  if (start && shiftWindow(target.period, anchor, 0).until < start) { anchor = start; clamped = true; }
+  const n = Number.isInteger(offset) ? Math.max(-MAX_BACK, Math.min(0, offset)) : 0;
+  const win = shiftWindow(target.period, anchor, n);
+  const prev = shiftWindow(target.period, anchor, n - 1);
+  return { win, offset: n, clamped: clamped && n === 0, can_prev: n > -MAX_BACK && (!start || prev.until >= start), can_next: n < 0 };
 }
 const yearOf = (day) => day.slice(0, 4);
 // The period written out under a card: "29 Dec – 4 Jan 2027", "December 2026", "Q1 2027 · Jan – Mar".
@@ -390,25 +410,44 @@ function periodText(period, win) {
   if (period === 'monthly') return `${MONTH_NAMES[Number(win.since.slice(5, 7)) - 1]} ${yearOf(win.since)}`;
   return `${win.label || quarterRange(win.since.slice(0, 7)).label} · ${MONTHS[Number(win.since.slice(5, 7)) - 1]} – ${MONTHS[Number(win.until.slice(5, 7)) - 1]}`;
 }
+const PERIOD_NOUN = { weekly: 'week', monthly: 'month', quarterly: 'quarter' };
 
+// opts.offsets: { contacted: -1, ... } moves each card on its own (the page has no shared month any more).
 async function kpis(db, opts = {}) {
-  const p = periodsFor(opts);
+  const today = opts.today || jobLib.melbourneToday();
   const targets = await getTargets(db);
-  const wins = Object.fromEntries(targets.map((t) => [t.key, windowFor(t, p)]));
+  const offs = opts.offsets || {};
+  const wins = Object.fromEntries(targets.map((t) => [t.key, windowFor(t, today, Number(offs[t.key]) || 0)]));
   const n = await kpiNumbers(db, Object.fromEntries(targets.map((t) => [t.key, wins[t.key].win])));
   const cards = targets.map((t) => {
-    const { win, clamped } = wins[t.key];
+    const w = wins[t.key];
     const done = n[t.key];
+    const win = w.win;
     return {
       key: t.key, target: t.target, period: t.period, note: t.note || null, starts_on: t.starts_on || null, count: done, range: { since: win.since, until: win.until },
-      period_text: periodText(t.period, win), starts_note: clamped ? `Target starts ${dayLabel(String(t.starts_on).slice(0, 10))} ${yearOf(String(t.starts_on))}` : null,
-      window_label: win.label, pct: t.target > 0 ? Math.min(100, Math.round((done / t.target) * 100)) : null,
+      period_text: periodText(t.period, win), starts_note: w.clamped ? `Target starts ${dayLabel(String(t.starts_on).slice(0, 10))} ${yearOf(String(t.starts_on))}` : null,
+      window_label: win.label || null, offset: w.offset, is_current: w.offset === 0, can_prev: w.can_prev, can_next: w.can_next, noun: PERIOD_NOUN[t.period],
+      pct: t.target > 0 ? Math.min(100, Math.round((done / t.target) * 100)) : null,
+      pct_actual: t.target > 0 ? Math.round((done / t.target) * 100) : null,
     };
   });
-  return { periods: { month: p.month, current: p.current, weekly: p.weekly, monthly: p.monthly, quarterly: p.quarterly }, cards };
+  return { today, cards };
 }
 
 // ---------- the table ----------
+// Where a creator sits in the default order, so the ones needing attention come first: 1 something overdue (an action or a content delivery), 2 something
+// due today, 3 something scheduled ahead, 4 nothing scheduled. `date` orders within a group (the oldest overdue date first, then the soonest).
+function attentionOf(actionDue, contentDate, contentOverdue, today) {
+  const dates = [actionDue, contentDate].filter(Boolean);
+  const overdue = dates.filter((d) => d < today);
+  if (overdue.length || contentOverdue) return { bucket: 1, date: overdue.sort()[0] || contentDate || today };
+  if (dates.includes(today)) return { bucket: 2, date: today };
+  const ahead = dates.filter((d) => d > today).sort();
+  if (ahead.length) return { bucket: 3, date: ahead[0] };
+  return { bucket: 4, date: '9999-12-31' };
+}
+const byAttention = (a, b) => (a.attention.bucket - b.attention.bucket) || a.attention.date.localeCompare(b.attention.date) || a.name.localeCompare(b.name);
+
 // One row per creator: who, type, the one Status, the brief they are on, ads delivered, content due, the next action and when it is due, all from
 // what is stored. Monthly retainers with a commitment show received-this-month against it, because one brief can't ask for more than 20 videos.
 //   Status: while a creator has an open brief, the brief's own status (set on the brief, so it can't disagree); otherwise the status chosen by hand for
@@ -426,33 +465,41 @@ function rowFor(c, jobs, monthReceived, today, { reviewDays = DEFAULT_REVIEW_DAY
   const chasing = open.some((j) => j.state.filters && j.state.filters.needs_chasing);
   const contentOverdue = open.some((j) => Number(j.state.overdue_days) > 0);
 
+  // The status set by hand. Shortlisted, Planning next brief and Retainer in place are the empty status (see NO_STATUS).
+  const stageKey = stage && !NO_STATUS.includes(stage) ? stage : null;
+  const none = type === 'prospect' ? NONE.prospect : NONE.other;
+  const briefMap = brief ? BRIEF_STATUS[brief.state.stage.label] || null : null;
   let status;
-  if (relationship !== 'active') status = { key: relationship, label: RELATIONSHIP_LABEL[relationship], tone: 'neutral', source: 'relationship', editable: false, was: stage ? STAGE_LABEL[stage] : null };
-  else if (brief) status = { key: stage, label: brief.state.stage.label, tone: brief.state.stage.tone, source: 'brief', editable: false };
-  else if (stage) status = { key: stage, label: STAGE_LABEL[stage], tone: STAGE_STATUS[stage].tone, source: 'stage', editable: true };
-  else status = { key: null, label: type === 'prospect' ? 'Not started' : 'No open brief', tone: 'neutral', source: 'default', editable: true };
+  if (relationship !== 'active') status = { key: relationship, label: RELATIONSHIP_LABEL[relationship], tone: 'neutral', source: 'relationship', editable: false, was: stageKey ? STAGE_LABEL[stageKey] : none.label };
+  else if (brief) status = { key: stageKey, label: briefMap ? briefMap.label : brief.state.stage.label, tone: briefMap ? briefMap.tone : brief.state.stage.tone, source: 'brief', editable: false };
+  else if (stageKey) status = { key: stageKey, label: STAGE_LABEL[stageKey], tone: STAGE_STATUS[stageKey].tone, source: 'stage', editable: true };
+  else status = { key: null, label: none.label, tone: none.tone, source: 'default', editable: true };
 
   let deliverables = null;
   if (type === 'retained' && c.monthly_commitment) deliverables = { received: monthReceived || 0, agreed: c.monthly_commitment, basis: 'month' };
   else if (brief) deliverables = { received: brief.state.counts.videos_received != null ? brief.state.counts.videos_received : brief.state.counts.received, agreed: Number(brief.videos_requested) || brief.state.counts.videos || 0, basis: 'brief' };
 
+  // The action suggested for the status. It follows the status as it changes, and only shows while nobody has written an action of their own: a typed action
+  // is never replaced by it (the page asks first when the status changes under one). Marking an action done clears it, and the suggestion shows again.
+  let suggested = '';
+  if (relationship === 'active') suggested = brief ? (briefMap ? briefMap.action : brief.state.next_action.label) : stageKey ? STAGE_STATUS[stageKey].action : none.action;
   let nextAction;
-  if (c.next_action) nextAction = { text: c.next_action, source: 'manual' };
-  else if (relationship !== 'active') nextAction = { text: '', source: 'none' };
-  else if (brief) nextAction = { text: brief.state.next_action.label, source: 'brief', key: brief.state.next_action.key };
-  else if (stage) nextAction = { text: STAGE_STATUS[stage].action, source: 'stage' };
-  else nextAction = { text: '', source: 'none' };
+  if (c.next_action) nextAction = { text: c.next_action, source: 'manual', suggested };
+  else if (!suggested) nextAction = { text: '', source: 'none', suggested };
+  else nextAction = { text: suggested, source: brief && !briefMap ? 'brief' : 'suggested', suggested };
 
   const actionOverdue = Boolean(actionDue) && actionDue < today;
   const actionToday = Boolean(actionDue) && actionDue <= today;
+  const actionState = !actionDue ? 'none' : actionDue < today ? 'overdue' : actionDue === today ? 'today' : 'upcoming';
   // The latest activity as a Melbourne calendar day (lastActivity() hands it over as YYYY-MM-DD; an ISO timestamp is read by its date).
   const lastDay = lastActivity ? (lastActivity instanceof Date ? lastActivity.toISOString() : String(lastActivity)).slice(0, 10) : null;
   const idleDays = lastDay && isDay(lastDay) ? Math.max(0, Math.round((ms(today) - ms(lastDay)) / DAY_MS)) : null;
   const archived = relationship === 'archived';
+  const contentDate = brief && brief.due_date ? String(brief.due_date).slice(0, 10) : null;
 
   return {
     id: c.id, name: c.name, instagram_handle: c.instagram_handle, profile_image_url: c.profile_image_url, email: c.email,
-    type, type_label: TYPE_LABEL[type], stage, stage_label: stage ? STAGE_LABEL[stage] : null,
+    type, type_label: TYPE_LABEL[type], stage: stageKey, stage_label: stageKey ? STAGE_LABEL[stageKey] : null, status_none_label: none.label,
     relationship, relationship_label: RELATIONSHIP_LABEL[relationship], relationship_note: c.relationship_note || null, relationship_changed_at: c.relationship_changed_at || null,
     archived, monthly_commitment: c.monthly_commitment || null, trial_approved: Boolean(c.trial_approved_at),
     current_brief: brief ? { id: brief.id, label: brief.short_label || brief.label || 'Brief', due_date: brief.due_date ? String(brief.due_date).slice(0, 10) : null } : null,
@@ -460,7 +507,8 @@ function rowFor(c, jobs, monthReceived, today, { reviewDays = DEFAULT_REVIEW_DAY
     deliverables,
     content_due: brief && brief.due_date ? { date: String(brief.due_date).slice(0, 10), overdue: Number(brief.state.overdue_days) > 0, brief_id: brief.id } : null,
     status, status_options: STATUSES_BY_TYPE[type].map((k) => ({ key: k, label: STAGE_LABEL[k] })),
-    next_action: nextAction, action_due: actionDue, action_overdue: actionOverdue,
+    next_action: nextAction, action_due: actionDue, action_overdue: actionOverdue, action_state: actionState,
+    attention: attentionOf(actionDue, contentDate, contentOverdue, today),
     first_contacted_at: c.first_contacted_at, last_contacted_at: c.last_contacted_at,
     last_activity_at: lastActivity, idle_days: idleDays,
     needs_review: relationship === 'active' && idleDays != null && idleDays >= reviewDays,
@@ -510,7 +558,7 @@ async function listRows(db, { today = jobLib.melbourneToday() } = {}) {
   const byCreator = new Map();
   for (const j of jobs) byCreator.set(j.creator_id, [...(byCreator.get(j.creator_id) || []), j]);
   return creators.map((c) => rowFor(c, byCreator.get(c.id) || [], month.get(c.id), today, { reviewDays: settings.review_days, lastActivity: activity.get(c.id) }))
-    .sort((a, b) => (TYPE_RANK[a.type] - TYPE_RANK[b.type]) || a.name.localeCompare(b.name));
+    .sort(byAttention);
 }
 
 // ---------- Performance (stored Meta data only) ----------
@@ -612,8 +660,8 @@ async function creatorDrawer(db, id, { today = jobLib.melbourneToday() } = {}) {
 }
 
 module.exports = {
-  creatorDrawer,
-  TYPES, TYPE_LABEL, STAGES, STAGE_KEYS, STAGE_LABEL, STATUSES_BY_TYPE, RELATIONSHIPS, RELATIONSHIP_LABEL, DEFAULT_REVIEW_DAYS, STAGE_STATUS, TARGET_KEYS, TARGET_PERIODS, CHANNELS, CONTACT_KINDS,
-  periodsFor, weekRange, monthRange, quarterRange, planChange, updateTracking, setRelationship, getSettings, saveSettings, lastActivity, logContact, getTargets, saveTargets, kpis, listRows, rowFor,
+  creatorDrawer, windowFor, attentionOf,
+  TYPES, TYPE_LABEL, TYPE_RANK, STAGES, STAGE_KEYS, STAGE_LABEL, STATUSES_BY_TYPE, NO_STATUS, NONE, BRIEF_STATUS, RELATIONSHIPS, RELATIONSHIP_LABEL, DEFAULT_REVIEW_DAYS, STAGE_STATUS, TARGET_KEYS, TARGET_PERIODS, CHANNELS, CONTACT_KINDS,
+  weekRange, monthRange, quarterRange, planChange, updateTracking, setRelationship, getSettings, saveSettings, lastActivity, logContact, getTargets, saveTargets, kpis, listRows, rowFor,
   performanceTable, creatorAds, outreachByWeek,
 };

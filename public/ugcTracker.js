@@ -17,6 +17,7 @@
     retained: { title: 'New retained creators', hint: 'Creators who became monthly retainers in the quarter shown. Existing retainers are not counted.' },
   };
   const PERIOD_WORD = { weekly: 'weekly', monthly: 'monthly', quarterly: 'quarterly' };
+  const CARD_KEYS = ['contacted', 'trialled', 'delivered', 'retained'];
   // The view: one main category (default Active creators), then Needs follow-up, Overdue and Needs review on top of it, any combination.
   // Active / Inactive / Archived is the creator's relationship (separate from their type). The type filters only show Active creators.
   const rel = (r) => r.relationship || 'active';
@@ -48,7 +49,7 @@
   function create(host) {
     const { esc, chip, call } = host;
     const T = {
-      data: null, month: null, filter: 'active', sub: {}, search: '', loading: false, error: null,
+      data: null, offsets: { contacted: 0, trialled: 0, delivered: 0, retained: 0 }, sort: { key: null, dir: 1 }, filter: 'active', sub: {}, search: '', loading: false, error: null,
       drawer: null, perf: null, perfDays: 90, perfOpen: null, bound: false, busy: false,
     };
 
@@ -56,11 +57,25 @@
     async function load({ quiet = false } = {}) {
       T.loading = !quiet;
       try {
-        T.data = await call(`/tracker${T.month ? `?month=${encodeURIComponent(T.month)}` : ''}`);
+        T.data = await call(`/tracker?${offsetQuery()}`);
         T.error = null;
-        if (!T.month) T.month = T.data.kpis.periods.month;
+        for (const c of T.data.kpis.cards) T.offsets[c.key] = c.offset;
       } catch (err) { T.error = err.message || 'The Tracker could not load.'; }
       T.loading = false;
+    }
+    // Each card is at its own period. The server returns the offset it actually used (a card can't go back past where its target starts).
+    const offsetQuery = () => CARD_KEYS.map((k) => `${k}=${T.offsets[k] || 0}`).join('&');
+    async function moveCard(key, step) {
+      const next = step === 0 ? 0 : (T.offsets[key] || 0) + step;
+      if (next > 0) return;
+      const before = T.offsets[key];
+      T.offsets[key] = next;
+      try {
+        const k = await call(`/tracker/kpis?${offsetQuery()}`);
+        T.data.kpis = k;
+        for (const c of k.cards) T.offsets[c.key] = c.offset;
+      } catch (err) { T.offsets[key] = before; host.fail(err); }
+      host.render();
     }
     async function loadPerformance() {
       try { T.perf = await call(`/performance?days=${T.perfDays}`); T.perfError = null; } catch (err) { T.perfError = err.message || 'Performance could not load.'; }
@@ -73,13 +88,16 @@
       const meta = CARD[c.key];
       const pct = c.pct == null ? 0 : c.pct;
       const done = c.target > 0 && c.count >= c.target;
+      const arrow = (dir, ok) => `<button type="button" class="tk-nav" data-tk="kpi-${dir}" data-key="${c.key}"${ok ? '' : ' disabled'} aria-label="${dir === 'prev' ? 'Previous' : 'Next'} ${esc(c.noun)} for ${esc(meta.title)}" title="${dir === 'prev' ? 'Previous' : 'Next'} ${esc(c.noun)}">${dir === 'prev' ? '‹' : '›'}</button>`;
+      const lead = c.period === 'weekly' && c.is_current && !c.starts_note ? 'This week · ' : '';
       return `<article class="tk-card tk-kpi" data-kpi="${c.key}">
         <div class="tk-kpi-icon" aria-hidden="true">${ICONS[c.key]}</div>
         <div class="tk-kpi-body">
-          <div class="tk-kpi-title">${esc(meta.title)} <span class="tk-info" title="${esc(meta.hint)}" aria-label="${esc(meta.hint)}" tabindex="0">i</span></div>
+          <div class="tk-kpi-top"><div class="tk-kpi-title">${esc(meta.title)} <span class="tk-info" title="${esc(meta.hint)}" aria-label="${esc(meta.hint)}" tabindex="0">i</span></div>
+            <div class="tk-navs">${arrow('prev', c.can_prev)}${arrow('next', c.can_next)}</div></div>
           <div class="tk-kpi-num"><b data-count>${c.count}</b><span class="tk-kpi-of"> / ${c.target}</span></div>
-          <div class="tk-kpi-sub"><span data-period>${esc(c.period_text)}</span>${c.note ? ` <span class="tk-muted">· ${esc(c.note)}</span>` : ''}</div>${c.starts_note ? `<div class="tk-muted tk-range">${esc(c.starts_note)}</div>` : ''}
-          <div class="tk-bar${done ? ' tk-bar-done' : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="${c.target}" aria-valuenow="${c.count}" aria-label="${esc(meta.title)}"><i style="width:${pct}%"></i></div>
+          <div class="tk-kpi-sub"><span data-period>${lead}${esc(c.period_text)}</span>${c.note ? ` <span class="tk-muted">· ${esc(c.note)}</span>` : ''}${c.is_current ? '' : ` <button type="button" class="tk-nowlink" data-tk="kpi-now" data-key="${c.key}">Back to current</button>`}</div>${c.starts_note ? `<div class="tk-muted tk-range">${esc(c.starts_note)}</div>` : ''}
+          <div class="tk-barrow"><div class="tk-bar${done ? ' tk-bar-done' : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="${c.target}" aria-valuenow="${c.count}" aria-label="${esc(meta.title)}"><i style="width:${pct}%"></i></div><span class="tk-pct" data-pct>${c.pct_actual == null ? '–' : `${c.pct_actual}%`}</span></div>
         </div>
       </article>`;
     }
@@ -111,37 +129,52 @@
       const s = r.status;
       if (s.source === 'relationship') {
         const why = r.relationship_note ? ` title="${esc(r.relationship_note)}"` : '';
-        return `<span class="tk-statuschip"${why}>${chip(s.label, 'neutral')}</span>${s.was ? `<div class="tk-muted tk-cap">Was: ${esc(s.was)}</div>` : ''}`;
+        return `<span class="tk-stat tk-stat-plain"${why}><i class="tk-dot tk-dot-neutral" aria-hidden="true"></i>${esc(s.label)}</span>${s.was ? `<div class="tk-muted tk-cap">Was: ${esc(s.was)}</div>` : ''}`;
       }
-      if (s.source === 'brief') return `<span class="tk-statuschip" title="Status of their current brief. Change it on the brief.">${chip(s.label, s.tone)}</span>`;
+      if (s.source === 'brief') return `<span class="tk-stat tk-stat-plain" title="The status of their current brief. It follows the brief, so change it there."><i class="tk-dot tk-dot-${esc(s.tone)}" aria-hidden="true"></i>${esc(s.label)}</span>`;
       return statusSelect(r, 'row');
     }
+    // A status dropdown with a small coloured dot. The empty option is Not contacted (new creators) or No content planned (everyone else).
     function statusSelect(r, where) {
       const opts = r.status_options.slice();
       if (r.stage && !opts.some((o) => o.key === r.stage)) opts.push({ key: r.stage, label: r.stage_label });
-      const none = r.type === 'prospect' ? 'Not started' : 'No status';
-      return `<span class="tk-stagewrap tk-st-${esc(r.stage || 'none')}"><i class="tk-dot" aria-hidden="true"></i><select class="tk-select tk-stage" data-tk="stage" data-id="${r.id}" data-where="${where}" aria-label="Status for ${esc(r.name)}">
-        <option value=""${!r.stage ? ' selected' : ''}>${none}</option>${opts.map((o) => `<option value="${o.key}"${r.stage === o.key ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></span>`;
+      const tone = r.status.source === 'brief' ? 'neutral' : r.status.tone;
+      return `<span class="tk-stagewrap"><i class="tk-dot tk-dot-${esc(tone)}" aria-hidden="true"></i><select class="tk-select tk-stage" data-tk="stage" data-id="${r.id}" data-where="${where}" aria-label="Status for ${esc(r.name)}">
+        <option value=""${!r.stage ? ' selected' : ''}>${esc(r.status_none_label)}</option>${opts.map((o) => `<option value="${o.key}"${r.stage === o.key ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></span>`;
     }
+    // Ads delivered: a retainer's videos this month against the agreed monthly commitment (with a small bar), otherwise videos received on the brief.
     function deliverablesHtml(r) {
       const d = r.deliverables;
-      if (!d) return '<span class="tk-muted">–</span>';
-      const pct = d.agreed > 0 ? Math.min(100, Math.round((d.received / d.agreed) * 100)) : 0;
-      return `<div class="tk-deliv" title="${d.basis === 'month' ? 'Videos received this month against their monthly commitment' : 'Edited videos received against the number asked for on the brief. The Ads delivered card counts approved videos only.'}"><span>${d.received} / ${d.agreed}</span><span class="tk-bar tk-bar-sm"><i style="width:${pct}%"></i></span></div>`;
+      if (!d) {
+        return r.type === 'retained' && rel(r) === 'active'
+          ? `<button type="button" class="tk-link tk-muted" data-tk="open" data-id="${r.id}" title="Record how many ads a month were agreed">Set monthly commitment</button>` : '<span class="tk-muted">–</span>';
+      }
+      if (d.basis === 'month') {
+        const pct = d.agreed > 0 ? Math.min(100, Math.round((d.received / d.agreed) * 100)) : 0;
+        return `<div class="tk-deliv" title="Videos received this month against their agreed monthly commitment"><span>${d.received} / ${d.agreed}</span><span class="tk-bar tk-bar-sm${d.received >= d.agreed ? ' tk-bar-done' : ''}"><i style="width:${pct}%"></i></span></div>`;
+      }
+      return `<div class="tk-deliv" title="Edited videos received against the number asked for on the brief. The Ads delivered card counts approved videos only."><span>${d.received} / ${d.agreed}</span></div>`;
     }
     // Content due: the brief's content deadline (editable here, it changes the brief). Separate from Action due, the date the next action is due.
     function contentDueHtml(r) {
       if (!r.content_due) return '<span class="tk-muted">–</span>';
-      return `<input type="date" class="tk-date${r.content_due.overdue ? ' tk-red' : ''}" data-tk="due" data-brief="${r.content_due.brief_id}" value="${esc(r.content_due.date)}" aria-label="Content due date for ${esc(r.name)}" title="When the content is due">`;
+      return `<input type="date" class="tk-date${r.content_due.overdue ? ' tk-red' : ''}" data-tk="due" data-brief="${r.content_due.brief_id}" value="${esc(r.content_due.date)}" aria-label="Content due date for ${esc(r.name)}" title="When the content is due${r.content_due.overdue ? ' (overdue)' : ''}">`;
     }
+    // Action due: overdue is a soft red pill, due today amber, upcoming plain, and no date is a quiet picker.
+    const ACTION_TITLE = { overdue: 'Overdue', today: 'Due today', upcoming: 'When the next action is due', none: 'Add a date for the next action' };
     function actionDueHtml(r, label = 'Action due date') {
       if (rel(r) === 'archived') return '<span class="tk-muted">–</span>';
-      return `<input type="date" class="tk-date${r.action_overdue ? ' tk-red' : ''}" data-tk="follow_up" data-id="${r.id}" value="${esc(r.action_due || '')}" aria-label="${esc(label)} for ${esc(r.name)}" title="When the next action is due">`;
+      const st = r.action_state || (r.action_due ? 'upcoming' : 'none');
+      return `<input type="date" class="tk-date tk-act-${st}" data-tk="follow_up" data-id="${r.id}" value="${esc(r.action_due || '')}" aria-label="${esc(label)} for ${esc(r.name)}" title="${esc(ACTION_TITLE[st])}">`;
     }
+    // Next action: the suggestion for the status (quiet text) until someone types their own. Their own stays until it is marked done or they change it.
     function nextActionHtml(r) {
       if (rel(r) === 'archived') return `<span class="tk-muted">${esc(r.relationship_note || '')}</span>`;
-      const derived = r.next_action.source !== 'manual';
-      return `<input type="text" class="tk-text${derived ? ' tk-derived' : ''}" data-tk="next_action" data-id="${r.id}" data-derived="${derived ? esc(r.next_action.text) : ''}" value="${esc(r.next_action.text)}" maxlength="300" placeholder="Next action" aria-label="Next action for ${esc(r.name)}">`;
+      const na = r.next_action;
+      const derived = na.source !== 'manual';
+      const hint = derived ? (na.text ? 'Suggested for this status. Type to write your own.' : 'Write the next action') : `Your action. ${na.suggested && na.suggested !== na.text ? `Suggested for this status: ${na.suggested}.` : ''}`;
+      const done = !derived || r.action_due ? `<button type="button" class="tk-done" data-tk="done-action" data-id="${r.id}" title="Mark this action done" aria-label="Mark the action for ${esc(r.name)} done">✓</button>` : '';
+      return `<div class="tk-actwrap"><input type="text" class="tk-text${derived ? ' tk-derived' : ''}" data-tk="next_action" data-id="${r.id}" data-derived="${derived ? esc(na.text) : ''}" value="${esc(na.text)}" maxlength="300" placeholder="Next action" aria-label="Next action for ${esc(r.name)}" title="${esc(hint)}">${done}</div>`;
     }
     // The menu: view, log contact, new brief, and the classification changes. A monthly retainer stays Active while the agreement is in place.
     function classifyMenu(r) {
@@ -167,12 +200,38 @@
         <td class="tk-right">${menu}</td>
       </tr>`;
     }
+    // Sorting: by default the creators who need attention come first (overdue, then due today, then scheduled, then nothing scheduled: the server's order).
+    // Clicking a column heading sorts by it, again reverses it, a third click goes back to the default.
+    const dateKey = (v) => v || '9999-12-31';
+    const COLUMNS = [
+      { key: 'creator', label: 'Creator', get: (r) => r.name.toLowerCase() },
+      { key: 'type', label: 'Creator type', get: (r) => ['retained', 'rotational', 'trial', 'prospect'].indexOf(r.type) },
+      { key: 'status', label: 'Status', get: (r) => r.status.label.toLowerCase() },
+      { key: 'brief', label: 'Current brief', get: (r) => (r.current_brief ? r.current_brief.label.toLowerCase() : '\uffff') },
+      { key: 'ads', label: 'Ads delivered', get: (r) => (r.deliverables && r.deliverables.agreed ? r.deliverables.received / r.deliverables.agreed : -1) },
+      { key: 'content_due', label: 'Content due', get: (r) => dateKey(r.content_due && r.content_due.date) },
+      { key: 'next_action', label: 'Next action', get: (r) => (r.next_action.text ? r.next_action.text.toLowerCase() : '\uffff') },
+      { key: 'action_due', label: 'Action due', get: (r) => dateKey(r.action_due) },
+    ];
+    function thHtml(c) {
+      const on = T.sort.key === c.key;
+      return `<th aria-sort="${on ? (T.sort.dir > 0 ? 'ascending' : 'descending') : 'none'}"><button type="button" class="tk-sortbtn${on ? ' on' : ''}" data-tk="sort" data-col="${c.key}" title="Sort by ${esc(c.label.toLowerCase())}">${esc(c.label)}<span class="tk-arrow" aria-hidden="true">${on ? (T.sort.dir > 0 ? '▲' : '▼') : ''}</span></button></th>`;
+    }
+    function sortRows(list) {
+      const col = COLUMNS.find((c) => c.key === T.sort.key);
+      if (!col) return list; // the server's attention order
+      const dir = T.sort.dir;
+      return list.slice().sort((a, b) => {
+        const x = col.get(a); const y = col.get(b);
+        return (x < y ? -dir : x > y ? dir : 0) || a.name.localeCompare(b.name);
+      });
+    }
     function tableHtml() {
       const base = searched();
       const counts = Object.fromEntries(CATEGORIES.map((c) => [c.key, base.filter(c.test).length]));
       const inView = base.filter((r) => inCategory(r, T.filter));
       const subCounts = Object.fromEntries(SECONDARY.map((f) => [f.key, inView.filter((r) => r.filters[f.key]).length]));
-      const list = inView.filter(passesSub);
+      const list = sortRows(inView.filter(passesSub));
       const chips = CATEGORIES.map((c) => `<button type="button" class="ugc-filter${T.filter === c.key ? ' active' : ''}" data-tk="filter" data-filter="${c.key}" aria-pressed="${T.filter === c.key}">${esc(c.label)} <span class="ugc-count">${counts[c.key]}</span></button>`).join('');
       const subs = SECONDARY.map((f) => `<button type="button" class="ugc-filter tk-sub${T.sub[f.key] ? ' active' : ''}" title="${esc(f.hint)}" data-tk="sub" data-sub="${f.key}" aria-pressed="${Boolean(T.sub[f.key])}"><span class="ugc-dot ugc-dot-${f.dot}"></span>${esc(f.label)} <span class="ugc-count">${subCounts[f.key]}</span></button>`).join('');
       const body = list.length ? list.map(rowHtml).join('') : `<tr><td colspan="9" class="tk-empty">${T.data.rows.length ? (T.search || Object.values(T.sub).some(Boolean) ? 'No creators match these filters.' : ({ archived: 'No archived creators.', inactive: 'No inactive creators.' })[T.filter] || 'No creators match these filters.') : 'No creators yet. Add one, or import them from a spreadsheet on the Creators tab.'}</td></tr>`;
@@ -182,7 +241,7 @@
           <button type="button" class="btn btn-primary btn-sm" data-tk="add-creator">+ Add creator</button></div>
         <div class="tk-filters"><div class="ugc-filters">${chips}</div><div class="ugc-filters tk-subrow" role="group" aria-label="Narrow down"><span class="tk-sublabel">Narrow down</span>${subs}</div></div>
         <div class="tk-scroll"><table class="ugc-table tk-table">
-          <thead><tr><th>Creator</th><th>Creator type</th><th>Status</th><th>Current brief</th><th>Ads delivered</th><th>Content due</th><th>Next action</th><th>Action due</th><th></th></tr></thead>
+          <thead><tr>${COLUMNS.map(thHtml).join('')}<th></th></tr></thead>
           <tbody>${body}</tbody></table></div>
         <div class="tk-foot">Showing ${list.length} of ${counts[T.filter]} ${esc(CATEGORIES.find((c) => c.key === T.filter).label.toLowerCase())} · Dates in Australian time</div>
       </section>`;
@@ -192,14 +251,8 @@
       if (!T.data) return '<div class="aib-card aib-muted">Loading…</div>';
       return `${T.error ? `<div class="aib-card ugc-error">${esc(T.error)}</div>` : ''}${kpisHtml()}${tableHtml()}`;
     }
-    // The month chooser and "New brief", top right of the page on the Tracker.
-    function headHtml() {
-      const p = T.data && T.data.kpis.periods;
-      const month = p ? `<div class="tk-month"><button type="button" class="btn btn-ghost btn-sm" data-tk="month-prev" aria-label="Previous month">‹</button><span class="tk-month-label">${esc(monthName(p.month))}</span><button type="button" class="btn btn-ghost btn-sm" data-tk="month-next" aria-label="Next month">›</button>${p.current ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-tk="month-now">This month</button>'}</div>` : '';
-      return `${month}<button type="button" class="btn btn-primary" data-act="new-brief">+ New brief</button>`;
-    }
-    const monthName = (ym) => { const [y, m] = ym.split('-').map(Number); return `${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][m - 1]} ${y}`; };
-    const shiftMonth = (ym, n) => { const [y, m] = ym.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + n, 1)); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`; };
+    // "New brief", top right of the page on the Tracker. (Each card now has its own period arrows, so there is no page-wide month.)
+    function headHtml() { return '<button type="button" class="btn btn-primary" data-act="new-brief">+ New brief</button>'; }
 
     // ---------- saving edits in place ----------
     async function patchTracking(id, body, { ok } = {}) {
@@ -444,14 +497,25 @@
     }
 
     // ---------- events ----------
-    function stageChange(id, value) {
+    // A status change never replaces an action someone wrote. If there is one, ask whether to swap it for the new status's suggestion.
+    async function stageChange(id, value) {
       const r = rowById(id) || (T.drawer && T.drawer.data && T.drawer.data.row);
       if (!r) return;
+      const hadOwn = r.next_action && r.next_action.source === 'manual';
+      const ownText = hadOwn ? r.next_action.text : '';
       if (value === 'trial_commissioned' && !r.trial_approved && rel(r) === 'active') {
-        return host.confirm(`Approve ${r.name} for a trial and commission it? Approving records you as the person who approved it, and it then counts towards the monthly trial target.`, { okLabel: 'Approve and commission' })
-          .then((yes) => (yes ? patchTracking(id, { recruitment_stage: value, approve_trial: true }) : redraw()));
+        const yes = await host.confirm(`Approve ${r.name} for a trial and commission it? Approving records you as the person who approved it, and it then counts towards the monthly trial target.`, { okLabel: 'Approve and commission' });
+        if (!yes) { redraw(); return; }
+        await patchTracking(id, { recruitment_stage: value, approve_trial: true });
+      } else {
+        await patchTracking(id, { recruitment_stage: value || null });
       }
-      return patchTracking(id, { recruitment_stage: value || null });
+      if (!hadOwn) return;
+      const now = rowById(id);
+      const sug = now && now.next_action.suggested;
+      if (!now || !sug || now.next_action.source !== 'manual' || now.next_action.text !== ownText || sug === ownText) return;
+      const swap = await host.confirm(`${r.name} is now "${now.status.label}". Replace your action "${ownText}" with the suggested "${sug}"? Its date is cleared too.`, { okLabel: 'Use suggestion', cancelLabel: 'Keep mine' });
+      if (swap) await patchTracking(id, { next_action: null, next_follow_up_on: null });
     }
     function onChange(e) {
       const t = e.target.closest('[data-tk]');
@@ -486,6 +550,18 @@
       const id = Number(t.dataset.id);
       switch (t.dataset.tk) {
         case 'filter': T.filter = t.dataset.filter; host.render(); break;
+        case 'sort': {
+          const k = t.dataset.col;
+          if (T.sort.key !== k) T.sort = { key: k, dir: 1 };
+          else if (T.sort.dir > 0) T.sort.dir = -1;
+          else T.sort = { key: null, dir: 1 };
+          host.render();
+          break;
+        }
+        case 'kpi-prev': moveCard(t.dataset.key, -1); break;
+        case 'kpi-next': moveCard(t.dataset.key, 1); break;
+        case 'kpi-now': moveCard(t.dataset.key, 0); break;
+        case 'done-action': patchTracking(id, { complete_action: true }, { ok: 'Action done.' }); break;
         case 'sub': T.sub[t.dataset.sub] = !T.sub[t.dataset.sub]; host.render(); break;
         case 'classify': classifyDialog(id, t.dataset.to); break;
         case 'open': openDrawer(id); break;
@@ -496,10 +572,6 @@
         case 'contact': contactDialog(id); break;
         case 'edit-targets': targetsDialog(); break;
         case 'close-drawer': closeDrawer(); break;
-        case 'month-prev': case 'month-next': case 'month-now':
-          T.month = t.dataset.tk === 'month-now' ? null : shiftMonth(T.data.kpis.periods.month, t.dataset.tk === 'month-prev' ? -1 : 1);
-          load({ quiet: true }).then(() => host.render());
-          break;
         case 'retry': load().then(() => host.render()); break;
         case 'perf-open': openPerf(id); break;
         case 'approve-trial':

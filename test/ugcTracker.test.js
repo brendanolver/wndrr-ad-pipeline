@@ -14,21 +14,36 @@ const base = (extra = {}) => ({ id: 1, name: 'Alex Sample', status: 'active', cr
 const plan = (before, input) => t.planChange(before, input, { now: NOW, userId: 7 });
 const throwsInput = (fn, re) => assert.throws(fn, (e) => e instanceof InputError && re.test(e.message));
 
-test('periods: the weekly card is Monday to Sunday, the monthly cards the month, the quarterly card the quarter', () => {
-  const p = t.periodsFor({ month: '2027-01', today: '2027-01-12' });
-  assert.deepEqual([p.weekly.since, p.weekly.until], ['2027-01-11', '2027-01-17']);
-  assert.deepEqual([p.monthly.since, p.monthly.until], ['2027-01-01', '2027-01-31']);
-  assert.deepEqual([p.quarterly.since, p.quarterly.until, p.quarterly.label], ['2027-01-01', '2027-03-31', 'Q1 2027']);
-  assert.equal(p.weekly.label, 'This week'); assert.equal(p.monthly.label, 'This month'); assert.ok(p.current);
+const win = (period, today, offset = 0, starts_on = null) => t.windowFor({ period, starts_on }, today, offset);
+
+test('card periods: the weekly card is Monday to Sunday, the monthly cards the month, the quarterly card the quarter', () => {
+  assert.deepEqual([win('weekly', '2027-01-12').win.since, win('weekly', '2027-01-12').win.until], ['2027-01-11', '2027-01-17']);
+  assert.deepEqual([win('monthly', '2027-01-12').win.since, win('monthly', '2027-01-12').win.until], ['2027-01-01', '2027-01-31']);
+  const q = win('quarterly', '2027-01-12').win;
+  assert.deepEqual([q.since, q.until, q.label], ['2027-01-01', '2027-03-31', 'Q1 2027']);
+  assert.equal(win('monthly', '2027-01-12').offset, 0);
 });
 
-test('periods: a month that is not the current one uses its last week; the default is the current month; quarters roll over', () => {
-  const p = t.periodsFor({ month: '2026-12', today: '2027-01-12' });
-  assert.deepEqual([p.weekly.since, p.weekly.until], ['2026-12-28', '2027-01-03'], 'the week holding 31 Dec');
-  assert.equal(p.monthly.label, 'Dec 2026'); assert.equal(p.quarterly.label, 'Q4 2026'); assert.ok(!p.current);
-  assert.equal(t.periodsFor({ today: '2027-02-10' }).month, '2027-02');
-  assert.equal(t.periodsFor({ month: 'junk', today: '2027-02-10' }).month, '2027-02', 'a bad month falls back to the current one');
-  assert.equal(t.periodsFor({ month: '2027-04', today: '2027-04-02' }).quarterly.label, 'Q2 2027');
+test('card periods: each card moves on its own by weeks, months or quarters, across year ends, and never into the future', () => {
+  assert.deepEqual([win('weekly', '2027-01-12', -1).win.since, win('weekly', '2027-01-12', -1).win.until], ['2027-01-04', '2027-01-10']);
+  assert.deepEqual([win('weekly', '2027-01-12', -3).win.since, win('weekly', '2027-01-12', -3).win.until], ['2026-12-21', '2026-12-27'], 'across the new year');
+  assert.deepEqual([win('monthly', '2027-01-12', -1).win.since, win('monthly', '2027-01-12', -1).win.until], ['2026-12-01', '2026-12-31']);
+  assert.deepEqual([win('monthly', '2027-03-31', -13).win.since, win('monthly', '2027-03-31', -13).win.until], ['2026-02-01', '2026-02-28']);
+  assert.equal(win('quarterly', '2027-01-12', -1).win.label, 'Q4 2026'); assert.equal(win('quarterly', '2027-05-01', 0).win.label, 'Q2 2027');
+  assert.equal(win('quarterly', '2027-01-12', -5).win.label, 'Q4 2025');
+  assert.equal(win('monthly', '2027-01-12', 0).can_next, false, 'the current period has nothing after it'); assert.equal(win('monthly', '2027-01-12', -1).can_next, true);
+  assert.equal(win('monthly', '2027-01-12', 5).offset, 0, 'a request into the future is held at the current period');
+  assert.equal(win('monthly', '2027-01-12', 'x').offset, 0);
+});
+
+test('card periods: a target that starts on a date cannot be moved back past it, and shows its first period until then', () => {
+  const dec = win('quarterly', '2026-12-29', 0, '2027-01-01');
+  assert.equal(dec.win.label, 'Q1 2027'); assert.equal(dec.clamped, true); assert.equal(dec.can_prev, false, 'Q4 2026 is before the target starts');
+  const jan = win('quarterly', '2027-01-12', 0, '2027-01-01');
+  assert.equal(jan.win.label, 'Q1 2027'); assert.equal(jan.clamped, false); assert.equal(jan.can_prev, false);
+  const apr = win('quarterly', '2027-05-03', 0, '2027-01-01');
+  assert.equal(apr.win.label, 'Q2 2027'); assert.equal(apr.can_prev, true); assert.equal(win('quarterly', '2027-05-03', -1, '2027-01-01').can_prev, false);
+  assert.equal(win('quarterly', '2027-05-03', -4, '2027-01-01').win.label, 'Q2 2026', 'a request past the start is still computed (the page keeps the arrow off)');
 });
 
 test('stage: Contacted sets first_contacted_at once; a later move back and forward never resets it', () => {
@@ -105,7 +120,7 @@ test('rows: a brief shows its deliverables, due date, status and its own next ac
   assert.deepEqual(r.deliverables, { received: 3, agreed: 6, basis: 'brief' });
   assert.deepEqual(r.content_due, { date: '2027-01-18', overdue: false, brief_id: 11 });
   assert.equal(r.status.label, 'Shooting'); assert.equal(r.status.source, 'brief'); assert.equal(r.status.editable, false, 'with a brief open the status is the brief\'s own');
-  assert.deepEqual(r.next_action, { text: 'View brief', source: 'brief', key: 'view' });
+  assert.deepEqual(r.next_action, { text: 'View brief', source: 'brief', suggested: 'View brief' });
 });
 
 test('rows: a retained creator shows this month against their monthly commitment', () => {
@@ -115,9 +130,9 @@ test('rows: a retained creator shows this month against their monthly commitment
 
 test('rows: a typed next action wins over the brief and the stage; a prospect with no brief shows the stage', () => {
   const typed = t.rowFor(base({ next_action: 'Send contract' }), [job()], 0, TODAY);
-  assert.deepEqual(typed.next_action, { text: 'Send contract', source: 'manual' });
+  assert.deepEqual(typed.next_action, { text: 'Send contract', source: 'manual', suggested: 'View brief' });
   const stage = t.rowFor(base({ recruitment_stage: 'contacted', first_contacted_at: '2027-01-05T00:00:00Z' }), [], 0, TODAY);
-  assert.equal(stage.status.label, 'Contacted'); assert.equal(stage.status.source, 'stage'); assert.equal(stage.status.editable, true); assert.equal(stage.next_action.text, 'Follow up');
+  assert.equal(stage.status.label, 'Awaiting reply'); assert.equal(stage.status.source, 'stage'); assert.equal(stage.status.editable, true); assert.equal(stage.next_action.text, 'Follow up');
   assert.equal(stage.deliverables, null); assert.equal(stage.current_brief, null);
 });
 
@@ -139,7 +154,7 @@ test('rows: needs follow-up and overdue come from the action date and the conten
   assert.equal(two.filters.needs_follow_up, true); assert.equal(two.filters.overdue, true, 'the action is past its date even though the content is not');
   assert.equal(two.content_due.overdue, false);
   const inactive = t.rowFor(base({ relationship: 'inactive', recruitment_stage: 'contacted', next_follow_up_on: '2027-01-01' }), [], 0, TODAY);
-  assert.equal(inactive.status.label, 'Inactive'); assert.equal(inactive.status.was, 'Contacted'); assert.equal(inactive.filters.needs_follow_up, true, 'a date someone set still counts');
+  assert.equal(inactive.status.label, 'Inactive'); assert.equal(inactive.status.was, 'Awaiting reply'); assert.equal(inactive.filters.needs_follow_up, true, 'a date someone set still counts');
   const archived = t.rowFor(base({ relationship: 'archived', recruitment_stage: 'contacted', next_follow_up_on: '2027-01-01', relationship_note: 'Not a fit' }), [], 0, TODAY);
   assert.deepEqual(archived.filters, { needs_follow_up: false, overdue: false, needs_review: false }); assert.equal(archived.status.label, 'Archived'); assert.equal(archived.relationship_note, 'Not a fit');
 });
@@ -157,13 +172,15 @@ test('rows: the 30-day review flag is only for active creators, uses the thresho
 
 test('rows: the statuses on offer fit the creator\'s type', () => {
   const keys = (type) => t.rowFor(base({ creator_type: type }), [], 0, TODAY).status_options.map((o) => o.key);
-  assert.deepEqual(keys('prospect'), ['shortlisted', 'contacted', 'responded', 'in_discussion', 'awaiting_approval', 'trial_commissioned']);
+  assert.deepEqual(keys('prospect'), ['contacted', 'responded', 'in_discussion', 'awaiting_approval', 'trial_commissioned']);
   assert.deepEqual(keys('trial'), ['trial_commissioned', 'trial_completed', 'performance_review', 'rebooked_retained']);
-  assert.deepEqual(keys('rotational'), ['planning_brief', 'in_discussion', 'performance_review']);
-  assert.deepEqual(keys('retained'), ['retainer_ongoing', 'renewal_due', 'performance_review']);
+  assert.deepEqual(keys('rotational'), ['in_discussion', 'performance_review']);
+  assert.deepEqual(keys('retained'), ['renewal_due', 'performance_review']);
   for (const type of t.TYPES) for (const k of t.STATUSES_BY_TYPE[type]) assert.ok(t.STAGE_KEYS.includes(k) && t.STAGE_STATUS[k], `${type}: ${k} is a known status with a label and a suggested action`);
   const noBrief = (type) => t.rowFor(base({ creator_type: type }), [], 0, TODAY).status;
-  assert.equal(noBrief('prospect').label, 'Not started'); assert.equal(noBrief('rotational').label, 'No open brief');
+  assert.equal(noBrief('prospect').label, 'Not contacted'); assert.equal(noBrief('rotational').label, 'No content planned');
+  assert.equal(noBrief('retained').label, 'No content planned'); assert.equal(noBrief('trial').label, 'No content planned');
+  assert.equal(t.rowFor(base({ creator_type: 'prospect' }), [], 0, TODAY).status_none_label, 'Not contacted');
 });
 
 test('rows: a creator without a type is a prospect, or rotational once active; closed briefs are not the current brief', () => {
@@ -175,10 +192,74 @@ test('rows: a creator without a type is a prospect, or rotational once active; c
   assert.equal(two.current_brief.id, 2, 'the most urgent open brief is the current one'); assert.equal(two.open_briefs, 2);
 });
 
-test('the statuses keep the nine recruitment stages, in order, then the three for existing creators and retainers; Active, Inactive, Archived are the classifications', () => {
-  assert.deepEqual(t.STAGES.map((s) => s.label), ['Shortlisted', 'Contacted', 'Responded', 'In discussion', 'Awaiting approval', 'Trial commissioned', 'Trial completed', 'Performance review', 'Rebooked or retained', 'Planning next brief', 'Retainer in place', 'Renewal due']);
+test('the stored statuses keep their keys and order; the three that mean "nothing set" are shown as Not contacted / No content planned; Active, Inactive, Archived are the classifications', () => {
+  assert.deepEqual(t.STAGES.map((x) => x.key), ['shortlisted', 'contacted', 'responded', 'in_discussion', 'awaiting_approval', 'trial_commissioned', 'trial_completed', 'performance_review', 'rebooked_retained', 'planning_brief', 'retainer_ongoing', 'renewal_due']);
+  assert.deepEqual(t.STAGES.map((x) => x.label), ['Not contacted', 'Awaiting reply', 'Replied', 'In discussion', 'Awaiting approval', 'Trial commissioned', 'Trial completed', 'In review', 'Rebooked or retained', 'No content planned', 'No content planned', 'Renewal due']);
+  assert.deepEqual(t.NO_STATUS, ['shortlisted', 'planning_brief', 'retainer_ongoing']);
   assert.deepEqual(t.RELATIONSHIPS, ['active', 'inactive', 'archived']);
   assert.deepEqual(t.TYPES, ['prospect', 'trial', 'rotational', 'retained']);
+  const stored = (type, stage) => t.rowFor(base({ creator_type: type, recruitment_stage: stage }), [], 0, TODAY);
+  assert.equal(stored('prospect', 'shortlisted').status.label, 'Not contacted'); assert.equal(stored('prospect', 'shortlisted').stage, null, 'shown as the empty option');
+  assert.equal(stored('rotational', 'planning_brief').status.label, 'No content planned'); assert.equal(stored('retained', 'retainer_ongoing').status.label, 'No content planned');
+});
+
+test('suggested actions: every status has the action from the brief, and the order of the statuses is unchanged', () => {
+  const sug = (type, stage) => t.rowFor(base({ creator_type: type, recruitment_stage: stage }), [], 0, TODAY).next_action;
+  assert.equal(sug('prospect', null).text, 'Send introduction'); assert.equal(sug('prospect', 'shortlisted').text, 'Send introduction');
+  assert.equal(sug('prospect', 'contacted').text, 'Follow up');
+  assert.equal(sug('prospect', 'in_discussion').text, 'Confirm rates and deliverables');
+  assert.equal(sug('prospect', 'awaiting_approval').text, 'Approve trial');
+  assert.equal(sug('rotational', null).text, 'Plan next brief'); assert.equal(sug('retained', null).text, 'Plan next brief'); assert.equal(sug('trial', null).text, 'Plan next brief');
+  assert.equal(sug('trial', 'trial_completed').text, 'Evaluate performance');
+  assert.equal(sug('prospect', 'contacted').source, 'suggested');
+  const briefAt = (label) => t.rowFor(base({ creator_type: 'rotational' }), [job({ state: { ...job().state, stage: { label, tone: 'neutral' } } })], 0, TODAY);
+  const want = { 'Draft brief': ['Brief in progress', 'Finalise brief'], 'Brief ready': ['Brief in progress', 'Finalise brief'], Briefed: ['Awaiting content', 'Check delivery progress'],
+    Shipped: ['Stock in transit', 'Confirm stock received'], Ordered: ['Stock in transit', 'Confirm stock received'], Delivered: ['Awaiting content', 'Check delivery progress'],
+    'Content due': ['In production', 'Check production progress'], 'Content received': ['Content received', 'Review content'] };
+  for (const [label, [status, action]] of Object.entries(want)) { const r = briefAt(label); assert.equal(r.status.label, status, label); assert.equal(r.next_action.text, action, label); assert.equal(r.next_action.source, 'suggested'); }
+  const other = briefAt('Approved');
+  assert.equal(other.status.label, 'Approved', 'a brief status with no tracker wording keeps its own'); assert.equal(other.next_action.text, 'View brief');
+  assert.equal(t.rowFor(base({ relationship: 'inactive' }), [], 0, TODAY).next_action.text, '', 'nothing is suggested for someone who is not active');
+});
+
+test('suggested actions: they follow the status, but an action someone wrote is never replaced, and marking it done brings the suggestion back', () => {
+  const own = (stage) => t.rowFor(base({ recruitment_stage: stage, next_action: 'Call their agent' }), [], 0, TODAY).next_action;
+  assert.deepEqual([own('contacted').text, own('contacted').source, own('contacted').suggested], ['Call their agent', 'manual', 'Follow up']);
+  assert.deepEqual([own('in_discussion').text, own('in_discussion').suggested], ['Call their agent', 'Confirm rates and deliverables'], 'the status moved on; the typed action stays and the suggestion is on offer');
+  const bare = (stage) => t.rowFor(base({ recruitment_stage: stage }), [], 0, TODAY).next_action.text;
+  assert.equal(bare('contacted'), 'Follow up'); assert.equal(bare('in_discussion'), 'Confirm rates and deliverables');
+  // the write: a status change leaves next_action alone
+  const moved = plan(base({ next_action: 'Call their agent', recruitment_stage: 'contacted' }), { recruitment_stage: 'in_discussion' });
+  assert.ok(!('next_action' in moved.set), 'changing the status never touches the action');
+  // done: clears the action and its date (so it is no longer due or overdue) and goes on record
+  const done = plan(base({ next_action: 'Call their agent', next_follow_up_on: '2027-01-05' }), { complete_action: true });
+  assert.equal(done.set.next_action, null); assert.equal(done.set.next_follow_up_on, null); assert.match(done.events[0].message, /Action done: Call their agent/);
+  const after = t.rowFor(base({ recruitment_stage: 'contacted', next_action: null, next_follow_up_on: null }), [], 0, TODAY);
+  assert.equal(after.action_state, 'none'); assert.equal(after.filters.overdue, false); assert.equal(after.filters.needs_follow_up, false); assert.equal(after.next_action.text, 'Follow up');
+});
+
+test('action dates: overdue, due today, upcoming and unscheduled are told apart, and content dates stay separate', () => {
+  const state = (d) => t.rowFor(base({ recruitment_stage: 'contacted', next_follow_up_on: d }), [], 0, TODAY).action_state;
+  assert.equal(state('2027-01-10'), 'overdue'); assert.equal(state('2027-01-12'), 'today'); assert.equal(state('2027-01-13'), 'upcoming'); assert.equal(state(null), 'none');
+  const r = t.rowFor(base({ creator_type: 'rotational', next_follow_up_on: '2027-01-15' }), [job({ due_date: '2027-01-20' })], 0, TODAY);
+  assert.equal(r.action_state, 'upcoming'); assert.equal(r.content_due.date, '2027-01-20');
+});
+
+test('default order: overdue first, then due today, then scheduled, then nothing scheduled; oldest overdue and soonest first', () => {
+  const row = (name, extra, jobs = []) => ({ ...t.rowFor(base({ id: name.length, name, creator_type: 'rotational', ...extra }), jobs, 0, TODAY) });
+  const rows = [
+    row('Zed none', {}),
+    row('Amy soon', { next_follow_up_on: '2027-01-14' }),
+    row('Bea today', { next_follow_up_on: '2027-01-12' }),
+    row('Cal late content', {}, [job({ due_date: '2027-01-08', state: { ...job().state, overdue_days: 4 } })]),
+    row('Dee late action', { next_follow_up_on: '2027-01-10' }),
+    row('Eve later', { next_follow_up_on: '2027-02-01' }),
+    row('Fay content today', {}, [job({ due_date: '2027-01-12' })]),
+    row('Gus none', {}),
+  ];
+  const order = rows.sort((a, b) => (a.attention.bucket - b.attention.bucket) || a.attention.date.localeCompare(b.attention.date) || a.name.localeCompare(b.name)).map((r) => r.name);
+  assert.deepEqual(order, ['Cal late content', 'Dee late action', 'Bea today', 'Fay content today', 'Amy soon', 'Eve later', 'Gus none', 'Zed none']);
+  assert.deepEqual(t.attentionOf(null, null, false, TODAY), { bucket: 4, date: '9999-12-31' });
 });
 
 test('quarterly target: a target that starts on 1 Jan 2027 shows Q1 2027 while it is still December 2026, and the period is written under each card', async () => {
@@ -193,15 +274,15 @@ test('quarterly target: a target that starts on 1 Jan 2027 shows Q1 2027 while i
     if (/FROM ugc_targets/.test(sql)) return { rows: targets };
     seen.push(params); return { rows: [{ n: 0 }] };
   } };
-  const dec = await t.kpis(db, { month: '2026-12', today: '2026-12-29' });
+  const dec = await t.kpis(db, { today: '2026-12-29' });
   const ret = dec.cards.find((c) => c.key === 'retained');
   assert.deepEqual(ret.range, { since: '2027-01-01', until: '2027-03-31' }); assert.equal(ret.period_text, 'Q1 2027 · Jan – Mar'); assert.equal(ret.starts_note, 'Target starts 1 Jan 2027');
   assert.equal(dec.cards.find((c) => c.key === 'trialled').period_text, 'December 2026'); assert.equal(dec.cards.find((c) => c.key === 'trialled').starts_note, null);
   assert.equal(dec.cards.find((c) => c.key === 'contacted').period_text, '28 Dec – 3 Jan 2027');
-  const jan = await t.kpis(db, { month: '2027-01', today: '2027-01-12' });
+  const jan = await t.kpis(db, { today: '2027-01-12' });
   const ret2 = jan.cards.find((c) => c.key === 'retained');
   assert.equal(ret2.period_text, 'Q1 2027 · Jan – Mar'); assert.equal(ret2.starts_note, null, 'from January the quarter is simply the current one');
-  const later = await t.kpis(db, { month: '2027-05', today: '2027-05-03' });
+  const later = await t.kpis(db, { today: '2027-05-03' });
   assert.equal(later.cards.find((c) => c.key === 'retained').period_text, 'Q2 2027 · Apr – Jun');
   assert.ok(seen.some((p) => p && p[0] === '2027-01-01' && p[1] === '2027-03-31'), 'the retained count is queried over Q1 2027, not Q4 2026');
   assert.ok(!seen.some((p) => p && p[0] === '2026-10-01'), 'nothing is counted against Q4 2026');
@@ -269,8 +350,8 @@ test('the tracker page edits the one set of records: every control saves through
   for (const route of ['/tracker', '/targets', '/tracking', '/contact', '/drawer', '/performance']) assert.ok(tk.includes(route), `uses ${route}`);
   assert.match(tk, /\/briefs\/\$\{[^}]+\}/, 'the due date edits the brief itself');
   assert.doesNotMatch(tk, /localStorage|sessionStorage/, 'nothing is kept in the browser');
-  const head = tk.match(/<thead><tr>(.*?)<\/tr><\/thead>/)[1];
-  assert.deepEqual([...head.matchAll(/<th>([^<]*)<\/th>/g)].map((m) => m[1]).filter(Boolean), ['Creator', 'Creator type', 'Status', 'Current brief', 'Ads delivered', 'Content due', 'Next action', 'Action due'], 'the columns, in order');
+  const cols = tk.slice(tk.indexOf('const COLUMNS = ['), tk.indexOf('function thHtml'));
+  assert.deepEqual([...cols.matchAll(/label: '([^']+)'/g)].map((m) => m[1]), ['Creator', 'Creator type', 'Status', 'Current brief', 'Ads delivered', 'Content due', 'Next action', 'Action due'], 'the columns, in order');
   const cats = [...tk.matchAll(/\{ key: '(\w+)', label: '([^']+)', test:/g)].map((m) => `${m[1]}:${m[2]}`);
   assert.deepEqual(cats, ['active:Active creators', 'new:New creators', 'trial:Trial creators', 'existing:Existing creators', 'retainers:Monthly retainers', 'inactive:Inactive', 'archived:Archived'], 'the main filters, in order');
   for (const k of ['new', 'trial', 'existing', 'retainers']) assert.match(tk, new RegExp(`key: '${k}'[^\\n]*rel\\(r\\) === 'active'`), `${k} only shows active creators`);
@@ -322,4 +403,16 @@ test('no KPI query looks at a creator\'s status, so archiving can never change a
   assert.doesNotMatch(kpi, /\bstatus\s*(<>|!=|=)\s*'archived'|c\.status|creators? WHERE[^`]*status/i);
   assert.match(src, /async function setRelationship/);
   assert.doesNotMatch(kpi, /relationship/, 'nor does the classification');
+});
+
+test('the tracker page: each card has its own arrows and % of target, there is no page-wide month, headings sort, and a typed action is never replaced without asking', () => {
+  const tk = readSrc('public', 'ugcTracker.js'); const css = readSrc('public', 'ugc.css'); const routes = readSrc('src', 'routes', 'ugc.js');
+  const card = tk.slice(tk.indexOf('function cardHtml'), tk.indexOf('function kpisHtml'));
+  assert.match(card, /data-tk="kpi-\$\{dir\}"/); assert.match(card, /can_prev/); assert.match(card, /can_next/); assert.match(card, /data-pct/); assert.match(card, /pct_actual/);
+  assert.doesNotMatch(tk, /month-prev|month-next|monthName|shiftMonth|T\.month/, 'the shared month selector is gone from the Tracker');
+  assert.match(tk, /\/tracker\/kpis\?/, 'moving one card reads only the cards');
+  assert.match(routes, /router\.get\('\/tracker\/kpis'/); assert.match(routes, /cardOffsets/);
+  assert.match(tk, /data-tk="sort"/); assert.match(tk, /aria-sort/);
+  assert.match(tk, /Replace your action/, 'a status change asks before replacing a typed action'); assert.match(tk, /complete_action: true/);
+  assert.match(css, /\.tk-act-overdue/); assert.match(css, /\.tk-act-today/); assert.match(css, /\.tk-act-none/); assert.match(css, /\.tk-dot-amber/);
 });
