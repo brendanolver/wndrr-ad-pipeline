@@ -2,6 +2,18 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "3.1.5",
+      "date": "2026-12-29",
+      "title": "UGC Tracker",
+      "changes": [
+        "The UGC page now opens on a Tracker: four target cards (new creators contacted this week, new creators trialled and UGC ads delivered this month, new retained creators this quarter) worked out from real data, with editable targets",
+        "Creator tracker table with type, recruitment stage, current brief, deliverables, due date, status and next action, edited in place, plus filters, search and Add creator",
+        "Creator profile drawer with contact details, rates, monthly commitment, briefs, upcoming deliverables, content history, communication history and ad results",
+        "Creators can be closed out as unsuitable, declined or unresponsive without deleting anything; a trial must be approved before it is commissioned and counted",
+        "New Performance tab (per creator, concept and ad, from stored Meta data only) and outreach week by week; Creators and Briefs are now tabs"
+      ]
+    },
+    {
       "version": "3.1.4",
       "date": "2026-12-29",
       "title": "Uploads that carry on by themselves",

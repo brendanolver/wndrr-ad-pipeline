@@ -318,3 +318,80 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_ugc_brief_emails_open ON ugc_brief_emails 
 -- spreadsheet import kept them in the Notes as "GENRE: value" lines; lib/ugc/creatorTags.js moves those into these columns once.
 ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS genres TEXT[] NOT NULL DEFAULT '{}';
 ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS avatars TEXT[] NOT NULL DEFAULT '{}';
+
+-- =====================================================================
+-- UGC Tracker (docs/ugc-module.md, "UGC Tracker"): who the creators are in the pipeline, and the targets we hold ourselves to.
+-- Additive only: new columns and tables. The existing status (prospect / active / paused / archived), briefs, content and history are untouched.
+-- =====================================================================
+-- Type: how the creator relates to WNDRR now. Prospect (not yet worked with), Trial (a paid trial is under way or done), Rotational (booked
+-- when needed) or Retained (a standing monthly commitment). The one-time fill below works it out from what is on record; people change it on the Tracker.
+ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS creator_type VARCHAR(12) CHECK (creator_type IN ('prospect', 'trial', 'rotational', 'retained'));
+-- Recruitment: where they are in bringing a new creator in (lib/ugc/tracker.js STAGES), and why a creator was closed out without deleting anything.
+ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS recruitment_stage VARCHAR(24);
+ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS recruitment_outcome VARCHAR(12) CHECK (recruitment_outcome IN ('unsuitable', 'declined', 'unresponsive'));
+ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS outcome_note TEXT;
+ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS stage_changed_at TIMESTAMPTZ;
+-- Outreach. first_contacted_at is set ONCE, when we first reach out; a follow-up only moves last_contacted_at, so a follow-up is never counted as new outreach.
+-- Creators who were already in the network have none of these until someone records them: they are never counted as new outreach.
+ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS first_contacted_at TIMESTAMPTZ;
+ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS last_contacted_at TIMESTAMPTZ;
+ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS responded_at TIMESTAMPTZ;
+ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS next_follow_up_on DATE;
+ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS next_action TEXT;
+-- A trial counts only once it is approved AND commissioned (both are recorded, with who approved it).
+ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS trial_approved_at TIMESTAMPTZ;
+ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS trial_approved_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS trial_commissioned_at TIMESTAMPTZ;
+ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS trial_completed_at TIMESTAMPTZ;
+-- Retainers. retained_since is the day the retainer started; retained_is_new is true only for a retainer WON in the period being tracked,
+-- so existing retainers never count towards the "new retained creators" target.
+ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS retained_since DATE;
+ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS retained_is_new BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS monthly_commitment INTEGER CHECK (monthly_commitment IS NULL OR monthly_commitment BETWEEN 1 AND 1000);
+ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS profile_image_url TEXT;
+ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS portfolio_url TEXT;
+CREATE INDEX IF NOT EXISTS idx_ugc_creators_type ON ugc_creators (creator_type);
+CREATE INDEX IF NOT EXISTS idx_ugc_creators_first_contact ON ugc_creators (first_contacted_at) WHERE first_contacted_at IS NOT NULL;
+
+-- Stage history, so outreach can be read back as a funnel (contacted -> responded -> trial) and a change is never lost.
+CREATE TABLE IF NOT EXISTS ugc_stage_history (
+  id SERIAL PRIMARY KEY,
+  creator_id INTEGER NOT NULL REFERENCES ugc_creators(id) ON DELETE CASCADE,
+  from_stage VARCHAR(24),
+  to_stage VARCHAR(24),
+  outcome VARCHAR(12),
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_ugc_stage_history_creator ON ugc_stage_history (creator_id, created_at);
+
+-- The four targets on the Tracker's cards. Editable on the page; a later deploy never resets an edit (ON CONFLICT DO NOTHING).
+CREATE TABLE IF NOT EXISTS ugc_targets (
+  key VARCHAR(30) PRIMARY KEY,
+  target INTEGER NOT NULL CHECK (target BETWEEN 0 AND 100000),
+  period VARCHAR(10) NOT NULL CHECK (period IN ('weekly', 'monthly', 'quarterly')),
+  note VARCHAR(80),
+  updated_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+INSERT INTO ugc_targets (key, target, period, note) VALUES
+  ('contacted', 40, 'weekly', NULL),
+  ('trialled', 8, 'monthly', NULL),
+  ('delivered', 150, 'monthly', 'by March'),
+  ('retained', 2, 'quarterly', NULL)
+ON CONFLICT (key) DO NOTHING;
+
+-- One time: give each existing creator a type from what is on record (nobody is called Retained: that is a decision, made on the Tracker).
+-- No briefs (or only a prospect) = Prospect; a creator with a brief on record = Rotational. Only fills creators that have no type yet.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM app_one_time_changes WHERE change_key = 'ugc-tracker-types-v1') THEN
+    UPDATE ugc_creators c SET creator_type = CASE
+        WHEN c.status = 'prospect' THEN 'prospect'
+        WHEN EXISTS (SELECT 1 FROM ugc_briefs b WHERE b.creator_id = c.id AND b.status <> 'cancelled') THEN 'rotational'
+        ELSE 'prospect' END
+      WHERE c.creator_type IS NULL;
+    INSERT INTO app_one_time_changes (change_key) VALUES ('ugc-tracker-types-v1');
+  END IF;
+END $$;
+-- New creators get a type from the Tracker; one added by the old form, the import or "New brief" starts as Prospect (or Rotational once active).

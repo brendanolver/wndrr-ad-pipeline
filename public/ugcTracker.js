@@ -1,0 +1,506 @@
+// UGC Tracker (docs/ugc-module.md, "UGC Tracker"): the Tracker tab (four target cards and the creator table), the creator drawer and the Performance tab.
+// It shows what src/lib/ugc/tracker.js works out from the stored creators, briefs and content, and edits it in place through /api/ugc/creators/:id/tracking,
+// /contact and /targets. It owns no data of its own. ugc.js creates it with the page's helpers (`host`) and calls it for the Tracker and Performance views.
+(function () {
+  'use strict';
+
+  const ICONS = {
+    contacted: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 3 3 10.5l7 2.5 2.5 7z"/><path d="M21 3 10 13"/></svg>',
+    trialled: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6M10 3v6l-5.5 9.5A1.5 1.5 0 0 0 5.8 21h12.4a1.5 1.5 0 0 0 1.3-2.5L14 9V3"/><path d="M7.5 15h9"/></svg>',
+    delivered: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l5 3-5 3z"/></svg>',
+    retained: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/></svg>',
+  };
+  const CARD = {
+    contacted: { title: 'New creators contacted', hint: 'Unique new creators reached for the first time this week. Follow-ups and creators already in the network are not counted.', unit: 'this week' },
+    trialled: { title: 'New creators trialled', hint: 'Trials that were approved and commissioned this month. Existing creators are not counted.', unit: 'this month' },
+    delivered: { title: 'UGC ads delivered', hint: 'Edited videos approved this month (the newest version of each video).', unit: 'this month' },
+    retained: { title: 'New retained creators', hint: 'Creators who became retained this quarter. Existing retainers are not counted.', unit: 'this quarter' },
+  };
+  const PERIOD_LABEL = { weekly: 'Weekly', monthly: 'Monthly', quarterly: 'Quarterly' };
+  const FILTERS = [
+    { key: 'all', label: 'All creators' }, { key: 'retained', label: 'Retained' }, { key: 'rotational', label: 'Rotational' }, { key: 'trial', label: 'Trial' },
+    { key: 'prospect', label: 'Prospects' }, { key: 'needs_follow_up', label: 'Needs follow-up', dot: 'amber' }, { key: 'overdue', label: 'Overdue', dot: 'red' },
+  ];
+  const KIND_LABEL = { outreach: 'Reached out', follow_up: 'Followed up', reply: 'Heard back', note: 'Note' };
+  const CONTENT_LABEL = { received: 'Ready to review', approved: 'Approved', changes_requested: 'Changes requested', rejected: 'Rejected', sent_to_meta: 'On Meta', missing: 'Not received' };
+  const CONTENT_TONE = { received: 'blue', approved: 'green', changes_requested: 'amber', rejected: 'neutral', sent_to_meta: 'purple', missing: 'neutral' };
+  const HISTORY_KINDS = new Set(['contact', 'note', 'tracker', 'creator_added', 'creator_status']);
+  const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+
+  function create(host) {
+    const { esc, chip, call } = host;
+    const T = {
+      data: null, month: null, filter: 'all', search: '', showClosed: false, loading: false, error: null,
+      drawer: null, perf: null, perfDays: 90, perfOpen: null, bound: false, busy: false,
+    };
+
+    // ---------- loading ----------
+    async function load({ quiet = false } = {}) {
+      T.loading = !quiet;
+      try {
+        T.data = await call(`/tracker${T.month ? `?month=${encodeURIComponent(T.month)}` : ''}`);
+        T.error = null;
+        if (!T.month) T.month = T.data.kpis.periods.month;
+      } catch (err) { T.error = err.message || 'The Tracker could not load.'; }
+      T.loading = false;
+    }
+    async function loadPerformance() {
+      try { T.perf = await call(`/performance?days=${T.perfDays}`); T.perfError = null; } catch (err) { T.perfError = err.message || 'Performance could not load.'; }
+    }
+    const rowById = (id) => (T.data ? T.data.rows.find((r) => r.id === Number(id)) : null);
+    const vocab = () => (T.data && T.data.vocab) || { types: [], stages: [], outcomes: [], channels: [] };
+
+    // ---------- the cards ----------
+    function cardHtml(c) {
+      const meta = CARD[c.key];
+      const range = c.key === 'contacted' ? `${host.fmtDay(c.range.since)} – ${host.fmtDay(c.range.until)}` : '';
+      const pct = c.pct == null ? 0 : c.pct;
+      const done = c.target > 0 && c.count >= c.target;
+      return `<article class="tk-card tk-kpi" data-kpi="${c.key}">
+        <div class="tk-kpi-icon" aria-hidden="true">${ICONS[c.key]}</div>
+        <div class="tk-kpi-body">
+          <div class="tk-kpi-title">${esc(meta.title)} <span class="tk-info" title="${esc(meta.hint)}" aria-label="${esc(meta.hint)}" tabindex="0">i</span></div>
+          <div class="tk-kpi-num"><b data-count>${c.count}</b><span class="tk-kpi-of"> / ${c.target}</span></div>
+          <div class="tk-kpi-sub"><span class="tk-period tk-period-${c.period}">${esc(PERIOD_LABEL[c.period])}</span> <span>${esc(c.window_label)}${c.note ? ` <span class="tk-muted">· ${esc(c.note)}</span>` : ''}</span></div>${range ? `<div class="tk-muted tk-range">${esc(range)}</div>` : ''}
+          <div class="tk-bar${done ? ' tk-bar-done' : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="${c.target}" aria-valuenow="${c.count}" aria-label="${esc(meta.title)}"><i style="width:${pct}%"></i></div>
+        </div>
+      </article>`;
+    }
+    function kpisHtml() {
+      const cards = T.data.kpis.cards;
+      return `<div class="tk-kpis">${cards.map(cardHtml).join('')}</div>
+        <div class="tk-kpi-foot"><button type="button" class="ugc-linkbtn" data-tk="edit-targets">Edit targets</button></div>`;
+    }
+
+    // ---------- the table ----------
+    const typeRank = { retained: 0, rotational: 1, trial: 2, prospect: 3 };
+    function visibleRows() {
+      const q = T.search.trim().toLowerCase();
+      return T.data.rows.filter((r) => (T.showClosed || (!r.outcome && !r.archived))
+        && (!q || [r.name, r.instagram_handle, r.current_brief && r.current_brief.label, r.status.label, r.next_action.text].filter(Boolean).join(' ').toLowerCase().includes(q)));
+    }
+    const inFilter = (r, key) => key === 'all' || (['retained', 'rotational', 'trial', 'prospect'].includes(key) ? r.type === key : Boolean(r.filters[key]));
+    function avatarHtml(r, size = '') {
+      return r.profile_image_url
+        ? `<span class="tk-avatar${size}"><img src="${esc(r.profile_image_url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"><span>${esc(host.initials(r.name))}</span></span>`
+        : `<span class="tk-avatar${size}"><span>${esc(host.initials(r.name))}</span></span>`;
+    }
+    function typeSelect(r, where) {
+      return `<select class="tk-select tk-type tk-type-${r.type}" data-tk="type" data-id="${r.id}" data-where="${where}" aria-label="Type for ${esc(r.name)}">${vocab().types.map((t) => `<option value="${t.key}"${t.key === r.type ? ' selected' : ''}>${esc(t.label)}</option>`).join('')}</select>`;
+    }
+    function stageSelect(r, where) {
+      const v = vocab();
+      const closed = r.outcome ? `outcome:${r.outcome}` : null;
+      const current = closed || r.stage || '';
+      const stages = v.stages.map((s) => `<option value="${s.key}"${current === s.key ? ' selected' : ''}>${esc(s.label)}</option>`).join('');
+      const outcomes = v.outcomes.map((o) => `<option value="outcome:${o.key}"${current === `outcome:${o.key}` ? ' selected' : ''}>${esc(o.label)}</option>`).join('');
+      return `<span class="tk-stagewrap tk-st-${esc(r.outcome ? 'closed' : r.stage || 'none')}"><i class="tk-dot" aria-hidden="true"></i><select class="tk-select tk-stage" data-tk="stage" data-id="${r.id}" data-where="${where}" aria-label="Stage for ${esc(r.name)}">
+        <option value=""${current === '' ? ' selected' : ''}>${r.type === 'prospect' ? 'Not started' : 'No stage'}</option>${stages}
+        <optgroup label="Close out (keeps their history)">${outcomes}</optgroup>${r.outcome ? '<optgroup label="Reopen"><option value="reopen">Reopen this creator</option></optgroup>' : ''}</select></span>`;
+    }
+    function deliverablesHtml(r) {
+      const d = r.deliverables;
+      if (!d) return '<span class="tk-muted">–</span>';
+      const pct = d.agreed > 0 ? Math.min(100, Math.round((d.received / d.agreed) * 100)) : 0;
+      return `<div class="tk-deliv" title="${d.basis === 'month' ? 'Videos received this month against their monthly commitment' : 'Edited videos received against the brief'}"><span>${d.received} / ${d.agreed}</span><span class="tk-bar tk-bar-sm"><i style="width:${pct}%"></i></span></div>`;
+    }
+    // Due: the content due date when they are on a brief; otherwise (while recruiting) the date to follow up by.
+    function dueHtml(r) {
+      if (!r.current_brief) {
+        if (r.outcome || !(r.stage || r.next_follow_up_on)) return '<span class="tk-muted">–</span>';
+        return `<input type="date" class="tk-date${r.follow_up_due ? ' tk-red' : ''}" data-tk="follow_up" data-id="${r.id}" value="${esc(r.next_follow_up_on || '')}" aria-label="Next follow-up date for ${esc(r.name)}" title="Follow-up date"><div class="tk-muted tk-cap">follow-up</div>`;
+      }
+      return `<input type="date" class="tk-date${r.due && r.due.overdue ? ' tk-red' : ''}" data-tk="due" data-brief="${r.current_brief.id}" value="${esc(r.current_brief.due_date || '')}" aria-label="Content due date for ${esc(r.name)}">`;
+    }
+    function nextActionHtml(r) {
+      if (r.outcome) return `<span class="tk-muted">${esc(r.next_action.text || '')}</span>`;
+      const derived = r.next_action.source !== 'manual';
+      return `<input type="text" class="tk-text${derived ? ' tk-derived' : ''}" data-tk="next_action" data-id="${r.id}" data-derived="${derived ? esc(r.next_action.text) : ''}" value="${esc(r.next_action.text)}" maxlength="300" placeholder="Next action" aria-label="Next action for ${esc(r.name)}">`;
+    }
+    function rowHtml(r) {
+      const menu = `<details class="ugc-menu tk-menu"><summary class="ugc-dots" aria-label="More for ${esc(r.name)}">⋯</summary><div class="ugc-menu-list">
+        <button type="button" data-tk="open" data-id="${r.id}">View profile</button><button type="button" data-tk="contact" data-id="${r.id}">Log contact</button>
+        <button type="button" data-tk="new-brief" data-id="${r.id}">New brief</button></div></details>`;
+      return `<tr class="tk-row${r.outcome || r.archived ? ' tk-row-closed' : ''}" data-row="${r.id}">
+        <td><div class="tk-who">${avatarHtml(r)}<div><button type="button" class="tk-name" data-tk="open" data-id="${r.id}">${esc(r.name)}</button>${r.instagram_handle ? `<div class="tk-muted">@${esc(r.instagram_handle)}</div>` : ''}</div></div></td>
+        <td>${typeSelect(r, 'row')}</td>
+        <td>${stageSelect(r, 'row')}</td>
+        <td>${r.current_brief ? `<button type="button" class="tk-link" data-tk="open-brief" data-id="${r.current_brief.id}">${esc(r.current_brief.label)}</button>${r.open_briefs > 1 ? `<div class="tk-muted">+${r.open_briefs - 1} more</div>` : ''}` : '<span class="tk-muted">–</span>'}</td>
+        <td>${deliverablesHtml(r)}</td>
+        <td>${dueHtml(r)}</td>
+        <td>${chip(r.status.label, r.status.tone)}</td>
+        <td class="tk-next">${nextActionHtml(r)}</td>
+        <td class="tk-right">${menu}</td>
+      </tr>`;
+    }
+    function tableHtml() {
+      const base = visibleRows();
+      const counts = Object.fromEntries(FILTERS.map((f) => [f.key, base.filter((r) => inFilter(r, f.key)).length]));
+      const list = base.filter((r) => inFilter(r, T.filter));
+      const closedN = T.data.rows.filter((r) => r.outcome || r.archived).length;
+      const chips = FILTERS.map((f) => `<button type="button" class="ugc-filter${T.filter === f.key ? ' active' : ''}" data-tk="filter" data-filter="${f.key}">${f.dot ? `<span class="ugc-dot ugc-dot-${f.dot}"></span>` : ''}${esc(f.label)} <span class="ugc-count">${counts[f.key]}</span></button>`).join('');
+      const body = list.length ? list.map(rowHtml).join('') : `<tr><td colspan="9" class="tk-empty">${T.data.rows.length ? 'No creators match these filters.' : 'No creators yet. Add one, or import them from a spreadsheet on the Creators tab.'}</td></tr>`;
+      return `<section class="aib-card tk-tablecard">
+        <div class="tk-tablehead"><h2 class="tk-h2">Creator Tracker</h2>
+          <label class="ugc-searchbox tk-search"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><input type="search" id="tk-search" value="${esc(T.search)}" placeholder="Search creators…" aria-label="Search creators"></label>
+          <button type="button" class="btn btn-primary btn-sm" data-tk="add-creator">+ Add creator</button></div>
+        <div class="tk-filters"><div class="ugc-filters">${chips}</div>${closedN ? `<label class="ugc-switch tk-closed"><input type="checkbox" data-tk="show-closed"${T.showClosed ? ' checked' : ''}><span></span>Show closed out and archived (${closedN})</label>` : ''}</div>
+        <div class="tk-scroll"><table class="ugc-table tk-table">
+          <thead><tr><th>Creator</th><th>Type</th><th>Stage</th><th>Current brief</th><th>Deliverables</th><th>Due</th><th>Status</th><th>Next action</th><th></th></tr></thead>
+          <tbody>${body}</tbody></table></div>
+        <div class="tk-foot">Showing ${list.length} of ${T.data.rows.length} creators · Dates in Australian time</div>
+      </section>`;
+    }
+    function renderTracker() {
+      if (T.error && !T.data) return `<div class="aib-card ugc-error">${esc(T.error)} <button type="button" class="btn btn-ghost btn-sm" data-tk="retry">Try again</button></div>`;
+      if (!T.data) return '<div class="aib-card aib-muted">Loading…</div>';
+      return `${T.error ? `<div class="aib-card ugc-error">${esc(T.error)}</div>` : ''}${kpisHtml()}${tableHtml()}`;
+    }
+    // The month chooser and "New brief", top right of the page on the Tracker.
+    function headHtml() {
+      const p = T.data && T.data.kpis.periods;
+      const month = p ? `<div class="tk-month"><button type="button" class="btn btn-ghost btn-sm" data-tk="month-prev" aria-label="Previous month">‹</button><span class="tk-month-label">${esc(monthName(p.month))}</span><button type="button" class="btn btn-ghost btn-sm" data-tk="month-next" aria-label="Next month">›</button>${p.current ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-tk="month-now">This month</button>'}</div>` : '';
+      return `${month}<button type="button" class="btn btn-primary" data-act="new-brief">+ New brief</button>`;
+    }
+    const monthName = (ym) => { const [y, m] = ym.split('-').map(Number); return `${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][m - 1]} ${y}`; };
+    const shiftMonth = (ym, n) => { const [y, m] = ym.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + n, 1)); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`; };
+
+    // ---------- saving edits in place ----------
+    async function patchTracking(id, body, { ok } = {}) {
+      if (T.busy) return;
+      T.busy = true;
+      try {
+        await call(`/creators/${id}/tracking`, 'PATCH', body);
+        if (ok) host.toast(ok);
+        await load({ quiet: true });
+        if (T.drawer && T.drawer.id === Number(id)) await loadDrawer(id, { quiet: true });
+      } catch (err) { host.fail(err); await load({ quiet: true }); }
+      T.busy = false;
+      redraw();
+    }
+    function redraw() { host.render(); if (T.drawer) paintDrawer(); }
+
+    // ---------- small dialogs (own backdrop, so they never clash with the page's other modals) ----------
+    function dialog(html, { wide = false } = {}) {
+      let el = document.getElementById('ugc-tk-modal');
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'modal-backdrop'; el.id = 'ugc-tk-modal';
+        el.innerHTML = '<div class="modal ux-modal ugc-modal" role="dialog" aria-modal="true"></div>';
+        document.body.appendChild(el);
+        el.addEventListener('click', (e) => { if (e.target === el || e.target.closest('[data-tkm="close"]')) closeDialog(); });
+        el.addEventListener('submit', onDialogSubmit);
+        el.addEventListener('change', onDialogChange);
+      }
+      const box = el.querySelector('.ugc-modal');
+      box.className = `modal ux-modal ugc-modal${wide ? ' ugc-modal-mid' : ''}`;
+      box.innerHTML = html;
+      openModal('ugc-tk-modal');
+    }
+    function closeDialog() { closeModal('ugc-tk-modal'); T.dialog = null; }
+    const head = (title, sub) => `<div class="modal-header"><div><h3>${esc(title)}</h3>${sub ? `<div class="ugc-muted ugc-modal-sub">${esc(sub)}</div>` : ''}</div><button type="button" class="modal-close" data-tkm="close" aria-label="Close">&times;</button></div>`;
+
+    function targetsDialog() {
+      T.dialog = { kind: 'targets' };
+      const rows = T.data.kpis.cards.map((c) => `<label class="ux-field">${esc(CARD[c.key].title)} <span class="tk-period tk-period-${c.period}">${esc(PERIOD_LABEL[c.period])}</span>
+        <input type="number" name="t_${c.key}" min="0" max="100000" step="1" value="${c.target}" required></label>${c.key === 'delivered' ? `<label class="ux-field">Note on the delivered target<input type="text" name="n_delivered" maxlength="80" value="${esc(c.note || '')}" placeholder="e.g. by March"></label>` : ''}`).join('');
+      dialog(`${head('Edit targets', 'The cards count against these. A change applies to the current and past periods alike.')}<form data-tkm="targets"><div class="modal-body tk-form">${rows}</div>
+        <div class="ugc-actions"><button type="button" class="btn btn-ghost btn-sm" data-tkm="close">Cancel</button><button type="submit" class="btn btn-primary btn-sm">Save targets</button></div></form>`);
+    }
+    function retainedDialog(id) {
+      const r = rowById(id);
+      T.dialog = { kind: 'retained', id: Number(id) };
+      dialog(`${head(`Make ${r.name} retained`, 'A retained creator has a standing monthly commitment.')}<form data-tkm="retained"><div class="modal-body tk-form">
+        <fieldset class="tk-radios"><legend>Is this a new retainer?</legend>
+          <label><input type="radio" name="is_new" value="true" required> <b>New retainer</b> <span class="tk-muted">won now: it counts towards the quarter's new retained creators</span></label>
+          <label><input type="radio" name="is_new" value="false"> <b>Existing retainer</b> <span class="tk-muted">already retained: not counted as new</span></label></fieldset>
+        <label class="ux-field">Retained since<input type="date" name="since" value="${esc(T.data.today)}"></label>
+        <label class="ux-field">Monthly commitment (ads per month)<input type="number" name="commitment" min="1" max="1000" step="1" value="${esc(r.monthly_commitment || '')}" placeholder="e.g. 50"></label></div>
+        <div class="ugc-actions"><button type="button" class="btn btn-ghost btn-sm" data-tkm="close">Cancel</button><button type="submit" class="btn btn-primary btn-sm">Save</button></div></form>`);
+    }
+    function outcomeDialog(id, outcome) {
+      const r = rowById(id);
+      const label = (vocab().outcomes.find((o) => o.key === outcome) || {}).label || outcome;
+      T.dialog = { kind: 'outcome', id: Number(id), outcome };
+      dialog(`${head(`Mark ${r.name} as ${label.toLowerCase()}?`, 'They stay on record with their full history. You can reopen them any time.')}<form data-tkm="outcome"><div class="modal-body tk-form">
+        <label class="ux-field">Note (optional)<textarea name="note" rows="3" maxlength="500" placeholder="Why, so the team remembers"></textarea></label></div>
+        <div class="ugc-actions"><button type="button" class="btn btn-ghost btn-sm" data-tkm="close">Cancel</button><button type="submit" class="btn btn-primary btn-sm">Mark ${esc(label.toLowerCase())}</button></div></form>`);
+    }
+    function contactDialog(id) {
+      const r = rowById(id) || (T.drawer && T.drawer.data && T.drawer.data.row);
+      T.dialog = { kind: 'contact', id: Number(id) };
+      const v = vocab();
+      const kind = r && r.first_contacted_at ? 'follow_up' : 'outreach';
+      dialog(`${head(`Log contact with ${r ? r.name : 'creator'}`, 'Reaching out for the first time counts once towards new creators contacted. Follow-ups never do.')}<form data-tkm="contact"><div class="modal-body tk-form">
+        <label class="ux-field">What happened<select name="kind">${Object.entries(KIND_LABEL).map(([k, l]) => `<option value="${k}"${k === kind ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+        <label class="ux-field">How<select name="channel"><option value="">–</option>${v.channels.map((c) => `<option value="${c}">${esc(c[0].toUpperCase() + c.slice(1))}</option>`).join('')}</select></label>
+        <label class="ux-field tk-wide">Note<textarea name="note" rows="3" maxlength="1000" placeholder="What was said or agreed"></textarea></label>
+        <label class="ux-field">Follow up on<input type="date" name="follow_up" value="${esc(addDays(T.data.today, 3))}"></label></div>
+        <div class="ugc-actions"><button type="button" class="btn btn-ghost btn-sm" data-tkm="close">Cancel</button><button type="submit" class="btn btn-primary btn-sm">Save</button></div></form>`);
+    }
+    function onDialogChange(e) {
+      const f = e.target.closest('form[data-tkm="contact"]');
+      if (!f || e.target.name !== 'kind') return;
+      const fu = f.querySelector('[name="follow_up"]');
+      if (e.target.value === 'reply' || e.target.value === 'note') fu.value = '';
+      else if (!fu.value) fu.value = addDays(T.data.today, 3);
+    }
+    async function onDialogSubmit(e) {
+      const form = e.target.closest('form[data-tkm]');
+      if (!form) return;
+      e.preventDefault();
+      const kind = form.dataset.tkm;
+      const fd = Object.fromEntries(new FormData(form).entries());
+      const dlg = T.dialog || {};
+      try {
+        if (kind === 'targets') {
+          const targets = T.data.kpis.cards.map((c) => ({ key: c.key, target: Number(fd[`t_${c.key}`]), ...(c.key === 'delivered' ? { note: fd.n_delivered || '' } : {}) }));
+          await call('/targets', 'PUT', { targets });
+          host.toast('Targets saved.');
+        } else if (kind === 'retained') {
+          if (fd.is_new !== 'true' && fd.is_new !== 'false') { host.toast('Say whether this is a new retainer or an existing one.', true); return; }
+          await call(`/creators/${dlg.id}/tracking`, 'PATCH', { creator_type: 'retained', retained_is_new: fd.is_new === 'true', retained_since: fd.since || null, monthly_commitment: fd.commitment || null });
+          host.toast('Saved.');
+        } else if (kind === 'outcome') {
+          await call(`/creators/${dlg.id}/tracking`, 'PATCH', { recruitment_outcome: dlg.outcome, outcome_note: fd.note || null });
+          host.toast('Saved. Their history is kept.');
+        } else if (kind === 'contact') {
+          await call(`/creators/${dlg.id}/contact`, 'POST', { kind: fd.kind, channel: fd.channel || null, note: fd.note || null, ...(fd.follow_up !== undefined ? { next_follow_up_on: fd.follow_up || null } : {}) });
+          host.toast('Contact logged.');
+        }
+        closeModal('ugc-tk-modal'); T.dialog = null;
+        await load({ quiet: true });
+        if (T.drawer) await loadDrawer(T.drawer.id, { quiet: true });
+        redraw();
+      } catch (err) { host.fail(err); }
+    }
+
+    // ---------- the creator drawer ----------
+    async function loadDrawer(id, { quiet = false } = {}) {
+      const cur = T.drawer && T.drawer.id === Number(id) ? T.drawer : null;
+      T.drawer = { id: Number(id), data: cur ? cur.data : null, perf: cur ? cur.perf : null, ads: cur ? cur.ads : null, error: null, loading: !quiet };
+      if (!quiet) paintDrawer();
+      try {
+        T.drawer.data = await call(`/creators/${id}/drawer`);
+        T.drawer.loading = false;
+      } catch (err) { T.drawer.error = err.message; T.drawer.loading = false; }
+      paintDrawer();
+      call(`/creators/${id}/performance`).then(({ performance }) => { if (T.drawer && T.drawer.id === Number(id)) { T.drawer.perf = performance; paintDrawer(); } }).catch(() => {});
+      call(`/creators/${id}/ads`).then((ads) => { if (T.drawer && T.drawer.id === Number(id)) { T.drawer.ads = ads; paintDrawer(); } }).catch(() => {});
+    }
+    function drawerEl() {
+      let el = document.getElementById('ugc-tk-drawer');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'ugc-tk-drawer'; el.className = 'tk-drawer-wrap';
+        el.innerHTML = '<div class="tk-scrim" data-tk="close-drawer"></div><aside class="tk-drawer" role="dialog" aria-modal="true" aria-label="Creator profile"></aside>';
+        document.body.appendChild(el);
+        el.addEventListener('click', onClick);
+        el.addEventListener('change', onChange);
+        el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input[data-tk="next_action"]')) e.target.blur(); });
+      }
+      return el;
+    }
+    const mdy = (v) => (v ? host.fmtDay(String(v).slice(0, 10)) : '');
+    const ago = (v) => (v ? host.when(v) : '');
+    function drawerBody() {
+      const d = T.drawer;
+      if (d.error) return `<div class="tk-pad ugc-error">${esc(d.error)}</div>`;
+      if (!d.data) return '<div class="tk-pad aib-muted">Loading…</div>';
+      const { creator: c, row, briefs, events, upcoming, content } = d.data;
+      const links = [
+        c.instagram_handle ? `<a href="https://instagram.com/${encodeURIComponent(c.instagram_handle)}" target="_blank" rel="noopener">Instagram @${esc(c.instagram_handle)}</a>` : '',
+        c.tiktok_handle ? `<a href="https://tiktok.com/@${encodeURIComponent(c.tiktok_handle)}" target="_blank" rel="noopener">TikTok @${esc(c.tiktok_handle)}</a>` : '',
+        c.portfolio_url ? `<a href="${esc(c.portfolio_url)}" target="_blank" rel="noopener">Portfolio</a>` : '',
+        c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : '', c.phone ? `<a href="tel:${esc(c.phone)}">${esc(c.phone)}</a>` : '',
+      ].filter(Boolean);
+      const commit = row.type === 'retained' ? `<div class="tk-sec"><h4>Monthly commitment</h4>
+        ${c.monthly_commitment ? `<div class="tk-commit"><b>${row.deliverables ? row.deliverables.received : 0} / ${c.monthly_commitment}</b> ads received this month ${row.deliverables ? `<span class="tk-bar"><i style="width:${Math.min(100, Math.round((row.deliverables.received / c.monthly_commitment) * 100))}%"></i></span>` : ''}</div>` : '<div class="tk-muted">No monthly commitment set.</div>'}
+        <label class="tk-inline">Ads per month <input type="number" min="1" max="1000" step="1" data-tk="commitment" data-id="${c.id}" value="${esc(c.monthly_commitment || '')}" placeholder="e.g. 50"></label>
+        <div class="tk-muted">${c.retained_since ? `Retained since ${esc(mdy(c.retained_since))} · ${c.retained_is_new ? 'a new retainer' : 'an existing retainer'}` : ''}</div></div>` : '';
+      const rates = [c.rate_per_video != null ? `${host.money(c.rate_per_video)} per UGC video` : '', c.reel_rate != null ? `${host.money(c.reel_rate)} per Reel / post` : '', c.rate_notes || ''].filter(Boolean);
+      const comms = events.filter((e) => HISTORY_KINDS.has(e.kind));
+      const perf = d.perf;
+      const perfHtml = perf ? `<div class="tk-perf"><div><b>${perf.ads}</b><span>${perf.ads === 1 ? 'ad' : 'ads'} on Meta</span></div><div><b>${host.money(perf.spend)}</b><span>spend, ${perf.days} days</span></div><div><b>${perf.purchases}</b><span>purchases</span></div><div><b>${perf.roas == null ? '–' : `${perf.roas}×`}</b><span>ROAS</span></div><div><b>${perf.cpa == null ? '–' : host.money(perf.cpa)}</b><span>cost per purchase</span></div></div>
+        ${d.ads && d.ads.ads.length ? `<table class="ugc-table tk-mini"><thead><tr><th>Ad</th><th>Concept</th><th>Spend</th><th>ROAS</th></tr></thead><tbody>${d.ads.ads.slice(0, 8).map((a) => `<tr><td>${esc(a.name || a.meta_ad_id)}</td><td>${esc(a.concept || '–')}</td><td>${host.money(a.spend)}</td><td>${a.roas == null ? '–' : `${a.roas}×`}</td></tr>`).join('')}</tbody></table>` : ''}
+        <div class="tk-muted">Only ads known to be theirs are counted: ads Ad Matching names them as Creator, ads typed on their content, and ads made from it through Meta Upload.</div>` : '<div class="tk-muted">Loading Meta results…</div>';
+      return `
+        <div class="tk-dhead"><div class="tk-who">${avatarHtml(row, ' tk-avatar-lg')}<div><h3>${esc(c.name)}</h3><div class="tk-muted">${esc([row.type_label, row.stage_label].filter(Boolean).join(' · '))}</div></div></div>
+          <div class="tk-dacts"><button type="button" class="btn btn-ghost btn-sm" data-tk="edit-details" data-id="${c.id}">Edit details</button><button type="button" class="tk-x" data-tk="close-drawer" aria-label="Close">&times;</button></div></div>
+        <div class="tk-pad">
+          <div class="tk-selects"><label>Type ${typeSelect(row, 'drawer')}</label><label>Stage ${stageSelect(row, 'drawer')}</label></div>
+          ${row.outcome ? `<div class="tk-note tk-note-closed">${esc(row.outcome_label)}${c.outcome_note ? `: ${esc(c.outcome_note)}` : ''}. They stay on record.</div>` : ''}
+          <div class="tk-sec"><h4>Next action</h4>${nextActionHtml(row)}</div>
+          <div class="tk-sec"><h4>Outreach</h4><div class="tk-kv"><span>First contacted</span><b>${c.first_contacted_at ? esc(mdy(c.first_contacted_at)) : '–'}</b><span>Latest communication</span><b>${c.last_contacted_at ? esc(ago(c.last_contacted_at)) : '–'}</b><span>Next follow-up</span><b><input type="date" class="tk-date${row.follow_up_due ? ' tk-red' : ''}" data-tk="follow_up" data-id="${c.id}" value="${esc(c.next_follow_up_on || '')}" aria-label="Next follow-up date"></b></div>
+            <button type="button" class="btn btn-ghost btn-sm" data-tk="contact" data-id="${c.id}">Log contact</button>
+            ${['awaiting_approval', 'in_discussion'].includes(row.stage) && !c.trial_approved_at && !row.outcome ? `<button type="button" class="btn btn-ghost btn-sm" data-tk="approve-trial" data-id="${c.id}">Approve trial</button>` : ''}
+            ${c.trial_approved_at ? `<div class="tk-muted">Trial approved ${esc(ago(c.trial_approved_at))}${c.trial_commissioned_at ? ` · commissioned ${esc(mdy(c.trial_commissioned_at))}` : ''}</div>` : ''}</div>
+          <div class="tk-sec"><h4>Contact</h4>${links.length ? `<div class="tk-links">${links.join('')}</div>` : '<div class="tk-muted">No contact details yet. Use Edit details.</div>'}
+            <label class="tk-inline">Profile image link <input type="url" data-tk="profile_image_url" data-id="${c.id}" value="${esc(c.profile_image_url || '')}" placeholder="https://…" maxlength="500"></label>
+            <label class="tk-inline">Portfolio link <input type="url" data-tk="portfolio_url" data-id="${c.id}" value="${esc(c.portfolio_url || '')}" placeholder="https://…" maxlength="500"></label></div>
+          <div class="tk-sec"><h4>Rates</h4>${rates.length ? rates.map((x) => `<div>${esc(x)}</div>`).join('') : '<div class="tk-muted">No rates recorded.</div>'}</div>
+          ${commit}
+          <div class="tk-sec"><h4>Briefs</h4>${briefs.length ? `<ul class="tk-list">${briefs.map((b) => `<li><button type="button" class="tk-link" data-tk="open-brief" data-id="${b.id}">${esc(b.label || 'Brief')}</button> ${chip(b.state.stage.label, b.state.stage.tone)} <span class="tk-muted">${b.due_date ? `due ${esc(mdy(b.due_date))} · ` : ''}${b.state.counts.videos_received || 0} of ${b.videos_requested} videos${b.fee != null ? ` · ${esc(host.money(b.fee))}` : ''}</span></li>`).join('')}</ul>` : '<div class="tk-muted">No briefs yet.</div>'}
+            <button type="button" class="btn btn-ghost btn-sm" data-tk="new-brief" data-id="${c.id}">+ New brief</button></div>
+          <div class="tk-sec"><h4>Upcoming deliverables</h4>${upcoming.length ? `<ul class="tk-list">${upcoming.map((u) => `<li>${esc(u.label)} <span class="tk-muted">· ${esc(u.brief_label)}${u.due_date ? ` · due ${esc(mdy(u.due_date))}` : ''}</span> ${chip(CONTENT_LABEL[u.status] || u.status, CONTENT_TONE[u.status] || 'neutral')}</li>`).join('')}</ul>` : '<div class="tk-muted">Nothing outstanding.</div>'}</div>
+          <div class="tk-sec"><h4>Content history</h4>${content.length ? `<ul class="tk-list">${content.slice(0, 20).map((x) => `<li>${esc(x.label)} ${chip(CONTENT_LABEL[x.status] || x.status, CONTENT_TONE[x.status] || 'neutral')} <span class="tk-muted">received ${esc(mdy(x.received_at))}${x.meta_ad_id ? ` · Meta ad ${esc(x.meta_ad_id)}` : ''}</span></li>`).join('')}</ul>` : '<div class="tk-muted">No content yet.</div>'}</div>
+          <div class="tk-sec"><h4>Ad performance</h4>${perfHtml}</div>
+          <div class="tk-sec"><h4>Communication and notes</h4><div class="tk-addnote"><input type="text" id="tk-note" placeholder="Add a note…" maxlength="1000"><button type="button" class="btn btn-ghost btn-sm" data-tk="add-note" data-id="${c.id}">Add</button></div>
+            ${comms.length ? `<ul class="tk-history">${comms.slice(0, 40).map((e) => `<li><span class="tk-muted">${esc(ago(e.created_at))}${e.user_name ? ` · ${esc(e.user_name)}` : ''}</span> ${esc(e.message)}</li>`).join('')}</ul>` : '<div class="tk-muted">Nothing logged yet.</div>'}</div>
+        </div>`;
+    }
+    function paintDrawer() {
+      const el = drawerEl();
+      if (!T.drawer) { el.classList.remove('open'); return; }
+      el.querySelector('.tk-drawer').innerHTML = drawerBody();
+      el.classList.add('open');
+    }
+    function openDrawer(id) { loadDrawer(id); }
+    function closeDrawer() { T.drawer = null; const el = document.getElementById('ugc-tk-drawer'); if (el) el.classList.remove('open'); }
+
+    // ---------- Performance tab ----------
+    const roas = (v) => (v == null ? '–' : `${v}×`);
+    function renderPerformance() {
+      if (T.perfError && !T.perf) return `<div class="aib-card ugc-error">${esc(T.perfError)}</div>`;
+      if (!T.perf) return '<div class="aib-card aib-muted">Loading…</div>';
+      const p = T.perf;
+      const withAds = p.creators.filter((c) => c.ads > 0);
+      const rows = withAds.map((c) => `<tr class="tk-row" data-perf="${c.id}"><td><button type="button" class="tk-name" data-tk="perf-open" data-id="${c.id}">${esc(c.name)}</button></td><td>${chip(({ retained: 'Retained', rotational: 'Rotational', trial: 'Trial', prospect: 'Prospect' })[c.type], 'neutral')}</td>
+        <td>${c.ads}${c.ads_with_results < c.ads ? `<div class="tk-muted">${c.ads_with_results} with results</div>` : ''}</td><td>${host.money(c.spend)}</td><td>${c.purchases}</td><td>${roas(c.roas)}</td><td>${c.cpa == null ? '–' : host.money(c.cpa)}</td></tr>
+        ${T.perfOpen === c.id ? `<tr class="tk-expand"><td colspan="7">${perfDetail(c.id)}</td></tr>` : ''}`).join('');
+      const none = p.creators.length - withAds.length;
+      const out = p.outreach.map((w) => `<tr><td>${esc(w.label)}</td><td>${w.contacted}</td><td>${w.responded}</td><td>${w.trials}</td></tr>`).join('');
+      return `<section class="aib-card tk-tablecard"><div class="tk-tablehead"><h2 class="tk-h2">Creator performance</h2>
+          <label class="tk-inline">Period <select data-tk="perf-days">${[30, 90, 180, 365].map((n) => `<option value="${n}"${p.days === n ? ' selected' : ''}>Last ${n} days</option>`).join('')}</select></label></div>
+        ${rows ? `<div class="tk-scroll"><table class="ugc-table tk-table"><thead><tr><th>Creator</th><th>Type</th><th>Ads</th><th>Spend</th><th>Purchases</th><th>ROAS</th><th>Cost per purchase</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="tk-empty">No creator has ads linked to them yet.</div>'}
+        <div class="tk-foot">From the stored Meta data. Counts only ads known to be a creator's: ads Ad Matching names them as Creator, ads typed on their content, and ads made from it through Meta Upload.${none ? ` ${none} ${none === 1 ? 'creator has' : 'creators have'} no linked ads yet, so ${none === 1 ? 'they are' : 'they are'} not shown.` : ''}</div></section>
+        <section class="aib-card tk-tablecard"><div class="tk-tablehead"><h2 class="tk-h2">Outreach, week by week</h2></div>
+          <div class="tk-scroll"><table class="ugc-table tk-table"><thead><tr><th>First contacted in</th><th>New creators contacted</th><th>Replied</th><th>Trial commissioned</th></tr></thead><tbody>${out}</tbody></table></div>
+          <div class="tk-foot">Each creator is counted in the week they were first contacted, whatever happened to them later, so a recent week's trials keep growing.</div></section>`;
+    }
+    function perfDetail(id) {
+      const a = T.perfAds && T.perfAds.id === id ? T.perfAds.data : null;
+      if (!a) return '<span class="tk-muted">Loading…</span>';
+      if (!a.ads.length) return '<span class="tk-muted">No ads linked.</span>';
+      return `<div class="tk-split"><div><h5>By concept</h5><table class="ugc-table tk-mini"><thead><tr><th>Concept</th><th>Ads</th><th>Spend</th><th>ROAS</th></tr></thead><tbody>${a.concepts.map((c) => `<tr><td>${esc(c.concept)}</td><td>${c.ads}</td><td>${host.money(c.spend)}</td><td>${roas(c.roas)}</td></tr>`).join('')}</tbody></table></div>
+        <div><h5>By ad</h5><table class="ugc-table tk-mini"><thead><tr><th>Ad</th><th>Spend</th><th>Purchases</th><th>ROAS</th></tr></thead><tbody>${a.ads.slice(0, 12).map((x) => `<tr><td>${esc(x.name || x.meta_ad_id)}</td><td>${host.money(x.spend)}</td><td>${x.purchases}</td><td>${roas(x.roas)}</td></tr>`).join('')}</tbody></table></div></div>`;
+    }
+    async function openPerf(id) {
+      T.perfOpen = T.perfOpen === id ? null : id;
+      host.render();
+      if (T.perfOpen === id) {
+        try { T.perfAds = { id, data: await call(`/creators/${id}/ads?days=${T.perfDays}`) }; } catch (err) { T.perfAds = { id, data: { ads: [], concepts: [] } }; host.fail(err); }
+        host.render();
+      }
+    }
+
+    // ---------- events ----------
+    function stageChange(id, value, where) {
+      const r = rowById(id);
+      if (!r) return;
+      if (value === 'reopen') return patchTracking(id, { recruitment_outcome: null }, { ok: `${r.name} reopened.` });
+      if (value.startsWith('outcome:')) { redraw(); return outcomeDialog(id, value.slice(8)); }
+      if (value === 'trial_commissioned' && !r.trial_approved && !r.outcome) {
+        return host.confirm(`Approve ${r.name} for a trial and commission it? Approving records you as the person who approved it, and it then counts towards the monthly trial target.`, { okLabel: 'Approve and commission' })
+          .then((yes) => (yes ? patchTracking(id, { recruitment_stage: value, approve_trial: true }) : redraw()));
+      }
+      return patchTracking(id, { recruitment_stage: value || null });
+    }
+    function onChange(e) {
+      const t = e.target.closest('[data-tk]');
+      if (!t) return;
+      const id = Number(t.dataset.id);
+      switch (t.dataset.tk) {
+        case 'type':
+          if (t.value === 'retained' && (rowById(id) || {}).type !== 'retained') { redraw(); retainedDialog(id); } else patchTracking(id, { creator_type: t.value });
+          break;
+        case 'stage': stageChange(id, t.value, t.dataset.where); break;
+        case 'next_action': {
+          const v = t.value.trim();
+          if (t.dataset.derived !== '' && v === t.dataset.derived) return; // the suggestion, left alone, is not saved as a typed action
+          patchTracking(id, { next_action: v });
+          break;
+        }
+        case 'follow_up': patchTracking(id, { next_follow_up_on: t.value || null }); break;
+        case 'due': {
+          call(`/briefs/${t.dataset.brief}`, 'PATCH', { due_date: t.value || null }).then(() => load({ quiet: true })).then(redraw).catch((err) => { host.fail(err); load({ quiet: true }).then(redraw); });
+          break;
+        }
+        case 'commitment': patchTracking(id, { monthly_commitment: t.value || null }, { ok: 'Saved.' }); break;
+        case 'profile_image_url': patchTracking(id, { profile_image_url: t.value.trim() || null }, { ok: 'Saved.' }); break;
+        case 'portfolio_url': patchTracking(id, { portfolio_url: t.value.trim() || null }, { ok: 'Saved.' }); break;
+        case 'show-closed': T.showClosed = t.checked; host.render(); break;
+        case 'perf-days': T.perfDays = Number(t.value); T.perfOpen = null; loadPerformance().then(() => host.render()); break;
+        default:
+      }
+    }
+    function onClick(e) {
+      const t = e.target.closest('[data-tk]');
+      if (!t || t.tagName === 'SELECT' || t.tagName === 'INPUT') return;
+      const id = Number(t.dataset.id);
+      switch (t.dataset.tk) {
+        case 'filter': T.filter = t.dataset.filter; host.render(); break;
+        case 'open': openDrawer(id); break;
+        case 'open-brief': closeDrawer(); host.openJob(id); break;
+        case 'new-brief': closeDrawer(); host.newBrief(id); break;
+        case 'add-creator': host.openCreator(null); break;
+        case 'edit-details': host.openCreator(id); break;
+        case 'contact': contactDialog(id); break;
+        case 'edit-targets': targetsDialog(); break;
+        case 'close-drawer': closeDrawer(); break;
+        case 'month-prev': case 'month-next': case 'month-now':
+          T.month = t.dataset.tk === 'month-now' ? null : shiftMonth(T.data.kpis.periods.month, t.dataset.tk === 'month-prev' ? -1 : 1);
+          load({ quiet: true }).then(() => host.render());
+          break;
+        case 'retry': load().then(() => host.render()); break;
+        case 'perf-open': openPerf(id); break;
+        case 'approve-trial':
+          host.confirm('Approve this trial? It records you as the approver. It counts once the trial is commissioned.', { okLabel: 'Approve trial' }).then((yes) => { if (yes) patchTracking(id, { approve_trial: true }, { ok: 'Trial approved.' }); });
+          break;
+        case 'add-note': {
+          const input = document.getElementById('tk-note');
+          const note = input ? input.value.trim() : '';
+          if (!note) { host.toast('Write the note first.', true); return; }
+          call(`/creators/${id}/contact`, 'POST', { kind: 'note', note }).then(() => loadDrawer(id, { quiet: true })).catch(host.fail);
+          break;
+        }
+        default:
+      }
+      const det = t.closest('details.ugc-menu'); if (det) det.removeAttribute('open');
+    }
+    function onInput(e) {
+      if (e.target.id !== 'tk-search') return;
+      T.search = e.target.value;
+      clearTimeout(T.searchTimer);
+      T.searchTimer = setTimeout(() => {
+        const pos = e.target.selectionStart;
+        host.render();
+        const again = document.getElementById('tk-search');
+        if (again) { again.focus(); try { again.setSelectionRange(pos, pos); } catch (_) { /* fine */ } }
+      }, 150);
+    }
+    function onKey(e) {
+      if (e.key === 'Enter' && e.target.matches && e.target.matches('input[data-tk="next_action"]')) e.target.blur();
+      if (e.key === 'Escape' && T.drawer && !document.querySelector('#ugc-tk-modal.show, #ugc-modal.show')) closeDrawer();
+    }
+    function bind(el, headEl) {
+      if (T.bound) return;
+      T.bound = true;
+      el.addEventListener('click', onClick);
+      el.addEventListener('change', onChange);
+      el.addEventListener('input', onInput);
+      el.addEventListener('keydown', onKey);
+      if (headEl) headEl.addEventListener('click', onClick);
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && T.drawer && !document.querySelector('.modal-backdrop.show')) closeDrawer(); });
+    }
+
+    return {
+      state: T, load, loadPerformance, renderTracker, renderPerformance, headHtml, bind, openDrawer, closeDrawer,
+      // a creator was added or edited elsewhere on the page: read the table again
+      afterCreatorSaved: async () => { await load({ quiet: true }); if (T.drawer) await loadDrawer(T.drawer.id, { quiet: true }); },
+      isTrackerData: () => Boolean(T.data),
+    };
+  }
+
+  window.ugcTracker = { create };
+})();

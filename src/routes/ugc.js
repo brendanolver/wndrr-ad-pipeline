@@ -21,6 +21,7 @@ const screenshotRead = require('../lib/ugc/screenshotRead');
 const giftSetup = require('../lib/ugc/setup');
 const productImage = require('../lib/ugc/productImage');
 const briefEmail = require('../lib/ugc/briefEmail');
+const tracker = require('../lib/ugc/tracker');
 
 const router = express.Router();
 
@@ -81,6 +82,46 @@ router.get('/jobs', route(async (req, res) => {
 }));
 router.get('/people', route(async (req, res) => {
   res.json({ people: await store.listPeople(pool) });
+}));
+
+// ---------- UGC Tracker (docs/ugc-module.md, "UGC Tracker") ----------
+// The Tracker's whole page in one read: the four targets with their counts, and a row per creator. Counts and rows come from the stored
+// creators, briefs and content; nothing is typed in twice.
+router.get('/tracker', route(async (req, res) => {
+  const today = jobLib.melbourneToday();
+  const month = req.query.month ? String(req.query.month) : undefined;
+  if (month && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new store.InputError('The month must look like 2027-01.');
+  const [kpis, rows] = await Promise.all([tracker.kpis(pool, { month, today }), tracker.listRows(pool, { today })]);
+  res.json({
+    today, kpis, rows,
+    vocab: {
+      types: tracker.TYPES.map((k) => ({ key: k, label: tracker.TYPE_LABEL[k] })),
+      stages: tracker.STAGES, outcomes: tracker.OUTCOMES.map((k) => ({ key: k, label: tracker.OUTCOME_LABEL[k] })),
+      channels: tracker.CHANNELS,
+    },
+    me: req.user ? { id: req.user.id, name: req.user.name || null } : null,
+  });
+}));
+router.get('/targets', route(async (req, res) => { res.json({ targets: await tracker.getTargets(pool) }); }));
+router.put('/targets', route(async (req, res) => { res.json({ targets: await tracker.saveTargets(pool, req.body || {}, uid(req)) }); }));
+// A creator's pipeline fields: type, stage, closing out, next action, follow-up date, retainer details. The rules are in lib/ugc/tracker.js planChange.
+router.patch('/creators/:id/tracking', route(async (req, res) => {
+  const creator = await tracker.updateTracking(pool, id(req.params.id), req.body || {}, uid(req));
+  res.json({ creator });
+}));
+router.post('/creators/:id/contact', route(async (req, res) => {
+  res.status(201).json(await tracker.logContact(pool, id(req.params.id), req.body || {}, uid(req)));
+}));
+router.get('/creators/:id/drawer', route(async (req, res) => {
+  res.json(await tracker.creatorDrawer(pool, id(req.params.id)));
+}));
+router.get('/creators/:id/ads', route(async (req, res) => {
+  res.json(await tracker.creatorAds(pool, id(req.params.id), req.query.days));
+}));
+// Performance tab: each creator's results over the last N days from the stored Meta data, and outreach week by week.
+router.get('/performance', route(async (req, res) => {
+  const [table, outreach] = await Promise.all([tracker.performanceTable(pool, req.query.days), tracker.outreachByWeek(pool, { weeks: req.query.weeks })]);
+  res.json({ ...table, outreach });
 }));
 
 // ---------- Creators ----------

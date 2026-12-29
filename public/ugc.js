@@ -112,7 +112,7 @@
   }
 
   const S = {
-    bound: false, view: 'jobs', status: null, jobs: null, jobsAt: null, creators: null,
+    bound: false, view: 'tracker', home: 'tracker', status: null, jobs: null, jobsAt: null, creators: null,
     filter: 'all', search: '', owner: '', showClosed: false, page: 1,
     job: null, creator: null, people: null, concepts: null,
     draft: null, dirty: false, saveState: null, ai: null, defaults: null, fieldErrors: {}, productSearch: false, copyNote: null,
@@ -197,6 +197,24 @@
     });
   }
 
+  // ---------- the Tracker and Performance tabs (public/ugcTracker.js) ----------
+  const T = window.ugcTracker ? window.ugcTracker.create({
+    esc, chip, call, money, fmtDay, when, initials, fail,
+    toast: (m, bad) => toast(m, bad), render: () => render(), confirm: (m, o) => confirmDialog(m, o),
+    openJob: (id) => run(() => openJobOrDraft(id)), openCreator: (id) => run(() => openCreator(id)), newBrief: (id) => run(() => openNewBrief(id)),
+  }) : null;
+  const TABS = [{ key: 'tracker', label: 'Tracker' }, { key: 'creators', label: 'Creators' }, { key: 'jobs', label: 'Briefs' }, { key: 'performance', label: 'Performance' }];
+  const tabsHtml = () => `<nav class="ugc-tabs" role="tablist" aria-label="UGC sections">${TABS.map((x) => `<button type="button" role="tab" class="ugc-tab${(S.view === 'deleted' ? 'jobs' : S.view) === x.key ? ' active' : ''}" aria-selected="${(S.view === 'deleted' ? 'jobs' : S.view) === x.key}" data-act="tab" data-tab="${x.key}">${x.label}</button>`).join('')}</nav>`;
+  async function goTab(key) {
+    S.view = key; S.home = key; S.job = null; S.pick = null; S.stock = null; S.briefMention = null;
+    if (key === 'tracker') await Promise.all([loadStatus(), T.load()]);
+    else if (key === 'performance') await Promise.all([loadStatus(), T.loadPerformance()]);
+    else if (key === 'creators') await Promise.all([loadStatus(), loadCreators()]);
+    else await Promise.all([loadStatus(), loadJobs()]);
+    render();
+    window.scrollTo({ top: 0 });
+  }
+
   // ---------- loading ----------
   async function loadStatus() { S.status = await call('/status'); }
   async function loadJobs() { const r = await call(`/jobs${S.showClosed ? '?closed=1' : ''}`); S.jobs = r.jobs; S.jobsAt = new Date(); }
@@ -224,11 +242,12 @@
       const r = resumeTo;
       resumeTo = null;
       if ((r.view === 'job' || r.view === 'brief') && Number.isInteger(r.job) && r.job > 0) { S.view = 'job'; S.job = { id: r.job }; builder = r.view === 'brief'; }
-      else if (r.view === 'creators' || r.view === 'deleted') S.view = r.view;
+      else if (['creators', 'deleted', 'tracker', 'performance', 'jobs'].includes(r.view)) S.view = r.view;
     }
     if (!S.status) el.innerHTML = '<div class="aib-card aib-muted">Loading…</div>';
     try {
-      await Promise.all([loadStatus(), S.view === 'creators' ? loadCreators() : loadJobs(), S.view === 'deleted' ? loadDeleted() : null]);
+      const body = S.view === 'creators' ? loadCreators() : S.view === 'tracker' && T ? T.load() : S.view === 'performance' && T ? T.loadPerformance() : loadJobs();
+      await Promise.all([loadStatus(), body, S.view === 'deleted' ? loadDeleted() : null]);
       if ((S.view === 'job' || S.view === 'brief') && S.job) {
         // a brief deleted meanwhile: the list instead
         try { await openJob(S.job.id, { quiet: true, keepView: true }); } catch (err) { if (err.status !== 404) throw err; S.view = 'jobs'; S.job = null; }
@@ -253,11 +272,14 @@
     const actions = document.getElementById('ugc-head-actions');
     if (actions) {
       actions.innerHTML = S.view === 'creators'
-        ? '<button type="button" class="btn btn-ghost" data-act="to-jobs">← All briefs</button><button type="button" class="btn btn-ghost" data-act="import-creators">Import from a spreadsheet</button><button type="button" class="btn btn-primary" data-act="new-creator">+ Add creator</button>'
+        ? '<button type="button" class="btn btn-ghost" data-act="import-creators">Import from a spreadsheet</button><button type="button" class="btn btn-primary" data-act="new-creator">+ Add creator</button>'
         : S.view === 'deleted' ? '<button type="button" class="btn btn-ghost" data-act="to-jobs">← All briefs</button>'
-          : '<button type="button" class="btn btn-ghost" data-act="to-creators">Creators</button><button type="button" class="btn btn-primary" data-act="new-brief">+ New brief</button>';
+          : S.view === 'tracker' && T ? T.headHtml()
+            : '<button type="button" class="btn btn-primary" data-act="new-brief">+ New brief</button>';
     }
-    el.innerHTML = S.view === 'creators' ? renderCreators() : S.view === 'deleted' ? renderDeleted() : inBuilder ? renderBuilder() : inJob ? renderJob() : renderJobs();
+    const tabs = inBuilder || inJob ? '' : tabsHtml();
+    el.innerHTML = tabs + (S.view === 'creators' ? renderCreators() : S.view === 'deleted' ? renderDeleted() : inBuilder ? renderBuilder() : inJob ? renderJob()
+      : S.view === 'tracker' && T ? T.renderTracker() : S.view === 'performance' && T ? T.renderPerformance() : renderJobs());
     // Stock beside each product, read once a page opens (and again after every product change).
     if (inJob && !(S.stock && S.stock.key === stockKeyOf('job')) && S.job.products.length && !(S.job.shipments || []).some((x) => x.status !== 'cancelled')) loadStock('job');
     if (inBuilder && !(S.stock && S.stock.key === 'builder') && S.draft.products.length && !S.draft.locked) loadStock('builder');
@@ -380,7 +402,7 @@
   }
 
   // ===================== brief page =====================
-  const crumbs = (j, last) => `<div class="ugc-crumbs"><a href="#" data-act="to-jobs">UGC</a><span>/</span><a href="#" data-act="open-creator" data-id="${j.creator_id}">${esc(j.creator_name)}</a><span>/</span>${last ? `<a href="#" data-act="to-job">${esc(j.label)}</a><span>/</span><strong>${esc(last)}</strong>` : `<strong>${esc(j.label)}</strong>`}<span class="ugc-today">Today: ${esc(fmtLong(today()))}</span></div>`;
+  const crumbs = (j, last) => `<div class="ugc-crumbs"><a href="#" data-act="to-home">UGC</a><span>/</span><a href="#" data-act="open-creator" data-id="${j.creator_id}">${esc(j.creator_name)}</a><span>/</span>${last ? `<a href="#" data-act="to-job">${esc(j.label)}</a><span>/</span><strong>${esc(last)}</strong>` : `<strong>${esc(j.label)}</strong>`}<span class="ugc-today">Today: ${esc(fmtLong(today()))}</span></div>`;
 
   // The job page's main button, from the job's next action.
   function primaryAction(j) {
@@ -1125,7 +1147,7 @@
     const status = !d.id ? chip('Draft') : d.sentAt ? chip(`Sent ${fmtDay(isoDay(d.sentAt))}`, 'green') : chip(JOB_LABEL[d.status] || 'Draft', d.status === 'draft' ? 'neutral' : 'blue');
     return `
       <div class="ugc-bhead">
-        <div><div class="ugc-crumbs"><a href="#" data-act="to-jobs">UGC</a><span>/</span><a href="#" data-act="open-creator" data-id="${d.creator.id}">${esc(d.creator.name)}</a>${saved && !j.is_draft ? `<span>/</span><a href="#" data-act="to-job">${esc(j.short_label || j.label)}</a>` : ''}</div>
+        <div><div class="ugc-crumbs"><a href="#" data-act="to-home">UGC</a><span>/</span><a href="#" data-act="open-creator" data-id="${d.creator.id}">${esc(d.creator.name)}</a>${saved && !j.is_draft ? `<span>/</span><a href="#" data-act="to-job">${esc(j.short_label || j.label)}</a>` : ''}</div>
           <h1>Build the brief ${status}</h1></div>
         <div class="ugc-head-actions">${saved ? dotsMenu('Brief actions', `<button type="button" class="ugc-danger" data-act="brief-delete" data-id="${d.id}">Delete brief</button>`) : ''}</div>
       </div>
@@ -2976,6 +2998,7 @@
     el.addEventListener('input', onInput);
     const head = document.getElementById('ugc-head-actions');
     if (head) head.addEventListener('click', onClick);
+    if (T) T.bind(el, head);
   }
 
   function onInput(e) {
@@ -3096,6 +3119,10 @@
       case 'to-jobs':
         if (S.view === 'brief') { run(async () => { if (await leaveBuilder()) await toJobs(); }); break; }
         run(toJobs); break;
+      case 'tab': run(() => goTab(t.dataset.tab)); break;
+      case 'to-home':
+        if (S.view === 'brief') { run(async () => { if (await leaveBuilder()) await goTab(S.home || 'tracker'); }); break; }
+        run(() => goTab(S.home || 'tracker')); break;
       case 'to-creators': S.view = 'creators'; S.job = null; run(async () => { await loadCreators(); render(); }); break;
       case 'to-job': run(() => leaveBuilder('job')); break;
       case 'filter': S.filter = t.dataset.filter; S.page = 1; render(); break;
@@ -3504,6 +3531,7 @@
           return;
         }
         hideModal();
+        if (S.view === 'tracker' && T) await T.afterCreatorSaved();
         if (S.view === 'creators') { await Promise.all([loadCreators(), loadStatus()]); }
         if ((S.view === 'job' || S.view === 'brief') && S.job) await openJob(S.job.id, { quiet: true, keepView: true });
         render();

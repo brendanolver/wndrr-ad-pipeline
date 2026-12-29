@@ -25,7 +25,7 @@ const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
 // node-postgres turns a DATE into a Date at the server's local midnight, which JSON then shifts to UTC (20 Dec in Sydney becomes
 // "2026-12-19T13:00Z"). The UGC dates go out as plain 'YYYY-MM-DD' instead. Done here, not with a global type parser, so no other page changes.
-const DATE_COLUMNS = ['due_date', 'usage_rights_until', 'delivered_on', 'shipped_on', 'expected_delivery_on', 'am_order_date'];
+const DATE_COLUMNS = ['due_date', 'usage_rights_until', 'delivered_on', 'shipped_on', 'expected_delivery_on', 'am_order_date', 'next_follow_up_on', 'retained_since'];
 const pad = (n) => String(n).padStart(2, '0');
 function plainDates(row) {
   if (!row) return row;
@@ -188,7 +188,7 @@ async function listCreators(db, { status } = {}) {
             (SELECT COUNT(*)::int FROM ugc_briefs b WHERE b.creator_id = c.id AND b.deleted_at IS NULL AND b.status NOT IN ('live', 'cancelled')) AS open_briefs
        FROM ugc_creators c LEFT JOIN content_creators cc ON cc.id = c.content_creator_id
        ${where}
-      ORDER BY (c.status = 'archived'), lower(c.name), c.id`, params)).rows;
+      ORDER BY (c.status = 'archived'), lower(c.name), c.id`, params)).rows.map(plainDates);
 }
 
 // Every Genre and Avatar already used, most used first, for the profile's suggestions.
@@ -216,7 +216,7 @@ async function getCreator(db, id) {
   const row = (await db.query(
     'SELECT c.*, cc.name AS content_creator_name FROM ugc_creators c LEFT JOIN content_creators cc ON cc.id = c.content_creator_id WHERE c.id = $1', [id])).rows[0];
   if (!row) throw new InputError('Creator not found.', 404);
-  return row;
+  return plainDates(row);
 }
 
 // The cleaned fields of a new creator, or an InputError saying what's wrong. The spreadsheet import checks each row with this before adding any.
@@ -339,7 +339,7 @@ function listState(st) {
   return {
     stage: st.stage, flags: st.flags, next_action: st.next_action, next_date: st.next_date, filters: st.filters, priority: st.priority,
     sort_date: st.sort_date, overdue_days: st.overdue_days, closed: st.closed,
-    counts: { total: c.total, received: c.received, approved: c.approved, videos: c.videos, uploaded: c.uploaded, to_review: c.to_review },
+    counts: { total: c.total, received: c.received, approved: c.approved, videos: c.videos, videos_received: c.videos_received, videos_approved: c.videos_approved, uploaded: c.uploaded, to_review: c.to_review },
   };
 }
 
@@ -1004,5 +1004,5 @@ module.exports = {
   addProduct, updateProduct, removeProduct,
   addContent, reviewContent, linkMetaUpload, listPeople,
   nextCustomerPo, insertShipment, claimShipment, getShipment, updateShipment,
-  logEvent, creatorEvents, creatorPerformance, summary,
+  logEvent, creatorEvents, creatorPerformance, summary, plainDates,
 };

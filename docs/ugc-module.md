@@ -212,6 +212,36 @@ None of this has been run against the real ApparelMagic or Shippit; the tests us
 3. Open any gift check, **Why? Check the setup**: every line should be OK.
 4. Gift one product to a staff member and check it: in ApparelMagic the customer, PO, Notes, 100% discount, $0 and Approved; in Shippit's New Orders `WNDRR UGC <order>` with the right address; then the warehouse confirms it and prints the label there, and the brief page shows the label printed and, once dispatched, Shipped.
 
+## UGC Tracker
+
+The UGC page opens on the **Tracker**, the screen for the weekly UGC meeting. It has four tabs: **Tracker**, **Creators** (the existing creator list, with import), **Briefs** (the existing briefs list) and **Performance**. Everything uses the same creators and briefs as before: the tracker adds columns to `ugc_creators` and reads the briefs, nothing is copied. Code: `src/lib/ugc/tracker.js` (rules, KPIs), `src/routes/ugc.js` (the `/tracker`, `/targets`, `/creators/:id/tracking|contact|drawer|ads` and `/performance` routes), `public/ugcTracker.js` (the page), `db/ugc.sql` (additive columns, `ugc_stage_history`, `ugc_targets`).
+
+### The four cards (all from live data; targets editable with "Edit targets")
+
+| Card | Target | Counts |
+|---|---|---|
+| New creators contacted | 40 a **week** (Mon to Sun) | Creators whose **first** outreach was recorded in the tracker that week. Follow-ups and creators already contacted never count again. |
+| New creators trialled | 8 a **month** | Trials that were **approved** (who and when are recorded) and then **commissioned** that month, for a Prospect or Trial creator only. Rotational and Retained creators never count as new trials. |
+| UGC ads delivered | 150 a **month**, "by March" | Edited videos (`video-1` to `video-20`) whose newest version is approved or sent to Meta, counted in the month it was approved. Raw footage and unmatched content are not counted. |
+| New retained creators | 2 a **quarter** | Creators whose type is Retained, who were marked **new** (not an existing retainer) and whose retained-since date is in the quarter. |
+
+The month chooser sets the periods: the weekly card shows the week that holds today (or the month's last day for a past month), the monthly cards the month, the quarterly card its quarter. Dates are Australian (Melbourne) time.
+
+### Creator types and recruitment stages
+
+Type is Prospect, Trial, Rotational or Retained. Stages: Shortlisted, Contacted, Responded, In discussion, Awaiting approval, Trial commissioned, Trial completed, Performance review, Rebooked or retained. A creator can be **closed out** as Unsuitable, Declined or Unresponsive without deleting anything (history and notes stay, they can be reopened); a closed-out creator cannot be commissioned or counted, so nobody has to be commissioned just to reach a number. Every stage change is kept in `ugc_stage_history`. The table edits the type, stage, due date (the brief's own due date), next action and follow-up date in place; the profile drawer shows contact details, links, rates, the monthly commitment, briefs, upcoming deliverables, content history, the communication history and the creator's ad results.
+
+Retained creators with a monthly commitment (James: 50 ads a month) show videos received this month against it. A brief holds at most 20 videos, so the monthly figure is the commitment, not one brief.
+
+### Assumptions and limits (read these)
+
+* **Existing creators were typed by a guess**, once, on first deploy: a creator with a live brief is **Rotational**, everyone else is **Prospect**. Nobody was made Retained. Set the real type of each creator (for James: Retained, existing, 50 a month). Nothing in production is changed by the code beyond adding the columns.
+* **"New creators contacted" only counts first outreach recorded here.** Creators who were already in touch before the tracker have no first-contact date and are not counted. A creator who writes in first is not counted as outreach.
+* **Profile images:** there is no Instagram or TikTok integration. Paste an image link on the creator, otherwise their initials show. Nothing is scraped.
+* **Performance** uses only the Meta data already stored (no Meta call) and only ads known to be a creator's: ads Ad Matching names them as Creator, a Meta ad ID typed on their content, or an ad made from their content through Meta Upload. Other ads of theirs are missing, not zero.
+* "Delivered" counts approvals, so content that is received but not yet approved shows as received, not delivered.
+* Ad results are never summed across creators with different date ranges: the Performance tab uses one chosen range.
+
 ## Claude
 
 The brief uses the same client and settings as the copy assistant (`ANTHROPIC_API_KEY`, `COPY_AI_MODEL`, and `ANTHROPIC_WORKSPACE_ID` when set). It sends the creator's name, the creative angle, the products (name, colour, size, style code), the AI instructions, What to include and Things not to mention, and the brief's Do's & don'ts. **It never sends an address, email or phone number.** The prompt tells Claude to use only the facts given. Every brief says it was written by Claude, and someone reads it before it goes to the creator.
