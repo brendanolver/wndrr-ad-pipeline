@@ -1031,7 +1031,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !documen
 // campaign are on. Nothing here switches on or off an ad set or campaign already in Meta: the window says when one is off.
 // v2.4.6: mode 'upload' = the same window opened from the Meta Upload page (public/metaUpload.js), for videos dragged in there.
 // v3.1.0: mode 'stills' = opened for the stills uploaded on a still image concept's own row (public/stills.js; aimState.stills says which).
-const aimState = { mode: 'drop', items: [], data: null, loading: false, error: null, errorCode: null, adset: '', newName: '', sending: false, problems: {}, library: '', libraryLoading: false, libraryError: null };
+const aimState = { mode: 'drop', items: [], data: null, loading: false, error: null, errorCode: null, adset: '', newName: '', batchNo: '', sending: false, problems: {}, library: '', libraryLoading: false, libraryError: null };
 const aimBusyVideo = (v) => v.meta_status === 'queued' || v.meta_status === 'working';
 const aimInMetaOrSending = (v) => v.meta_status === 'done' || aimBusyVideo(v);
 const AIM_STEPS = { upload: 'Sending the video to Meta…', processing: 'Meta is processing the video…', creative: 'Making the ad…', ad: 'Making the ad…' };
@@ -1098,7 +1098,7 @@ const aimApi = () => ({ drop: '/ai-meta', upload: '/meta-upload', stills: '/conc
 
 // Opens the window and gets what would be made (all three modes). what: { mode, stills }; body: which videos or stills.
 async function aimLoad(what, body) {
-  Object.assign(aimState, { ...what, items: [], data: null, loading: true, error: null, errorCode: null, adset: '', newName: '', sending: false, problems: {}, library: '', libraryLoading: false, libraryError: null });
+  Object.assign(aimState, { ...what, items: [], data: null, loading: true, error: null, errorCode: null, adset: '', newName: '', sending: false, problems: {}, library: '', libraryLoading: false, libraryError: null, batchNo: '' });
   aimRender();
   openModal('aim-modal');
   try {
@@ -1108,6 +1108,7 @@ async function aimLoad(what, body) {
     aimState.library = data.campaign ? data.campaign.id : '';
     aimState.adset = data.suggested_adset_id || 'new';
     aimState.newName = data.new_adset_name || '';
+    aimState.batchNo = data.next_batch ? String(data.next_batch) : ''; // v3.1.9
   } catch (err) {
     aimState.error = err.message;
     aimState.errorCode = err.data && err.data.code;
@@ -1148,12 +1149,18 @@ function aimClose() {
 }
 
 // The batch number the ad names start with: from the chosen ad set's name, or the new one's.
-function aimBatch() {
+// v3.1.9: most ad sets in CORE, UGC and BUNDLES & PROMOTIONS have no number in their name ("#C MARCH 2027 UGC"). Every ad name still
+// starts with one, so for those it's the Batch number box: the next free one, unless someone changes it.
+function aimNameBatch() {
   const d = aimState.data;
   if (!d) return null;
   const name = aimState.adset === 'new' ? aimState.newName : ((d.adsets.find((s) => s.id === aimState.adset) || {}).name || '');
   const m = /#\s*(\d{1,5})/.exec(name);
   return m ? Number(m[1]) : null;
+}
+function aimBatch() {
+  const typed = /^\s*#?\s*(\d{1,5})\s*$/.exec(aimState.batchNo || '');
+  return aimNameBatch() || (aimState.data && typed && Number(typed[1])) || null;
 }
 function aimWithBatch(name, batch) {
   const s = String(name || '');
@@ -1172,12 +1179,24 @@ function aimChooseAdset(value) {
 }
 function aimTypeNewName(value) {
   aimState.newName = value;
+  const box = document.getElementById('aim-batch-row');
+  if (box) box.hidden = Boolean(aimNameBatch());
+  aimBatchChanged();
+}
+function aimTypeBatch(value) { // v3.1.9
+  aimState.batchNo = value;
+  aimBatchChanged();
+}
+function aimBatchChanged() {
   const batch = aimBatch();
+  const box = document.getElementById('aim-batch-row');
+  if (box) box.classList.toggle('need', !batch);
+  aimState.items.forEach((it) => { it.name = aimWithBatch(it.name, batch); });
   document.querySelectorAll('[data-aim-name]').forEach((el) => {
-    const i = Number(el.dataset.aimName);
-    aimState.items[i].name = aimWithBatch(aimState.items[i].name, batch);
-    el.value = aimState.items[i].name;
+    const it = aimState.items[Number(el.dataset.aimName)];
+    if (it) el.value = it.name;
   });
+  aimRefreshSend();
 }
 function aimSameTextForAll() {
   const first = aimState.items[0];
@@ -1208,6 +1227,7 @@ function aimRefreshSend() {
   const what = aimAllStills() ? 'still' : aimState.items.some((it) => it.is_still) ? 'one' : 'video';
   if (note) {
     note.textContent = aimState.libraryLoading ? '' : !aimLibraryReady() ? 'Pick a creative library first (red box at the top).'
+      : !aimBatch() ? 'Type a batch number first (red box at the top).'
       : missing ? `Type who's in ${aimState.items.length === 1 ? `the ${what}` : `each ${what}`} first (red box).` : '';
   }
 }
@@ -1373,11 +1393,12 @@ function aimRender() {
         ${others.map((s) => opt(s)).join('')}
       </select>
     </label>
-    ${aimState.adset === 'new' ? `<label class="aim-label">New ad set name <span class="aib-muted">(keep the #batch number: every ad name starts with it)</span>
+    ${aimState.adset === 'new' ? `<label class="aim-label">New ad set name <span class="aib-muted">(every ad name starts with the #number in it)</span>
       <input type="text" class="aic-input" value="${aibAttr(aimState.newName)}" oninput="aimTypeNewName(this.value)"></label>` : ''}
     ${aimState.adset === 'new' && d.settings_from ? `<div class="aib-muted">This library has no ad sets yet, so the new one copies its settings (who sees it, what it's optimised for) from the newest ad set in <b>${escapeHtml(d.settings_from)}</b>.</div>` : ''}
     ${offText ? `<div class="aib-banner warn">${offText}</div>` : ''}
-    ${batch ? '' : '<div class="aib-banner warn">This ad set has no #batch number in its name, so pick another or add one.</div>'}`}
+    <label class="aim-label${batch ? '' : ' need'}" id="aim-batch-row" ${aimNameBatch() ? 'hidden' : ''}>Batch number <span class="aib-muted">(this ad set has no #number in its name, so every ad name starts with this one. It's the next free number)</span>
+      <input type="text" inputmode="numeric" maxlength="7" class="aic-input" value="${aibAttr(aimState.batchNo)}" oninput="aimTypeBatch(this.value)"></label>`}
     <div class="aib-muted">${copyNote}${d.link_note ? ` Link: ${escapeHtml(d.link_note)}` : ''}${already ? ` ${already} ${aimState.mode === 'stills' ? 'still' : aimState.mode === 'upload' ? 'picked upload' : 'picked ad'}${already === 1 ? ' is' : 's are'} already in Meta and left out.` : ''}</div>
     <datalist id="aim-creators">${(d.creators || []).map((c) => `<option value="${aibAttr(c)}">${c === '*' ? 'no one on camera' : ''}</option>`).join('')}</datalist>
     <div class="aim-list">${aimState.items.map(aimItemHtml).join('')}</div>
@@ -1455,7 +1476,7 @@ async function aimSend() {
     const upload = aimState.mode !== 'drop';
     const r = await api(`${aimApi()}/send`, {
       method: 'POST',
-      body: JSON.stringify({ ...(upload ? {} : { drop_id: aibpState.dropId, product_code: aibpState.product.product_code }), campaign_id: campaignId, adset, ads }),
+      body: JSON.stringify({ ...(upload ? {} : { drop_id: aibpState.dropId, product_code: aibpState.product.product_code }), campaign_id: campaignId, adset, batch: aimBatch(), ads }),
     });
     toast(`Sending ${r.queued} ad${r.queued === 1 ? '' : 's'} to Meta, into ${r.adset.new ? 'the new ad set ' : ''}“${r.adset.name}” in ${r.campaign.name}, switched on. Each takes a minute or two, then Meta reviews it.${r.adset.new ? ' The new ad set is switched off: switch it on in Ads Manager when they should run.' : ''}`);
     aimClose();

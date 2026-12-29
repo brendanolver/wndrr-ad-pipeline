@@ -26,7 +26,7 @@ const camp = (id, created, extra = {}) => ({ id, name: NAME[id], status: 'PAUSED
 const CAMPAIGNS = [camp('drops', '2026-11-02'), camp('core', '2026-12-29T03'), camp('old', '2024-09-05'), camp('ugc', '2026-12-29T02'), camp('bundles', '2026-12-29T01')];
 const AD = (page, ig, tags) => ({ created_time: '2026-12-29', creative: { object_story_spec: { page_id: page, instagram_user_id: ig }, url_tags: tags } });
 
-// A stand-in for all of Meta: CORE has one ad with no tracking tags, UGC and BUNDLES & PROMOTIONS are empty.
+// A stand-in for all of Meta: CORE has one ad with no tracking tags, UGC is empty, BUNDLES & PROMOTIONS has an ad set with no number.
 function fakeMeta({ campaigns = CAMPAIGNS } = {}) {
   const calls = [];
   const fetchImpl = async (url, opts = {}) => {
@@ -41,6 +41,7 @@ function fakeMeta({ campaigns = CAMPAIGNS } = {}) {
       const sets = {
         drops: [{ id: 'd1', name: '2026-L December #345 Drop 2 Creatives', status: 'PAUSED', effective_status: 'PAUSED', created_time: '2026-12-01' }, { id: 'd2', name: '2027-A January #355 Oz Open Capsule Creatives', status: 'ACTIVE', effective_status: 'ACTIVE', created_time: '2026-12-10' }],
         core: [{ id: 'c1', name: '2026-L December #353 Core Creatives', status: 'PAUSED', effective_status: 'PAUSED', created_time: '2026-12-29' }],
+        bundles: [{ id: 'b1', name: 'BUNDLE Halo Sets 20% Off', status: 'ACTIVE', effective_status: 'ACTIVE', created_time: '2026-12-29' }],
         old: [{ id: 'o1', name: '2025 #200 Creatives', effective_status: 'PAUSED', created_time: '2025-01-01' }],
       };
       const ads = { drops: [AD('p1', 'ig1', 'tw_source=x')], core: [AD('p1', 'ig1', '')], old: [AD('oldpage', 'oldig', 'old=1')] };
@@ -48,7 +49,7 @@ function fakeMeta({ campaigns = CAMPAIGNS } = {}) {
       if (m) return { data: (m[2] === 'ads' ? ads : sets)[m[1]] || [] };
       if (p === '/p1') return { name: 'WNDRR' };
       if (p === '/ig1') return { username: 'wndrr' };
-      if (/^\/(d1|d2|c1|o1)$/.test(p)) return { id: p.slice(1), optimization_goal: 'VALUE', billing_event: 'IMPRESSIONS', promoted_object: { pixel_id: 'px' }, targeting: { from: p.slice(1) } };
+      if (/^\/(d1|d2|c1|b1|o1)$/.test(p)) return { id: p.slice(1), optimization_goal: 'VALUE', billing_event: 'IMPRESSIONS', promoted_object: { pixel_id: 'px' }, targeting: { from: p.slice(1) } };
       if (p === '/pinned') return { id: 'pinned', name: 'A pinned campaign', status: 'ACTIVE', created_time: '2020-01-01' };
       return {};
     };
@@ -216,6 +217,36 @@ test('Upcoming Drops: a product\'s ads and a concept\'s stills start on DROPS wi
   assert.deepEqual([queued[0].table, queued[0].payload.campaign_id, queued[0].adset], ['ai_builder_videos', 'core', 'c1']);
 }));
 
+// v3.1.9: the live CORE and UGC libraries' ad sets are named "#K - HALO TRACKSHORT" and "#C MARCH 2027 UGC", with no number
+test('an ad set with no number in its name: the ads go in, named with the number typed in the window', () => withRoutes({ uploads: [STILL(1)] }, async (post, { m, queued }) => {
+  const r = await post('/meta-upload/preview', { video_ids: [1], choose_library: true });
+  assert.equal(r.body.next_batch, 356, 'the next free one, filled in for them');
+  const go = (batch, adset = { id: 'b1' }) => post('/meta-upload/send', { campaign_id: 'bundles', adset, batch, ads: [SEND(1, { name: '#999_26-WK53_29-12_*_*_SAVE_Image_Single_*_GRAPHIC_Home Page' })] });
+  for (const bad of [undefined, null, '', 'abc', 0, -3, 1234567, '35 6']) {
+    const no = await go(bad);
+    assert.equal(no.status, 400, String(bad));
+    assert.match(no.body.error, /"BUNDLE Halo Sets 20% Off" has no #number in its name, so type the batch number/);
+  }
+  assert.equal(queued.length, 0);
+  const sent = await go(356);
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  assert.deepEqual([queued[0].adset, queued[0].payload.campaign_id, queued[0].payload.name], ['b1', 'bundles', '#356_26-WK53_29-12_*_TEES_SAVE_Image_Single_*_GRAPHIC_Home Page']);
+  assert.equal(m.calls.filter((c) => c.method === 'POST').length, 0, 'the ad set itself is left as it is');
+  // a number in the ad set's name always wins
+  await post('/meta-upload/send', { campaign_id: 'drops', adset: { id: 'd2' }, batch: 12, ads: [SEND(1)] });
+  assert.match(queued[1].payload.name, /^#355_/);
+  // a new ad set can be named the way CORE's are
+  const made = await go('#357', { name: '#K - HALO TRACKSHORT' });
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  assert.match(queued[2].payload.name, /^#357_/);
+  assert.equal(m.calls.find((c) => c.method === 'POST').params.name, '#K - HALO TRACKSHORT');
+}));
+
+test('the next free number counts the ads this app has sent, not only the ad sets\' names', () => {
+  const src = read('src/routes/aiMeta.js');
+  ['ai_builder_videos', 'meta_uploads'].forEach((t) => assert.match(src, new RegExp(`substring\\(meta_payload->>'name' from '\\^#\\(\\[0-9\\]\\{1,5\\}\\)_'\\)::int\\), 0\\) FROM ${t} WHERE meta_payload IS NOT NULL`), t));
+});
+
 test('a page opened before v3.1.8 (no pick list) keeps doing what it says: the newest library', () => withRoutes({ uploads: [STILL(1)] }, async (post) => {
   const r = await post('/meta-upload/preview', { video_ids: [1] });
   assert.deepEqual([r.body.campaign.id, r.body.adsets.length], ['core', 1]);
@@ -232,7 +263,7 @@ test('the background sender uses the Page and tags of the library each ad goes i
 // ---------- The window ----------
 function openWindow(answers) {
   const els = {};
-  const el = (id) => { els[id] = els[id] || { id, innerHTML: '', textContent: '', disabled: false, hidden: true, addEventListener() {}, querySelectorAll: () => [], classList: { contains: () => false, add() {}, remove() {} } }; return els[id]; };
+  const el = (id) => { els[id] = els[id] || { id, innerHTML: '', textContent: '', disabled: false, hidden: true, addEventListener() {}, querySelectorAll: () => [], classList: { contains: () => false, add() {}, remove() {}, toggle() {} } }; return els[id]; };
   const asked = [];
   const toasts = [];
   const ctx = vm.createContext({
@@ -243,13 +274,13 @@ function openWindow(answers) {
     openModal() {}, closeModal() {}, toast: (t) => toasts.push(t), muLoad() {}, csRefresh() {},
     api: async (p, o) => { const body = JSON.parse(o.body); asked.push({ p, body }); const a = answers[p]; const out = typeof a === 'function' ? await a(body) : a; if (out instanceof Error) throw out; return JSON.parse(JSON.stringify(out)); },
   });
-  vm.runInContext(`${read('public/aiBuilder.js')}\nthis.w = { aimState, aimLoad, aimChooseLibrary, aimSend, aimClose };`, ctx);
+  vm.runInContext(`${read('public/aiBuilder.js')}\nthis.w = { aimState, aimLoad, aimChooseLibrary, aimSend, aimClose, aimChooseAdset, aimTypeBatch, aimTypeNewName };`, ctx);
   const html = () => els['aim-modal-body'].innerHTML;
   return { ...ctx.w, asked, toasts, html, send: () => { ctx.aimRefreshSend(); return el('aim-send').disabled; }, note: () => el('aim-need-note').textContent };
 }
 const VIEW = (id, extra = {}) => ({ campaign: { id, name: NAME[id], on: false }, adsets: [], suggested_adset_id: null, settings_from: null, page: { id: 'p1', name: 'WNDRR' }, instagram: { id: 'ig1', username: 'wndrr' }, ...extra });
 const PREVIEW = (extra = {}) => ({
-  libraries: LIST.map((name) => ({ id: Object.keys(NAME).find((k) => NAME[k] === name), name })), drop_id: null, campaign: null, adsets: [], suggested_adset_id: null, page: null, instagram: null, settings_from: null,
+  libraries: LIST.map((name) => ({ id: Object.keys(NAME).find((k) => NAME[k] === name), name })), drop_id: null, campaign: null, adsets: [], suggested_adset_id: null, page: null, instagram: null, settings_from: null, next_batch: 356,
   new_adset_name: '2026-L December #356 Misc Creatives', items: [{ video_id: 1, is_still: true, name: '#—_a', creator: '*', primary_text: 'Typed', headline: 'h', link: 'https://x' }], ...extra,
 });
 
@@ -314,4 +345,41 @@ test('the window: changing library starts the ad set again; a slow answer for on
   assert.equal(w.aimState.library, '', 'back to picking: never left on a library it knows nothing about');
   assert.match(w.html(), /Couldn't open that creative library: Couldn't reach Meta\. Try again in a minute\. Pick it again to retry\./);
   assert.equal(w.send(), true);
+});
+
+test('the window: an ad set with no number shows a Batch number box with the next free one; clearing it stops Create; one with a number hides it', async () => {
+  const w = openWindow({
+    '/meta-upload/preview': PREVIEW(),
+    '/meta-upload/library': (b) => VIEW(b.campaign_id, { adsets: [{ id: 'u1', name: '#C MARCH 2027 UGC', on: false }, { id: 'u2', name: '2027-C March #349 UGC', on: false }] }),
+    '/meta-upload/send': { queued: 1, campaign: { id: 'ugc', name: NAME.ugc }, adset: { id: 'u1', name: '#C MARCH 2027 UGC', new: false } },
+  });
+  const row = () => (/<label class="([^"]*)" id="aim-batch-row" (hidden)?>/.exec(w.html()) || []).slice(1);
+  await w.aimLoad({ mode: 'upload' }, { video_ids: [1] });
+  assert.deepEqual(row(), [], 'not before a library is picked');
+  await w.aimChooseLibrary('ugc');
+  assert.deepEqual(row(), ['aim-label', 'hidden'], 'the suggested new name has its own number');
+  w.aimChooseAdset('u1');
+  assert.deepEqual(row(), ['aim-label', undefined]);
+  assert.match(w.html(), /value="356" oninput="aimTypeBatch/);
+  assert.match(w.aimState.items[0].name, /^#356_/);
+  assert.equal(w.send(), false);
+  w.aimTypeBatch('');
+  assert.equal(w.send(), true);
+  assert.match(w.note(), /Type a batch number first/);
+  w.aimTypeBatch('#328');
+  assert.match(w.aimState.items[0].name, /^#328_/);
+  assert.equal(w.send(), false);
+  await w.aimSend();
+  assert.deepEqual([w.asked[2].body.adset, w.asked[2].body.batch, w.asked[2].body.ads[0].name], [{ id: 'u1' }, 328, '#328_a']);
+
+  await w.aimLoad({ mode: 'upload' }, { video_ids: [1] });
+  await w.aimChooseLibrary('ugc');
+  w.aimChooseAdset('u2');
+  assert.deepEqual(row(), ['aim-label', 'hidden']);
+  assert.match(w.aimState.items[0].name, /^#349_/);
+  // a new ad set named like the ones in CORE
+  w.aimChooseAdset('new');
+  w.aimTypeNewName('#K - NEW SHORT');
+  assert.match(w.aimState.items[0].name, /^#356_/);
+  assert.equal(w.send(), false);
 });

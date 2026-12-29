@@ -233,7 +233,10 @@ async function metaBasics({ drop = false, choose = false } = {}) {
   const campaign = choose ? am.suggestLibrary(libraries, { drop }) : await meta.findCreativeLibrary();
   // (the picked one's ad sets and Page are asked for at the same time; libraryView then has them already)
   const [used] = await Promise.all([meta.usedBatchNumbers(), ...(campaign ? [meta.adSets(campaign.id), meta.adDefaults(campaign.id)] : [])]);
-  const appBatches = (await pool.query('SELECT COALESCE(MAX(batch_number), 0) AS n FROM ad_batches')).rows[0].n;
+  // v3.1.9: and the numbers of ads this app has sent, as an ad set they went into may have no number in its name
+  const appBatches = (await pool.query(`SELECT GREATEST((SELECT COALESCE(MAX(batch_number), 0) FROM ad_batches),
+    (SELECT COALESCE(MAX(substring(meta_payload->>'name' from '^#([0-9]{1,5})_')::int), 0) FROM ai_builder_videos WHERE meta_payload IS NOT NULL),
+    (SELECT COALESCE(MAX(substring(meta_payload->>'name' from '^#([0-9]{1,5})_')::int), 0) FROM meta_uploads WHERE meta_payload IS NOT NULL)) AS n`)).rows[0].n;
   const nextBatch = Math.max(Number(appBatches) || 0, ...used, 0) + 1;
   // where a drop product's past ads are, for its text and link when Ad Setup has none
   const dropCampaign = am.suggestLibrary(libraries, { drop: true }) || campaign;
@@ -333,6 +336,7 @@ router.post('/preview', route(async (req, res) => {
     libraries, // v3.1.8: to pick from
     drop_id: info.drop.id,
     ...library,
+    next_batch: nextBatch, // v3.1.9
     new_adset_name: am.newAdSetName({ dropName: info.drop.label, launchDate: info.drop.launch_date, batchNumber: nextBatch }),
     copy_source: copySource,
     copy_from_ad: copySource === 'creative_library' && fromAd ? fromAd.ad_name : null,
@@ -432,9 +436,11 @@ router.post('/send', route(async (req, res) => {
   res.json({ queued, campaign: { id: campaign.id, name: campaign.name }, adset: { id: adSet.id, name: adSet.name, new: !chosen.id } }); // new: made now, switched off (v2.9.9)
 }));
 
-// The ad set: one of the picked creative library's, or a new one in the team's style (it must carry a #batch number).
+// The ad set: one of the picked creative library's, or a new one. Every ad name starts with the #batch number in the ad set's name. v3.1.9:
+// most ad sets in CORE, UGC and BUNDLES & PROMOTIONS have none ("#K - HALO TRACKSHORT"), and the team's ads in them still start with one
+// ("#328_26-WK42_…"), so for those it's the number typed in the window (the next free one unless someone changes it).
 // A new one isn't made here (adSet.id is null): the caller makes it once every ad has been checked.
-// body: { campaign_id, adset: { id } or { name } }
+// body: { campaign_id, adset: { id } or { name }, batch }
 async function chooseAdSet(body) {
   const want = (body && body.adset) || {};
   const campaign = await pickedLibrary(body);
@@ -446,11 +452,10 @@ async function chooseAdSet(body) {
   } else {
     const name = String(want.name || '').replace(/\s+/g, ' ').trim().slice(0, 250);
     if (!name) throw fail(400, 'Pick an ad set, or type a name for a new one.');
-    if (!am.batchFromAdSetName(name)) throw fail(400, 'The new ad set name needs a batch number, like "#349".');
     adSet = sets.find((s) => s.name.trim().toLowerCase() === name.toLowerCase()) || { id: null, name };
   }
-  const batch = am.batchFromAdSetName(adSet.name);
-  if (!batch) throw fail(400, `"${adSet.name}" has no #batch number in its name, so the ad names can't start with one. Pick another ad set.`);
+  const batch = am.batchFromAdSetName(adSet.name) || am.batchTyped(body && body.batch);
+  if (!batch) throw fail(400, `"${adSet.name}" has no #number in its name, so type the batch number the ad names start with, like 349. (No box for it? Refresh the page.)`);
   return { campaign, sets, adSet, batch };
 }
 

@@ -1,5 +1,15 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## v3.1.9: Any ad set in the library
+
+On live, all 22 of CORE's ad sets, all 6 of UGC's and 16 of the 22 in BUNDLES & PROMOTIONS have no #number in their name ("#K - HALO TRACKSHORT", "#C MARCH
+2027 UGC"), and Send to Meta refused an ad set without one. The team's own ads in them still start with a number ("#328_26-WK42_…"), so now:
+
+- Picking one shows a **Batch number** box, filled in with the next free number (`next_batch`). Change it to carry on an earlier batch. Empty, it's red
+  and Create stays off. An ad set with a number in its name works as before, and that number always wins (`chooseAdSet`).
+- A new ad set can be named that way too.
+- The next free number also counts the ads this app has sent (`meta_payload`), as no ad set carries the number of those.
+
 ## v3.1.8: Pick the creative library
 
 WNDRR, 29 Dec 2026: "we now have many creative libraries so we need to be able to select which creative library it goes into". There were

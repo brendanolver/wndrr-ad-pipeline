@@ -461,6 +461,7 @@ router.post('/preview', route(async (req, res) => {
     libraries, // v3.1.8: to pick from
     drop_id: firstDrop ? firstDrop.id : null,
     ...(await aim.libraryView(campaign, firstDrop ? firstDrop.label : null)),
+    next_batch: nextBatch, // v3.1.9
     new_adset_name: firstDrop
       ? am.newAdSetName({ dropName: firstDrop.label, launchDate: firstDrop.launch_date, batchNumber: nextBatch })
       : am.newAdSetName({ dropName: 'Misc', launchDate: date, batchNumber: nextBatch }),

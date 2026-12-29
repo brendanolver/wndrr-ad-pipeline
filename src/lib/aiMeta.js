@@ -38,6 +38,12 @@ function batchFromAdSetName(name) {
   return m ? Number(m[1]) : null;
 }
 
+// v3.1.9: the batch number typed in the window, for an ad set with no #number in its name ("#C MARCH 2027 UGC").
+function batchTyped(value) {
+  const s = String(value == null ? '' : value).trim().replace(/^#\s*/, '');
+  return /^\d{1,5}$/.test(s) && Number(s) > 0 ? Number(s) : null;
+}
+
 // The existing ad set a drop's ads belong in: same month and same drop number ("January … Drop 2"), newest first.
 // No guess when the drop name has no drop number or month.
 function suggestAdSet(adSets, dropName) {
@@ -261,6 +267,6 @@ function hookCopy({ hook, productName, colours } = {}) {
 
 module.exports = {
   MONTHS, MONTH_LETTERS, CTA_TYPES, CTA_OPTIONS, DISPLAY_LINK, DROP_DESCRIPTION, PRODUCT_TYPES, NO_CREATOR, HOOK_COPY_SITE,
-  parseDrop, batchFromAdSetName, suggestAdSet, suggestLibrary, newAdSetName, todayInAustralia, aiAdName, withBatch, namePart, withNamePart, productTypeFor, footageKey, creatorsByFootage,
+  parseDrop, batchFromAdSetName, batchTyped, suggestAdSet, suggestLibrary, newAdSetName, todayInAustralia, aiAdName, withBatch, namePart, withNamePart, productTypeFor, footageKey, creatorsByFootage,
   videoDropboxPath, cleanAd, isHttpUrl, hookLine, productTitle, colourList, hookCopy, inStockCodes,
 };

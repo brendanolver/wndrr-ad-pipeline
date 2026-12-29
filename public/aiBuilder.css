@@ -160,6 +160,7 @@ a.aim-chip:hover{text-decoration:underline;}
 .aim-modal .modal-body{display:flex;flex-direction:column;gap:var(--sp-3);max-height:calc(100vh - 140px);overflow-y:auto;}
 .aim-facts{display:flex;flex-direction:column;gap:4px;font-size:var(--fs-md);}
 .aim-label{display:flex;flex-direction:column;gap:4px;font-size:var(--fs-sm);font-weight:600;color:var(--text-secondary);flex:1;min-width:0;}
+.aim-label[hidden]{display:none;}
 .aim-label .aic-input,.aim-label textarea{width:100%;min-width:0;font-weight:400;color:var(--text);}
 .aim-label textarea{resize:vertical;}
 .aim-mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px !important;}
