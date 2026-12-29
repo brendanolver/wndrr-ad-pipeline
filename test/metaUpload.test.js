@@ -129,7 +129,7 @@ test('the page offers the approved concepts and Read from video', () => {
   const big = server.indexOf("app.use('/api/meta-upload/videos', cookieParser(), requireAuth, express.json({ limit: '4mb' }))");
   assert.ok(big > 0 && big < server.indexOf('app.use(express.json());'), 'the stills get their own JSON limit, before the default one');
   const page = read('public/metaUpload.js');
-  assert.match(page, /<select class="aic-input mu-concept"/);
+  assert.match(page, /muSearchHtml\(v\.id, 'concept'/); // v3.2.3: type to search (it was a drop-down)
   assert.match(page, /Read from video/);
   assert.match(page, /muReadText\(video\.id, info\.frames, false\)/);
 });

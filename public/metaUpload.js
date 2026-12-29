@@ -27,7 +27,8 @@ const muBusy = (v) => v.meta_status === 'queued' || v.meta_status === 'working';
 const muSent = (v) => muBusy(v) || v.meta_status === 'done';
 const muToSend = () => muState.videos.filter((v) => !muSent(v));
 const muReady = (v) => v.upload_status === 'ready' && !muSent(v);
-const muHasProduct = (v) => v.no_product || Boolean(v.drop_id && v.product_code);
+const muHasProduct = (v) => v.no_product || Boolean(v.product_code); // v3.2.3: a core or older product has no drop
+const muProductKey = (p) => `${p.drop_id || ''}|${p.product_code}`;
 const muPicked = () => muState.videos.filter((v) => muReady(v) && !muState.unpicked.has(v.id));
 const muExt = (name) => (/\.[a-z0-9]+$/i.exec(name || '') || [''])[0].toLowerCase();
 const MU_VIDEO_EXT = ['.mp4', '.mov', '.m4v'];
@@ -97,7 +98,8 @@ async function muLoadProducts() {
     products.forEach((p) => {
       const label = count.get(base(p)) > 1 ? `${base(p)} (${p.product_code})` : base(p);
       muState.byLabel.set(label, p);
-      muState.labelOf.set(`${p.drop_id}|${p.product_code}`, label);
+      muState.labelOf.set(muProductKey(p), label);
+      if (!muState.labelOf.has(p.product_code)) muState.labelOf.set(p.product_code, label); // picked before it joined (or left) a drop
     });
     muRender(true);
   } catch (err) {
@@ -224,7 +226,7 @@ function muItemHtml(v) {
   const pct = local.progress != null ? local.progress : Math.round((Number(v.uploaded_bytes) / Math.max(1, Number(v.size))) * 100);
   const thumb = v.has_thumb ? `<img src="/api/meta-upload/videos/${v.id}/thumb" alt="" loading="lazy">` : '<div class="aib-nothumb"></div>';
   const facts = [muDuration(v.seconds), muShape(v), muSize(v.size), v.uploaded_by ? `added by ${v.uploaded_by}` : ''].filter(Boolean).join(' · ');
-  const productLabel = v.no_product ? MU_NO_PRODUCT : (v.drop_id && v.product_code ? muState.labelOf.get(`${v.drop_id}|${v.product_code}`) || v.product_code : '');
+  const productLabel = v.no_product ? MU_NO_PRODUCT : (v.product_code ? muState.labelOf.get(muProductKey(v)) || muState.labelOf.get(v.product_code) || v.product_code : '');
   const picked = muReady(v) && !muState.unpicked.has(v.id);
   const reading = muState.reading.has(v.id);
   let status = '';
@@ -241,15 +243,11 @@ function muItemHtml(v) {
       ${status ? `<div class="mu-status">${status}</div>` : ''}
       <div class="aim-row">
         <div class="aim-label mu-for${productLabel ? '' : ' need'}">What's it for?
-          <div class="mpm-search mu-search" data-mu-pick="${v.id}">
-            <input type="text" class="aic-input mpm-search-input${productLabel ? ' chosen' : ''}" role="combobox" aria-expanded="false" aria-autocomplete="list" autocomplete="off"
-              placeholder="Type a product name, or “no product”" value="${aibAttr(productLabel)}" data-chosen="${aibAttr(productLabel)}">
-            <ul class="mpm-results" role="listbox" hidden></ul>
-          </div></div>
+          ${muSearchHtml(v.id, 'product', productLabel, 'Type a product name, or “no product”', "What's it for?")}</div>
       </div>
       <div class="aim-row">
-        <label class="aim-label">Concept <span class="aib-muted">(goes in the ad name)</span>
-          ${muConceptHtml(v)}</label>
+        <div class="aim-label">Concept <span class="aib-muted">(goes in the ad name)</span>
+          ${muConceptHtml(v)}</div>
         <div class="aim-label">Text on screen <span class="aib-muted">(optional: starts the ad text)</span>
           <div class="mu-hook">
             <input type="text" class="aic-input" maxlength="300" aria-label="Text on screen" data-mu-hook="${v.id}" placeholder="${muHookHint(still, reading)}" value="${aibAttr(v.hook || '')}" onchange="muSave(${v.id}, { hook: this.value })">
@@ -263,28 +261,22 @@ function muItemHtml(v) {
 const muHookHint = (still, reading) => (reading ? `Reading the text ${still ? 'on the still' : 'in the video'}…` : `The hook, as it's written ${still ? 'on the still' : 'in the video'}`);
 const muReadLabel = (still, reading) => (reading ? 'Reading…' : still ? 'Read from still' : 'Read from video');
 
-// The Concept pick list: the team's approved concepts, in their groups. A concept saved before that isn't on the list stays picked.
+// The Concept box (v3.2.3, WNDRR: "would be good if you can type and search rather than scroll"): the team's approved concepts, found by
+// typing, the same way as the product box. A concept saved before that isn't on the list stays picked.
 function muConceptHtml(v) {
   const list = muState.concepts;
   const cur = v.concept_name || '';
   if (!list || !list.length) {
-    return `<input type="text" class="aic-input" maxlength="120" placeholder="e.g. TRY ON" value="${aibAttr(cur)}" onchange="muSave(${v.id}, { concept_name: this.value })">`;
+    return `<input type="text" class="aic-input" maxlength="120" aria-label="Concept" placeholder="e.g. TRY ON" value="${aibAttr(cur)}" onchange="muSave(${v.id}, { concept_name: this.value })">`;
   }
   const match = list.find((c) => c.name.toLowerCase() === cur.toLowerCase());
-  const chosen = match ? match.name : cur;
-  const groups = new Map();
-  list.forEach((c) => {
-    const g = c.group || 'Other';
-    if (!groups.has(g)) groups.set(g, []);
-    groups.get(g).push(c.name);
-  });
-  const opt = (n) => `<option value="${aibAttr(n)}"${n === chosen ? ' selected' : ''}>${escapeHtml(n)}</option>`;
-  return `<select class="aic-input mu-concept" onchange="muSave(${v.id}, { concept_name: this.value })">
-    <option value=""${chosen ? '' : ' selected'}>Pick a concept</option>
-    ${chosen && !match ? opt(chosen) : ''}
-    ${[...groups].map(([g, names]) => `<optgroup label="${aibAttr(g)}">${names.map(opt).join('')}</optgroup>`).join('')}
-  </select>`;
+  return muSearchHtml(v.id, 'concept', match ? match.name : cur, 'Type a concept, like “in the wild”', 'Concept');
 }
+const muSearchHtml = (id, kind, chosen, hint, label) => `<div class="mpm-search mu-search" data-mu-pick="${id}" data-mu-kind="${kind}">
+            <input type="text" class="aic-input mpm-search-input${chosen ? ' chosen' : ''}" role="combobox" aria-label="${label}" aria-expanded="false" aria-autocomplete="list" autocomplete="off"
+              placeholder="${hint}" value="${aibAttr(chosen)}" data-chosen="${aibAttr(chosen)}">
+            <ul class="mpm-results" role="listbox" hidden></ul>
+          </div>`;
 
 function muSentRender() {
   const card = document.getElementById('mu-sent-card');
@@ -316,28 +308,57 @@ function muSave(id, body) {
 
 // The product search (the same look as Ad Matching's): every word typed must be in the product's name, code or drop.
 // "No product" is always offered at the top.
+// An "s" on the end doesn't matter: "shorts" finds SHORT.
 const muNorm = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const muTokens = (query) => muNorm(query).split(' ').filter(Boolean).map((t) => (t.length > 3 ? t.replace(/s$/, '') : t));
 function muMatches(query, limit = 8) {
-  const tokens = muNorm(query).split(' ').filter(Boolean);
+  const tokens = muTokens(query);
   const all = [...muState.byLabel.keys()];
   const hits = tokens.length ? all.filter((l) => { const n = muNorm(l); return tokens.every((t) => n.includes(t)); }) : all;
   return { tokens, list: hits.slice(0, limit), total: hits.length };
 }
+// v3.2.3: the concepts that match, best first: the ones that start with what's typed, then the rest in the list's order. The first letters
+// work too ("itw" finds IN THE WILD).
+function muConceptMatches(query) {
+  const tokens = muTokens(query);
+  const typed = muNorm(query);
+  const all = muState.concepts || [];
+  if (!tokens.length) return { tokens, list: all };
+  const letters = (c) => muNorm(c.name).split(' ').map((w) => w[0]).join('');
+  const hits = all.filter((c) => { const n = muNorm(c.name); return tokens.every((t) => n.includes(t)) || letters(c) === typed; });
+  const first = (c) => (muNorm(c.name).startsWith(typed) || letters(c) === typed ? 0 : 1);
+  return { tokens, list: hits.slice().sort((a, b) => first(a) - first(b)) };
+}
 function muPickOf(el) {
   const box = el && el.closest ? el.closest('.mu-search') : null;
-  return box ? { box, id: Number(box.dataset.muPick), input: box.querySelector('input'), results: box.querySelector('.mpm-results') } : null;
+  return box ? { box, concept: box.dataset.muKind === 'concept', id: Number(box.dataset.muPick), input: box.querySelector('input'), results: box.querySelector('.mpm-results') } : null;
 }
 function muPickClose(r) {
   r.results.hidden = true;
   r.input.setAttribute('aria-expanded', 'false');
 }
+function muConceptOpen(r) {
+  const typed = r.input.value.trim();
+  const res = muConceptMatches(typed === r.input.dataset.chosen ? '' : typed);
+  let group = null;
+  r.results.innerHTML = res.list.map((c) => {
+    const g = c.group || 'Other';
+    const head = !res.tokens.length && g !== group ? `<li class="mpm-hint mu-group" role="presentation">${escapeHtml(g)}</li>` : ''; // headings only while it's the whole list
+    group = g;
+    return `${head}<li class="mpm-opt" role="option" data-label="${aibAttr(c.name)}"><span class="mpm-opt-name">${mpmHighlight(c.name, res.tokens)}</span></li>`;
+  }).join('') || `<li class="mpm-hint" role="presentation">No concept matches “${escapeHtml(typed)}”</li>`;
+  r.results.hidden = false;
+  r.results.scrollTop = 0;
+  r.input.setAttribute('aria-expanded', 'true');
+}
 function muPickOpen(r) {
+  if (r.concept) { muConceptOpen(r); return; }
   const typed = r.input.value.trim();
   const res = muMatches(typed === r.input.dataset.chosen ? '' : typed);
   const none = `<li class="mpm-opt" role="option" data-label="${aibAttr(MU_NO_PRODUCT)}"><span class="mpm-opt-name">${escapeHtml(MU_NO_PRODUCT)}</span></li>`;
   const opts = res.list.map((l) => {
     const p = muState.byLabel.get(l);
-    return `<li class="mpm-opt" role="option" data-label="${aibAttr(l)}"><span class="mpm-opt-name">${mpmHighlight(p.name, res.tokens)}</span><small>${mpmHighlight(p.drop || p.product_code, res.tokens)}</small></li>`;
+    return `<li class="mpm-opt" role="option" data-label="${aibAttr(l)}"><span class="mpm-opt-name">${mpmHighlight(p.name, res.tokens)}</span><small>${mpmHighlight(p.drop || `${p.year ? `${p.year} · ` : ''}${p.product_code}`, res.tokens)}</small></li>`;
   }).join('');
   const more = res.total > res.list.length ? `<li class="mpm-hint" role="presentation">${res.total - res.list.length} more: keep typing to narrow it down</li>` : '';
   const empty = !muState.products ? '<li class="mpm-hint" role="presentation">Loading the products…</li>'
@@ -356,6 +377,14 @@ function muPickMove(r, dir) {
   opts[i].scrollIntoView({ block: 'nearest' });
 }
 function muPickChoose(r, label) {
+  if (r.concept) {
+    r.input.value = label;
+    r.input.dataset.chosen = label;
+    r.input.classList.toggle('chosen', Boolean(label));
+    muPickClose(r);
+    muSave(r.id, { concept_name: label });
+    return;
+  }
   let product = null;
   if (label === MU_NO_PRODUCT) product = 'none';
   else if (muState.byLabel.has(label)) {
@@ -378,7 +407,12 @@ function muPickChoose(r, label) {
     r.input.classList.toggle('chosen', r.input.value === r.input.dataset.chosen);
     muPickOpen(r);
   });
-  document.addEventListener('focusin', (e) => { const r = inside(e); if (r && e.target === r.input) muPickOpen(r); });
+  document.addEventListener('focusin', (e) => {
+    const r = inside(e);
+    if (!r || e.target !== r.input) return;
+    muPickOpen(r);
+    if (r.input.value && r.input.value === r.input.dataset.chosen) setTimeout(() => r.input.select(), 0); // typing replaces what was picked
+  });
   document.addEventListener('keydown', (e) => {
     const r = inside(e);
     if (!r || e.target !== r.input) return;
@@ -387,15 +421,22 @@ function muPickChoose(r, label) {
       e.preventDefault();
       const opts = [...r.results.querySelectorAll('.mpm-opt')]; // [No product, …the products that match]
       const typed = r.input.value.trim();
-      const li = r.results.hidden ? null : (r.results.querySelector('.mpm-opt.active')
-        || (typed ? (opts[1] || (/^(no|none|brand)\b/i.test(typed) ? opts[0] : null)) : null));
+      const first = r.concept ? opts[0] : (opts[1] || (/^(no|none|brand)\b/i.test(typed) ? opts[0] : null));
+      const changed = typed && typed !== r.input.dataset.chosen; // v3.2.3: Enter in a box that's already picked leaves it as it is
+      const li = r.results.hidden ? null : (r.results.querySelector('.mpm-opt.active') || (changed ? first : null));
       if (li) muPickChoose(r, li.dataset.label);
+      else if (!changed) muPickClose(r);
     } else if (e.key === 'Escape') muPickClose(r);
   });
   // mousedown (not click) so the pick lands before the box loses focus
   document.addEventListener('mousedown', (e) => {
     const li = e.target.closest && e.target.closest('#mu-root .mu-search .mpm-opt');
-    if (!li) return;
+    if (!li) {
+      // clicking back into a box that still has the cursor opens its list again
+      const r = inside(e);
+      if (r && e.target === r.input && r.input === document.activeElement && r.results.hidden) muPickOpen(r);
+      return;
+    }
     e.preventDefault();
     muPickChoose(muPickOf(li), li.dataset.label);
   });
@@ -405,6 +446,10 @@ function muPickChoose(r, label) {
     if (!r || e.target !== r.input) return;
     setTimeout(() => {
       muPickClose(r);
+      if (!r.input.isConnected) return; // the list was redrawn: the cursor is back in the new box
+      if (r.concept && r.input.dataset.chosen && !r.input.value.trim()) { muPickChoose(r, ''); return; } // emptied: no concept
+      const whole = r.concept && r.input.value !== r.input.dataset.chosen && (muState.concepts || []).find((c) => muNorm(c.name) === muNorm(r.input.value));
+      if (whole) { muPickChoose(r, whole.name); return; } // typed out in full
       if (r.input.value !== r.input.dataset.chosen) {
         r.input.value = r.input.dataset.chosen || '';
         r.input.classList.toggle('chosen', Boolean(r.input.dataset.chosen));

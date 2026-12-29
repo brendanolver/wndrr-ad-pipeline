@@ -1,7 +1,7 @@
 // Meta Upload (v2.4.6): /api/meta-upload, its own page in the sidebar.
 // (WNDRR, 10 Dec 2026: "a section … that does exactly what it does in the upcoming drops when we are sending ads to meta, but its
 // more for like miscellaneous ones, so shez can drag/upload a video in and then it fills out the template and can get sent to meta")
-//   GET    /products            the drops' products to pick from (newest drop first)
+//   GET    /products            the products to pick from: the drops' (newest drop first), then every other one (v3.2.3)
 //   GET    /videos              the videos dragged in, newest first, with where each is up to in Meta
 //   POST   /videos              starts one (name, size); PUT /videos/:id/data?offset=N sends it in 8 MB pieces to Dropbox
 //                               (AI ADS BUILDER/META UPLOADS/<month>); PUT /videos/:id/thumb is a still the browser takes
@@ -30,6 +30,7 @@ const providers = require('../lib/aiProviders');
 const copyAi = require('../lib/copyAi');
 const vocab = require('../lib/metaMatchingVocab');
 const { deriveProductCode } = require('../lib/apparelmagic');
+const allProducts = require('../lib/allProducts');
 const { computeDropDisplayNames } = require('./drops');
 const aim = require('./aiMeta');
 
@@ -87,7 +88,8 @@ router.get('/products', route(async (req, res) => {
        FROM styles s JOIN drops d ON d.id = s.drop_id
       ORDER BY d.launch_date DESC NULLS LAST, d.id DESC, s.style_code`
   )).rows.map((r) => ({ ...r, drop_label: label.get(r.drop_id) }));
-  res.json({ products: mu.productList(rows, deriveProductCode) });
+  const inDrops = mu.productList(rows, deriveProductCode);
+  res.json({ products: [...inDrops, ...(await allProducts.list(pool, new Set(inDrops.map((p) => p.product_code))))] });
 }));
 
 router.get('/concepts', route(async (req, res) => {
@@ -242,10 +244,11 @@ router.patch('/videos/:id', route(async (req, res) => {
     const p = body.product;
     if (p === 'none') { set('no_product', true); set('drop_id', null); set('product_code', null); }
     else if (p && typeof p === 'object') {
-      const dropId = ab.positiveId(p.drop_id);
+      const dropId = ab.positiveId(p.drop_id) || null;
       const code = String(p.product_code || '').trim().toUpperCase().slice(0, 64);
-      if (!dropId || !code) throw fail(400, 'Pick a product from the list.');
-      const ok = (await pool.query('SELECT style_code FROM styles WHERE drop_id = $1', [dropId])).rows.some((s) => deriveProductCode(s.style_code) === code);
+      if (!code || (p.drop_id && !dropId)) throw fail(400, 'Pick a product from the list.');
+      if (!dropId && !(await allProducts.find(pool, code))) throw fail(400, "That product isn't in the product list. Pick another."); // v3.2.3: a product with no drop
+      const ok = !dropId || (await pool.query('SELECT style_code FROM styles WHERE drop_id = $1', [dropId])).rows.some((s) => deriveProductCode(s.style_code) === code);
       if (!ok) throw fail(400, "That product isn't on that drop any more. Pick another.");
       set('no_product', false); set('drop_id', dropId); set('product_code', code);
     } else { set('no_product', false); set('drop_id', null); set('product_code', null); }
@@ -307,8 +310,8 @@ router.delete('/videos/:id', route(async (req, res) => {
 }));
 
 // ---------- The check window (the same one as Upcoming Drops) ----------
-const productChosen = (v) => v.no_product || Boolean(v.drop_id && v.product_code) || v.from_concept;
-const groupOf = (v) => (v.drop_id && v.product_code ? `${v.drop_id}|${v.product_code}` : v.from_concept && v.drop_id ? `drop|${v.drop_id}|${v.concept_name}` : 'none');
+const productChosen = (v) => v.no_product || Boolean(v.product_code) || v.from_concept;
+const groupOf = (v) => (v.product_code ? `${v.drop_id || ''}|${v.product_code}` : v.from_concept && v.drop_id ? `drop|${v.drop_id}|${v.concept_name}` : 'none');
 
 // v3.1.0: an Overall Drop Creative still is for the whole drop, not one product: named the way the team names them
 // ("…_DECEMBER DROP 2_OTHER_*_Image_Single_*_RANGE LAYOUT_New Arrivals"), with the text, headline and link of the team's last ad of the
@@ -395,7 +398,7 @@ router.post('/preview', route(async (req, res) => {
       continue;
     }
     const info = await aim.productInfo(list[0].drop_id, list[0].product_code);
-    if (!firstDrop) firstDrop = info.drop;
+    if (!firstDrop && info.drop.id) firstDrop = info.drop;
     const spelt = new Map(); // v3.1.0: a concept row's still has the concept's own name; the ad name has the team's approved spelling
     for (const v of list) if (v.from_concept) spelt.set(v.id, await cs.approvedName(pool, v.concept_name));
     if (info.productType) types.add(info.productType);
@@ -482,7 +485,7 @@ router.post('/write-copy', route(async (req, res) => {
   const id = ab.positiveId(req.body && req.body.video_id);
   const [v] = id ? await uploadsFor(req, [id]) : [];
   if (!v) throw fail(404, gone(req));
-  if (!v.drop_id || !v.product_code) throw fail(400, 'New text needs a product. With no product, write it yourself.');
+  if (!v.product_code) throw fail(400, 'New text needs a product. With no product, write it yourself.');
   res.json({ options: await aim.writeCopyOptions({ dropId: v.drop_id, productCode: v.product_code, video: { ...v, still: isStill(v) }, previous: req.body.previous }) });
 }));
 

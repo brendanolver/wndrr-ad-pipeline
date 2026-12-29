@@ -282,6 +282,7 @@ a.aim-chip:hover{text-decoration:underline;}
 .mu-hook{display:flex;gap:var(--sp-2);align-items:center;}
 .mu-hook .aic-input{flex:1;}
 .mu-read{flex:none;white-space:nowrap;}
+.mu-search .mu-group{padding-top:9px;font-size:11px;font-weight:600;letter-spacing:.03em;}
 .mu-tile-text{display:flex;flex-direction:column;gap:4px;padding:6px 8px 8px;min-width:0;}
 .mu-tile-name{font-size:var(--fs-sm);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .aim-for{display:flex;gap:var(--sp-2);align-items:baseline;flex-wrap:wrap;}

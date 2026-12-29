@@ -20,6 +20,7 @@ const mu = require('../lib/metaUpload');
 const store = require('../lib/dropboxStore');
 const dbx = require('../lib/dropbox');
 const apparelmagic = require('../lib/apparelmagic');
+const allProducts = require('../lib/allProducts');
 const { deriveProductCode } = apparelmagic;
 const vocab = require('../lib/metaMatchingVocab');
 const copyAi = require('../lib/copyAi');
@@ -74,8 +75,23 @@ async function dropInfo(dropId) {
   return drop;
 }
 
+// v3.2.3: a product that isn't in a drop (a core or older one, from allProducts.js), picked on Meta Upload: the same facts, with no drop.
+async function catalogueProductInfo(productCode) {
+  const catalogue = await stockCatalogue([productCode]);
+  const p = await allProducts.find(pool, productCode, catalogue);
+  if (!p) throw fail(404, "That product isn't in the product list any more. Pick another.");
+  const codes = p.styleCodes.length ? p.styleCodes : [p.code];
+  const { category } = deriveProductNameAndCategory([{ style_code: p.code, name: p.name, category_name: p.category }], null, null, null);
+  const styles = codes.map((c) => ({ style_code: c, name: p.name, category_name: p.category || category }));
+  const productType = am.productTypeFor({ amCategory: stockCategory(catalogue, codes) || allProducts.typeInName(p.name, am.PRODUCT_TYPES), category });
+  const drop = { id: null, name: null, label: null, launch_date: null };
+  // productCategory '': adNameSlot has already left out what the type says, so the naming step takes nothing more off the name
+  return { drop, styles, fullName: p.name, productName: allProducts.adNameSlot(p.name, productType), productCategory: '', productType, codes, catalogue };
+}
+
 // The drop and the product: its name split for Meta naming ("STREAM PANEL" + "BOX FIT TEES"), its full name for the headline.
 async function productInfo(dropId, productCode) {
+  if (!dropId) return catalogueProductInfo(productCode);
   const drop = await dropInfo(dropId);
   const styles = (await pool.query(
     `SELECT s.style_code, s.name, c.name AS category_name FROM styles s LEFT JOIN categories c ON c.id = s.category_id
@@ -371,15 +387,17 @@ async function writeCopyOptions({ dropId, productCode, video, previous: asked })
   if (!all || !all.length) throw fail(409, 'The WNDRR copy library has not been loaded yet. An admin loads it in Settings > Copy Library.', { code: 'library_unavailable' });
   const info = await productInfo(dropId, productCode);
 
+  // v3.2.3: with no drop it's an established product, so nothing may call it new
+  const adCategory = info.drop.id ? 'new_drop' : 'core';
   const evidence = {
-    adCategory: 'new_drop', productCount: 1,
+    adCategory, productCount: 1,
     styles: info.styles.map((s) => ({ style_code: s.style_code, name: s.name, drop_name: info.drop.label, drop_launch_date: info.drop.launch_date })),
     texts: { conceptName: video.concept_name, hook: video.hook },
   };
   const type = copyTypes.effectiveCopyType(null, copyTypes.classifyCopyType(evidence));
   const facts = {
     productName: info.fullName, productNames: [info.fullName], productCategory: info.styles[0] && info.styles[0].category_name ? info.styles[0].category_name : info.productCategory,
-    adCategoryLabel: 'New Drop', copyType: type.type, copyTypeLabel: type.label, newnessAllowed: type.newnessAllowed,
+    adCategoryLabel: info.drop.id ? 'New Drop' : 'Core', copyType: type.type, copyTypeLabel: type.label, newnessAllowed: type.newnessAllowed,
     dropName: info.drop.label, dropLaunch: info.drop.launch_date ? new Date(info.drop.launch_date).toISOString().slice(0, 10) : null,
     format: video.still ? 'image' : 'video', verifiedFeatures: [], conceptName: video.concept_name, hook: video.hook, isPromotion: false,
   };
