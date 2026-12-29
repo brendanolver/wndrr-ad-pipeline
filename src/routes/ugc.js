@@ -96,22 +96,26 @@ router.get('/tracker', route(async (req, res) => {
     today, kpis, rows,
     vocab: {
       types: tracker.TYPES.map((k) => ({ key: k, label: tracker.TYPE_LABEL[k] })),
-      stages: tracker.STAGES, outcomes: tracker.OUTCOMES.map((k) => ({ key: k, label: tracker.OUTCOME_LABEL[k] })),
+      stages: tracker.STAGES, statuses_by_type: tracker.STATUSES_BY_TYPE,
+      relationships: tracker.RELATIONSHIPS.map((k) => ({ key: k, label: tracker.RELATIONSHIP_LABEL[k] })),
       channels: tracker.CHANNELS,
     },
+    settings: await tracker.getSettings(pool),
     me: req.user ? { id: req.user.id, name: req.user.name || null } : null,
   });
 }));
 router.get('/targets', route(async (req, res) => { res.json({ targets: await tracker.getTargets(pool) }); }));
 router.put('/targets', route(async (req, res) => { res.json({ targets: await tracker.saveTargets(pool, req.body || {}, uid(req)) }); }));
+router.get('/tracker-settings', route(async (req, res) => { res.json({ settings: await tracker.getSettings(pool) }); }));
+router.put('/tracker-settings', route(async (req, res) => { res.json({ settings: await tracker.saveSettings(pool, req.body || {}, uid(req)) }); }));
 // A creator's pipeline fields: type, stage, closing out, next action, follow-up date, retainer details. The rules are in lib/ugc/tracker.js planChange.
 router.patch('/creators/:id/tracking', route(async (req, res) => {
   const creator = await tracker.updateTracking(pool, id(req.params.id), req.body || {}, uid(req));
   res.json({ creator });
 }));
-// Archive or reactivate from the tracker ({ archived: true | false }). Nothing is deleted and no KPI changes (see tracker.setArchived).
-router.post('/creators/:id/archive', route(async (req, res) => {
-  res.json({ creator: await tracker.setArchived(pool, id(req.params.id), (req.body || {}).archived, uid(req)) });
+// Make a creator Active, Inactive or Archived, with an optional reason ({ relationship, note }). Nothing is deleted and no KPI changes (tracker.setRelationship).
+router.post('/creators/:id/classification', route(async (req, res) => {
+  res.json({ creator: await tracker.setRelationship(pool, id(req.params.id), req.body || {}, uid(req)) });
 }));
 router.post('/creators/:id/contact', route(async (req, res) => {
   res.status(201).json(await tracker.logContact(pool, id(req.params.id), req.body || {}, uid(req)));

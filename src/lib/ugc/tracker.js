@@ -16,7 +16,8 @@ const TYPES = ['prospect', 'trial', 'rotational', 'retained'];
 const TYPE_LABEL = { prospect: 'New creator', trial: 'Trial creator', rotational: 'Existing creator', retained: 'Monthly retainer' };
 const TYPE_RANK = { retained: 0, rotational: 1, trial: 2, prospect: 3 };
 
-// The nine recruitment stages, in order. A creator is closed out with an OUTCOME instead of a stage, so nothing is deleted and the history stays.
+// The statuses a creator can be given by hand (stored in recruitment_stage), in order. Which ones are offered depends on the creator's type
+// (STATUSES_BY_TYPE below). While a creator has an open brief the brief's own status is shown instead, so the two never disagree.
 const STAGES = [
   { key: 'shortlisted', label: 'Shortlisted' },
   { key: 'contacted', label: 'Contacted' },
@@ -27,11 +28,24 @@ const STAGES = [
   { key: 'trial_completed', label: 'Trial completed' },
   { key: 'performance_review', label: 'Performance review' },
   { key: 'rebooked_retained', label: 'Rebooked or retained' },
+  { key: 'planning_brief', label: 'Planning next brief' },
+  { key: 'retainer_ongoing', label: 'Retainer in place' },
+  { key: 'renewal_due', label: 'Renewal due' },
 ];
+// What each type of creator can be set to by hand: new creators work through outreach to a trial; a trial runs to its evaluation; existing creators
+// and retainers are mostly driven by their briefs, so they only need the in-between states.
+const STATUSES_BY_TYPE = {
+  prospect: ['shortlisted', 'contacted', 'responded', 'in_discussion', 'awaiting_approval', 'trial_commissioned'],
+  trial: ['trial_commissioned', 'trial_completed', 'performance_review', 'rebooked_retained'],
+  rotational: ['planning_brief', 'in_discussion', 'performance_review'],
+  retained: ['retainer_ongoing', 'renewal_due', 'performance_review'],
+};
 const STAGE_KEYS = STAGES.map((s) => s.key);
 const STAGE_LABEL = Object.fromEntries(STAGES.map((s) => [s.key, s.label]));
-const OUTCOMES = ['unsuitable', 'declined', 'unresponsive'];
-const OUTCOME_LABEL = { unsuitable: 'Unsuitable', declined: 'Declined', unresponsive: 'Unresponsive' };
+// Relationship: whether they are on the working list. Separate from the type, so an existing creator can go inactive and keep being an existing creator.
+const RELATIONSHIPS = ['active', 'inactive', 'archived'];
+const RELATIONSHIP_LABEL = { active: 'Active', inactive: 'Inactive', archived: 'Archived' };
+const DEFAULT_REVIEW_DAYS = 30;
 
 // What a creator in each stage shows as Status when there is no brief to show instead, and the next action suggested until someone writes their own.
 const STAGE_STATUS = {
@@ -44,6 +58,9 @@ const STAGE_STATUS = {
   trial_completed: { label: 'Trial completed', tone: 'green', action: 'Review the results' },
   performance_review: { label: 'In review', tone: 'amber', action: 'Decide: rebook, retain or stop' },
   rebooked_retained: { label: 'Rebooked', tone: 'green', action: 'Plan the next brief' },
+  planning_brief: { label: 'Planning next brief', tone: 'blue', action: 'Draft the next brief' },
+  retainer_ongoing: { label: 'Retainer in place', tone: 'green', action: "Check this month's deliverables" },
+  renewal_due: { label: 'Renewal due', tone: 'amber', action: 'Discuss the renewal' },
 };
 
 // The four targets on the Tracker. period says how often they reset.
@@ -57,6 +74,7 @@ const ms = (day) => Date.parse(`${day}T00:00:00Z`);
 const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) && Number.isFinite(ms(v));
 const isMonth = (v) => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(v || ''));
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 function monthRange(ym) {
   const [y, m] = ym.split('-').map(Number);
@@ -119,8 +137,8 @@ const urlOrNull = (v, label) => {
 
 // What changing a creator's tracking fields does. `before` is the creator row, `input` the request; returns the columns to set, the history
 // lines to write and a stage-history row (or null). Throws an InputError for a change the rules don't allow. Pure: the caller writes it.
-//   - Stage: contacted sets first_contacted_at ONCE; a reply sets responded_at; Trial commissioned needs the trial approved first and is refused
-//     for a creator who was closed out. Only a Prospect or Trial creator starts a NEW trial (trial_commissioned_at), so an existing rotational
+//   - Status (stage): contacted sets first_contacted_at ONCE; a reply sets responded_at; Trial commissioned needs the trial approved first and is refused
+//     for a creator who is not Active (inactive or archived: reactivate first). Only a Prospect or Trial creator starts a NEW trial (trial_commissioned_at), so an existing rotational
 //     or retained creator is never counted as a new trial.
 //   - Type: Retained needs the person to say whether this is a NEW retainer or an existing one, so an existing retainer never counts as new.
 function planChange(before, input, { now = new Date(), userId = null } = {}) {
@@ -131,7 +149,7 @@ function planChange(before, input, { now = new Date(), userId = null } = {}) {
   const type = before.creator_type || (before.status === 'prospect' ? 'prospect' : 'rotational');
 
   if (has(input, 'next_action')) set.next_action = clean(input.next_action, 300, 'Next action');
-  if (has(input, 'next_follow_up_on')) set.next_follow_up_on = dayOrNull(input.next_follow_up_on, 'Next follow-up');
+  if (has(input, 'next_follow_up_on')) set.next_follow_up_on = dayOrNull(input.next_follow_up_on, 'Action due');
   if (has(input, 'profile_image_url')) set.profile_image_url = urlOrNull(input.profile_image_url, 'Profile image link');
   if (has(input, 'portfolio_url')) set.portfolio_url = urlOrNull(input.portfolio_url, 'Portfolio link');
   if (has(input, 'monthly_commitment')) {
@@ -149,26 +167,16 @@ function planChange(before, input, { now = new Date(), userId = null } = {}) {
     events.push({ kind: 'tracker', message: d ? `First contacted: ${dayLabel(d)}.` : 'First contacted date cleared.' });
   }
 
-  // ----- outcome (closing a creator out, or reopening them) -----
-  if (has(input, 'recruitment_outcome')) {
-    const o = input.recruitment_outcome == null || input.recruitment_outcome === '' ? null : oneOf(input.recruitment_outcome, OUTCOMES, 'Outcome');
-    set.recruitment_outcome = o;
-    if (has(input, 'outcome_note')) set.outcome_note = clean(input.outcome_note, 500, 'Note');
-    else if (!o) set.outcome_note = null;
-    if (o !== before.recruitment_outcome) {
-      set.stage_changed_at = nowIso;
-      stageRow = { from: before.recruitment_stage || null, to: before.recruitment_stage || null, outcome: o };
-      events.push({ kind: 'tracker', message: o ? `Closed out: ${OUTCOME_LABEL[o]}${set.outcome_note ? ` (${set.outcome_note})` : ''}.` : 'Reopened: no longer closed out.' });
-    }
-  } else if (has(input, 'outcome_note')) set.outcome_note = clean(input.outcome_note, 500, 'Note');
-  const outcome = has(set, 'recruitment_outcome') ? set.recruitment_outcome : before.recruitment_outcome;
+  // Whether they are on the working list is the creator's relationship (setRelationship), not a field changed here. A trial is only for an Active creator.
+  const relationship = before.relationship || 'active';
+  const notActive = () => `${RELATIONSHIP_LABEL[relationship]} creators can't be commissioned. Reactivate them first.`;
 
   // ----- stage -----
   if (has(input, 'recruitment_stage')) {
-    const to = input.recruitment_stage == null || input.recruitment_stage === '' ? null : oneOf(input.recruitment_stage, STAGE_KEYS, 'Stage');
+    const to = input.recruitment_stage == null || input.recruitment_stage === '' ? null : oneOf(input.recruitment_stage, STAGE_KEYS, 'Status');
     if (to !== (before.recruitment_stage || null)) {
       if (to === 'trial_commissioned') {
-        if (outcome) throw new InputError(`${OUTCOME_LABEL[outcome]} creators can't be commissioned. Reopen them first.`, 409);
+        if (relationship !== 'active') throw new InputError(notActive(), 409);
         const approved = Boolean(before.trial_approved_at) || input.approve_trial === true;
         if (!approved) throw new InputError('Approve this trial before commissioning it.', 409);
         if (!before.trial_approved_at) {
@@ -188,11 +196,11 @@ function planChange(before, input, { now = new Date(), userId = null } = {}) {
       }
       if (['responded', 'in_discussion', 'awaiting_approval'].includes(to) && !before.responded_at) set.responded_at = nowIso;
       if (to === 'trial_completed' && !before.trial_completed_at) set.trial_completed_at = nowIso;
-      stageRow = { from: before.recruitment_stage || null, to, outcome: outcome || null };
-      events.push({ kind: 'tracker', message: `Stage: ${before.recruitment_stage ? STAGE_LABEL[before.recruitment_stage] : 'none'} → ${to ? STAGE_LABEL[to] : 'none'}.` });
+      stageRow = { from: before.recruitment_stage || null, to, outcome: null };
+      events.push({ kind: 'tracker', message: `Status: ${before.recruitment_stage ? STAGE_LABEL[before.recruitment_stage] : 'none'} → ${to ? STAGE_LABEL[to] : 'none'}.` });
     }
   } else if (input.approve_trial === true && !before.trial_approved_at) {
-    if (outcome) throw new InputError(`${OUTCOME_LABEL[outcome]} creators can't be approved for a trial. Reopen them first.`, 409);
+    if (relationship !== 'active') throw new InputError(`${RELATIONSHIP_LABEL[relationship]} creators can't be approved for a trial. Reactivate them first.`, 409);
     set.trial_approved_at = nowIso;
     set.trial_approved_by_user_id = userId;
     events.push({ kind: 'tracker', message: 'Trial approved.' });
@@ -202,6 +210,7 @@ function planChange(before, input, { now = new Date(), userId = null } = {}) {
   if (has(input, 'creator_type')) {
     const to = oneOf(input.creator_type, TYPES, 'Type');
     if (to === 'retained' && type !== 'retained') {
+      if (relationship !== 'active') throw new InputError(`${RELATIONSHIP_LABEL[relationship]} creators can't be made monthly retainers. Reactivate them first.`, 409);
       if (typeof input.retained_is_new !== 'boolean') throw new InputError('Say whether this is a new retainer or an existing one, so existing retainers are not counted as new.');
       const since = dayOrNull(input.retained_since, 'Retained since') || (input.retained_is_new ? jobLib.melbourneToday(now) : null);
       set.creator_type = 'retained';
@@ -235,26 +244,35 @@ async function updateTracking(db, id, input, userId) {
   return store.getCreator(db, id);
 }
 
-// Archive / reactivate, from the tracker. Archiving only moves the creator out of the Active view and stops NEW briefs and gifts for them (the existing
-// rule for an archived creator): their briefs, content, notes, stage history and ad results all stay, and none of the KPI queries look at status,
-// so a month's counts are the same before and after. Reactivating also reopens anyone who was closed out (declined, unsuitable, unresponsive), because
-// the Archived view lists both. A creator who has never had a brief comes back as New, anyone else as Active.
-async function setArchived(db, id, archived, userId) {
+// Change whether a creator is on the working list: Active, Inactive (not pursuing now, may revisit: no reply, temporarily unavailable) or Archived (no
+// intention of working with them again). An optional reason is kept as the note and in their history. Nothing is deleted, the type and stage are left
+// alone, and no KPI query looks at the relationship, so a count is the same before and after. A monthly retainer stays Active while the agreement is in
+// place: end it first by changing their type. Archived also sets the creator status to Archived (the existing rule that stops new briefs and gifts);
+// leaving Archived brings them back as Active (or as a new creator if they have never had a brief).
+async function setRelationship(db, id, input, userId) {
   const before = await store.getCreator(db, id);
-  if (typeof archived !== 'boolean') throw new InputError('Say whether to archive or reactivate.');
-  if (archived) {
-    if (before.status === 'archived') return before;
-    await db.query("UPDATE ugc_creators SET status = 'archived', updated_at = now() WHERE id = $1", [id]);
-    await store.logEvent(db, { creatorId: id, kind: 'creator_status', message: `Archived (was ${before.status}). Their history is kept.`, userId });
+  const to = oneOf(input && input.relationship, RELATIONSHIPS, 'Classification');
+  const note = clean(input && input.note, 500, 'Reason');
+  const from = before.relationship || 'active';
+  const type = before.creator_type || (before.status === 'prospect' ? 'prospect' : 'rotational');
+  if (to === from) {
+    if (note !== null && has(input, 'note') && note !== (before.relationship_note || null)) await db.query('UPDATE ugc_creators SET relationship_note = $2, updated_at = now() WHERE id = $1', [id, note]);
     return store.getCreator(db, id);
   }
-  if (before.recruitment_outcome) await updateTracking(db, id, { recruitment_outcome: null }, userId);
-  if (before.status === 'archived') {
-    const n = (await db.query('SELECT COUNT(*)::int AS n FROM ugc_briefs WHERE creator_id = $1', [id])).rows[0].n;
-    const to = n > 0 ? 'active' : 'prospect';
-    await db.query('UPDATE ugc_creators SET status = $2, updated_at = now() WHERE id = $1', [id, to]);
-    await store.logEvent(db, { creatorId: id, kind: 'creator_status', message: `Reactivated (${to === 'active' ? 'Active' : 'New creator'}).`, userId });
+  if (type === 'retained' && to !== 'active') {
+    throw new InputError(`${before.name} is a monthly retainer, so they stay Active while the agreement is in place. End the retainer first (change their type), then make them ${RELATIONSHIP_LABEL[to].toLowerCase()}.`, 409);
   }
+  let status = before.status;
+  if (to === 'archived') status = 'archived';
+  else if (before.status === 'archived') {
+    const n = (await db.query('SELECT COUNT(*)::int AS n FROM ugc_briefs WHERE creator_id = $1', [id])).rows[0].n;
+    status = n > 0 ? 'active' : 'prospect';
+  }
+  await db.query(
+    `UPDATE ugc_creators SET relationship = $2, relationship_note = $3, relationship_changed_at = now(), relationship_changed_by_user_id = $4, status = $5, updated_at = now() WHERE id = $1`,
+    [id, to, note, userId || null, status]);
+  const verb = to === 'active' ? 'Reactivated' : to === 'inactive' ? 'Made inactive' : 'Archived';
+  await store.logEvent(db, { creatorId: id, kind: 'relationship', message: `${verb}${note ? `: ${note}` : '.'} Their history is kept.`, userId });
   return store.getCreator(db, id);
 }
 
@@ -268,13 +286,13 @@ async function logContact(db, id, input, userId) {
   const kind = oneOf(input && input.kind, CONTACT_KINDS, 'Kind');
   const channel = input.channel ? oneOf(input.channel, CHANNELS, 'Channel') : null;
   const note = clean(input.note, 1000, 'Note');
-  const followUp = has(input, 'next_follow_up_on') ? dayOrNull(input.next_follow_up_on, 'Next follow-up') : undefined;
+  const followUp = has(input, 'next_follow_up_on') ? dayOrNull(input.next_follow_up_on, 'Action due') : undefined;
   if (kind === 'note' && !note) throw new InputError('Write the note.');
   const set = {};
   const extra = [];
   const now = new Date().toISOString();
   if (kind === 'outreach' || kind === 'follow_up') {
-    if (before.recruitment_outcome) throw new InputError(`${OUTCOME_LABEL[before.recruitment_outcome]} creators aren't contacted. Reopen them first.`, 409);
+    if (before.relationship === 'archived') throw new InputError('Archived creators aren\'t contacted. Reactivate them first.', 409);
     set.last_contacted_at = now;
     if (kind === 'outreach' && !before.first_contacted_at) set.first_contacted_at = now;
     else if (kind === 'outreach') extra.push('Already contacted before: not counted as new outreach.');
@@ -297,9 +315,9 @@ async function logContact(db, id, input, userId) {
 
 // ---------- the targets ----------
 async function getTargets(db) {
-  const rows = (await db.query('SELECT key, target, period, note, updated_at FROM ugc_targets')).rows;
+  const rows = (await db.query('SELECT key, target, period, note, starts_on, updated_at FROM ugc_targets')).rows.map(store.plainDates);
   const by = new Map(rows.map((r) => [r.key, r]));
-  return TARGET_KEYS.map((k) => by.get(k) || { key: k, target: 0, period: TARGET_PERIODS[k], note: null });
+  return TARGET_KEYS.map((k) => by.get(k) || { key: k, target: 0, period: TARGET_PERIODS[k], note: null, starts_on: null });
 }
 async function saveTargets(db, input, userId) {
   const list = Array.isArray(input) ? input : input && input.targets;
@@ -309,12 +327,27 @@ async function saveTargets(db, input, userId) {
     const n = Number(t.target);
     if (!Number.isInteger(n) || n < 0 || n > 100000) throw new InputError('A target is a whole number, 0 or more.');
     const note = has(t, 'note') ? clean(t.note, 80, 'Note') : undefined;
+    const startsOn = has(t, 'starts_on') ? dayOrNull(t.starts_on, 'Target starts') : undefined;
     await db.query(
-      `INSERT INTO ugc_targets (key, target, period, note, updated_by_user_id) VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (key) DO UPDATE SET target = EXCLUDED.target, ${note === undefined ? '' : 'note = EXCLUDED.note, '}updated_by_user_id = EXCLUDED.updated_by_user_id, updated_at = now()`,
-      [key, n, TARGET_PERIODS[key], note === undefined ? null : note, userId || null]);
+      `INSERT INTO ugc_targets (key, target, period, note, starts_on, updated_by_user_id) VALUES ($1, $2, $3, $4, $6, $5)
+       ON CONFLICT (key) DO UPDATE SET target = EXCLUDED.target, ${note === undefined ? '' : 'note = EXCLUDED.note, '}${startsOn === undefined ? '' : 'starts_on = EXCLUDED.starts_on, '}updated_by_user_id = EXCLUDED.updated_by_user_id, updated_at = now()`,
+      [key, n, TARGET_PERIODS[key], note === undefined ? null : note, userId || null, startsOn === undefined ? null : startsOn]);
   }
   return getTargets(db);
+}
+
+// How many days without activity before an active creator is flagged for review (never changes anyone's classification by itself).
+async function getSettings(db) {
+  const r = (await db.query("SELECT value FROM ugc_tracker_settings WHERE key = 'review_days'")).rows[0];
+  return { review_days: r ? r.value : DEFAULT_REVIEW_DAYS };
+}
+async function saveSettings(db, input, userId) {
+  const n = Number(input && input.review_days);
+  if (!Number.isInteger(n) || n < 1 || n > 3650) throw new InputError('Review after is a whole number of days, 1 to 3650.');
+  await db.query(
+    `INSERT INTO ugc_tracker_settings (key, value, updated_by_user_id) VALUES ('review_days', $1, $2)
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by_user_id = EXCLUDED.updated_by_user_id, updated_at = now()`, [n, userId || null]);
+  return getSettings(db);
 }
 
 // ---------- the four numbers (counted from the creators and the approved content) ----------
@@ -324,82 +357,118 @@ const local = (col) => LOCAL.replace('%s', col);
 // contacted: creators whose FIRST outreach was in the week. trialled: trials that were approved and commissioned in the month (a new creator's first
 // trial only). delivered: edited videos approved in the month (the newest version of each deliverable, on a brief that isn't deleted or cancelled).
 // retained: creators currently retained whose NEW retainer started in the quarter (existing retainers are never new).
-async function kpiNumbers(db, p) {
+async function kpiNumbers(db, w) {
   const [c, t, d, r] = await Promise.all([
-    db.query(`SELECT COUNT(*)::int AS n FROM ugc_creators WHERE first_contacted_at IS NOT NULL AND ${local('first_contacted_at')} BETWEEN $1 AND $2`, [p.weekly.since, p.weekly.until]),
-    db.query(`SELECT COUNT(*)::int AS n FROM ugc_creators WHERE trial_commissioned_at IS NOT NULL AND trial_approved_at IS NOT NULL AND ${local('trial_commissioned_at')} BETWEEN $1 AND $2`, [p.monthly.since, p.monthly.until]),
+    db.query(`SELECT COUNT(*)::int AS n FROM ugc_creators WHERE first_contacted_at IS NOT NULL AND ${local('first_contacted_at')} BETWEEN $1 AND $2`, [w.contacted.since, w.contacted.until]),
+    db.query(`SELECT COUNT(*)::int AS n FROM ugc_creators WHERE trial_commissioned_at IS NOT NULL AND trial_approved_at IS NOT NULL AND ${local('trial_commissioned_at')} BETWEEN $1 AND $2`, [w.trialled.since, w.trialled.until]),
     db.query(
       `SELECT COUNT(*)::int AS n FROM (
          SELECT DISTINCT ON (x.brief_id, x.deliverable) x.status, x.reviewed_at
            FROM ugc_content x JOIN ugc_briefs b ON b.id = x.brief_id
           WHERE b.deleted_at IS NULL AND b.status <> 'cancelled' AND x.deliverable LIKE 'video-%'
           ORDER BY x.brief_id, x.deliverable, x.created_at DESC, x.id DESC) cur
-        WHERE cur.status IN ('approved', 'sent_to_meta') AND cur.reviewed_at IS NOT NULL AND ${local('cur.reviewed_at')} BETWEEN $1 AND $2`, [p.monthly.since, p.monthly.until]),
-    db.query("SELECT COUNT(*)::int AS n FROM ugc_creators WHERE creator_type = 'retained' AND retained_is_new AND retained_since BETWEEN $1 AND $2", [p.quarterly.since, p.quarterly.until]),
+        WHERE cur.status IN ('approved', 'sent_to_meta') AND cur.reviewed_at IS NOT NULL AND ${local('cur.reviewed_at')} BETWEEN $1 AND $2`, [w.delivered.since, w.delivered.until]),
+    db.query("SELECT COUNT(*)::int AS n FROM ugc_creators WHERE creator_type = 'retained' AND retained_is_new AND retained_since BETWEEN $1 AND $2", [w.retained.since, w.retained.until]),
   ]);
   return { contacted: c.rows[0].n, trialled: t.rows[0].n, delivered: d.rows[0].n, retained: r.rows[0].n };
 }
 
+// The window a card counts in. A target can start on a date (the retained target starts in Q1 2027): a period before that is not counted against it,
+// so the card shows the first period it applies to instead (Q1 2027 while it is still December 2026).
+function windowFor(target, p) {
+  const win = p[target.period];
+  const start = target.starts_on ? String(target.starts_on).slice(0, 10) : null;
+  if (!start || win.since >= start) return { win, clamped: false };
+  const ym = start.slice(0, 7);
+  const first = target.period === 'weekly' ? weekRange(start) : target.period === 'monthly' ? monthRange(ym) : quarterRange(ym);
+  return { win: { since: first.since, until: first.until, label: first.label || win.label }, clamped: true };
+}
+const yearOf = (day) => day.slice(0, 4);
+// The period written out under a card: "29 Dec – 4 Jan 2027", "December 2026", "Q1 2027 · Jan – Mar".
+function periodText(period, win) {
+  if (period === 'weekly') return `${dayLabel(win.since)} – ${dayLabel(win.until)} ${yearOf(win.until)}`;
+  if (period === 'monthly') return `${MONTH_NAMES[Number(win.since.slice(5, 7)) - 1]} ${yearOf(win.since)}`;
+  return `${win.label || quarterRange(win.since.slice(0, 7)).label} · ${MONTHS[Number(win.since.slice(5, 7)) - 1]} – ${MONTHS[Number(win.until.slice(5, 7)) - 1]}`;
+}
+
 async function kpis(db, opts = {}) {
   const p = periodsFor(opts);
-  const [targets, n] = await Promise.all([getTargets(db), kpiNumbers(db, p)]);
+  const targets = await getTargets(db);
+  const wins = Object.fromEntries(targets.map((t) => [t.key, windowFor(t, p)]));
+  const n = await kpiNumbers(db, Object.fromEntries(targets.map((t) => [t.key, wins[t.key].win])));
   const cards = targets.map((t) => {
-    const win = p[t.period];
+    const { win, clamped } = wins[t.key];
     const done = n[t.key];
     return {
-      key: t.key, target: t.target, period: t.period, note: t.note || null, count: done, range: { since: win.since, until: win.until }, window_label: win.label,
-      pct: t.target > 0 ? Math.min(100, Math.round((done / t.target) * 100)) : null,
+      key: t.key, target: t.target, period: t.period, note: t.note || null, starts_on: t.starts_on || null, count: done, range: { since: win.since, until: win.until },
+      period_text: periodText(t.period, win), starts_note: clamped ? `Target starts ${dayLabel(String(t.starts_on).slice(0, 10))} ${yearOf(String(t.starts_on))}` : null,
+      window_label: win.label, pct: t.target > 0 ? Math.min(100, Math.round((done / t.target) * 100)) : null,
     };
   });
   return { periods: { month: p.month, current: p.current, weekly: p.weekly, monthly: p.monthly, quarterly: p.quarterly }, cards };
 }
 
 // ---------- the table ----------
-// One row per creator: who, type, stage, the brief they are on, deliverables, due date, status and the next action, all from what is stored.
-// Retained creators with a monthly commitment show received-this-month against it, because one brief can't ask for more than 20 videos.
-function rowFor(c, jobs, monthReceived, today) {
+// One row per creator: who, type, the one Status, the brief they are on, ads delivered, content due, the next action and when it is due, all from
+// what is stored. Monthly retainers with a commitment show received-this-month against it, because one brief can't ask for more than 20 videos.
+//   Status: while a creator has an open brief, the brief's own status (set on the brief, so it can't disagree); otherwise the status chosen by hand for
+//   their type (STATUSES_BY_TYPE); a creator who is Inactive or Archived shows that, with the status they were at kept in `was`.
+//   Needs follow-up: the next action is due today or earlier, or an open brief needs chasing. Overdue: content is past its due date, or the action's due
+//   date has passed. Needs review: an Active creator with no activity for `reviewDays` (only a flag, nothing is reclassified).
+function rowFor(c, jobs, monthReceived, today, { reviewDays = DEFAULT_REVIEW_DAYS, lastActivity = null } = {}) {
   const type = c.creator_type || (c.status === 'prospect' ? 'prospect' : 'rotational');
+  const relationship = c.relationship || 'active';
   const open = jobs.filter((j) => !j.state.closed);
   open.sort((a, b) => (a.state.priority - b.state.priority) || String(a.state.sort_date).localeCompare(String(b.state.sort_date)) || (b.id - a.id));
   const brief = open[0] || null;
-  const outcome = c.recruitment_outcome || null;
   const stage = c.recruitment_stage || null;
-  const followUp = c.next_follow_up_on ? String(c.next_follow_up_on).slice(0, 10) : null;
-  const followUpDue = Boolean(followUp) && followUp <= today && !outcome;
+  const actionDue = c.next_follow_up_on ? String(c.next_follow_up_on).slice(0, 10) : null;
   const chasing = open.some((j) => j.state.filters && j.state.filters.needs_chasing);
-  const overdueBrief = open.find((j) => Number(j.state.overdue_days) > 0) || null;
+  const contentOverdue = open.some((j) => Number(j.state.overdue_days) > 0);
 
   let status;
-  if (outcome) status = { label: OUTCOME_LABEL[outcome], tone: 'neutral' };
-  else if (brief) status = { label: brief.state.stage.label, tone: brief.state.stage.tone };
-  else if (c.status === 'archived') status = { label: 'Archived', tone: 'neutral' };
-  else if (followUpDue) status = { label: 'Needs follow-up', tone: 'amber' };
-  else if (stage) status = { label: STAGE_STATUS[stage].label, tone: STAGE_STATUS[stage].tone };
-  else status = { label: type === 'prospect' ? 'Not started' : 'No open brief', tone: 'neutral' };
+  if (relationship !== 'active') status = { key: relationship, label: RELATIONSHIP_LABEL[relationship], tone: 'neutral', source: 'relationship', editable: false, was: stage ? STAGE_LABEL[stage] : null };
+  else if (brief) status = { key: stage, label: brief.state.stage.label, tone: brief.state.stage.tone, source: 'brief', editable: false };
+  else if (stage) status = { key: stage, label: STAGE_LABEL[stage], tone: STAGE_STATUS[stage].tone, source: 'stage', editable: true };
+  else status = { key: null, label: type === 'prospect' ? 'Not started' : 'No open brief', tone: 'neutral', source: 'default', editable: true };
 
   let deliverables = null;
   if (type === 'retained' && c.monthly_commitment) deliverables = { received: monthReceived || 0, agreed: c.monthly_commitment, basis: 'month' };
   else if (brief) deliverables = { received: brief.state.counts.videos_received != null ? brief.state.counts.videos_received : brief.state.counts.received, agreed: Number(brief.videos_requested) || brief.state.counts.videos || 0, basis: 'brief' };
 
   let nextAction;
-  if (outcome) nextAction = { text: c.outcome_note || '', source: 'outcome' };
-  else if (c.next_action) nextAction = { text: c.next_action, source: 'manual' };
+  if (c.next_action) nextAction = { text: c.next_action, source: 'manual' };
+  else if (relationship !== 'active') nextAction = { text: '', source: 'none' };
   else if (brief) nextAction = { text: brief.state.next_action.label, source: 'brief', key: brief.state.next_action.key };
   else if (stage) nextAction = { text: STAGE_STATUS[stage].action, source: 'stage' };
   else nextAction = { text: '', source: 'none' };
 
+  const actionOverdue = Boolean(actionDue) && actionDue < today;
+  const actionToday = Boolean(actionDue) && actionDue <= today;
+  // The latest activity as a Melbourne calendar day (lastActivity() hands it over as YYYY-MM-DD; an ISO timestamp is read by its date).
+  const lastDay = lastActivity ? (lastActivity instanceof Date ? lastActivity.toISOString() : String(lastActivity)).slice(0, 10) : null;
+  const idleDays = lastDay && isDay(lastDay) ? Math.max(0, Math.round((ms(today) - ms(lastDay)) / DAY_MS)) : null;
+  const archived = relationship === 'archived';
+
   return {
     id: c.id, name: c.name, instagram_handle: c.instagram_handle, profile_image_url: c.profile_image_url, email: c.email,
-    type, type_label: TYPE_LABEL[type], stage, stage_label: stage ? STAGE_LABEL[stage] : null, outcome, outcome_label: outcome ? OUTCOME_LABEL[outcome] : null,
-    archived: c.status === 'archived', monthly_commitment: c.monthly_commitment || null, trial_approved: Boolean(c.trial_approved_at),
+    type, type_label: TYPE_LABEL[type], stage, stage_label: stage ? STAGE_LABEL[stage] : null,
+    relationship, relationship_label: RELATIONSHIP_LABEL[relationship], relationship_note: c.relationship_note || null, relationship_changed_at: c.relationship_changed_at || null,
+    archived, monthly_commitment: c.monthly_commitment || null, trial_approved: Boolean(c.trial_approved_at),
     current_brief: brief ? { id: brief.id, label: brief.short_label || brief.label || 'Brief', due_date: brief.due_date ? String(brief.due_date).slice(0, 10) : null } : null,
     open_briefs: open.length,
     deliverables,
-    due: brief && brief.due_date ? { date: String(brief.due_date).slice(0, 10), overdue: Number(brief.state.overdue_days) > 0 } : null,
-    status, next_action: nextAction,
-    next_follow_up_on: followUp, follow_up_due: followUpDue,
+    content_due: brief && brief.due_date ? { date: String(brief.due_date).slice(0, 10), overdue: Number(brief.state.overdue_days) > 0, brief_id: brief.id } : null,
+    status, status_options: STATUSES_BY_TYPE[type].map((k) => ({ key: k, label: STAGE_LABEL[k] })),
+    next_action: nextAction, action_due: actionDue, action_overdue: actionOverdue,
     first_contacted_at: c.first_contacted_at, last_contacted_at: c.last_contacted_at,
-    filters: { needs_follow_up: !outcome && c.status !== 'archived' && (followUpDue || chasing), overdue: !outcome && Boolean(overdueBrief) },
+    last_activity_at: lastActivity, idle_days: idleDays,
+    needs_review: relationship === 'active' && idleDays != null && idleDays >= reviewDays,
+    filters: {
+      needs_follow_up: !archived && (actionToday || chasing),
+      overdue: !archived && (actionOverdue || contentOverdue),
+      needs_review: relationship === 'active' && idleDays != null && idleDays >= reviewDays,
+    },
   };
 }
 
@@ -418,15 +487,29 @@ async function monthReceived(db, today, creatorId = null) {
   return new Map(rows.map((r) => [r.creator_id, r.n]));
 }
 
+// The latest thing recorded for each creator, for the review flag: their own history (calls, notes, status changes, briefs sent, content, shipments),
+// their briefs' history, content received, outreach and status changes, or being added. Changing a creator's classification is itself recorded.
+async function lastActivity(db) {
+  const rows = (await db.query(
+    `SELECT c.id, to_char((GREATEST(c.created_at, c.last_contacted_at, c.stage_changed_at, c.relationship_changed_at,
+        (SELECT MAX(e.created_at) FROM ugc_events e WHERE e.creator_id = c.id OR e.brief_id IN (SELECT b.id FROM ugc_briefs b WHERE b.creator_id = c.id)),
+        (SELECT MAX(x.created_at) FROM ugc_content x JOIN ugc_briefs b ON b.id = x.brief_id WHERE b.creator_id = c.id),
+        (SELECT MAX(b.created_at) FROM ugc_briefs b WHERE b.creator_id = c.id)) AT TIME ZONE '${TZ}')::date, 'YYYY-MM-DD') AS at
+       FROM ugc_creators c`)).rows;
+  return new Map(rows.map((r) => [r.id, r.at]));
+}
+
 async function listRows(db, { today = jobLib.melbourneToday() } = {}) {
-  const [creators, jobs, month] = await Promise.all([
+  const [creators, jobs, month, settings, activity] = await Promise.all([
     db.query('SELECT * FROM ugc_creators ORDER BY lower(name), id').then((r) => r.rows.map(store.plainDates)),
     store.listJobs(db, { includeClosed: false, today }),
     monthReceived(db, today),
+    getSettings(db),
+    lastActivity(db),
   ]);
   const byCreator = new Map();
   for (const j of jobs) byCreator.set(j.creator_id, [...(byCreator.get(j.creator_id) || []), j]);
-  return creators.map((c) => rowFor(c, byCreator.get(c.id) || [], month.get(c.id), today))
+  return creators.map((c) => rowFor(c, byCreator.get(c.id) || [], month.get(c.id), today, { reviewDays: settings.review_days, lastActivity: activity.get(c.id) }))
     .sort((a, b) => (TYPE_RANK[a.type] - TYPE_RANK[b.type]) || a.name.localeCompare(b.name));
 }
 
@@ -448,13 +531,13 @@ async function performanceTable(db, days = 90) {
   const d = Number.isInteger(Number(days)) ? Math.max(7, Math.min(730, Number(days))) : 90;
   const rows = (await db.query(
     `WITH ads AS (${CREATOR_ADS_SQL})
-     SELECT c.id, c.name, COALESCE(c.creator_type, CASE WHEN c.status = 'prospect' THEN 'prospect' ELSE 'rotational' END) AS type, c.status,
+     SELECT c.id, c.name, COALESCE(c.creator_type, CASE WHEN c.status = 'prospect' THEN 'prospect' ELSE 'rotational' END) AS type, c.status, c.relationship,
             COUNT(DISTINCT ads.meta_ad_id)::int AS ads, COUNT(DISTINCT i.meta_ad_id)::int AS ads_with_results,
             COALESCE(SUM(i.spend), 0)::float AS spend, COALESCE(SUM(i.purchases), 0)::bigint AS purchases, COALESCE(SUM(i.purchase_value), 0)::float AS purchase_value
        FROM ugc_creators c LEFT JOIN ads ON ads.creator_id = c.id
        LEFT JOIN meta_ad_insights_daily i ON i.meta_ad_id = ads.meta_ad_id AND i.insight_date >= (CURRENT_DATE - $1::int)
       GROUP BY c.id ORDER BY COALESCE(SUM(i.spend), 0) DESC, lower(c.name)`, [d])).rows;
-  return { days: d, creators: rows.map((r) => ({ id: r.id, name: r.name, type: r.type, archived: r.status === 'archived', ads: r.ads, ads_with_results: r.ads_with_results, ...figures(r) })) };
+  return { days: d, creators: rows.map((r) => ({ id: r.id, name: r.name, type: r.type, archived: r.relationship === 'archived', ads: r.ads, ads_with_results: r.ads_with_results, ...figures(r) })) };
 }
 // One creator's ads, with the concept Ad Matching gave each, and their results. Only ads that are known to be theirs are listed.
 async function creatorAds(db, creatorId, days = 90) {
@@ -519,7 +602,8 @@ async function creatorDrawer(db, id, { today = jobLib.melbourneToday() } = {}) {
       }
     }
   }
-  const row = rowFor(creator, briefs.filter((j) => !j.state.closed), (await monthReceived(db, today, id)).get(id), today);
+  const settings = await getSettings(db);
+  const row = rowFor(creator, briefs.filter((j) => !j.state.closed), (await monthReceived(db, today, id)).get(id), today, { reviewDays: settings.review_days, lastActivity: (await lastActivity(db)).get(id) });
   return {
     creator, row, briefs: briefs.map((j) => ({ id: j.id, label: j.short_label || j.label, status: j.status, due_date: j.due_date ? String(j.due_date).slice(0, 10) : null, videos_requested: j.videos_requested, fee: j.fee, state: { stage: j.state.stage, closed: j.state.closed, counts: j.state.counts } })),
     events, upcoming,
@@ -529,7 +613,7 @@ async function creatorDrawer(db, id, { today = jobLib.melbourneToday() } = {}) {
 
 module.exports = {
   creatorDrawer,
-  TYPES, TYPE_LABEL, STAGES, STAGE_KEYS, STAGE_LABEL, OUTCOMES, OUTCOME_LABEL, STAGE_STATUS, TARGET_KEYS, TARGET_PERIODS, CHANNELS, CONTACT_KINDS,
-  periodsFor, weekRange, monthRange, quarterRange, planChange, updateTracking, setArchived, logContact, getTargets, saveTargets, kpis, listRows, rowFor,
+  TYPES, TYPE_LABEL, STAGES, STAGE_KEYS, STAGE_LABEL, STATUSES_BY_TYPE, RELATIONSHIPS, RELATIONSHIP_LABEL, DEFAULT_REVIEW_DAYS, STAGE_STATUS, TARGET_KEYS, TARGET_PERIODS, CHANNELS, CONTACT_KINDS,
+  periodsFor, weekRange, monthRange, quarterRange, planChange, updateTracking, setRelationship, getSettings, saveSettings, lastActivity, logContact, getTargets, saveTargets, kpis, listRows, rowFor,
   performanceTable, creatorAds, outreachByWeek,
 };

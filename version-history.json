@@ -2,6 +2,18 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "3.1.7",
+      "date": "2026-12-29",
+      "title": "UGC Tracker: clearer layout, one Status, Active / Inactive / Archived",
+      "changes": [
+        "Tracker and KPI cards now use the full page width; the Weekly / Monthly / Quarterly pills are gone and the reporting period is written under each KPI. The new retained creators target starts in Q1 2027.",
+        "Creator Tracker columns are now Creator, Creator type, Status, Current brief, Ads delivered, Content due, Next action, Action due. Stage and Status are one Status column with options that fit the creator's type.",
+        "Next action and the new Action due date are editable in the table, separate from the content due date. Needs follow-up and Overdue now use both dates.",
+        "Creators are Active, Inactive or Archived, separate from their type. Make inactive, Archive and Reactivate are in each row's menu and profile, with an optional reason; history and KPI counts are never changed.",
+        "Active creators with no activity for 30 days (adjustable under Edit targets) are flagged under Needs review. Nobody is reclassified automatically."
+      ]
+    },
+    {
       "version": "3.1.6",
       "date": "2026-12-29",
       "title": "Simpler UGC Tracker filters and creator names",

@@ -869,8 +869,8 @@ html:has(.ugc-root .ugc-bbar){scroll-padding-bottom:72px;}
 .tk-filters{display:flex;align-items:center;gap:12px;padding:6px 20px 14px;flex-wrap:wrap;}
 .tk-closed{margin-left:auto;font-size:12.5px;}
 .tk-scroll{overflow-x:auto;border-top:1px solid var(--border);}
-.tk-table{min-width:1000px;table-layout:auto;}
-.tk-table th:nth-child(1){min-width:170px;}.tk-table th:nth-child(4){min-width:110px;}.tk-table th:nth-child(8){min-width:190px;}
+.tk-table{min-width:1040px;width:100%;table-layout:auto;}
+.tk-table th:nth-child(1){min-width:165px;}.tk-table th:nth-child(4){min-width:100px;}.tk-table th:nth-child(7){min-width:190px;}.tk-table th:nth-child(8){min-width:128px;}
 .tk-table th{white-space:nowrap;background:var(--surface2);}
 .tk-table td{vertical-align:middle;padding:10px 9px;}
 .tk-table th{padding-left:9px;padding-right:9px;}
@@ -883,7 +883,7 @@ html:has(.ugc-root .ugc-bbar){scroll-padding-bottom:72px;}
 .tk-avatar{position:relative;flex:0 0 auto;width:36px;height:36px;border-radius:50%;background:var(--purple-light);color:var(--purple);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;overflow:hidden;}
 .tk-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;max-width:none;}
 .tk-avatar-lg{width:52px;height:52px;font-size:16px;}
-.tk-name,.tk-link{all:unset;cursor:pointer;font-weight:650;color:var(--text);font-size:14px;display:block;max-width:125px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.tk-name,.tk-link{all:unset;cursor:pointer;font-weight:650;color:var(--text);font-size:14px;display:block;max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .tk-who > div{min-width:0;}
 .tk-link{font-weight:600;font-size:13px;color:var(--accent-text);}
 .tk-name:hover,.tk-link:hover{text-decoration:underline;}
@@ -901,12 +901,15 @@ html:has(.ugc-root .ugc-bbar){scroll-padding-bottom:72px;}
 .tk-st-awaiting_approval .tk-dot,.tk-st-performance_review .tk-dot{background:var(--amber);}
 .tk-st-trial_commissioned .tk-dot,.tk-st-trial_completed .tk-dot{background:var(--purple);}
 .tk-st-rebooked_retained .tk-dot{background:var(--green);}
-.tk-st-closed .tk-dot{background:var(--red);}
+.tk-st-planning_brief .tk-dot{background:var(--blue);}
+.tk-st-retainer_ongoing .tk-dot{background:var(--green);}
+.tk-st-renewal_due .tk-dot{background:var(--amber);}
 .tk-deliv{display:flex;align-items:center;gap:10px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;}
 .ugc-root .tk-date,.tk-drawer .tk-date{border:1px solid transparent !important;background:transparent !important;padding:4px 2px !important;font-size:12.5px !important;color:var(--text);cursor:pointer;width:118px;}
 .ugc-root .tk-date:hover,.ugc-root .tk-date:focus{border-color:var(--border-strong) !important;background:var(--surface) !important;}
 .tk-red{color:var(--red) !important;}
 .tk-next{min-width:190px;}
+.tk-table th:nth-child(5),.tk-table td:nth-child(5){padding-left:4px;}
 .ugc-root .tk-text,.tk-drawer .tk-text{width:100%;border:1px solid transparent !important;background:transparent !important;padding:5px 6px !important;font-size:13px !important;color:var(--text);}
 .ugc-root .tk-text:hover,.ugc-root .tk-text:focus,.tk-drawer .tk-text:hover,.tk-drawer .tk-text:focus{border-color:var(--border-strong) !important;background:var(--surface) !important;}
 .tk-derived{color:var(--text-secondary) !important;}
@@ -974,3 +977,16 @@ html:has(.ugc-root .ugc-bbar){scroll-padding-bottom:72px;}
 .ugc-filter.tk-sub{background:transparent;border-style:dashed;}
 .ugc-filter.tk-sub.active{border-style:solid;}
 .ugc-dot-amber{background:var(--amber);}
+
+/* Second round: full-width page, the period under each card, classification */
+.aib-root.ugc-root{max-width:none;}
+.tk-kpi-sub{font-weight:600;}
+.tk-kpi-sub [data-period]{color:var(--text);}
+.tk-statuschip{display:inline-flex;}
+.tk-review{display:inline-block;margin-top:2px;font-size:11px;font-weight:650;color:var(--amber);background:var(--amber-light);border-radius:var(--r-pill);padding:1px 8px;white-space:nowrap;}
+.tk-class{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.tk-class-btns{display:flex;gap:8px;flex-wrap:wrap;}
+.tk-class-chip{font-size:12px;font-weight:700;border-radius:var(--r-pill);padding:2px 10px;background:var(--surface2);color:var(--text-secondary);}
+.tk-class-active{background:var(--green-light,#e7f6ec);color:var(--green);}
+.ugc-dot-grey{background:var(--text-muted);}
+.tk-kv b{font-weight:600;}

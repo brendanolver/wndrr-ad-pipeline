@@ -11,28 +11,38 @@
     retained: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/></svg>',
   };
   const CARD = {
-    contacted: { title: 'New creators contacted', hint: 'Unique new creators reached for the first time this week. Follow-ups and creators already in the network are not counted.', unit: 'this week' },
-    trialled: { title: 'New creators trialled', hint: 'Trials that were approved and commissioned this month. Existing creators are not counted.', unit: 'this month' },
-    delivered: { title: 'UGC ads delivered', hint: 'Edited videos approved this month (the newest version of each video).', unit: 'this month' },
-    retained: { title: 'New retained creators', hint: 'Creators who became retained this quarter. Existing retainers are not counted.', unit: 'this quarter' },
+    contacted: { title: 'New creators contacted', hint: 'Unique new creators reached for the first time in the week shown. Follow-ups and creators already in the network are not counted.' },
+    trialled: { title: 'New creators trialled', hint: 'Trials that were approved and commissioned in the month shown. Existing creators are not counted.' },
+    delivered: { title: 'UGC ads delivered', hint: 'Edited videos approved in the month shown (the newest version of each video).' },
+    retained: { title: 'New retained creators', hint: 'Creators who became monthly retainers in the quarter shown. Existing retainers are not counted.' },
   };
-  const PERIOD_LABEL = { weekly: 'Weekly', monthly: 'Monthly', quarterly: 'Quarterly' };
-  // The view: one main category (default Active creators), then Needs follow-up and Overdue on top of it, either or both.
-  // Archived holds archived creators and anyone closed out (declined, unsuitable, unresponsive); everything else is "active".
-  const isArchived = (r) => Boolean(r.archived || r.outcome);
+  const PERIOD_WORD = { weekly: 'weekly', monthly: 'monthly', quarterly: 'quarterly' };
+  // The view: one main category (default Active creators), then Needs follow-up, Overdue and Needs review on top of it, any combination.
+  // Active / Inactive / Archived is the creator's relationship (separate from their type). The type filters only show Active creators.
+  const rel = (r) => r.relationship || 'active';
   const CATEGORIES = [
-    { key: 'active', label: 'Active creators', test: (r) => !isArchived(r) },
-    { key: 'new', label: 'New creators', test: (r) => !isArchived(r) && r.type === 'prospect' },
-    { key: 'trial', label: 'Trial creators', test: (r) => !isArchived(r) && r.type === 'trial' },
-    { key: 'existing', label: 'Existing creators', test: (r) => !isArchived(r) && r.type === 'rotational' },
-    { key: 'retainers', label: 'Monthly retainers', test: (r) => !isArchived(r) && r.type === 'retained' },
-    { key: 'archived', label: 'Archived', test: isArchived },
+    { key: 'active', label: 'Active creators', test: (r) => rel(r) === 'active' },
+    { key: 'new', label: 'New creators', test: (r) => rel(r) === 'active' && r.type === 'prospect' },
+    { key: 'trial', label: 'Trial creators', test: (r) => rel(r) === 'active' && r.type === 'trial' },
+    { key: 'existing', label: 'Existing creators', test: (r) => rel(r) === 'active' && r.type === 'rotational' },
+    { key: 'retainers', label: 'Monthly retainers', test: (r) => rel(r) === 'active' && r.type === 'retained' },
+    { key: 'inactive', label: 'Inactive', test: (r) => rel(r) === 'inactive' },
+    { key: 'archived', label: 'Archived', test: (r) => rel(r) === 'archived' },
   ];
-  const SECONDARY = [{ key: 'needs_follow_up', label: 'Needs follow-up', dot: 'amber' }, { key: 'overdue', label: 'Overdue', dot: 'red' }];
+  const SECONDARY = [
+    { key: 'needs_follow_up', label: 'Needs follow-up', dot: 'amber', hint: 'The next action is due today or earlier, or a brief needs chasing' },
+    { key: 'overdue', label: 'Overdue', dot: 'red', hint: 'Content is past its due date, or the next action is past its due date' },
+    { key: 'needs_review', label: 'Needs review', dot: 'grey', hint: 'Active creators with no activity for the review period (set under Edit targets)' },
+  ];
+  const CLASSIFY = {
+    inactive: { verb: 'Make inactive', title: (n) => `Make ${n} inactive?`, sub: 'Not pursuing them for now, but may revisit: no reply, or temporarily unavailable. Their type, briefs, content and history are kept.', ok: 'Make inactive', placeholder: 'e.g. No reply after two follow-ups, back in the new year' },
+    archived: { verb: 'Archive', title: (n) => `Archive ${n}?`, sub: "No current intention of working with them again. They can't be given new briefs until reactivated. Their type, briefs, content and history are kept.", ok: 'Archive', placeholder: 'e.g. Content quality below expectations' },
+    active: { verb: 'Reactivate', title: (n) => `Reactivate ${n}?`, sub: 'Back on the working list as an active creator.', ok: 'Reactivate', placeholder: 'Optional note' },
+  };
   const KIND_LABEL = { outreach: 'Reached out', follow_up: 'Followed up', reply: 'Heard back', note: 'Note' };
   const CONTENT_LABEL = { received: 'Ready to review', approved: 'Approved', changes_requested: 'Changes requested', rejected: 'Rejected', sent_to_meta: 'On Meta', missing: 'Not received' };
   const CONTENT_TONE = { received: 'blue', approved: 'green', changes_requested: 'amber', rejected: 'neutral', sent_to_meta: 'purple', missing: 'neutral' };
-  const HISTORY_KINDS = new Set(['contact', 'note', 'tracker', 'creator_added', 'creator_status']);
+  const HISTORY_KINDS = new Set(['contact', 'note', 'tracker', 'creator_added', 'creator_status', 'relationship']);
   const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
   function create(host) {
@@ -56,12 +66,11 @@
       try { T.perf = await call(`/performance?days=${T.perfDays}`); T.perfError = null; } catch (err) { T.perfError = err.message || 'Performance could not load.'; }
     }
     const rowById = (id) => (T.data ? T.data.rows.find((r) => r.id === Number(id)) : null);
-    const vocab = () => (T.data && T.data.vocab) || { types: [], stages: [], outcomes: [], channels: [] };
+    const vocab = () => (T.data && T.data.vocab) || { types: [], stages: [], channels: [] };
 
     // ---------- the cards ----------
     function cardHtml(c) {
       const meta = CARD[c.key];
-      const range = c.key === 'contacted' ? `${host.fmtDay(c.range.since)} – ${host.fmtDay(c.range.until)}` : '';
       const pct = c.pct == null ? 0 : c.pct;
       const done = c.target > 0 && c.count >= c.target;
       return `<article class="tk-card tk-kpi" data-kpi="${c.key}">
@@ -69,7 +78,7 @@
         <div class="tk-kpi-body">
           <div class="tk-kpi-title">${esc(meta.title)} <span class="tk-info" title="${esc(meta.hint)}" aria-label="${esc(meta.hint)}" tabindex="0">i</span></div>
           <div class="tk-kpi-num"><b data-count>${c.count}</b><span class="tk-kpi-of"> / ${c.target}</span></div>
-          <div class="tk-kpi-sub"><span class="tk-period tk-period-${c.period}">${esc(PERIOD_LABEL[c.period])}</span> <span>${esc(c.window_label)}${c.note ? ` <span class="tk-muted">· ${esc(c.note)}</span>` : ''}</span></div>${range ? `<div class="tk-muted tk-range">${esc(range)}</div>` : ''}
+          <div class="tk-kpi-sub"><span data-period>${esc(c.period_text)}</span>${c.note ? ` <span class="tk-muted">· ${esc(c.note)}</span>` : ''}</div>${c.starts_note ? `<div class="tk-muted tk-range">${esc(c.starts_note)}</div>` : ''}
           <div class="tk-bar${done ? ' tk-bar-done' : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="${c.target}" aria-valuenow="${c.count}" aria-label="${esc(meta.title)}"><i style="width:${pct}%"></i></div>
         </div>
       </article>`;
@@ -83,7 +92,7 @@
     // ---------- the table ----------
     function searched() {
       const q = T.search.trim().toLowerCase();
-      return T.data.rows.filter((r) => !q || [r.name, r.instagram_handle, r.current_brief && r.current_brief.label, r.status.label, r.next_action.text].filter(Boolean).join(' ').toLowerCase().includes(q));
+      return T.data.rows.filter((r) => !q || [r.name, r.instagram_handle, r.current_brief && r.current_brief.label, r.status.label, r.next_action.text, r.relationship_note].filter(Boolean).join(' ').toLowerCase().includes(q));
     }
     const inCategory = (r, key) => (CATEGORIES.find((c) => c.key === key) || CATEGORIES[0]).test(r);
     const passesSub = (r) => SECONDARY.every((f) => !T.sub[f.key] || Boolean(r.filters[f.key]));
@@ -96,49 +105,65 @@
     function typeSelect(r, where) {
       return `<select class="tk-select tk-type tk-type-${r.type}" data-tk="type" data-id="${r.id}" data-where="${where}" aria-label="Type for ${esc(r.name)}">${vocab().types.map((t) => `<option value="${t.key}"${t.key === r.type ? ' selected' : ''}>${esc(t.label)}</option>`).join('')}</select>`;
     }
-    function stageSelect(r, where) {
-      const v = vocab();
-      const closed = r.outcome ? `outcome:${r.outcome}` : null;
-      const current = closed || r.stage || '';
-      const stages = v.stages.map((s) => `<option value="${s.key}"${current === s.key ? ' selected' : ''}>${esc(s.label)}</option>`).join('');
-      const outcomes = v.outcomes.map((o) => `<option value="outcome:${o.key}"${current === `outcome:${o.key}` ? ' selected' : ''}>${esc(o.label)}</option>`).join('');
-      return `<span class="tk-stagewrap tk-st-${esc(r.outcome ? 'closed' : r.stage || 'none')}"><i class="tk-dot" aria-hidden="true"></i><select class="tk-select tk-stage" data-tk="stage" data-id="${r.id}" data-where="${where}" aria-label="Stage for ${esc(r.name)}">
-        <option value=""${current === '' ? ' selected' : ''}>${r.type === 'prospect' ? 'Not started' : 'No stage'}</option>${stages}
-        <optgroup label="Close out (keeps their history)">${outcomes}</optgroup>${r.outcome ? '<optgroup label="Reopen"><option value="reopen">Reopen this creator</option></optgroup>' : ''}</select></span>`;
+    // Status: one column. With an open brief it is the brief's own status (set on the brief); otherwise it is chosen here from the statuses that fit the
+    // creator's type. An inactive or archived creator shows that instead, with the status they were at.
+    function statusCell(r) {
+      const s = r.status;
+      if (s.source === 'relationship') {
+        const why = r.relationship_note ? ` title="${esc(r.relationship_note)}"` : '';
+        return `<span class="tk-statuschip"${why}>${chip(s.label, 'neutral')}</span>${s.was ? `<div class="tk-muted tk-cap">Was: ${esc(s.was)}</div>` : ''}`;
+      }
+      if (s.source === 'brief') return `<span class="tk-statuschip" title="Status of their current brief. Change it on the brief.">${chip(s.label, s.tone)}</span>`;
+      return statusSelect(r, 'row');
+    }
+    function statusSelect(r, where) {
+      const opts = r.status_options.slice();
+      if (r.stage && !opts.some((o) => o.key === r.stage)) opts.push({ key: r.stage, label: r.stage_label });
+      const none = r.type === 'prospect' ? 'Not started' : 'No status';
+      return `<span class="tk-stagewrap tk-st-${esc(r.stage || 'none')}"><i class="tk-dot" aria-hidden="true"></i><select class="tk-select tk-stage" data-tk="stage" data-id="${r.id}" data-where="${where}" aria-label="Status for ${esc(r.name)}">
+        <option value=""${!r.stage ? ' selected' : ''}>${none}</option>${opts.map((o) => `<option value="${o.key}"${r.stage === o.key ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></span>`;
     }
     function deliverablesHtml(r) {
       const d = r.deliverables;
       if (!d) return '<span class="tk-muted">–</span>';
       const pct = d.agreed > 0 ? Math.min(100, Math.round((d.received / d.agreed) * 100)) : 0;
-      return `<div class="tk-deliv" title="${d.basis === 'month' ? 'Videos received this month against their monthly commitment' : 'Edited videos received against the brief'}"><span>${d.received} / ${d.agreed}</span><span class="tk-bar tk-bar-sm"><i style="width:${pct}%"></i></span></div>`;
+      return `<div class="tk-deliv" title="${d.basis === 'month' ? 'Videos received this month against their monthly commitment' : 'Edited videos received against the number asked for on the brief. The Ads delivered card counts approved videos only.'}"><span>${d.received} / ${d.agreed}</span><span class="tk-bar tk-bar-sm"><i style="width:${pct}%"></i></span></div>`;
     }
-    // Due: the content due date when they are on a brief; otherwise (while recruiting) the date to follow up by.
-    function dueHtml(r) {
-      if (!r.current_brief) {
-        if (r.outcome || !(r.stage || r.next_follow_up_on)) return '<span class="tk-muted">–</span>';
-        return `<input type="date" class="tk-date${r.follow_up_due ? ' tk-red' : ''}" data-tk="follow_up" data-id="${r.id}" value="${esc(r.next_follow_up_on || '')}" aria-label="Next follow-up date for ${esc(r.name)}" title="Follow-up date"><div class="tk-muted tk-cap">follow-up</div>`;
-      }
-      return `<input type="date" class="tk-date${r.due && r.due.overdue ? ' tk-red' : ''}" data-tk="due" data-brief="${r.current_brief.id}" value="${esc(r.current_brief.due_date || '')}" aria-label="Content due date for ${esc(r.name)}">`;
+    // Content due: the brief's content deadline (editable here, it changes the brief). Separate from Action due, the date the next action is due.
+    function contentDueHtml(r) {
+      if (!r.content_due) return '<span class="tk-muted">–</span>';
+      return `<input type="date" class="tk-date${r.content_due.overdue ? ' tk-red' : ''}" data-tk="due" data-brief="${r.content_due.brief_id}" value="${esc(r.content_due.date)}" aria-label="Content due date for ${esc(r.name)}" title="When the content is due">`;
+    }
+    function actionDueHtml(r, label = 'Action due date') {
+      if (rel(r) === 'archived') return '<span class="tk-muted">–</span>';
+      return `<input type="date" class="tk-date${r.action_overdue ? ' tk-red' : ''}" data-tk="follow_up" data-id="${r.id}" value="${esc(r.action_due || '')}" aria-label="${esc(label)} for ${esc(r.name)}" title="When the next action is due">`;
     }
     function nextActionHtml(r) {
-      if (r.outcome) return `<span class="tk-muted">${esc(r.next_action.text || '')}</span>`;
+      if (rel(r) === 'archived') return `<span class="tk-muted">${esc(r.relationship_note || '')}</span>`;
       const derived = r.next_action.source !== 'manual';
       return `<input type="text" class="tk-text${derived ? ' tk-derived' : ''}" data-tk="next_action" data-id="${r.id}" data-derived="${derived ? esc(r.next_action.text) : ''}" value="${esc(r.next_action.text)}" maxlength="300" placeholder="Next action" aria-label="Next action for ${esc(r.name)}">`;
+    }
+    // The menu: view, log contact, new brief, and the classification changes. A monthly retainer stays Active while the agreement is in place.
+    function classifyMenu(r) {
+      if (rel(r) !== 'active') return `<button type="button" data-tk="classify" data-to="active" data-id="${r.id}">Reactivate</button>${rel(r) === 'inactive' ? `<button type="button" data-tk="classify" data-to="archived" data-id="${r.id}">Archive…</button>` : '<button type="button" data-tk="classify" data-to="inactive" data-id="' + r.id + '">Make inactive…</button>'}`;
+      if (r.type === 'retained') return '<div class="ugc-menu-note">Monthly retainers stay active while the agreement is in place. End the retainer (change their type) first to make them inactive or archive them.</div>';
+      return `<button type="button" data-tk="classify" data-to="inactive" data-id="${r.id}">Make inactive…</button><button type="button" data-tk="classify" data-to="archived" data-id="${r.id}">Archive…</button>`;
     }
     function rowHtml(r) {
       const menu = `<details class="ugc-menu tk-menu"><summary class="ugc-dots" aria-label="More for ${esc(r.name)}">⋯</summary><div class="ugc-menu-list">
         <button type="button" data-tk="open" data-id="${r.id}">View profile</button><button type="button" data-tk="contact" data-id="${r.id}">Log contact</button>
-        <button type="button" data-tk="new-brief" data-id="${r.id}">New brief</button>
-        ${isArchived(r) ? `<button type="button" data-tk="reactivate" data-id="${r.id}">Reactivate</button>` : `<button type="button" data-tk="archive" data-id="${r.id}">Archive</button>`}</div></details>`;
-      return `<tr class="tk-row${isArchived(r) ? ' tk-row-closed' : ''}" data-row="${r.id}">
-        <td><div class="tk-who">${avatarHtml(r)}<div><button type="button" class="tk-name" data-tk="open" data-id="${r.id}">${esc(r.name)}</button>${r.instagram_handle ? `<div class="tk-muted">@${esc(r.instagram_handle)}</div>` : ''}</div></div></td>
+        ${rel(r) === 'archived' ? '' : `<button type="button" data-tk="new-brief" data-id="${r.id}">New brief</button>`}
+        ${classifyMenu(r)}</div></details>`;
+      const review = r.needs_review ? `<div class="tk-review" title="No calls, notes, briefs or content for ${r.idle_days} days. Review whether to keep them active. Nothing changes automatically.">No activity ${r.idle_days} days</div>` : '';
+      return `<tr class="tk-row${rel(r) !== 'active' ? ' tk-row-closed' : ''}" data-row="${r.id}">
+        <td><div class="tk-who">${avatarHtml(r)}<div><button type="button" class="tk-name" data-tk="open" data-id="${r.id}">${esc(r.name)}</button>${r.instagram_handle ? `<div class="tk-muted">@${esc(r.instagram_handle)}</div>` : ''}${review}</div></div></td>
         <td>${typeSelect(r, 'row')}</td>
-        <td>${stageSelect(r, 'row')}</td>
+        <td>${statusCell(r)}</td>
         <td>${r.current_brief ? `<button type="button" class="tk-link" data-tk="open-brief" data-id="${r.current_brief.id}">${esc(r.current_brief.label)}</button>${r.open_briefs > 1 ? `<div class="tk-muted">+${r.open_briefs - 1} more</div>` : ''}` : '<span class="tk-muted">–</span>'}</td>
         <td>${deliverablesHtml(r)}</td>
-        <td>${dueHtml(r)}</td>
-        <td>${chip(r.status.label, r.status.tone)}</td>
+        <td>${contentDueHtml(r)}</td>
         <td class="tk-next">${nextActionHtml(r)}</td>
+        <td>${actionDueHtml(r)}</td>
         <td class="tk-right">${menu}</td>
       </tr>`;
     }
@@ -149,15 +174,15 @@
       const subCounts = Object.fromEntries(SECONDARY.map((f) => [f.key, inView.filter((r) => r.filters[f.key]).length]));
       const list = inView.filter(passesSub);
       const chips = CATEGORIES.map((c) => `<button type="button" class="ugc-filter${T.filter === c.key ? ' active' : ''}" data-tk="filter" data-filter="${c.key}" aria-pressed="${T.filter === c.key}">${esc(c.label)} <span class="ugc-count">${counts[c.key]}</span></button>`).join('');
-      const subs = SECONDARY.map((f) => `<button type="button" class="ugc-filter tk-sub${T.sub[f.key] ? ' active' : ''}" data-tk="sub" data-sub="${f.key}" aria-pressed="${Boolean(T.sub[f.key])}"><span class="ugc-dot ugc-dot-${f.dot}"></span>${esc(f.label)} <span class="ugc-count">${subCounts[f.key]}</span></button>`).join('');
-      const body = list.length ? list.map(rowHtml).join('') : `<tr><td colspan="9" class="tk-empty">${T.data.rows.length ? (T.filter === 'archived' && !T.search ? 'No archived creators.' : 'No creators match these filters.') : 'No creators yet. Add one, or import them from a spreadsheet on the Creators tab.'}</td></tr>`;
+      const subs = SECONDARY.map((f) => `<button type="button" class="ugc-filter tk-sub${T.sub[f.key] ? ' active' : ''}" title="${esc(f.hint)}" data-tk="sub" data-sub="${f.key}" aria-pressed="${Boolean(T.sub[f.key])}"><span class="ugc-dot ugc-dot-${f.dot}"></span>${esc(f.label)} <span class="ugc-count">${subCounts[f.key]}</span></button>`).join('');
+      const body = list.length ? list.map(rowHtml).join('') : `<tr><td colspan="9" class="tk-empty">${T.data.rows.length ? (T.search || Object.values(T.sub).some(Boolean) ? 'No creators match these filters.' : ({ archived: 'No archived creators.', inactive: 'No inactive creators.' })[T.filter] || 'No creators match these filters.') : 'No creators yet. Add one, or import them from a spreadsheet on the Creators tab.'}</td></tr>`;
       return `<section class="aib-card tk-tablecard">
         <div class="tk-tablehead"><h2 class="tk-h2">Creator Tracker</h2>
           <label class="ugc-searchbox tk-search"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><input type="search" id="tk-search" value="${esc(T.search)}" placeholder="Search creators…" aria-label="Search creators"></label>
           <button type="button" class="btn btn-primary btn-sm" data-tk="add-creator">+ Add creator</button></div>
         <div class="tk-filters"><div class="ugc-filters">${chips}</div><div class="ugc-filters tk-subrow" role="group" aria-label="Narrow down"><span class="tk-sublabel">Narrow down</span>${subs}</div></div>
         <div class="tk-scroll"><table class="ugc-table tk-table">
-          <thead><tr><th>Creator</th><th>Type</th><th>Stage</th><th>Current brief</th><th>Deliverables</th><th>Due</th><th>Status</th><th>Next action</th><th></th></tr></thead>
+          <thead><tr><th>Creator</th><th>Creator type</th><th>Status</th><th>Current brief</th><th>Ads delivered</th><th>Content due</th><th>Next action</th><th>Action due</th><th></th></tr></thead>
           <tbody>${body}</tbody></table></div>
         <div class="tk-foot">Showing ${list.length} of ${counts[T.filter]} ${esc(CATEGORIES.find((c) => c.key === T.filter).label.toLowerCase())} · Dates in Australian time</div>
       </section>`;
@@ -189,25 +214,6 @@
       T.busy = false;
       redraw();
     }
-    // Archive / reactivate. Nothing is deleted and no KPI moves; a creator with open briefs is asked about first because those briefs carry on.
-    async function archiveCreator(id, archived) {
-      const r = rowById(id) || (T.drawer && T.drawer.data && T.drawer.data.row);
-      if (!r || T.busy) return;
-      if (archived) {
-        const open = r.open_briefs || 0;
-        const yes = await host.confirm(`Archive ${r.name}? They move out of Active creators and can't be given new briefs until reactivated. Their briefs, content, notes and results stay on record.${open ? ` Their ${open} open ${open === 1 ? 'brief carries' : 'briefs carry'} on as they are.` : ''}`, { okLabel: 'Archive' });
-        if (!yes) return;
-      }
-      T.busy = true;
-      try {
-        await call(`/creators/${id}/archive`, 'POST', { archived });
-        host.toast(archived ? `${r.name} archived. Their history is kept.` : `${r.name} reactivated.`);
-        await load({ quiet: true });
-        if (T.drawer && T.drawer.id === Number(id)) await loadDrawer(id, { quiet: true });
-      } catch (err) { host.fail(err); await load({ quiet: true }); }
-      T.busy = false;
-      redraw();
-    }
     function redraw() { host.render(); if (T.drawer) paintDrawer(); }
 
     // ---------- small dialogs (own backdrop, so they never clash with the page's other modals) ----------
@@ -232,13 +238,15 @@
 
     function targetsDialog() {
       T.dialog = { kind: 'targets' };
-      const rows = T.data.kpis.cards.map((c) => `<label class="ux-field">${esc(CARD[c.key].title)} <span class="tk-period tk-period-${c.period}">${esc(PERIOD_LABEL[c.period])}</span>
-        <input type="number" name="t_${c.key}" min="0" max="100000" step="1" value="${c.target}" required></label>${c.key === 'delivered' ? `<label class="ux-field">Note on the delivered target<input type="text" name="n_delivered" maxlength="80" value="${esc(c.note || '')}" placeholder="e.g. by March"></label>` : ''}`).join('');
-      dialog(`${head('Edit targets', 'The cards count against these. A change applies to the current and past periods alike.')}<form data-tkm="targets"><div class="modal-body tk-form">${rows}</div>
+      const rows = T.data.kpis.cards.map((c) => `<label class="ux-field">${esc(CARD[c.key].title)} <span class="tk-muted">(${esc(PERIOD_WORD[c.period])} target)</span>
+        <input type="number" name="t_${c.key}" min="0" max="100000" step="1" value="${c.target}" required></label>${c.key === 'delivered' ? `<label class="ux-field">Note on the delivered target<input type="text" name="n_delivered" maxlength="80" value="${esc(c.note || '')}" placeholder="e.g. by March"></label>` : ''}${c.key === 'retained' ? `<label class="ux-field">Retained target counts from<input type="date" name="s_retained" value="${esc(c.starts_on || '')}"><span class="tk-muted">Earlier periods show the first period it applies to instead. Leave blank to count from any date.</span></label>` : ''}`).join('');
+      const days = (T.data.settings && T.data.settings.review_days) || 30;
+      dialog(`${head('Edit targets', 'The cards count against these. A change applies to the current and past periods alike.')}<form data-tkm="targets"><div class="modal-body tk-form">${rows}
+        <label class="ux-field tk-wide">Flag active creators for review after this many days with no activity<input type="number" name="review_days" min="1" max="3650" step="1" value="${days}" required><span class="tk-muted">A flag only. Nobody is made inactive automatically.</span></label></div>
         <div class="ugc-actions"><button type="button" class="btn btn-ghost btn-sm" data-tkm="close">Cancel</button><button type="submit" class="btn btn-primary btn-sm">Save targets</button></div></form>`);
     }
     function retainedDialog(id) {
-      const r = rowById(id);
+      const r = rowById(id) || (T.drawer && T.drawer.data && T.drawer.data.row);
       T.dialog = { kind: 'retained', id: Number(id) };
       dialog(`${head(`Make ${r.name} a monthly retainer`, 'A monthly retainer has a standing monthly commitment.')}<form data-tkm="retained"><div class="modal-body tk-form">
         <fieldset class="tk-radios"><legend>Is this a new retainer?</legend>
@@ -248,13 +256,17 @@
         <label class="ux-field">Monthly commitment (ads per month)<input type="number" name="commitment" min="1" max="1000" step="1" value="${esc(r.monthly_commitment || '')}" placeholder="e.g. 50"></label></div>
         <div class="ugc-actions"><button type="button" class="btn btn-ghost btn-sm" data-tkm="close">Cancel</button><button type="submit" class="btn btn-primary btn-sm">Save</button></div></form>`);
     }
-    function outcomeDialog(id, outcome) {
-      const r = rowById(id);
-      const label = (vocab().outcomes.find((o) => o.key === outcome) || {}).label || outcome;
-      T.dialog = { kind: 'outcome', id: Number(id), outcome };
-      dialog(`${head(`Mark ${r.name} as ${label.toLowerCase()}?`, 'They stay on record with their full history. You can reopen them any time.')}<form data-tkm="outcome"><div class="modal-body tk-form">
-        <label class="ux-field">Note (optional)<textarea name="note" rows="3" maxlength="500" placeholder="Why, so the team remembers"></textarea></label></div>
-        <div class="ugc-actions"><button type="button" class="btn btn-ghost btn-sm" data-tkm="close">Cancel</button><button type="submit" class="btn btn-primary btn-sm">Mark ${esc(label.toLowerCase())}</button></div></form>`);
+    // Make a creator Active, Inactive or Archived, with an optional reason. Everything they have on record is kept and no card count changes.
+    function classifyDialog(id, to) {
+      const r = rowById(id) || (T.drawer && T.drawer.data && T.drawer.data.row);
+      if (!r) return;
+      const c = CLASSIFY[to];
+      T.dialog = { kind: 'classify', id: Number(id), to };
+      const open = r.open_briefs || 0;
+      const warn = to !== 'active' && open ? `<div class="tk-note tk-note-closed">${esc(r.name)} has ${open} open ${open === 1 ? 'brief' : 'briefs'}. ${open === 1 ? 'It carries' : 'They carry'} on as ${open === 1 ? 'it is' : 'they are'}: nothing is cancelled.</div>` : '';
+      dialog(`${head(c.title(r.name), c.sub)}<form data-tkm="classify"><div class="modal-body tk-form">${warn}
+        <label class="ux-field tk-wide">Reason (optional)<textarea name="note" rows="3" maxlength="500" placeholder="${esc(c.placeholder)}">${to === 'active' ? '' : esc(r.relationship_note || '')}</textarea></label></div>
+        <div class="ugc-actions"><button type="button" class="btn btn-ghost btn-sm" data-tkm="close">Cancel</button><button type="submit" class="btn btn-primary btn-sm">${esc(c.ok)}</button></div></form>`);
     }
     function contactDialog(id) {
       const r = rowById(id) || (T.drawer && T.drawer.data && T.drawer.data.row);
@@ -265,7 +277,7 @@
         <label class="ux-field">What happened<select name="kind">${Object.entries(KIND_LABEL).map(([k, l]) => `<option value="${k}"${k === kind ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
         <label class="ux-field">How<select name="channel"><option value="">–</option>${v.channels.map((c) => `<option value="${c}">${esc(c[0].toUpperCase() + c.slice(1))}</option>`).join('')}</select></label>
         <label class="ux-field tk-wide">Note<textarea name="note" rows="3" maxlength="1000" placeholder="What was said or agreed"></textarea></label>
-        <label class="ux-field">Follow up on<input type="date" name="follow_up" value="${esc(addDays(T.data.today, 3))}"></label></div>
+        <label class="ux-field">Action due<input type="date" name="follow_up" value="${esc(addDays(T.data.today, 3))}"></label></div>
         <div class="ugc-actions"><button type="button" class="btn btn-ghost btn-sm" data-tkm="close">Cancel</button><button type="submit" class="btn btn-primary btn-sm">Save</button></div></form>`);
     }
     function onDialogChange(e) {
@@ -284,16 +296,18 @@
       const dlg = T.dialog || {};
       try {
         if (kind === 'targets') {
-          const targets = T.data.kpis.cards.map((c) => ({ key: c.key, target: Number(fd[`t_${c.key}`]), ...(c.key === 'delivered' ? { note: fd.n_delivered || '' } : {}) }));
+          const targets = T.data.kpis.cards.map((c) => ({ key: c.key, target: Number(fd[`t_${c.key}`]), ...(c.key === 'delivered' ? { note: fd.n_delivered || '' } : {}), ...(c.key === 'retained' ? { starts_on: fd.s_retained || null } : {}) }));
           await call('/targets', 'PUT', { targets });
+          await call('/tracker-settings', 'PUT', { review_days: Number(fd.review_days) });
           host.toast('Targets saved.');
         } else if (kind === 'retained') {
           if (fd.is_new !== 'true' && fd.is_new !== 'false') { host.toast('Say whether this is a new retainer or an existing one.', true); return; }
           await call(`/creators/${dlg.id}/tracking`, 'PATCH', { creator_type: 'retained', retained_is_new: fd.is_new === 'true', retained_since: fd.since || null, monthly_commitment: fd.commitment || null });
           host.toast('Saved.');
-        } else if (kind === 'outcome') {
-          await call(`/creators/${dlg.id}/tracking`, 'PATCH', { recruitment_outcome: dlg.outcome, outcome_note: fd.note || null });
-          host.toast('Saved. Their history is kept.');
+        } else if (kind === 'classify') {
+          const r = rowById(dlg.id) || (T.drawer && T.drawer.data && T.drawer.data.row);
+          await call(`/creators/${dlg.id}/classification`, 'POST', { relationship: dlg.to, note: fd.note || null });
+          host.toast(dlg.to === 'active' ? `${r ? r.name : 'Creator'} reactivated.` : `${r ? r.name : 'Creator'} ${dlg.to === 'archived' ? 'archived' : 'made inactive'}. Their history is kept.`);
         } else if (kind === 'contact') {
           await call(`/creators/${dlg.id}/contact`, 'POST', { kind: fd.kind, channel: fd.channel || null, note: fd.note || null, ...(fd.follow_up !== undefined ? { next_follow_up_on: fd.follow_up || null } : {}) });
           host.toast('Contact logged.');
@@ -355,15 +369,20 @@
         ${d.ads && d.ads.ads.length ? `<table class="ugc-table tk-mini"><thead><tr><th>Ad</th><th>Concept</th><th>Spend</th><th>ROAS</th></tr></thead><tbody>${d.ads.ads.slice(0, 8).map((a) => `<tr><td>${esc(a.name || a.meta_ad_id)}</td><td>${esc(a.concept || '–')}</td><td>${host.money(a.spend)}</td><td>${a.roas == null ? '–' : `${a.roas}×`}</td></tr>`).join('')}</tbody></table>` : ''}
         <div class="tk-muted">Only ads known to be theirs are counted: ads Ad Matching names them as Creator, ads typed on their content, and ads made from it through Meta Upload.</div>` : '<div class="tk-muted">Loading Meta results…</div>';
       return `
-        <div class="tk-dhead"><div class="tk-who">${avatarHtml(row, ' tk-avatar-lg')}<div><h3>${esc(c.name)}</h3><div class="tk-muted">${esc([row.type_label, row.stage_label].filter(Boolean).join(' · '))}</div></div></div>
-          <div class="tk-dacts"><button type="button" class="btn btn-ghost btn-sm" data-tk="${isArchived(row) ? 'reactivate' : 'archive'}" data-id="${c.id}">${isArchived(row) ? 'Reactivate' : 'Archive'}</button><button type="button" class="btn btn-ghost btn-sm" data-tk="edit-details" data-id="${c.id}">Edit details</button><button type="button" class="tk-x" data-tk="close-drawer" aria-label="Close">&times;</button></div></div>
+        <div class="tk-dhead"><div class="tk-who">${avatarHtml(row, ' tk-avatar-lg')}<div><h3>${esc(c.name)}</h3><div class="tk-muted">${esc([row.type_label, row.relationship_label].filter(Boolean).join(' · '))}</div></div></div>
+          <div class="tk-dacts"><button type="button" class="btn btn-ghost btn-sm" data-tk="edit-details" data-id="${c.id}">Edit details</button><button type="button" class="tk-x" data-tk="close-drawer" aria-label="Close">&times;</button></div></div>
         <div class="tk-pad">
-          <div class="tk-selects"><label>Type ${typeSelect(row, 'drawer')}</label><label>Stage ${stageSelect(row, 'drawer')}</label></div>
-          ${row.outcome ? `<div class="tk-note tk-note-closed">${esc(row.outcome_label)}${c.outcome_note ? `: ${esc(c.outcome_note)}` : ''}. They stay on record.</div>` : ''}
-          <div class="tk-sec"><h4>Next action</h4>${nextActionHtml(row)}</div>
-          <div class="tk-sec"><h4>Outreach</h4><div class="tk-kv"><span>First contacted</span><b>${c.first_contacted_at ? esc(mdy(c.first_contacted_at)) : '–'}</b><span>Latest communication</span><b>${c.last_contacted_at ? esc(ago(c.last_contacted_at)) : '–'}</b><span>Next follow-up</span><b><input type="date" class="tk-date${row.follow_up_due ? ' tk-red' : ''}" data-tk="follow_up" data-id="${c.id}" value="${esc(c.next_follow_up_on || '')}" aria-label="Next follow-up date"></b></div>
+          <div class="tk-selects"><label>Creator type ${typeSelect(row, 'drawer')}</label><label>Status ${statusSelect(row, 'drawer')}</label></div>
+          ${row.status.source === 'brief' ? `<div class="tk-muted tk-cap">The table shows their brief's status (${esc(row.status.label)}). This is their own status for when there is no open brief.</div>` : ''}
+          <div class="tk-sec"><h4>Classification</h4><div class="tk-class"><span class="tk-class-chip tk-class-${esc(row.relationship)}">${esc(row.relationship_label)}</span>
+            ${row.relationship_note ? `<span class="tk-muted">${esc(row.relationship_note)}</span>` : ''}
+            ${row.needs_review ? `<span class="tk-review">No activity ${row.idle_days} days</span>` : ''}</div>
+            <div class="tk-class-btns">${rel(row) !== 'active' ? '<button type="button" class="btn btn-ghost btn-sm" data-tk="classify" data-to="active" data-id="' + c.id + '">Reactivate</button>' : ''}${rel(row) === 'active' && row.type !== 'retained' ? `<button type="button" class="btn btn-ghost btn-sm" data-tk="classify" data-to="inactive" data-id="${c.id}">Make inactive…</button>` : ''}${rel(row) !== 'archived' && row.type !== 'retained' ? `<button type="button" class="btn btn-ghost btn-sm" data-tk="classify" data-to="archived" data-id="${c.id}">Archive…</button>` : ''}</div>
+            <div class="tk-muted">${row.type === 'retained' ? 'Monthly retainers stay active while the agreement is in place. ' : ''}Classification is separate from their type. Changing it keeps their briefs, content and history, and never changes the card counts.</div></div>
+          <div class="tk-sec"><h4>Next action</h4>${nextActionHtml(row)}<div class="tk-kv"><span>Action due</span><b>${actionDueHtml(row)}</b></div></div>
+          <div class="tk-sec"><h4>Outreach</h4><div class="tk-kv"><span>First contacted</span><b>${c.first_contacted_at ? esc(mdy(c.first_contacted_at)) : '–'}</b><span>Latest communication</span><b>${c.last_contacted_at ? esc(ago(c.last_contacted_at)) : '–'}</b></div>
             <button type="button" class="btn btn-ghost btn-sm" data-tk="contact" data-id="${c.id}">Log contact</button>
-            ${['awaiting_approval', 'in_discussion'].includes(row.stage) && !c.trial_approved_at && !row.outcome ? `<button type="button" class="btn btn-ghost btn-sm" data-tk="approve-trial" data-id="${c.id}">Approve trial</button>` : ''}
+            ${['awaiting_approval', 'in_discussion'].includes(row.stage) && !c.trial_approved_at && rel(row) === 'active' ? `<button type="button" class="btn btn-ghost btn-sm" data-tk="approve-trial" data-id="${c.id}">Approve trial</button>` : ''}
             ${c.trial_approved_at ? `<div class="tk-muted">Trial approved ${esc(ago(c.trial_approved_at))}${c.trial_commissioned_at ? ` · commissioned ${esc(mdy(c.trial_commissioned_at))}` : ''}</div>` : ''}</div>
           <div class="tk-sec"><h4>Contact</h4>${links.length ? `<div class="tk-links">${links.join('')}</div>` : '<div class="tk-muted">No contact details yet. Use Edit details.</div>'}
             <label class="tk-inline">Profile image link <input type="url" data-tk="profile_image_url" data-id="${c.id}" value="${esc(c.profile_image_url || '')}" placeholder="https://…" maxlength="500"></label>
@@ -425,12 +444,10 @@
     }
 
     // ---------- events ----------
-    function stageChange(id, value, where) {
-      const r = rowById(id);
+    function stageChange(id, value) {
+      const r = rowById(id) || (T.drawer && T.drawer.data && T.drawer.data.row);
       if (!r) return;
-      if (value === 'reopen') return patchTracking(id, { recruitment_outcome: null }, { ok: `${r.name} reopened.` });
-      if (value.startsWith('outcome:')) { redraw(); return outcomeDialog(id, value.slice(8)); }
-      if (value === 'trial_commissioned' && !r.trial_approved && !r.outcome) {
+      if (value === 'trial_commissioned' && !r.trial_approved && rel(r) === 'active') {
         return host.confirm(`Approve ${r.name} for a trial and commission it? Approving records you as the person who approved it, and it then counts towards the monthly trial target.`, { okLabel: 'Approve and commission' })
           .then((yes) => (yes ? patchTracking(id, { recruitment_stage: value, approve_trial: true }) : redraw()));
       }
@@ -442,9 +459,9 @@
       const id = Number(t.dataset.id);
       switch (t.dataset.tk) {
         case 'type':
-          if (t.value === 'retained' && (rowById(id) || {}).type !== 'retained') { redraw(); retainedDialog(id); } else patchTracking(id, { creator_type: t.value });
+          if (t.value === 'retained' && ((rowById(id) || (T.drawer && T.drawer.data && T.drawer.data.row) || {}).type) !== 'retained') { redraw(); retainedDialog(id); } else patchTracking(id, { creator_type: t.value });
           break;
-        case 'stage': stageChange(id, t.value, t.dataset.where); break;
+        case 'stage': stageChange(id, t.value); break;
         case 'next_action': {
           const v = t.value.trim();
           if (t.dataset.derived !== '' && v === t.dataset.derived) return; // the suggestion, left alone, is not saved as a typed action
@@ -470,8 +487,7 @@
       switch (t.dataset.tk) {
         case 'filter': T.filter = t.dataset.filter; host.render(); break;
         case 'sub': T.sub[t.dataset.sub] = !T.sub[t.dataset.sub]; host.render(); break;
-        case 'archive': archiveCreator(id, true); break;
-        case 'reactivate': archiveCreator(id, false); break;
+        case 'classify': classifyDialog(id, t.dataset.to); break;
         case 'open': openDrawer(id); break;
         case 'open-brief': closeDrawer(); host.openJob(id); break;
         case 'new-brief': closeDrawer(); host.newBrief(id); break;

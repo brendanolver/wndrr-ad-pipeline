@@ -25,7 +25,7 @@ const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
 // node-postgres turns a DATE into a Date at the server's local midnight, which JSON then shifts to UTC (20 Dec in Sydney becomes
 // "2026-12-19T13:00Z"). The UGC dates go out as plain 'YYYY-MM-DD' instead. Done here, not with a global type parser, so no other page changes.
-const DATE_COLUMNS = ['due_date', 'usage_rights_until', 'delivered_on', 'shipped_on', 'expected_delivery_on', 'am_order_date', 'next_follow_up_on', 'retained_since'];
+const DATE_COLUMNS = ['due_date', 'usage_rights_until', 'delivered_on', 'shipped_on', 'expected_delivery_on', 'am_order_date', 'next_follow_up_on', 'retained_since', 'starts_on'];
 const pad = (n) => String(n).padStart(2, '0');
 function plainDates(row) {
   if (!row) return row;
@@ -231,6 +231,8 @@ async function createCreator(db, input, userId, { via } = {}) {
   const cols = [...Object.keys(data), 'created_by_user_id'];
   const vals = [...Object.values(data), userId || null];
   try {
+    // A new creator is Active on the Tracker unless they are added already archived (an import row can say so).
+    if (data.status === 'archived') { cols.push('relationship', 'relationship_changed_at'); vals.push('archived', new Date().toISOString()); }
     const row = (await db.query(
       `INSERT INTO ugc_creators (${cols.join(', ')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING id`, vals)).rows[0];
     await logEvent(db, { creatorId: row.id, kind: 'creator_added', message: `${data.name} added as a UGC creator${via ? ` (${via})` : ''}.`, userId });
@@ -254,6 +256,12 @@ async function updateCreator(db, id, input, userId) {
   }
   if (has(data, 'status') && data.status !== before.status) {
     await logEvent(db, { creatorId: id, kind: 'creator_status', message: `Status: ${before.status} → ${data.status}.`, userId });
+    // The Tracker's Archived classification and this status move together: archiving here archives there, and un-archiving brings them back to Active.
+    if (data.status === 'archived' && before.relationship !== 'archived') {
+      await db.query("UPDATE ugc_creators SET relationship = 'archived', relationship_changed_at = now(), relationship_changed_by_user_id = $2 WHERE id = $1", [id, userId || null]);
+    } else if (before.status === 'archived' && data.status !== 'archived' && before.relationship === 'archived') {
+      await db.query("UPDATE ugc_creators SET relationship = 'active', relationship_note = NULL, relationship_changed_at = now(), relationship_changed_by_user_id = $2 WHERE id = $1", [id, userId || null]);
+    }
   }
   return getCreator(db, id);
 }

@@ -85,7 +85,7 @@ test.after(async () => { if (pool) await pool.end(); });
 
 test('migrations: the eleven UGC tables exist (nine, plus the tracker\'s stage history and targets), and the module starts admins-only', { skip }, async () => {
   const tables = (await q("SELECT table_name FROM information_schema.tables WHERE table_name LIKE 'ugc\\_%' ORDER BY 1")).map((r) => r.table_name);
-  assert.deepEqual(tables, ['ugc_brief_defaults', 'ugc_brief_emails', 'ugc_brief_products', 'ugc_briefs', 'ugc_content', 'ugc_creators', 'ugc_events', 'ugc_mailboxes', 'ugc_shipments', 'ugc_stage_history', 'ugc_targets']);
+  assert.deepEqual(tables, ['ugc_brief_defaults', 'ugc_brief_emails', 'ugc_brief_products', 'ugc_briefs', 'ugc_content', 'ugc_creators', 'ugc_events', 'ugc_mailboxes', 'ugc_shipments', 'ugc_stage_history', 'ugc_targets', 'ugc_tracker_settings']);
   const d = await store.getDefaults(pool);
   assert.ok(d.dos.length && d.donts.length && d.brand_notes, 'the WNDRR defaults are seeded once');
   assert.ok(![...d.dos, ...d.donts, d.brand_notes].some((t) => /trybe|usage rights|whitelist/i.test(t)), 'no submission process or usage-rights wording');

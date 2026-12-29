@@ -395,3 +395,44 @@ BEGIN
   END IF;
 END $$;
 -- New creators get a type from the Tracker; one added by the old form, the import or "New brief" starts as Prospect (or Rotational once active).
+
+-- =====================================================================
+-- UGC Tracker, second round: who we are working with (relationship), when the next action is due, and where the quarterly target starts.
+-- Additive only. The relationship is separate from the creator type (a creator keeps their type, briefs and history whatever it is set to).
+-- =====================================================================
+ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS relationship VARCHAR(10) NOT NULL DEFAULT 'active' CHECK (relationship IN ('active', 'inactive', 'archived'));
+ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS relationship_note TEXT;
+ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS relationship_changed_at TIMESTAMPTZ;
+ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS relationship_changed_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_ugc_creators_relationship ON ugc_creators (relationship);
+-- A target can start on a date: the retained card counts from the quarter that holds it (Q1 2027), not from an earlier one.
+ALTER TABLE ugc_targets ADD COLUMN IF NOT EXISTS starts_on DATE;
+-- Small settings for the Tracker (days without activity before an active creator is flagged for review).
+CREATE TABLE IF NOT EXISTS ugc_tracker_settings (
+  key VARCHAR(30) PRIMARY KEY,
+  value INTEGER NOT NULL CHECK (value BETWEEN 1 AND 3650),
+  updated_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+INSERT INTO ugc_tracker_settings (key, value) VALUES ('review_days', 30) ON CONFLICT (key) DO NOTHING;
+
+-- One time. Nobody is reclassified by a rule: every creator is Active unless someone already made an explicit decision that took them off the
+-- working list, and that decision is carried over as it stands: archived (status Archived, or closed out as Unsuitable) stays Archived; closed out as
+-- Declined or Unresponsive becomes Inactive. The close-out reason is kept as the note, and the old close-out field is cleared (it no longer exists on the page).
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM app_one_time_changes WHERE change_key = 'ugc-tracker-relationship-v1') THEN
+    UPDATE ugc_creators SET relationship = 'archived', status = 'archived', relationship_changed_at = now(),
+        relationship_note = NULLIF(trim(concat_ws(': ', CASE recruitment_outcome WHEN 'unsuitable' THEN 'Unsuitable' END, outcome_note)), '')
+      WHERE status = 'archived' OR recruitment_outcome = 'unsuitable';
+    UPDATE ugc_creators SET relationship = 'inactive', relationship_changed_at = now(),
+        relationship_note = NULLIF(trim(concat_ws(': ', CASE recruitment_outcome WHEN 'declined' THEN 'Declined' ELSE 'Unresponsive' END, outcome_note)), '')
+      WHERE relationship = 'active' AND recruitment_outcome IN ('declined', 'unresponsive');
+    UPDATE ugc_creators SET recruitment_outcome = NULL, outcome_note = NULL WHERE recruitment_outcome IS NOT NULL;
+    INSERT INTO app_one_time_changes (change_key) VALUES ('ugc-tracker-relationship-v1');
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM app_one_time_changes WHERE change_key = 'ugc-tracker-retained-start-v1') THEN
+    UPDATE ugc_targets SET starts_on = DATE '2027-01-01' WHERE key = 'retained' AND starts_on IS NULL;
+    INSERT INTO app_one_time_changes (change_key) VALUES ('ugc-tracker-retained-start-v1');
+  END IF;
+END $$;
