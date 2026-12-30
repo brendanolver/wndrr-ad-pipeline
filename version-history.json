@@ -2,6 +2,18 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "3.3.1",
+      "date": "2026-12-30",
+      "title": "UGC: simpler briefs, and one PDF emailed to the creator",
+      "changes": [
+        "The brief builder asks only for what is particular to the creator: videos, hook variations, due date, fee, footage, products, audience, concept and one main direction. Hooks, scripts, references and specific notes appear when you add them.",
+        "The approved Creator Guide is kept in the UGC page (Briefs, Creator Guide). Everyone can view and download it, and admins can replace it. Every version is kept.",
+        "Each creator gets one PDF: the guide's cover with their name, their own pages, then the rest of the guide, numbered as one document. Long scripts and lists take more pages.",
+        "Preview & email shows the whole PDF beside a drafted email you can edit, then sends it from your own mailbox with the PDF attached.",
+        "The email that was sent, its exact PDF and the guide version open from the brief and from Sent briefs on the creator's profile."
+      ]
+    },
+    {
       "version": "3.3.0",
       "date": "2026-12-30",
       "title": "AI Ads Builder: edits like the ones made by hand, several videos from one set of clips",

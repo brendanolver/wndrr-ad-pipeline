@@ -123,11 +123,12 @@
   // ---------- helpers ----------
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   // A product's photo, by style code, from the app itself (the colour is part of the style code). The whole garment shows (never cropped); with no
-  // usable picture it says "Image unavailable". size: 'sm' | 'md' | 'lg'.
+  // usable picture it says "Image unavailable" ("No photo" in the small box, where the longer words were cut off). size: 'sm' | 'md' | 'lg'.
+  const noPhoto = (size) => (size === 'sm' ? 'No photo' : 'Image unavailable');
   const photoUrl = (style) => (style ? `/api/ugc/products/image?style=${encodeURIComponent(String(style).trim().toUpperCase())}` : '');
   const photo = (style, size = 'md') => (style
-    ? `<span class="ugc-photo ugc-photo-${size}"><img src="${esc(photoUrl(style))}" alt="" loading="lazy" decoding="async" onerror="this.parentNode.classList.add('ugc-photo-none');this.remove()"><span class="ugc-photo-na">Image unavailable</span></span>`
-    : `<span class="ugc-photo ugc-photo-${size} ugc-photo-none"><span class="ugc-photo-na">Image unavailable</span></span>`);
+    ? `<span class="ugc-photo ugc-photo-${size}"><img src="${esc(photoUrl(style))}" alt="" loading="lazy" decoding="async" onerror="this.parentNode.classList.add('ugc-photo-none');this.remove()"><span class="ugc-photo-na">${noPhoto(size)}</span></span>`
+    : `<span class="ugc-photo ugc-photo-${size} ugc-photo-none"><span class="ugc-photo-na">${noPhoto(size)}</span></span>`);
   const call = (path, method, body) => api(`/ugc${path}`, method ? { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) } : {});
   const money = (v) => (v == null || v === '' ? '' : `$${Number(v).toLocaleString('en-AU', { maximumFractionDigits: 2 })}`);
   const today = () => (S.status && S.status.today) || new Date().toISOString().slice(0, 10);
