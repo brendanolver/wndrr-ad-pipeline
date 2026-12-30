@@ -4,6 +4,8 @@
 // straight away and shows a suggestion beside a part that already has text, which only changes when someone chooses to use it.
 // v2.9.4: by default Claude drafts a couple of hooks and a few short "What to include" points. A script or caption ideas only when the person
 // has added them to the brief. Never a shot list. The team's "Things not to mention" is passed in as a limit; Claude never writes it.
+// v3.3.1: the simplified builder asks for 'direction' (the one "What should they create?" text) and, only when someone has added them, hooks,
+// 'scripts' (one written script) and 'include' (specific notes). The Creator Guide covers the brand and how to film, so Claude leaves those out.
 // The model only knows what is passed in: product names and colours, the creative angle, the team's direction and notes, and the brief's WNDRR
 // Do's & don'ts. It is told not to invent product details, prices, offers, shipping promises or the creator's personal experiences.
 // The Do's & don'ts are WNDRR's own guidelines (saved defaults, edited per brief): Claude follows them but never drafts or rewrites them.
@@ -11,13 +13,14 @@
 const copyAi = require('../copyAi');
 const ugcBriefView = require('../../../public/ugcBrief');
 
-const LIMITS = { hooks: 6, script: 12, shots: 12, dos: 12, donts: 12, caption_ideas: 4, include: 8 };
+const LIMITS = { hooks: 12, script: 12, shots: 12, dos: 12, donts: 12, caption_ideas: 4, include: 8, scripts: 6 };
 const MAX_TEXT = 400;
+const MAX_SCRIPT = 12000; // one script, as written text (v3.3.1): long ones run over as many pages of the PDF as they need
 // The parts of a brief, and the keys each one holds. 'include' is the brief's "What to include" points (stored as mention_notes, one per line).
-const SECTION_KEYS = { hooks: ['hooks'], include: ['include'], script: ['script'], shots: ['shots'], dos_donts: ['dos', 'donts'], captions: ['caption_ideas'] };
+const SECTION_KEYS = { hooks: ['hooks'], include: ['include'], script: ['script'], shots: ['shots'], dos_donts: ['dos', 'donts'], captions: ['caption_ideas'], direction: ['direction'], scripts: ['scripts'] };
 const SECTIONS = Object.keys(SECTION_KEYS);
 // What Claude may draft: hooks, the "What to include" points, and a script or captions when asked. Never shots or the Do's & don'ts.
-const DRAFTABLE = ['hooks', 'include', 'script', 'captions'];
+const DRAFTABLE = ['direction', 'hooks', 'include', 'script', 'scripts', 'captions'];
 const DEFAULT_DRAFT = ['hooks', 'include'];
 
 const SYSTEM = [
@@ -33,6 +36,8 @@ const SYSTEM = [
 ].join(' ');
 
 const SHAPES = {
+  direction: '"direction": "what this creator should make, in 2 to 5 short sentences written to them (\\"you\\"): the idea, what to show and the feel. Plain text, no headings, no list, under 80 words"',
+  scripts: '"scripts": [{"title": "", "text": "one short script, 4 to 8 lines with a line break between each: what they do in [square brackets], what they say as a normal line"}]',
   hooks: '"hooks": [2 or 3 opening lines, each under 12 words, said or shown in the first 2 seconds]',
   include: '"include": [3 to 5 short dot points for the creator: what to show or do, each under 15 words, e.g. "Show the fit from the front and back."]',
   script: '"script": [{"beat": "a short name for the step, e.g. Open, Try on, Close", "line": "what they do or say, one short sentence"}, exactly 3 steps]',
@@ -59,12 +64,17 @@ const bulletList = (a) => (Array.isArray(a) ? a.map((t) => String(t == null ? ''
 function buildMessages({ brief, creator, products, sections, mention, avoid, guidelines }) {
   const want = pickSections(sections);
   const angle = ugcBriefView.angleOf(brief.angle);
-  const deliverables = `${brief.videos_requested || 1} edited video${Number(brief.videos_requested) === 1 ? '' : 's'}${brief.raw_footage ? ', plus the raw footage' : ''}`;
+  const hookVariations = Number(brief.hook_variations) || 0;
+  const deliverables = `${brief.videos_requested || 1} edited video${Number(brief.videos_requested) === 1 ? '' : 's'}${hookVariations ? `, plus ${hookVariations} extra opening hook${hookVariations === 1 ? '' : 's'} for the same video` : ''}${brief.raw_footage ? ', plus the raw footage' : ''}`;
   const dos = bulletList(guidelines && guidelines.dos);
   const donts = bulletList(guidelines && guidelines.donts);
+  const creative = String(brief.creative_direction == null ? '' : brief.creative_direction).trim().slice(0, 4000);
   const lines = [
     `Write a UGC brief for ${creator && creator.name ? creator.name : 'the creator'}.`,
     `They hand over: ${deliverables}.`,
+    brief.audience ? `Target audience: ${String(brief.audience).slice(0, 200)}.` : null,
+    creative ? `The creative direction as the team has it so far (build on it, keep every fact, never contradict it):\n${creative}` : null,
+    want.includes('direction') ? "The creator also gets WNDRR's Creator Guide, which already covers the brand, the general do's and don'ts, how to film and the file specs. Leave all of that out and write only what is particular to this video." : null,
     angle ? `Creative angle: ${angle.label}. ${angle.guide}` : brief.concept ? `Concept: ${brief.concept}.` : 'Creative angle: the creator\'s honest first impressions and how they wear it.',
     products && products.length ? `Products:\n${products.map(productLine).join('\n')}` : 'Products: none chosen yet. Keep the brief about the brand and the style of video.',
     brief.direction ? `What the team wants, in their words:\n${String(brief.direction).slice(0, 2000)}` : null,
@@ -94,7 +104,15 @@ function normaliseBrief(obj) {
       .filter((b) => b.line || b.shot)
       .slice(0, LIMITS.script)
     : [];
+  // v3.3.1: scripts as written text, line breaks kept. `script` above is the older step-by-step form, still stored for briefs that have one.
+  const scripts = Array.isArray(obj.scripts)
+    ? obj.scripts.filter((x) => x && typeof x === 'object')
+      .map((x) => ({ title: clip(x.title).slice(0, 120), text: String(x.text == null ? '' : x.text).replace(/\r\n?/g, '\n').trim().slice(0, MAX_SCRIPT) }))
+      .filter((x) => x.text)
+      .slice(0, LIMITS.scripts)
+    : [];
   return {
+    ...(scripts.length ? { scripts } : {}),
     hooks: list(obj.hooks, LIMITS.hooks),
     script,
     shots: list(obj.shots, LIMITS.shots),
@@ -115,6 +133,8 @@ function parseSuggestion(text, sections) {
   const full = normaliseBrief(obj);
   if (!full) return null;
   full.include = list(obj.include, LIMITS.include);
+  full.direction = String(typeof obj.direction === 'string' ? obj.direction : '').replace(/\r\n?/g, '\n').trim().slice(0, 4000);
+  full.scripts = full.scripts || [];
   const out = {};
   pickSections(sections).forEach((s) => SECTION_KEYS[s].forEach((k) => { out[k] = full[k]; }));
   return Object.values(out).some((v) => v.length) ? out : null;
@@ -123,7 +143,8 @@ function parseSuggestion(text, sections) {
 // Drafts the asked-for parts (hooks and "What to include" when none is named). Throws copyAi.AiError when Claude isn't set up, can't be reached or answers with something that isn't a brief.
 async function draftBrief({ brief, creator, products, sections, mention, avoid, guidelines }, { call = copyAi.callModel } = {}) {
   const { system, messages, sections: want } = buildMessages({ brief, creator, products, sections, mention, avoid, guidelines });
-  const { text, model } = await call({ system, messages, maxTokens: 1500 });
+  // Room for the thinking current models do before they answer, plus a direction, hooks, a script and notes at once (v3.3.1; was 1500).
+  const { text, model } = await call({ system, messages, maxTokens: 6000 });
   const suggestion = parseSuggestion(text, want);
   if (!suggestion) throw new copyAi.AiError('unreadable', "Couldn't draft the brief. Your saved text is unchanged.");
   return { suggestion, sections: want, model };

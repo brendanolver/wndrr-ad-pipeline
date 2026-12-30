@@ -1,5 +1,6 @@
 'use strict';
-// Email brief (docs/ugc-module.md): a saved brief, as a PDF, emailed to the creator from the signed-in person's OWN mailbox.
+// Preview & email (docs/ugc-module.md): a saved brief as ONE PDF (the approved Creator Guide with the creator's own pages in it, lib/ugc/creatorPdf.js),
+// emailed to the creator from the signed-in person's OWN mailbox.
 //
 // The mailbox: the address the person signs in to the Pipeline with. Signing in to the Pipeline doesn't open a mailbox, so each person connects
 // theirs once by entering that mailbox's own password. The mail server checks it before it is kept (encrypted, AES-256-GCM, never sent back to a
@@ -10,17 +11,20 @@
 // the PDF's checksum; if either no longer matches, nothing is sent and the page shows the refreshed attachment to review again. Opening the
 // composer, previewing the PDF or copying the brief never marks it sent. Only a Send email press sends, once: each press has its own key, and a
 // brief can't have a second email while one is unconfirmed. "accepted" means the mail server took the message (not that it reached the creator);
-// only then is the brief marked sent. Every press is kept with the exact PDF, the saved brief it came from, who, from, to and when.
+// only then is the brief marked sent. Every press is kept with the exact PDF, the guide version in it, the saved brief it came from, who, from,
+// to and when. Sending says nothing about the creator accepting the collaboration: that is never recorded here.
 const crypto = require('crypto');
 const B = require('../../../public/ugcBrief');
 const store = require('./store');
 const jobLib = require('./job');
-const briefPdf = require('./briefPdf');
-const productImage = require('./productImage');
+const creatorPdf = require('./creatorPdf');
+const guides = require('./guide');
+const { NICKNAMES } = require('../myAds');
 const mailClient = require('./mailClient');
 
 const { InputError } = store;
-const SUBJECT = 'Your WNDRR content brief';
+const SUBJECT = 'WNDRR | Your Creative Brief';
+const NO_GUIDE = "The Creator Guide hasn't been added yet, so the brief can't be put together. An admin can add it from Creator Guide on the Briefs tab.";
 
 function defaultSettings(env = process.env) {
   const host = env.UGC_MAIL_SMTP_HOST || 'ventraip.email';
@@ -75,9 +79,23 @@ function introOf(v) {
   return t;
 }
 const first = (name) => String(name || '').trim().split(/\s+/)[0] || '';
+// How the sender signs off: the name the team uses for them (Sheridan is Shez), else their first name.
+const signOff = (name) => { const n = first(name); return NICKNAMES[n.toLowerCase()] || n; };
+// The drafted email. Everything in it can be edited before sending; the due date line is left out when there is no date.
+function draftMessage({ creator, due, sender }) {
+  return [
+    `Hi ${first(creator) || 'there'},`,
+    "We're excited to be working with you!",
+    "I've attached your creative brief, which includes everything you need to know about the collaboration, along with our WNDRR content guidelines and inspiration.",
+    due ? `Your content is due on ${due}.` : null,
+    'If you have any questions, please let me know.',
+    ['Thanks,', signOff(sender), 'WNDRR'].filter(Boolean).join('\n'),
+  ].filter(Boolean).join('\n\n');
+}
 
 // What the creator sees, as a fingerprint: the same parts, words, products and due date give the same fingerprint.
-const fingerprint = (model) => crypto.createHash('sha256').update(JSON.stringify(B.build(model))).digest('hex');
+// `guide` (its checksum) is part of it, so a brief previewed with one Creator Guide is never sent with another.
+const fingerprint = (model, guide = '') => crypto.createHash('sha256').update(JSON.stringify([B.creatorDoc(model), guide])).digest('hex');
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
 // The whole message (RFC 5322): a short note and the brief as a PDF attachment.
@@ -112,7 +130,7 @@ function mimeMessage({ fromName, from, to, subject, intro, pdf, pdfName, message
   ].join('\r\n');
 }
 
-function create({ mail = mailClient, settings = defaultSettings, getPhoto = (s) => productImage.images().get(s), env = process.env, now = () => new Date() } = {}) {
+function create({ mail = mailClient, settings = defaultSettings, env = process.env, now = () => new Date() } = {}) {
   const cfg = () => settings(env);
   const tries = new Map(); // user id -> [times]: wrong-password attempts
   const pdfs = new Map(); // `${briefId}:${fingerprint}` -> attachment (what was previewed is what is sent)
@@ -169,19 +187,26 @@ function create({ mail = mailClient, settings = defaultSettings, getPhoto = (s) 
   }
 
   // ---------- the attachment ----------
-  async function attachment(briefId, job) {
-    const model = B.jobModel(job, { today: jobLib.melbourneToday(now()) });
-    const fp = fingerprint(model);
+  async function attachment(db, briefId, job) {
+    // Always the new form, even for a brief first sent before it (v3.3.1).
+    const model = { ...B.jobModel(job, { today: jobLib.melbourneToday(now()) }), guided: true };
+    const info = await guides.currentInfo(db);
+    if (!info) throw new InputError(NO_GUIDE, 409, 'guide');
+    const fp = fingerprint(model, info.sha256);
     const k = `${briefId}:${fp}`;
     const hit = pdfs.get(k);
     if (hit && Date.now() - hit.at < 30 * 60 * 1000) return hit;
-    const out = await briefPdf.render(model, { getPhoto });
-    const att = { at: Date.now(), model, fingerprint: fp, pdf: out.pdf, pages: out.pages, photos: out.photos, sha256: sha256(out.pdf), name: briefPdf.fileName(model), bytes: out.pdf.length };
+    const guide = await guides.byVersion(db, info.version);
+    const out = await creatorPdf.render({ guide: guide.pdf, doc: B.creatorDoc(model) });
+    const att = {
+      at: Date.now(), model, fingerprint: fp, pdf: out.pdf, pages: out.pages, personal: out.personal, sha256: sha256(out.pdf), name: creatorPdf.fileName(model.creatorName),
+      bytes: out.pdf.length, guide: { id: guide.id, version: guide.version, name: guide.file_name },
+    };
     pdfs.set(k, att);
-    while (pdfs.size > 30) pdfs.delete(pdfs.keys().next().value);
+    while (pdfs.size > 6) pdfs.delete(pdfs.keys().next().value);
     return att;
   }
-  const attachmentInfo = (a) => ({ name: a.name, pages: a.pages, bytes: a.bytes, sha256: a.sha256, photos: a.photos, fingerprint: a.fingerprint });
+  const attachmentInfo = (a) => ({ name: a.name, pages: a.pages, personal: a.personal, bytes: a.bytes, sha256: a.sha256, fingerprint: a.fingerprint, guide_version: a.guide.version });
 
   // A send that never finished (the server stopped mid-send) is treated as unsure after 10 minutes.
   const settle = (db, briefId) => db.query(
@@ -201,13 +226,13 @@ function create({ mail = mailClient, settings = defaultSettings, getPhoto = (s) 
   async function prepare(db, briefId, user) {
     await settle(db, briefId);
     const job = await loadBrief(db, briefId);
-    const att = await attachment(briefId, job);
+    const att = await attachment(db, briefId, job);
     const open = (await db.query("SELECT id, status, to_email, created_at, error FROM ugc_brief_emails WHERE brief_id = $1 AND status IN ('sending', 'unsure') LIMIT 1", [briefId])).rows[0] || null;
     const to = await creatorEmail(db, job);
     return {
       mailbox: await status(db, user),
       to, subject: SUBJECT,
-      intro: `Hi ${first(job.creator_name) || 'there'},\n\nYour WNDRR content brief is attached. Have a read, and let me know if you have any questions.\n\nThanks,\n${first(user.name)}`,
+      intro: draftMessage({ creator: job.creator_name, due: B.longDay(job.due_date), sender: user.name }),
       attachment: attachmentInfo(att),
       sendable: B.hasSpecifics(att.model),
       open,
@@ -217,18 +242,18 @@ function create({ mail = mailClient, settings = defaultSettings, getPhoto = (s) 
   // The PDF for a fingerprint (the composer's Preview PDF): only the saved brief's current PDF is served.
   async function previewPdf(db, briefId) {
     const job = await loadBrief(db, briefId);
-    return attachment(briefId, job);
+    return attachment(db, briefId, job);
   }
 
   async function record(db, id) {
     return (await db.query(
       `SELECT e.id, e.brief_id, e.status, e.from_email, e.to_email, e.subject, e.created_at, e.accepted_at, e.pdf_name, e.pdf_sha256, octet_length(e.pdf) AS pdf_bytes,
-              e.saved_to_sent, e.error, e.provider_response, e.resolved_at, u.name AS sent_by_name, r.name AS resolved_by_name
+              e.guide_version, e.pdf_pages, e.saved_to_sent, e.error, e.provider_response, e.resolved_at, u.name AS sent_by_name, r.name AS resolved_by_name
          FROM ugc_brief_emails e LEFT JOIN users u ON u.id = e.sent_by_user_id LEFT JOIN users r ON r.id = e.resolved_by_user_id WHERE e.id = $1`, [id])).rows[0];
   }
 
   async function markSent(db, job, userId, message) {
-    await db.query('UPDATE ugc_briefs SET brief_sent_at = now(), brief_sent_by_user_id = $2, updated_at = now() WHERE id = $1', [job.id, userId || null]);
+    await db.query('UPDATE ugc_briefs SET brief_sent_at = now(), brief_sent_by_user_id = $2, brief_format = 2, updated_at = now() WHERE id = $1', [job.id, userId || null]);
     await store.logEvent(db, { briefId: job.id, creatorId: job.creator_id, kind: 'brief_emailed', message, userId });
     await store.advanceStatus(db, job.id, 'briefed', userId);
   }
@@ -248,8 +273,8 @@ function create({ mail = mailClient, settings = defaultSettings, getPhoto = (s) 
     const login = await credentials(db, user);
     await settle(db, briefId);
     const job = await loadBrief(db, briefId);
-    const att = await attachment(briefId, job);
-    if (!B.hasSpecifics(att.model)) throw new InputError('There is nothing in this brief to send yet. Add some hooks or points to include, then save.', 409);
+    const att = await attachment(db, briefId, job);
+    if (!B.hasSpecifics(att.model)) throw new InputError('There is nothing in this brief to send yet. Say what they should create, then save.', 409);
     if (body.fingerprint !== att.fingerprint || (body.pdf_sha256 && body.pdf_sha256 !== att.sha256)) {
       return { changed: true, attachment: attachmentInfo(att) };
     }
@@ -259,9 +284,9 @@ function create({ mail = mailClient, settings = defaultSettings, getPhoto = (s) 
     let id;
     try {
       id = (await db.query(
-        `INSERT INTO ugc_brief_emails (brief_id, send_key, status, sent_by_user_id, from_email, to_email, subject, intro, brief_fingerprint, brief_snapshot, pdf, pdf_sha256, pdf_name, message_id)
-         VALUES ($1, $2, 'sending', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
-        [briefId, key, user.id, user.email, to, subject, intro, att.fingerprint, JSON.stringify(B.build(att.model)), att.pdf, att.sha256, att.name, messageId])).rows[0].id;
+        `INSERT INTO ugc_brief_emails (brief_id, send_key, status, sent_by_user_id, from_email, to_email, subject, intro, brief_fingerprint, brief_snapshot, pdf, pdf_sha256, pdf_name, message_id, guide_id, guide_version, pdf_pages)
+         VALUES ($1, $2, 'sending', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id`,
+        [briefId, key, user.id, user.email, to, subject, intro, att.fingerprint, JSON.stringify({ ...B.build(att.model), doc: B.creatorDoc(att.model) }), att.pdf, att.sha256, att.name, messageId, att.guide.id, att.guide.version, att.pages])).rows[0].id;
     } catch (e) {
       if (e.code === '23505' && /open/.test(e.constraint || '')) throw new InputError("An earlier email of this brief isn't confirmed yet. Check whether it was sent before sending again.", 409);
       if (e.code === '23505') return send(db, briefId, user, body);
@@ -271,7 +296,7 @@ function create({ mail = mailClient, settings = defaultSettings, getPhoto = (s) 
     const res = await mail.send({ host: smtp.host, port: smtp.port, secure: smtp.secure, user: login.user, pass: login.pass, from: user.email, to, message });
     if (res.outcome === 'accepted') {
       await db.query("UPDATE ugc_brief_emails SET status = 'accepted', accepted_at = now(), provider_response = $2 WHERE id = $1", [id, String(res.reply || '').slice(0, 500)]);
-      await markSent(db, job, user.id, `Brief emailed to ${to} from ${user.email}, with the PDF. The mail server accepted it (delivery isn't confirmed).`);
+      await markSent(db, job, user.id, `Brief emailed to ${to} from ${user.email}, with the PDF (Creator Guide version ${att.guide.version}). The mail server accepted it (delivery isn't confirmed).`);
       const copy = await mail.saveToSent({ host: imap.host, port: imap.port, secure: imap.secure, user: login.user, pass: login.pass, message }).catch((e) => ({ saved: false, error: e.message }));
       await db.query('UPDATE ugc_brief_emails SET saved_to_sent = $2 WHERE id = $1', [id, Boolean(copy && copy.saved)]);
       await db.query('UPDATE ugc_mailboxes SET last_used_at = now(), last_error = NULL WHERE user_id = $1', [user.id]);
@@ -305,10 +330,18 @@ function create({ mail = mailClient, settings = defaultSettings, getPhoto = (s) 
     return { pdf: r.pdf, name: r.pdf_name };
   }
 
-  return { status, connect, disconnect, prepare, previewPdf, send, resolve, sentPdf };
+  // One sent email as it went: who, to, when, the subject and the whole message. The PDF is opened on its own (sentPdf).
+  async function sentEmail(db, briefId, emailId) {
+    const row = await record(db, emailId);
+    if (!row || row.brief_id !== briefId) throw new InputError('Not found.', 404);
+    const more = (await db.query('SELECT e.intro, c.id AS creator_id, c.name AS creator_name FROM ugc_brief_emails e JOIN ugc_briefs b ON b.id = e.brief_id JOIN ugc_creators c ON c.id = b.creator_id WHERE e.id = $1', [emailId])).rows[0];
+    return { ...row, ...more };
+  }
+
+  return { status, connect, disconnect, prepare, previewPdf, send, resolve, sentPdf, sentEmail };
 }
 
 let shared = null;
 const service = () => { if (!shared) shared = create(); return shared; };
 
-module.exports = { create, service, defaultSettings, mimeMessage, fingerprint, recipient, seal, open, secretKey };
+module.exports = { create, service, defaultSettings, mimeMessage, fingerprint, draftMessage, signOff, SUBJECT, recipient, seal, open, secretKey };

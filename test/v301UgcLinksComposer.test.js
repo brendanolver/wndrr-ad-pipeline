@@ -10,10 +10,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const zlib = require('zlib');
 const B = require('../public/ugcBrief');
 const store = require('../src/lib/ugc/store');
-const briefPdf = require('../src/lib/ugc/briefPdf');
+const creatorPdf = require('../src/lib/ugc/creatorPdf');
+const { makeGuide, readPdf } = require('./_ugcGuide');
 
 const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
 const ugc = read('public', 'ugc.js');
@@ -56,42 +56,22 @@ test('saved links are shared whatever the old tick said, complete ones only, in 
     { url: 'https://www.tiktok.com/@example/video/123', label: '' },
   ]);
   const text = B.toText(model);
-  assert.match(text, /Reference examples\n- Pacing example: https:\/\/www\.instagram\.com\/reel\/EXAMPLE123\/\n- https:\/\/www\.tiktok\.com\/@example\/video\/123(\n|$)/, 'label and full link');
+  assert.match(text, /References\n- Pacing example: https:\/\/www\.instagram\.com\/reel\/EXAMPLE123\/\n- https:\/\/www\.tiktok\.com\/@example\/video\/123(\n|$)/, 'label and full link');
   assert.doesNotMatch(text, /https:\/\/example\b|stricter/);
   assert.deepEqual(store.creatorBriefModel({ ...JOB, mention_notes: '', brief: {} }).references, JOB.reference_links, 'the server\'s model shares them too');
   assert.equal(B.hasSpecifics(B.jobModel({ ...JOB, brief: {}, mention_notes: '' })), true, 'links alone are something to send');
-  assert.deepEqual(B.build(B.jobModel({ ...JOB, reference_links: [] })).blocks.map((bl) => bl.key), ['hooks', 'include'], 'no links, no section');
+  assert.deepEqual(B.build(B.jobModel({ ...JOB, reference_links: [] })).blocks.map((bl) => bl.key), ['hooks', 'deliverables', 'include'], 'no links, no section');
 });
 
-// The PDF's drawn text and link targets (same reader as ugcEmail.test.js)
-function readPdf(buf) {
-  const s = buf.toString('latin1');
-  const runs = [];
-  const re = /(\d+) 0 obj\n<< \/Length (\d+) \/Filter \/FlateDecode >>\nstream\n/g;
-  let m;
-  while ((m = re.exec(s))) {
-    const start = m.index + m[0].length;
-    const ops = zlib.inflateSync(buf.subarray(start, start + Number(m[2]))).toString('latin1');
-    for (const x of ops.matchAll(/Td <([0-9A-F]+)> Tj/g)) runs.push(Buffer.from(x[1], 'hex').toString('latin1'));
-  }
-  const annots = [...s.matchAll(/\/Rect \[([\d. -]+)\] \/Border \[0 0 0\] \/A << \/Type \/Action \/S \/URI \/URI <([0-9A-F]+)>/g)]
-    .map((x) => ({ rect: x[1].split(' ').map(Number), url: Buffer.from(x[2], 'hex').toString('latin1') }));
-  return { text: runs.join(' '), annots };
-}
-
-test('a new PDF: the label is the clickable text (across its spaces), an unlabelled link shows itself, an incomplete one is left out', async () => {
-  const out = await briefPdf.render(B.jobModel(JOB, { today: '2026-12-18' }));
-  const r = readPdf(out.pdf);
-  assert.ok(r.text.includes('Reference examples'));
-  assert.ok(r.text.includes('Pacing example'), 'the label is drawn');
-  assert.ok(!r.text.includes('Pacing example:'), 'not "label: link" any more');
-  assert.ok(!r.text.includes('instagram.com'), 'a labelled link shows its label, not the address');
-  assert.ok(r.text.includes('https://www.tiktok.com/@example/video/123'), 'an unlabelled link shows the address');
-  assert.ok(!r.text.includes('stricter') && !r.annots.some((a) => a.url === 'https://example'));
-  const insta = r.annots.filter((a) => a.url === 'https://www.instagram.com/reel/EXAMPLE123/');
-  assert.equal(insta.length, 2, 'one clickable area per word of the label');
-  assert.equal(insta[0].rect[2], insta[1].rect[0], 'and they meet, so the space between the words is clickable and underlined too');
-  assert.ok(r.annots.some((a) => a.url === 'https://www.tiktok.com/@example/video/123'));
+test('a new PDF: the label or the link itself is clickable, and an incomplete one is left out', async () => {
+  const out = await creatorPdf.render({ guide: await makeGuide(), doc: B.creatorDoc(B.jobModel(JOB, { today: '2026-12-18' })) });
+  const pages = await readPdf(out.pdf);
+  const text = pages.map((p) => p.text).join(' ');
+  assert.match(text, /REFERENCES/);
+  assert.ok(text.includes('Pacing example'), 'the label is drawn');
+  assert.ok(text.replace(/ /g, '').includes('https://www.tiktok.com/@example/video/123'), 'an unlabelled link shows the address');
+  assert.deepEqual([...new Set(pages.flatMap((p) => p.links))], ['https://www.instagram.com/reel/EXAMPLE123/', 'https://www.tiktok.com/@example/video/123']);
+  assert.ok(!text.includes('stricter'));
 });
 
 test('the server: empty rows dropped, a bad row refused with its position, the same words as the builder', () => {
@@ -116,7 +96,6 @@ test('the builder: no share tick; each link\'s message beside its own row, kept 
   assert.match(ugc, /errs\[`ref:\$\{n > gone \? n - 1 : n\}`\] = v/, 'removing a row moves the later rows\' messages up with them');
   assert.match(ugc, /Number\.isInteger\(err\.data\.index\) \? `ref:\$\{err\.data\.index\}`/, 'a server refusal lands beside its row');
   assert.match(ugc, /<a href="\$\{esc\(r\.url\)\}" target="_blank" rel="noopener"\$\{r\.label \? ` title="\$\{esc\(r\.url\)\}"` : ''\}>\$\{esc\(r\.label \|\| r\.url\)\}<\/a>/, 'the label is the link in the preview');
-  assert.match(ugc, /Reference examples always go to the creator\./, 'the default guidelines say so');
 });
 
 test('the email composer fits the window: fixed heading and buttons, a scrolling middle, back to the top after connecting', () => {

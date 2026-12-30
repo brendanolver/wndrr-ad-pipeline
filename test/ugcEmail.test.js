@@ -1,16 +1,10 @@
-// Email brief, the brief PDF and product photos (v2.9.6): lib/ugc/mailClient.js against a fake mail server on this machine, lib/ugc/pdf.js and
-// briefPdf.js, lib/ugc/productImage.js and the parts of lib/ugc/briefEmail.js that need no database (the send flow is in ugcDb.test.js).
+// Email brief and product photos (v2.9.6): lib/ugc/mailClient.js against a fake mail server on this machine, lib/ugc/productImage.js and the parts of lib/ugc/briefEmail.js that need no database (the send flow is in ugcDb.test.js).
 // No request leaves the machine and no real mailbox is used.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const net = require('net');
-const zlib = require('zlib');
-const fs = require('fs');
-const path = require('path');
 
 const mailClient = require('../src/lib/ugc/mailClient');
-const pdf = require('../src/lib/ugc/pdf');
-const briefPdf = require('../src/lib/ugc/briefPdf');
 const productImage = require('../src/lib/ugc/productImage');
 const briefEmail = require('../src/lib/ugc/briefEmail');
 const B = require('../public/ugcBrief');
@@ -147,30 +141,7 @@ test('mail client: a copy goes to the mailbox\'s own Sent folder', async () => {
   assert.equal(mailClient.sentFolder(['* LIST (\\HasNoChildren) "." "INBOX.Sent"']), 'INBOX.Sent', 'by name when no folder is marked');
 });
 
-// ---------- the PDF ----------
-// The text drawn on each page, and its links, read back out of the PDF.
-function readPdf(buf) {
-  const s = buf.toString('latin1');
-  const pages = [];
-  const re = /(\d+) 0 obj\n<< \/Length (\d+) \/Filter \/FlateDecode >>\nstream\n/g;
-  let m;
-  while ((m = re.exec(s))) {
-    const start = m.index + m[0].length;
-    const ops = zlib.inflateSync(buf.subarray(start, start + Number(m[2]))).toString('latin1');
-    const runs = [...ops.matchAll(/\/(F[12]) ([\d.]+) Tf [\d.]+ [\d.]+ Td <([0-9A-F]+)> Tj/g)].map((x) => ({ font: x[1], size: Number(x[2]), text: Buffer.from(x[3], 'hex').toString('latin1') }));
-    pages.push({ runs, text: runs.map((r) => r.text).join(' ') });
-  }
-  const links = [...s.matchAll(/\/URI <([0-9A-F]+)>/g)].map((x) => Buffer.from(x[1], 'hex').toString('latin1'));
-  return { pages, links, images: (s.match(/\/Subtype \/Image/g) || []).length };
-}
-// The cross-reference table points at each object.
-function xrefOk(buf) {
-  const s = buf.toString('latin1');
-  const at = Number(s.match(/startxref\n(\d+)/)[1]);
-  const rows = s.slice(at).split('\n').slice(2).filter((l) => / n $/.test(l));
-  return rows.every((l, i) => s.slice(Number(l.slice(0, 10))).startsWith(`${i + 1} 0 obj`));
-}
-
+// ---------- a brief ----------
 const JOB = {
   creator_name: 'Alex Example', creator_email: 'alex@example.com', videos_requested: 2, raw_footage: true, due_date: '2026-12-24',
   brief: { hooks: ['POV: you finally found a tee that doesn’t shrink'], dos: ['Film in natural light'], donts: ["Don't mention other brands"] },
@@ -181,56 +152,6 @@ const JOB = {
   address_line1: '12 Hidden St', suburb: 'Fitzroy',
   products: [{ style_code: 'TST1234567BK', product_name: 'HEAVY WEIGHT TEE', colour: 'BLACK', size: 'M', quantity: 1 }, { style_code: 'NOPE1', product_name: 'Relaxed hoodie', colour: 'Washed grey', size: 'L', quantity: 1 }],
 };
-const PNG = fs.readFileSync(path.join(__dirname, '../public/brand/apple-touch-icon.png'));
-
-test('brief PDF: the creator preview\'s parts in order, the logo, clickable references, embedded photos and a tidy fallback; nothing private', async () => {
-  const model = B.jobModel(JOB, { today: '2026-12-18' });
-  const out = await briefPdf.render(model, { getPhoto: async (s) => (s === 'TST1234567BK' ? { type: 'image/png', bytes: PNG } : null) });
-  assert.ok(out.pdf.subarray(0, 8).toString('latin1').startsWith('%PDF-1.4'));
-  assert.ok(xrefOk(out.pdf), 'a well-formed file');
-  const r = readPdf(out.pdf);
-  const all = r.pages.map((p) => p.text).join(' ');
-  for (const want of ["Alex's brief", '2 edited videos + raw footage · Due 24 Dec', 'Hooks', 'What to include', 'Things not to mention', "Do's & don'ts", 'Reference examples', 'Products', 'Heavy weight tee · Black · M · Qty 1', 'Image', 'unavailable', B.RAW_LINE]) {
-    assert.ok(all.replace(/ +/g, ' ').includes(want.replace(/’/g, '\x92')), `has "${want}"`);
-  }
-  assert.ok(all.includes('doesn\x92t'), 'curly apostrophes kept');
-  const order = ['Hooks', 'What to include', 'Things not to mention', "Do's & don'ts", 'Reference examples', 'Products'].map((h) => all.indexOf(h));
-  assert.deepEqual([...order].sort((a, b) => a - b), order, 'the same order as the preview');
-  for (const no of ['250', 'unpaid', 'PRIVATE AI', 'secret internal', 'Hidden St', 'Fitzroy', 'margin', 'alex@example.com']) assert.ok(!all.includes(no), `leaves out "${no}"`);
-  assert.deepEqual(r.links, ['https://www.instagram.com/reel/EXAMPLE123/'], 'the reference is a link');
-  assert.equal(r.images, 2, 'the logo and the one usable photo, embedded');
-  assert.deepEqual(out.photos, { shown: 1, unavailable: 1 });
-  const again = await briefPdf.render(model, { getPhoto: async (s) => (s === 'TST1234567BK' ? { type: 'image/png', bytes: PNG } : null) });
-  assert.ok(again.pdf.equals(out.pdf), 'the same brief gives the same file');
-  assert.equal(briefPdf.fileName({ creatorName: 'Zoë O’Brien' }), "WNDRR brief - Zoe OBrien.pdf");
-});
-
-test('brief PDF: a heading never ends a page, and a point is never split across pages', async () => {
-  const hooks = Array.from({ length: 70 }, (_, i) => `Hook number ${i + 1}: ${'a fairly long line of words that wraps onto a second line of the page '.repeat(i % 3 === 0 ? 2 : 1)}`);
-  const model = B.jobModel({ ...JOB, brief: { ...JOB.brief, hooks }, mention_notes: Array.from({ length: 30 }, (_, i) => `Point ${i + 1}`).join('\n') }, { today: '2026-12-18' });
-  const out = await briefPdf.render(model);
-  const r = readPdf(out.pdf);
-  assert.ok(r.pages.length >= 3);
-  r.pages.slice(0, -1).forEach((p, i) => {
-    const body = p.runs.filter((x) => !/^\d+ \/ \d+$/.test(x.text));
-    const last = body[body.length - 1];
-    assert.ok(!(last.font === 'F2' && last.size === 13), `page ${i + 1} doesn't end on a heading ("${last.text}")`);
-  });
-  assert.ok(r.pages.every((p, i) => p.text.includes(`${i + 1} / ${r.pages.length}`)), 'pages are numbered');
-});
-
-test('PDF pictures: JPEG kept as is, PNG decoded onto white, anything else unavailable', () => {
-  const jpg = fs.readFileSync(path.join(__dirname, '../public/brand/wndrr-logo-original.jpg'));
-  const j = pdf.photoImage('image/jpeg', jpg);
-  assert.deepEqual([j.width, j.height, j.filter, j.colorSpace], [1080, 1080, '/DCTDecode', '/DeviceRGB']);
-  const p = pdf.photoImage('image/png', PNG);
-  assert.deepEqual([p.width, p.height, p.filter], [180, 180, '/FlateDecode']);
-  assert.equal(pdf.photoImage('image/webp', Buffer.from('RIFF')), null);
-  assert.equal(pdf.photoImage('image/jpeg', Buffer.from('not a jpeg')), null);
-  const logo = pdf.inkImage(fs.readFileSync(path.join(__dirname, '../public/brand/wndrr-wordmark.png')));
-  assert.deepEqual([logo.width, logo.height], [727, 241], 'the approved wordmark, at its own size');
-  assert.equal(pdf.encode('Café — “quoted” • ✓').toString('latin1'), 'Caf\xe9 \x97 \x93quoted\x94 \x95 ');
-});
 
 // ---------- product photos ----------
 test('product photos: the style\'s own catalogue photo (its colour), else the address saved for it; fetched without a referrer and kept', async () => {
@@ -278,10 +199,24 @@ test('email: one recipient, a plain note and the PDF attached; the mailbox passw
 });
 
 test('fingerprint: what the creator sees; the fee, payment, address and private notes don\'t change it', () => {
-  const f = (j) => briefEmail.fingerprint(B.jobModel(j, { today: '2026-12-18' }));
+  const f = (j, guide = 'guide-one') => briefEmail.fingerprint(B.jobModel(j, { today: '2026-12-18' }), guide);
   const base = f(JOB);
   assert.equal(f({ ...JOB, fee: 999, payment_status: 'paid', address_line1: 'Elsewhere', direction: 'other', brand_notes: 'changed but not shared' }), base);
   assert.notEqual(f({ ...JOB, mention_notes: 'Something new' }), base);
   assert.notEqual(f({ ...JOB, due_date: '2026-12-31' }), base);
   assert.notEqual(f({ ...JOB, products: JOB.products.slice(0, 1) }), base);
+  assert.notEqual(f({ ...JOB, creative_direction: 'Something else' }), base);
+  assert.notEqual(f(JOB, 'guide-two'), base, 'a new Creator Guide is a new document to check');
+});
+
+test('the drafted email: WNDRR\'s wording, their first name, the due date only when there is one, signed by the person sending', () => {
+  assert.equal(briefEmail.SUBJECT, 'WNDRR | Your Creative Brief');
+  assert.equal(briefEmail.draftMessage({ creator: 'Ben Example', due: '15 January 2027', sender: 'Sheridan Example' }), [
+    'Hi Ben,', "We're excited to be working with you!",
+    "I've attached your creative brief, which includes everything you need to know about the collaboration, along with our WNDRR content guidelines and inspiration.",
+    'Your content is due on 15 January 2027.', 'If you have any questions, please let me know.', 'Thanks,\nShez\nWNDRR'].join('\n\n'));
+  const none = briefEmail.draftMessage({ creator: '', due: '', sender: 'Lucy Example' });
+  assert.doesNotMatch(none, /due|undefined|null/);
+  assert.match(none, /^Hi( there)?,/);
+  assert.match(none, /Thanks,\nLucy\nWNDRR$/);
 });

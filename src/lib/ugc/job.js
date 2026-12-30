@@ -214,8 +214,8 @@ function chaseMessages(job, c, sh, today) {
 // ---------- the job ----------
 // Whether someone has started the brief itself: written hooks, "What to include" points (mention_notes), a script, shots or captions. The WNDRR
 // Do's & don'ts a new brief is filled with don't count, so a brief that only has those still says "Continue brief".
-const BRIEF_KEYS = ['hooks', 'script', 'shots', 'caption_ideas'];
-const filled = (v) => (typeof v === 'string' ? v.trim() : v && (trim(v.line) || trim(v.shot)));
+const BRIEF_KEYS = ['hooks', 'script', 'scripts', 'shots', 'caption_ideas'];
+const filled = (v) => (typeof v === 'string' ? v.trim() : v && (trim(v.line) || trim(v.shot) || trim(v.text)));
 const briefHasText = (b) => Boolean(b) && BRIEF_KEYS.some((k) => Array.isArray(b[k]) && b[k].some(filled));
 
 const flag = (key, label, tone) => ({ key, label, tone });
@@ -230,7 +230,7 @@ function jobState(job, { shipments = [], content = [], today = melbourneToday() 
   const complete = job.status === 'live';
   const closed = cancelled || complete;
   const products = Array.isArray(job.products) ? job.products.length : Number(job.products) || 0;
-  const hasBrief = briefHasText(job.brief) || Boolean(trim(job.mention_notes));
+  const hasBrief = briefHasText(job.brief) || Boolean(trim(job.mention_notes)) || Boolean(trim(job.creative_direction));
   const overdueDays = due && c.outstanding > 0 && due < today ? daysFrom(due, today) : 0;
   const dueToday = Boolean(due) && c.outstanding > 0 && due === today;
 
@@ -313,7 +313,7 @@ function jobState(job, { shipments = [], content = [], today = melbourneToday() 
   else if (sh.any && sh.checking) stage = { label: 'Checking order', tone: 'amber', sub: 'Not confirmed by ApparelMagic yet' };
   else if (sh.any) stage = { label: 'Not ordered', tone: 'neutral', sub: 'Gift recorded only' };
   else if (!hasBrief) stage = { label: 'Draft brief', tone: 'neutral', sub: 'Not ordered' };
-  else if (job.brief_sent_at) stage = { label: 'Briefed', tone: 'neutral', sub: products && job.address_ok !== false ? 'Ready to order' : 'Not ordered' };
+  else if (job.brief_sent_at) stage = { label: 'Brief sent', tone: 'blue', sub: products && job.address_ok !== false ? 'Ready to order' : 'Not ordered' };
   else stage = { label: 'Brief ready', tone: 'neutral', sub: 'Brief not sent yet' };
 
   // The one next thing to do.

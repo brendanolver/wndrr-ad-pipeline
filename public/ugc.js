@@ -7,7 +7,7 @@
 
   const B = window.ugcBrief;
   const CREATOR_LABEL = { prospect: 'New creator', active: 'Active', paused: 'Paused', archived: 'Archived' };
-  const JOB_LABEL = { draft: 'Draft', briefed: 'Briefed', gifting: 'Gifting', filming: 'Filming', content_received: 'Content received', approved: 'Approved', live: 'Complete', cancelled: 'Cancelled' };
+  const JOB_LABEL = { draft: 'Draft', briefed: 'Brief sent', gifting: 'Gifting', filming: 'Filming', content_received: 'Content received', approved: 'Approved', live: 'Complete', cancelled: 'Cancelled' };
   const PAYMENT_LABEL = { unpaid: 'Unpaid', approved: 'Approved to pay', paid: 'Paid', not_applicable: 'No fee' };
   const CONTENT_LABEL = { received: 'Ready to review', approved: 'Approved', changes_requested: 'Changes requested', rejected: 'Rejected', sent_to_meta: 'On Meta' };
   const CONTENT_TONE = { received: 'blue', approved: 'green', changes_requested: 'amber', rejected: 'neutral', sent_to_meta: 'purple' };
@@ -27,8 +27,6 @@
   ];
   const PLACEHOLDER = {
     hooks: ['e.g. One tee, two ways I\'d wear it.', 'e.g. Here\'s how this WNDRR tee fits on me.', 'e.g. Wait until you see the back.'],
-    dos: 'e.g. Natural light',
-    donts: 'e.g. Heavy filters',
     caption_ideas: 'e.g. New WNDRR rotation.',
   };
   // A size the list doesn't have (an imported "S-M") is added to it, so saving the creator never blanks it.
@@ -115,8 +113,8 @@
     bound: false, view: 'tracker', home: 'tracker', status: null, jobs: null, jobsAt: null, creators: null,
     filter: 'all', search: '', owner: '', showClosed: false, page: 1,
     job: null, creator: null, people: null, concepts: null,
-    draft: null, dirty: false, saveState: null, ai: null, defaults: null, fieldErrors: {}, productSearch: false, copyNote: null,
-    fold: { guide: false, refs: false, aiNotes: false }, deleted: null,
+    draft: null, dirty: false, saveState: null, ai: null, guide: null, fieldErrors: {}, productSearch: false,
+    fold: { aiNotes: false }, deleted: null,
     folderEdit: false,
     openForm: null, addFor: null, recordFor: null, editDetails: false, results: null,
     modal: null, busy: false, searchTimer: null,
@@ -183,15 +181,11 @@
   }
   // Copy brief: says when it worked (and that it isn't marked as sent), or why it didn't.
   function copyBrief(text) {
-    const note = (msg) => { S.copyNote = msg; const el = document.getElementById('ugc-copy-note'); if (el) el.textContent = msg; };
     if (!navigator.clipboard || !navigator.clipboard.writeText) {
       toast("This browser won't let the page copy. Open the Creator view and copy the text from there.", true);
       return;
     }
-    navigator.clipboard.writeText(text).then(() => {
-      note(`Copied ${timeOnly(new Date())}`);
-      toast("Brief copied. It isn't marked as sent.");
-    }, (err) => {
+    navigator.clipboard.writeText(text).then(() => toast("Brief copied. It isn't marked as sent."), (err) => {
       const blocked = err && (err.name === 'NotAllowedError' || /permission|denied|focus/i.test(err.message || ''));
       toast(`The brief wasn't copied: ${blocked ? 'the browser didn\'t allow it' : 'something went wrong'}. Click into the page and try again, or open the Creator view and copy the text from there.`, true);
     });
@@ -275,7 +269,7 @@
         ? '<button type="button" class="btn btn-ghost" data-act="import-creators">Import from a spreadsheet</button><button type="button" class="btn btn-primary" data-act="new-creator">+ Add creator</button>'
         : S.view === 'deleted' ? '<button type="button" class="btn btn-ghost" data-act="to-jobs">← All briefs</button>'
           : S.view === 'tracker' && T ? T.headHtml()
-            : '<button type="button" class="btn btn-primary" data-act="new-brief">+ New brief</button>';
+            : `${S.view === 'jobs' ? '<button type="button" class="btn btn-ghost" data-act="guide-open">Creator Guide</button>' : ''}<button type="button" class="btn btn-primary" data-act="new-brief">+ New brief</button>`;
     }
     const tabs = inBuilder || inJob ? '' : tabsHtml();
     el.innerHTML = tabs + (S.view === 'creators' ? renderCreators() : S.view === 'deleted' ? renderDeleted() : inBuilder ? renderBuilder() : inJob ? renderJob()
@@ -768,9 +762,11 @@
   const jobModel = (j) => B.jobModel(j, { today: today() });
   function draftModel(d) {
     return {
+      guided: true, dueOn: d.due, audience: d.audience, concept: B.conceptText(d.angle, d.concept), creative: d.creative,
+      videos: Number(d.videos) || 0, hookVariations: Number(d.hookVariations) || 0, cleanEdit: d.cleanEdit, extra: d.showExtra ? d.extra : '',
       creatorName: d.creator.name, deliverables: deliverablesText(d.videos, d.raw), due: d.due ? fmtDay(d.due) : '', raw: d.raw,
       brief: d.brief, sections: d.sections, include: d.include, avoid: d.avoid,
-      brandNotes: d.includeBrand ? d.brandNotes : '', references: d.refs, // v3.0.1: every complete link is shared (ugcBrief.refUrl)
+      references: d.refs, // v3.0.1: every complete link is shared (ugcBrief.refUrl)
       products: d.products.map(productView),
     };
   }
@@ -782,17 +778,19 @@
     const b = j.brief || {};
     const hooks = (b.hooks || []).filter((x) => String(x || '').trim()).length;
     const points = B.points(j.mention_notes).length;
-    const script = (b.script || []).filter((x) => x && String(x.line || '').trim()).length;
-    const parts = [hooks ? plural(hooks, 'hook') : '', points ? `${plural(points, 'point')} to include` : '', script ? 'script' : ''].filter(Boolean);
+    const scripts = B.scriptsOf(b, j.brief_sections).length;
+    const parts = [hooks ? plural(hooks, 'hook') : '', points ? plural(points, 'note') : '', scripts ? plural(scripts, 'script') : ''].filter(Boolean);
     const angle = conceptLabel(j);
+    const direction = String(j.creative_direction || '').replace(/\s+/g, ' ').trim();
     const state = j.brief_sent_at ? chip(`Sent ${fmtDay(isoDay(j.brief_sent_at))}`, 'green') : chip(empty ? 'Not started' : 'Draft', 'neutral');
     return `<section class="aib-card ugc-side">
       <div class="ugc-card-head"><h3 class="ugc-card-title">Brief</h3>${state}</div>
-      <div class="ugc-brief-mode"><strong>${esc(angle || (empty ? 'Nothing written yet' : 'No angle chosen'))}</strong></div>
+      <div class="ugc-brief-mode"><strong>${esc(angle || j.audience || (empty ? 'Nothing written yet' : 'Creative brief'))}</strong></div>
+      ${direction ? `<div class="ugc-brief-dir">${esc(direction.length > 180 ? `${direction.slice(0, 180).trim()}…` : direction)}</div>` : ''}
       ${parts.length ? `<div class="ugc-muted">${esc(parts.join(' · '))}</div>` : ''}
       ${j.brief_sent_at && j.brief_sent_by_name ? `<div class="ugc-muted ugc-brief-sent">Sent by ${esc(j.brief_sent_by_name)} ${esc(when(j.brief_sent_at))}</div>` : ''}
       ${emailHistoryHtml(j.emails, j.id, { limit: 2 })}
-      ${empty ? '' : `<div class="ugc-actions ugc-actions-left"><button type="button" class="btn btn-ghost btn-sm ugc-btn-outline" data-act="view-brief">Creator view</button>${B.hasSpecifics(model) && !j.deleted_at ? '<button type="button" class="btn btn-ghost btn-sm ugc-btn-outline" data-act="brief-email">Email brief</button>' : ''}</div>`}
+      ${empty ? '' : `<div class="ugc-actions ugc-actions-left"><button type="button" class="btn btn-ghost btn-sm ugc-btn-outline" data-act="view-brief">Creator view</button>${B.hasSpecifics(model) && !j.deleted_at ? '<button type="button" class="btn btn-ghost btn-sm ugc-btn-outline" data-act="brief-email">Preview &amp; email</button>' : ''}</div>`}
     </section>`;
   }
 
@@ -820,7 +818,7 @@
     return `<section class="aib-card ugc-side" id="ugc-details">
       <div class="ugc-card-head"><h3 class="ugc-card-title">Brief details</h3><button type="button" class="btn btn-ghost btn-sm" data-act="details-edit">Edit</button></div>
       <dl class="ugc-dl">
-        <dt>Deliverables</dt><dd>${esc(deliverablesText(j.videos_requested, j.raw_footage))}</dd>
+        <dt>Deliverables</dt><dd>${esc(deliverablesText(j.videos_requested, j.raw_footage, { hooks: j.hook_variations, clean: j.clean_edit }))}</dd>
         <dt>Content due</dt><dd>${j.due_date ? esc(fmtDay(j.due_date)) : '<span class="ugc-muted">No date</span>'}</dd>
         <dt>Agreed fee</dt><dd>${esc(fee)}</dd>
         ${angle ? `<dt>Angle</dt><dd>${esc(angle)}</dd>` : ''}
@@ -832,69 +830,79 @@
   }
 
   // ===================== brief builder =====================
-  // The builder holds the brief on the page until it is saved: a new brief only exists once Save draft (or Save and continue) is pressed.
-  // Everything on it saves in one go (PUT /briefs/:id/builder, or POST /briefs for a new one). Saving never sends the brief, orders, ships or
-  // uploads anything. v2.9.4: hooks, "What to include" (stored as mention_notes) and "Things not to mention", with a script and caption ideas only
-  // when someone adds them. The angle and the AI instructions are for the team and Claude; the creator sees only what the preview shows.
+  // The builder holds the brief on the page until it is saved: a new brief only exists once Save draft (or Save & continue, or Preview & email) is
+  // pressed. Everything on it saves in one go (PUT /briefs/:id/builder, or POST /briefs for a new one). Saving never sends the brief, orders,
+  // ships or uploads anything. v3.3.1: the approved Creator Guide covers the brand, the general do's and don'ts and how to film, so the builder
+  // asks only for what is personal to this creator: what they send, the products, who it is for, the concept and one creative direction. Hooks,
+  // scripts, references, specific notes and other deliverables appear only when someone adds them. The agreed fee and the instructions for Claude
+  // are for the team; the creator sees only what the preview shows.
   const arr = (a) => (Array.isArray(a) ? [...a] : []);
   const textOf = (b) => ({
-    hooks: arr(b.hooks), script: (b.script || []).map((x) => ({ beat: x.beat || '', line: x.line || '', shot: x.shot || '' })),
+    hooks: arr(b.hooks), scripts: arr(b.scripts).map((x) => ({ title: x.title || '', text: x.text || '' })),
+    script: arr(b.script).map((x) => ({ beat: x.beat || '', line: x.line || '', shot: x.shot || '' })), // an older brief's: kept, never shown
     shots: arr(b.shots), dos: arr(b.dos), donts: arr(b.donts), caption_ideas: arr(b.caption_ideas),
   });
-  const filledList = (a) => arr(a).some((x) => (typeof x === 'string' ? x.trim() : x && (String(x.line || '').trim() || String(x.shot || '').trim())));
-  const tidy = (a) => arr(a).map((x) => String(x).trim()).filter(Boolean).join('\n');
-  const sameList = (a, b) => tidy(a) === tidy(b);
+  const filledList = (a) => arr(a).some((x) => String((typeof x === 'string' ? x : x && x.text) || '').trim());
   const hasRate = (c) => Boolean(c) && c.rate_per_video != null && c.rate_per_video !== '';
   const suggestedFee = (c, videos) => (hasRate(c) ? Math.round(Number(c.rate_per_video) * (Number(videos) || 1) * 100) / 100 : null);
   const feeText = (n) => (n == null || n === '' ? '' : String(Number(n)));
-  const creatorBits = (c) => ({ id: c.id, name: c.name, instagram_handle: c.instagram_handle || null, creator_type: c.creator_type || null, status: c.status || null, profile_image_url: c.profile_image_url || null, rate_per_video: c.rate_per_video, top_size: c.top_size, bottom_alpha_size: c.bottom_alpha_size, bottom_waist_size: c.bottom_waist_size });
+  const creatorBits = (c) => ({ id: c.id, name: c.name, instagram_handle: c.instagram_handle || null, creator_type: c.creator_type || null, status: c.status || null, profile_image_url: c.profile_image_url || null, rate_per_video: c.rate_per_video, top_size: c.top_size, bottom_alpha_size: c.bottom_alpha_size, bottom_waist_size: c.bottom_waist_size, avatars: arr(c.avatars) });
   const withKey = (list, key, on) => B.KEYS.filter((k) => (k === key ? on : list.includes(k)));
-  const PART = { hooks: 'These hooks are', script: 'This script is', captions: 'These caption ideas are', dos_donts: "These Do's & don'ts are" };
+  const PART = { hooks: 'These hooks are', captions: 'These caption ideas are' };
+  const MAX_ROWS = { hooks: 12, scripts: 6, refs: 20 };
 
-  async function loadDefaults(force) {
-    if (S.defaults && !force) return;
-    S.defaults = (await call('/brief-defaults')).defaults;
-  }
   function resetBuilderState() {
-    S.dirty = false; S.ai = null; S.saveState = null; S.fieldErrors = {}; S.productSearch = false; S.copyNote = null; S.pick = null; S.stock = null;
-    S.fold = { guide: false, refs: false, aiNotes: false }; // products is left unset: open when there are products, until it is clicked
+    S.dirty = false; S.ai = null; S.saveState = null; S.fieldErrors = {}; S.productSearch = false; S.pick = null; S.stock = null;
+    S.fold = { aiNotes: false };
   }
 
-  // A new brief: the WNDRR defaults copied in, hooks and Do's & don'ts shared, raw footage asked for, the fee suggested from their rate.
-  // Nothing is saved yet.
-  function newDraft(creator, defaults) {
+  // A new brief: raw footage asked for, and the fee suggested from their rate. Nothing is saved yet.
+  function newDraft(creator) {
     const fee = suggestedFee(creator, 1);
     return {
-      id: null, creator: creatorBits(creator), lockedCreator: '', videos: 1, raw: true, due: '', fee: feeText(fee), feeAuto: fee != null,
-      angle: '', concept: '', direction: '',
-      brief: textOf({ dos: defaults.dos, donts: defaults.donts }), sections: [...B.DEFAULT_SECTIONS], include: '', avoid: '',
-      guidelines: 'defaults', brandNotes: defaults.brand_notes || '', includeBrand: false, showBrand: false,
-      refs: arr(defaults.reference_links).map((r) => ({ url: r.url || '', label: r.label || '' })),
-      showScript: false, showCaptions: false,
+      id: null, creator: creatorBits(creator), lockedCreator: '', videos: 1, hookVariations: 0, raw: true, cleanEdit: false, extra: '', showExtra: false,
+      due: '', fee: feeText(fee), feeAuto: fee != null,
+      audience: '', angle: '', concept: '', creative: '', direction: '',
+      brief: textOf({}), sections: ['hooks'], include: '', avoid: '', showNotes: false, showCaptions: false,
+      guidelines: null, brandNotes: '', includeBrand: false, refs: [], leftovers: [],
       products: [], productsChanged: false, aiDrafted: false, locked: false, model: null, status: 'draft', sentAt: null,
     };
   }
 
-  // A saved brief, as it is. Older briefs keep their own guidelines (guidelines null) and whatever they shared: a part someone switched off with
-  // text in it stays unshared, and the editor says so beside it. An empty part that was off is simply on again (there's nothing to expose).
+  // What an older brief shared that the new form has no place for: its own Do's & don'ts, brand notes, shots and a script that was switched off.
+  // It all stays stored; the builder says so and can copy it into Specific notes.
+  function leftoversOf(j, had) {
+    if (Number(j.brief_format) === 2) return [];
+    const b = j.brief || {};
+    const out = [];
+    const add = (label, lines) => { const l = lines.map((x) => String(x || '').trim()).filter(Boolean); if (l.length) out.push({ label, lines: l }); };
+    if (j.guidelines_source !== 'defaults' && had.includes('dos_donts')) add("its own Do's & don'ts", [...arr(b.dos).filter((t) => String(t).trim()).map((t) => `Do: ${t}`), ...arr(b.donts).filter((t) => String(t).trim()).map((t) => `Don't: ${t}`)]);
+    if (j.include_brand_notes) add('brand notes', B.points(j.brand_notes));
+    add('shots', [...arr(b.shots), ...arr(b.script).map((x) => x && x.shot)]);
+    if (!had.includes('script')) add('a script that was switched off', arr(b.script).map((x) => (x && x.line ? [x.beat, x.line].filter(Boolean).join(': ') : '')));
+    return out;
+  }
+
+  // A saved brief, as it is. An older brief's step-by-step script opens as one written script, and hooks or captions someone switched off stay
+  // unshared, which the editor says beside them.
   function draftFrom(j, creator) {
     const shipped = (j.shipments || []).some((s) => s.status !== 'cancelled');
     const styling = B.ANGLES.find((a) => a.concept && String(j.concept || '').toUpperCase() === a.concept);
     const angle = j.angle || (styling ? styling.key : '');
     const brief = textOf(j.brief || {});
-    let sections = B.sectionsOf(j.brief_sections, j.brief || {});
+    const had = B.sectionsOf(j.brief_sections, j.brief || {});
+    brief.scripts = B.scriptsOf(j.brief || {}, had);
+    let sections = had.filter((k) => k !== 'script' && k !== 'shots');
     if (!B.hasText(brief, 'hooks')) sections = withKey(sections, 'hooks', true);
-    if (!B.hasText(brief, 'dos_donts')) sections = withKey(sections, 'dos_donts', true);
-    sections = withKey(sections, 'shots', false);
     return {
-      id: j.id, creator: creator && creator.id === j.creator_id ? creatorBits(creator) : { id: j.creator_id, name: j.creator_name, instagram_handle: j.instagram_handle },
+      id: j.id, creator: creator && creator.id === j.creator_id ? creatorBits(creator) : { id: j.creator_id, name: j.creator_name, instagram_handle: j.instagram_handle, avatars: [] },
       lockedCreator: shipped ? 'a parcel is recorded for this brief' : (j.content || []).length ? 'content has been received' : '',
-      videos: j.videos_requested || 1, raw: Boolean(j.raw_footage), due: isoDay(j.due_date), fee: feeText(j.fee), feeAuto: false,
-      angle, concept: angle ? '' : j.concept || '', direction: j.direction || '',
-      brief, sections, include: j.mention_notes || '', avoid: j.avoid_notes || '',
-      guidelines: j.guidelines_source || null, brandNotes: j.brand_notes || '', includeBrand: Boolean(j.include_brand_notes), showBrand: Boolean(j.include_brand_notes),
-      refs: arr(j.reference_links).map((r) => ({ url: r.url || '', label: r.label || '' })),
-      showScript: sections.includes('script') || B.hasText(brief, 'script'), showCaptions: sections.includes('captions') || B.hasText(brief, 'captions'),
+      videos: j.videos_requested || 1, hookVariations: j.hook_variations || 0, raw: Boolean(j.raw_footage), cleanEdit: Boolean(j.clean_edit),
+      extra: j.extra_deliverables || '', showExtra: Boolean(j.extra_deliverables), due: isoDay(j.due_date), fee: feeText(j.fee), feeAuto: false,
+      audience: j.audience || '', angle, concept: angle ? '' : j.concept || '', creative: j.creative_direction || '', direction: j.direction || '',
+      brief, sections, include: j.mention_notes || '', avoid: j.avoid_notes || '', showNotes: Boolean(j.mention_notes || j.avoid_notes), showCaptions: B.hasText(brief, 'captions'),
+      guidelines: j.guidelines_source || null, brandNotes: j.brand_notes || '', includeBrand: Boolean(j.include_brand_notes),
+      refs: arr(j.reference_links).map((r) => ({ url: r.url || '', label: r.label || '' })), leftovers: leftoversOf(j, had),
       products: (j.products || []).map((p) => ({ id: p.id, style_code: p.style_code, product_name: p.product_name, colour: p.colour, size: p.size || '', quantity: p.quantity, image_url: p.image_url || null })),
       productsChanged: Boolean(j.products_changed_at), aiDrafted: Boolean(j.brief_generated_at), locked: shipped, lockNote: productLock(j.shipments),
       model: null, status: j.status, sentAt: j.brief_sent_at,
@@ -915,21 +923,33 @@
 
   const dotsMenu = (label, items) => `<details class="ugc-menu"><summary class="ugc-dots" data-act="menu" aria-label="${esc(label)}">⋯</summary><div class="ugc-menu-list" data-act="menu">${items}</div></details>`;
 
+  // A number with + and − beside it. key: the draft's field; min and max as the server checks them.
+  const STEP = { videos: [1, 20], hookVariations: [0, 20] };
+  const stepper = (key, label, value, err) => `<div class="ugc-stat"><label class="ugc-stat-label" for="ugc-b-${key}">${label}</label>
+      <span class="ugc-stepper"><input type="number" id="ugc-b-${key}" min="${STEP[key][0]}" max="${STEP[key][1]}" data-b="${key}" value="${esc(value)}"><button type="button" data-act="b-step" data-key="${key}" data-by="1" aria-label="${label}: one more">+</button><button type="button" data-act="b-step" data-key="${key}" data-by="-1" aria-label="${label}: one fewer">−</button></span>${fieldErr(err)}</div>`;
   function renderAssign() {
     const d = S.draft;
     const c = d.creator;
     const lock = d.lockedCreator;
     const menu = dotsMenu(`More for ${c.name}`, `<button type="button" data-act="b-change-creator"${lock ? ' disabled' : ''}>Change creator</button>${lock ? `<div class="ugc-menu-note">Can't change: ${esc(lock)}. Start a new brief for the other creator.</div>` : ''}`);
-    const raw = d.raw ? 'Raw footage included' : `No raw footage${d.sentAt ? '' : ' · <button type="button" class="ugc-linkbtn ugc-linkbtn-sm" data-act="b-raw-on">Request it</button>'}`;
     const handle = c.instagram_handle ? `@${String(c.instagram_handle).replace(/^@/, '')}` : '';
-    const sub = [handle, TYPE_LABEL[creatorTypeOf(c)]].filter(Boolean).join(' · ');
     const img = c.profile_image_url ? `<img src="${esc(c.profile_image_url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : '';
     return `<div class="ugc-assign-who"><span class="ugc-cm-avatar">${img}<span>${esc(initials(c.name))}</span></span>
-        <div class="ugc-assign-name"><strong>${esc(c.name)}</strong>${sub ? `<span class="ugc-muted">${esc(sub)}</span>` : ''}</div>
+        <div class="ugc-assign-name"><strong>${esc(c.name)}</strong>${handle ? `<span class="ugc-muted">${esc(handle)}</span>` : ''}</div>
         ${menu}${fieldErr('creator_id')}</div>
-      <label class="ugc-stat"><span class="ugc-stat-ico">${icon('video')}</span><span class="ugc-stat-body"><span class="ugc-stat-label">Edited videos</span><input type="number" min="1" max="20" class="ugc-stat-input ugc-stat-num" data-b="videos" value="${esc(d.videos)}"><span class="ugc-stat-note">${raw}</span>${fieldErr('videos_requested')}</span></label>
-      <label class="ugc-stat"><span class="ugc-stat-ico">${icon('calendar')}</span><span class="ugc-stat-body"><span class="ugc-stat-label">Content due</span><input type="date" class="ugc-stat-input" data-b="due" value="${esc(d.due)}">${fieldErr('due_date')}</span></label>
-      <label class="ugc-stat"><span class="ugc-stat-ico">${icon('coins')}</span><span class="ugc-stat-body"><span class="ugc-stat-label">Agreed fee (AUD)</span><span class="ugc-stat-money"><span aria-hidden="true">$</span><input type="text" inputmode="decimal" class="ugc-stat-input" data-b="fee" value="${esc(d.fee)}" placeholder="Not set" aria-label="Agreed fee in AUD"></span><span class="ugc-stat-note" id="ugc-fee-hint">${esc(feeHint(d))}</span>${fieldErr('fee')}</span></label>`;
+      ${stepper('videos', 'Edited videos', d.videos, 'videos_requested')}
+      ${stepper('hookVariations', 'Extra hook variations', d.hookVariations, 'hook_variations')}
+      <div class="ugc-stat"><label class="ugc-stat-label" for="ugc-b-due">Content due</label><input type="date" id="ugc-b-due" class="ugc-stat-box" data-b="due" value="${esc(d.due)}">${fieldErr('due_date')}</div>
+      <div class="ugc-stat"><label class="ugc-stat-label" for="ugc-b-fee">Agreed fee (AUD) · internal</label><span class="ugc-stat-box ugc-stat-money"><span aria-hidden="true">$</span><input type="text" id="ugc-b-fee" inputmode="decimal" data-b="fee" value="${esc(d.fee)}" placeholder="Not set"></span><span class="ugc-stat-note" id="ugc-fee-hint">${esc(feeHint(d))}</span>${fieldErr('fee')}</div>`;
+  }
+
+  // What they hand over besides the edited videos and hooks above.
+  function renderDeliver() {
+    const d = S.draft;
+    const tick = (key, label, on) => `<label class="ugc-tick"><input type="checkbox" data-b="${key}"${on ? ' checked' : ''}><span>${label}</span></label>`;
+    return `<div class="ugc-ed-head"><h2 class="ugc-h2">Deliverables</h2><span class="ugc-muted">Specific to this brief</span></div>
+      <div class="ugc-ticks">${tick('raw', 'Original raw footage', d.raw)}${tick('cleanEdit', 'Clean edit (no captions)', d.cleanEdit)}${tick('showExtra', 'Other', d.showExtra)}</div>
+      ${d.showExtra ? `<label class="ugc-f"><span class="ugc-f-label">Additional deliverables</span><textarea data-b="extra" rows="2" maxlength="2000" placeholder="One per line, e.g. 3 still photos in the outfit.">${esc(d.extra)}</textarea>${fieldErr('extra_deliverables')}</label>` : ''}`;
   }
 
   // The UGC angles, then the shared concepts shown in sentence case ("IKEA store try on"). The saved value is the concept's own name.
@@ -938,57 +958,71 @@
     if (d.concept && !concepts.includes(d.concept)) concepts.unshift(d.concept);
     const cur = d.angle ? `angle:${d.angle}` : d.concept ? `concept:${d.concept}` : '';
     const opt = (v, label) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(label)}</option>`;
-    return `<select data-b="angle" aria-label="Creative angle"><option value="">Choose an angle…</option>
+    return `<select data-b="angle"><option value="">None</option>
       <optgroup label="UGC angles">${B.ANGLES.map((a) => opt(`angle:${a.key}`, a.label)).join('')}</optgroup>
       ${concepts.length ? `<optgroup label="Other concepts">${concepts.map((n) => opt(`concept:${n}`, B.sentenceCase(n))).join('')}</optgroup>` : ''}</select>`;
   }
-
-  function listEditor(key, items, opts = {}) {
-    const rows = items.length ? items : [''];
-    const ph = (i) => (Array.isArray(PLACEHOLDER[key]) ? PLACEHOLDER[key][i] || PLACEHOLDER[key][0] : PLACEHOLDER[key]) || '';
-    return `<div class="ugc-listed">${rows.map((v, i) => `<div class="ugc-listrow"><input type="text" data-list="${key}" data-i="${i}" value="${esc(v)}" placeholder="${esc(ph(i))}" maxlength="400" aria-label="${esc(opts.label || key)} ${i + 1}"><button type="button" class="ugc-x" data-act="list-remove" data-list="${key}" data-i="${i}" aria-label="Remove ${esc((opts.label || key).toLowerCase())} ${i + 1}">×</button></div>`).join('')}
-      <button type="button" class="ugc-addline" data-act="list-add" data-list="${key}">+ ${esc(opts.add || 'Add')}</button></div>`;
+  // Who it is for: typed, or picked from the avatars already used on creator profiles (this creator's own first). Never filled in by itself: an
+  // avatar on a profile is the team's note, and this line goes to the creator.
+  function audienceOptions(d) {
+    const own = arr(d.creator.avatars);
+    const all = [...own, ...((S.tagOptions || {}).avatars || []).filter((t) => !own.some((o) => sameTag(o, t)))];
+    return all.map((t) => `<option value="${esc(t)}"></option>`).join('');
   }
 
+  // Rows of one-line text (hooks, and an older brief's caption ideas), each with its × to remove it.
+  function rowsHtml(key, items, label) {
+    const ph = PLACEHOLDER[key];
+    return items.map((v, i) => `<div class="ugc-listrow"><input type="text" data-list="${key}" data-i="${i}" value="${esc(v)}" placeholder="${esc(Array.isArray(ph) ? ph[i] || ph[0] : ph || '')}" maxlength="400" aria-label="${label} ${i + 1}"><button type="button" class="ugc-x" data-act="list-remove" data-list="${key}" data-i="${i}" aria-label="Remove ${label.toLowerCase()} ${i + 1}">×</button></div>`).join('');
+  }
   // An older brief's part that was switched off but still has text: kept, not shared, and said so here.
   function offNote(key) {
     const d = S.draft;
     if (d.sections.includes(key) || !B.hasText(d.brief, key)) return '';
     return `<div class="ugc-offnote">${esc(PART[key])} not shared with the creator: switched off in an earlier version of this brief. <button type="button" class="ugc-linkbtn ugc-linkbtn-sm" data-act="b-share" data-key="${key}">Share with the creator</button></div>`;
   }
-  // Shots are no longer part of a brief. An older brief's shots are kept, never shown to the creator, and can be moved into What to include.
-  function shotsNote() {
+  function leftoverNote() {
     const d = S.draft;
-    const n = arr(d.brief.shots).filter((x) => String(x).trim()).length + d.brief.script.filter((x) => String(x.shot || '').trim()).length;
-    if (!n) return '';
-    return `<div class="ugc-offnote">This brief has ${esc(plural(n, 'shot'))} from an earlier version. Shots are no longer part of a brief, so ${n === 1 ? "it isn't" : "they aren't"} shown to the creator. <button type="button" class="ugc-linkbtn ugc-linkbtn-sm" data-act="b-shots-move">Move to What to include</button></div>`;
+    const have = new Set(B.points(d.include).map((t) => t.toLowerCase()));
+    const left = d.leftovers.filter((x) => x.lines.some((l) => !have.has(l.toLowerCase())));
+    if (!left.length) return '';
+    const names = left.map((x) => x.label);
+    return `<div class="ugc-offnote">This brief has ${esc(names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0])} from an earlier version. The Creator Guide now covers the general rules, so ${names.length > 1 || /s$|'ts$/.test(names[0]) ? "they aren't" : "it isn't"} sent. <button type="button" class="ugc-linkbtn ugc-linkbtn-sm" data-act="b-leftovers">Copy to Specific notes</button></div>`;
   }
 
-  function scriptEditor() {
-    const d = S.draft;
-    const steps = d.brief.script.length ? d.brief.script : [{ beat: '', line: '', shot: '' }];
-    const ph = [['Open', 'Hold the tee up to camera.'], ['Try on', 'Front, back, then your outfit.'], ['Close', 'Show your favourite detail.']];
-    return `<div class="ugc-f" data-part="script">
-      <div class="ugc-f-row"><span class="ugc-f-label">Script</span><button type="button" class="ugc-quiet" data-act="b-remove-part" data-key="script">Remove script</button></div>
-      <span class="ugc-f-help">Step by step, loosely: they say it in their own words.</span>${offNote('script')}
-      <div class="ugc-listed">${steps.map((x, i) => `<div class="ugc-listrow ugc-steprow"><span class="ugc-num">${i + 1}.</span><input type="text" class="ugc-step-name" data-beat="${i}" data-field="beat" value="${esc(x.beat)}" placeholder="${esc((ph[i] || ph[2])[0])}" maxlength="40" aria-label="Step ${i + 1} name (optional)"><input type="text" data-beat="${i}" data-field="line" value="${esc(x.line)}" placeholder="${esc((ph[i] || ph[2])[1])}" maxlength="400" aria-label="Step ${i + 1}: what they do or say"><button type="button" class="ugc-x" data-act="beat-remove" data-i="${i}" aria-label="Remove step ${i + 1}">×</button></div>`).join('')}
-        <button type="button" class="ugc-addline" data-act="beat-add">+ Add step</button></div></div>`;
+  function hooksEditor(d) {
+    if (!d.brief.hooks.length) return '';
+    return `<div class="ugc-f" data-part="hooks"><span class="ugc-f-label">Suggested hook${d.brief.hooks.length > 1 ? 's' : ''}</span>${offNote('hooks')}<div class="ugc-listed">${rowsHtml('hooks', d.brief.hooks, 'Hook')}</div></div>`;
   }
-  function captionsEditor() {
-    return `<div class="ugc-f" data-part="captions">
-      <div class="ugc-f-row"><span class="ugc-f-label">Caption ideas</span><button type="button" class="ugc-quiet" data-act="b-remove-part" data-key="captions">Remove</button></div>
-      ${offNote('captions')}${listEditor('caption_ideas', S.draft.brief.caption_ideas, { add: 'Add caption', label: 'Caption' })}</div>`;
+  function scriptsEditor(d) {
+    const many = d.brief.scripts.length > 1;
+    return d.brief.scripts.map((x, i) => `<div class="ugc-f ugc-scriptbox" data-part="script">
+      <div class="ugc-f-row"><span class="ugc-f-label">Script${many ? ` ${i + 1}` : ''}</span><button type="button" class="ugc-x" data-act="script-remove" data-i="${i}" aria-label="Remove script${many ? ` ${i + 1}` : ''}">×</button></div>
+      <input type="text" data-script="${i}" data-field="title" value="${esc(x.title)}" maxlength="80" placeholder="Name (optional), e.g. Video 1" aria-label="Script ${i + 1} name">
+      <textarea data-script="${i}" data-field="text" rows="7" maxlength="12000" placeholder="Write it as they'd say it. Put what they do in [square brackets]." aria-label="Script ${i + 1}">${esc(x.text)}</textarea></div>`).join('');
   }
-  function brandEditor() {
-    const d = S.draft;
-    return `<div class="ugc-f" data-part="brand">
-      <div class="ugc-f-row"><span class="ugc-f-label">Brand notes</span><label class="ugc-check"><input type="checkbox" data-b="includeBrand"${d.includeBrand ? ' checked' : ''}> Share with the creator</label></div>
-      <textarea data-b="brandNotes" rows="4" maxlength="4000" aria-label="Brand notes">${esc(d.brandNotes)}</textarea>${fieldErr('brand_notes')}</div>`;
+  // A reference row's message, beside the box it is about. Kept in S.fieldErrors as ref:<row>.
+  const refErr = (i) => { const m = S.fieldErrors && S.fieldErrors[`ref:${i}`]; return m ? `<div class="ugc-field-error ugc-ref-error" id="ugc-ref-err-${i}" role="alert">${esc(m)}</div>` : ''; };
+  function refsEditor(d) {
+    if (!d.refs.length) return '';
+    return `<div class="ugc-f" data-part="refs"><span class="ugc-f-label">Reference videos and links</span>
+      <div class="ugc-listed">${d.refs.map((r, i) => { const bad = Boolean(S.fieldErrors && S.fieldErrors[`ref:${i}`]); return `<div class="ugc-refitem"><div class="ugc-listrow ugc-refrow"><input type="text" inputmode="url" autocomplete="off" spellcheck="false" data-ref="${i}" data-field="url" value="${esc(r.url)}" placeholder="https://…" aria-label="Reference ${i + 1} link"${bad ? ` aria-invalid="true" aria-describedby="ugc-ref-err-${i}"` : ''}><input type="text" data-ref="${i}" data-field="label" value="${esc(r.label)}" placeholder="What to look at (optional)" maxlength="80" aria-label="Reference ${i + 1} label"><button type="button" class="ugc-x" data-act="b-ref-remove" data-i="${i}" aria-label="Remove reference ${i + 1}">×</button></div>${refErr(i)}</div>`; }).join('')}</div>${fieldErr('reference_links')}</div>`;
+  }
+  function notesEditor(d) {
+    if (!d.showNotes) return '';
+    return `<div class="ugc-f" data-part="notes"><div class="ugc-f-row"><span class="ugc-f-label">Specific notes</span><button type="button" class="ugc-x" data-act="notes-remove" aria-label="Remove specific notes">×</button></div>
+      <textarea data-note="include" rows="3" maxlength="4000" placeholder="One per line, e.g. Show the back print in the first three seconds." aria-label="Specific instructions">${esc(d.include)}</textarea>${fieldErr('mention_notes')}</div>
+      <label class="ugc-f"><span class="ugc-f-label">Things to avoid</span><textarea data-note="avoid" rows="2" maxlength="4000" placeholder="One per line, e.g. Don't mention the price.">${esc(d.avoid)}</textarea>${fieldErr('avoid_notes')}</label>`;
+  }
+  function captionsEditor(d) {
+    if (!d.showCaptions) return '';
+    return `<div class="ugc-f" data-part="captions"><span class="ugc-f-label">Caption ideas</span>${offNote('captions')}<div class="ugc-listed">${rowsHtml('caption_ideas', d.brief.caption_ideas, 'Caption')}</div></div>`;
   }
 
-  const SUGGESTION_LABEL = { hooks: 'Hooks', include: 'What to include', script: 'Script', caption_ideas: 'Caption ideas' };
+  const SUGGESTION_LABEL = { direction: 'What should they create?', hooks: 'Hooks', scripts: 'Script', include: 'Specific notes', caption_ideas: 'Caption ideas' };
   function suggestionHtml(k, v) {
-    if (k === 'script') return `<ol class="ugc-plain-ol">${v.map((x) => `<li>${x.beat ? `<strong>${esc(x.beat)}:</strong> ` : ''}${esc(x.line)}</li>`).join('')}</ol>`;
+    if (k === 'direction') return `<div class="ugc-ai-text">${esc(v)}</div>`;
+    if (k === 'scripts') return v.map((x) => `<div class="ugc-ai-text">${esc(x.text)}</div>`).join('');
     return `<ul class="ugc-plain">${v.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`;
   }
   function renderAiPanel() {
@@ -1009,83 +1043,41 @@
   function renderEditor() {
     const d = S.draft;
     const aiReady = S.status.claude.configured;
-    const more = [d.showCaptions ? '' : '<button type="button" data-act="b-add-captions">Caption ideas</button>', d.showBrand ? '' : '<button type="button" data-act="b-add-brand">Brand notes</button>'].join('');
+    const add = (act, label, off) => (off ? '' : `<button type="button" class="btn btn-sm ugc-btn-outline ugc-btn-add" data-act="${act}">+ ${label}</button>`);
     return `
-      <div class="ugc-ed-head"><h2 class="ugc-h2 ugc-h2-ico">${icon('film')}Creative direction</h2>
+      <div class="ugc-ed-head"><h2 class="ugc-h2">Creative direction</h2>
         <button type="button" class="btn btn-sm ugc-btn-soft ugc-btn-ai" data-act="brief-ai"${aiReady ? '' : ' disabled title="Claude is not set up on this server (ANTHROPIC_API_KEY)"'}${S.ai && S.ai.busy ? ' disabled' : ''}>${icon('sparkle')}Draft with AI</button></div>
       ${d.productsChanged ? '<div class="ugc-caution ugc-prod-changed"><span>The products changed after Claude\'s draft. Check the brief still fits them.</span><button type="button" class="btn btn-ghost btn-sm" data-act="b-products-ok">Checked</button></div>' : ''}
       ${renderAiPanel()}
-      <label class="ugc-f"><span class="ugc-f-label">Creative angle</span><span class="ugc-f-help">The style of video you're asking for.</span>${angleSelect(d)}${fieldErr('angle')}</label>
-      <div class="ugc-f" data-part="hooks"><span class="ugc-f-label">Hooks</span><span class="ugc-f-help">A couple of opening lines to capture attention.</span>${offNote('hooks')}${listEditor('hooks', d.brief.hooks, { add: 'Add hook', label: 'Hook' })}</div>
-      <label class="ugc-f"><span class="ugc-f-label">What to include</span><span class="ugc-f-help">Key talking points, product features and shots to capture.</span><textarea data-note="include" rows="3" maxlength="4000" placeholder="One point per line, e.g. Show the fit from the front and back.">${esc(d.include)}</textarea>${fieldErr('mention_notes')}</label>
-      <label class="ugc-f"><span class="ugc-f-label">Things not to mention</span><span class="ugc-f-help">Anything the creator should avoid saying or showing.</span><textarea data-note="avoid" rows="1" maxlength="4000" placeholder="e.g. No prices or discount codes.">${esc(d.avoid)}</textarea>${fieldErr('avoid_notes')}</label>
-      ${d.showScript ? scriptEditor() : ''}
-      ${d.showCaptions ? captionsEditor() : ''}
-      ${d.showBrand ? brandEditor() : ''}
-      ${shotsNote()}
-      <div class="ugc-ed-adds">
-        ${d.showScript ? '' : '<button type="button" class="btn btn-sm ugc-btn-outline ugc-btn-add" data-act="b-add-script">+ Add a script</button>'}
-        ${more ? `<details class="ugc-menu ugc-more"><summary class="ugc-quiet" data-act="menu">Add more detail</summary><div class="ugc-menu-list ugc-menu-left" data-act="menu">${more}</div></details>` : ''}
+      ${leftoverNote()}
+      <div class="ugc-two ugc-ed-two">
+        <label class="ugc-f"><span class="ugc-f-label">Target audience / avatar</span><input type="text" data-b="audience" list="ugc-audience-list" value="${esc(d.audience)}" maxlength="200" autocomplete="off" placeholder="Type it, or pick an avatar"><datalist id="ugc-audience-list">${audienceOptions(d)}</datalist>${fieldErr('audience')}</label>
+        <label class="ugc-f"><span class="ugc-f-label">Concept or angle <span class="ugc-f-opt">(optional)</span></span>${angleSelect(d)}${fieldErr('angle')}</label>
       </div>
-      <details class="ugc-aiinst"${S.fold.aiNotes || d.direction.trim() ? ' open' : ''}><summary data-act="b-fold" data-fold="aiNotes"><span class="ugc-fold-ico">${icon('sparkle')}</span><span class="ugc-f-label">AI instructions</span><span class="ugc-muted ugc-aiinst-note">${icon('lock')}Not shared with the creator</span><span class="ugc-chev" aria-hidden="true"></span></summary>
-        <textarea data-b="direction" rows="2" maxlength="4000" placeholder="For Claude only: the feeling, the moment, the must-show detail." aria-label="AI instructions">${esc(d.direction)}</textarea>${fieldErr('direction')}</details>`;
+      <label class="ugc-f"><span class="ugc-f-label">What should they create?</span><textarea data-b="creative" rows="6" maxlength="8000" placeholder="e.g. Style both tees your own way. Show how they fit on-body and how you'd wear them day to day.">${esc(d.creative)}</textarea>${fieldErr('creative_direction')}</label>
+      ${hooksEditor(d)}
+      ${scriptsEditor(d)}
+      ${refsEditor(d)}
+      ${notesEditor(d)}
+      ${captionsEditor(d)}
+      <div class="ugc-ed-adds"><span class="ugc-muted">Add only if needed</span>
+        ${add('b-add-hook', 'Hook', d.brief.hooks.length >= MAX_ROWS.hooks)}${add('b-add-script', 'Script', d.brief.scripts.length >= MAX_ROWS.scripts)}${add('b-ref-add', 'Reference', d.refs.length >= MAX_ROWS.refs)}${add('b-add-notes', 'Specific notes', d.showNotes)}</div>
+      <details class="ugc-aiinst"${S.fold.aiNotes || d.direction.trim() ? ' open' : ''}><summary data-act="b-fold" data-fold="aiNotes"><span class="ugc-f-label">Instructions for Claude</span><span class="ugc-muted ugc-aiinst-note">${icon('lock')}Not shared with the creator</span><span class="ugc-chev" aria-hidden="true"></span></summary>
+        <textarea data-b="direction" rows="2" maxlength="4000" placeholder="Used only by Draft with AI: the feeling, the moment, the must-show detail." aria-label="Instructions for Claude">${esc(d.direction)}</textarea>${fieldErr('direction')}</details>`;
   }
 
-  // The Do's & don'ts: one compact row, opened with Edit. The preview and Copy brief always include them, open or not.
-  function guideSummary(d) {
-    const has = filledList(d.brief.dos) || filledList(d.brief.donts);
-    if (has && !d.sections.includes('dos_donts')) return 'Not shared';
-    if (!has) return 'None added';
-    return d.guidelines === 'defaults' ? 'WNDRR guidelines included' : d.guidelines === 'edited' ? 'Edited for this brief' : "This brief's own guidelines";
-  }
-  function renderGuideCard() {
-    const d = S.draft;
-    const open = S.fold.guide;
-    return `<div class="ugc-fold-row" data-act="b-fold" data-fold="guide" role="button" tabindex="0" aria-expanded="${open}"><span class="ugc-fold-ico">${icon('checkc')}</span><strong>Do's & don'ts</strong><span class="ugc-muted" id="ugc-guide-sum">${esc(guideSummary(d))}</span>
-        <span class="ugc-fold-acts"><button type="button" class="ugc-linkbtn ugc-linkbtn-plain" data-act="b-fold" data-fold="guide">${open ? 'Done' : 'Edit'}</button><span class="ugc-chev${open ? ' open' : ''}" aria-hidden="true"></span></span></div>
-      ${open ? `<div class="ugc-fold-body">${offNote('dos_donts')}
-        <div class="ugc-two ugc-guide-boxes">
-          <label class="ux-field"><span class="ugc-sublabel">Do</span><textarea data-guide="dos" rows="6" placeholder="One per line">${esc(d.brief.dos.join('\n'))}</textarea></label>
-          <label class="ux-field"><span class="ugc-sublabel">Don't</span><textarea data-guide="donts" rows="6" placeholder="One per line">${esc(d.brief.donts.join('\n'))}</textarea></label>
-        </div>
-        <div class="ugc-guide-acts"><span class="ugc-muted">Changes here apply to this brief only.</span><button type="button" class="ugc-linkbtn ugc-linkbtn-sm" data-act="b-guide-reset">${d.guidelines ? 'Reset to defaults' : 'Fill from WNDRR defaults'}</button><button type="button" class="ugc-linkbtn ugc-linkbtn-sm" data-act="b-guide-defaults">Edit default guidelines</button></div>
-      </div>` : ''}`;
-  }
-
-  // v3.0.1: every complete link goes to the creator (there is no "share" tick any more); a link to fix is counted apart
-  function refsSummary(d) {
-    const n = d.refs.filter((r) => B.refUrl(r.url)).length;
-    const fix = d.refs.filter((r) => B.refProblem(r)).length;
-    return [n ? `${plural(n, 'reference')} added` : fix ? '' : 'No links added', fix ? `${fix} to fix` : ''].filter(Boolean).join(' · ');
-  }
-  // A reference row's message, beside the box it is about. Kept in S.fieldErrors as ref:<row>.
-  const refErr = (i) => { const m = S.fieldErrors && S.fieldErrors[`ref:${i}`]; return m ? `<div class="ugc-field-error ugc-ref-error" id="ugc-ref-err-${i}" role="alert">${esc(m)}</div>` : ''; };
-  function renderRefsCard() {
-    const d = S.draft;
-    const open = S.fold.refs;
-    const refs = d.refs.length ? d.refs : [{ url: '', label: '' }];
-    return `<div class="ugc-fold-row" data-act="b-fold" data-fold="refs" role="button" tabindex="0" aria-expanded="${open}"><span class="ugc-fold-ico">${icon('link')}</span><strong>Reference examples</strong><span class="ugc-muted" id="ugc-refs-sum">${esc(refsSummary(d))}</span>
-        <span class="ugc-fold-acts"><button type="button" class="ugc-linkbtn ugc-linkbtn-plain" data-act="b-ref-add">+ Add</button><span class="ugc-chev${open ? ' open' : ''}" aria-hidden="true"></span></span></div>
-      ${open ? `<div class="ugc-fold-body">
-        <div class="ugc-listed">${refs.map((r, i) => { const bad = Boolean(S.fieldErrors && S.fieldErrors[`ref:${i}`]); return `<div class="ugc-refitem"><div class="ugc-listrow ugc-refrow"><input type="text" inputmode="url" autocomplete="off" spellcheck="false" data-ref="${i}" data-field="url" value="${esc(r.url)}" placeholder="https://…" aria-label="Reference ${i + 1} link"${bad ? ` aria-invalid="true" aria-describedby="ugc-ref-err-${i}"` : ''}><input type="text" data-ref="${i}" data-field="label" value="${esc(r.label)}" placeholder="Label (optional)" maxlength="80" aria-label="Reference ${i + 1} label"><button type="button" class="ugc-x" data-act="b-ref-remove" data-i="${i}" aria-label="Remove reference ${i + 1}">×</button></div>${refErr(i)}</div>`; }).join('')}
-          <button type="button" class="ugc-addline" data-act="b-ref-add">+ Add link</button></div>${fieldErr('reference_links')}
-        <div class="ugc-muted ugc-refs-note">Every link here goes to the creator, in the brief, the copied text and the PDF. A label shows as the link's text. Empty rows are left out.</div>
-      </div>` : ''}`;
-  }
-
-  function blocksHtml(blocks) {
-    return blocks.map((bl) => {
-      let body;
-      if (bl.kind === 'steps') body = `<ol class="ugc-cv-steps">${bl.items.map((x) => `<li>${x.beat ? `<strong>${esc(x.beat)}:</strong> ` : ''}${esc(x.line)}</li>`).join('')}</ol>`;
-      else if (bl.kind === 'guidelines') {
-        const col = (label, items, ic, tone) => (items.length ? `<div class="ugc-cv-dd-col"><h5 class="ugc-cv-dd-${tone}">${icon(ic)}${label}</h5><ul>${items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>` : '');
-        body = `<div class="ugc-cv-dd">${col("Do's", bl.dos, 'checkc', 'do')}${col("Don'ts", bl.donts, 'xc', 'dont')}</div>`;
-      } else if (bl.kind === 'lines') body = bl.items.map((t) => `<p>${esc(t)}</p>`).join('');
-      else if (bl.kind === 'links') body = `<ul>${bl.items.map((r) => `<li><a href="${esc(r.url)}" target="_blank" rel="noopener"${r.label ? ` title="${esc(r.url)}"` : ''}>${esc(r.label || r.url)}</a></li>`).join('')}</ul>`; // v3.0.1: the label is the link's text
-      else if (bl.kind === 'products') body = `<div class="ugc-cv-prods">${bl.items.map((p) => `<div class="ugc-cv-prod">${photo(p.style, 'lg')}<span>${esc(p.text)}</span></div>`).join('')}</div>`;
-      else body = `<ul>${bl.items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`;
-      return `<div class="ugc-cv-block ugc-cv-${bl.key}"><h4>${esc(bl.label)}</h4>${body}</div>`;
-    }).join('');
+  // One block of the creator's brief. kind: list, lines, links, products (and, for a brief sent before v3.3.1, steps and guidelines).
+  function blockHtml(bl) {
+    let body;
+    if (bl.kind === 'steps') body = `<ol class="ugc-cv-steps">${bl.items.map((x) => `<li>${x.beat ? `<strong>${esc(x.beat)}:</strong> ` : ''}${esc(x.line)}</li>`).join('')}</ol>`;
+    else if (bl.kind === 'guidelines') {
+      const col = (label, items, ic, tone) => (items.length ? `<div class="ugc-cv-dd-col"><h5 class="ugc-cv-dd-${tone}">${icon(ic)}${label}</h5><ul>${items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>` : '');
+      body = `<div class="ugc-cv-dd">${col("Do's", bl.dos, 'checkc', 'do')}${col("Don'ts", bl.donts, 'xc', 'dont')}</div>`;
+    } else if (bl.kind === 'lines') body = bl.items.map((t) => `<p>${esc(t)}</p>`).join('');
+    else if (bl.kind === 'links') body = `<ul>${bl.items.map((r) => `<li><a href="${esc(r.url)}" target="_blank" rel="noopener"${r.label ? ` title="${esc(r.url)}"` : ''}>${esc(r.label || r.url)}</a></li>`).join('')}</ul>`; // v3.0.1: the label is the link's text
+    else if (bl.kind === 'products') body = `<div class="ugc-cv-prods">${bl.items.map((p) => `<div class="ugc-cv-prod">${photo(p.style, 'sm')}<span>${esc(p.text)}</span></div>`).join('')}</div>`;
+    else body = `<ul>${bl.items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`;
+    return `<div class="ugc-cv-block ugc-cv-${bl.key}"><h4>${esc(bl.label)}</h4>${body}</div>`;
   }
 
   // The creator's brief, as it will read and in the order it is copied.
@@ -1094,48 +1086,55 @@
     const [, title, ...lines] = head;
     // Only the builder's preview carries the placeholder; it is never part of the copied, emailed or PDF brief (those are built from the model).
     const noDirection = placeholder && !B.hasSpecifics(model);
-    return `<img class="ugc-cv-logo" src="/brand/wndrr-wordmark.png" alt="WNDRR" width="727" height="241">
+    const empty = noDirection ? '<div class="ugc-cv-block ugc-cv-direction"><h4>Creative direction</h4><div class="ugc-cv-empty ugc-cv-placeholder" data-preview-only><span>What they should create will appear here as you write it.</span></div></div>' : '';
+    if (!model.guided) {
+      return `<img class="ugc-cv-logo" src="/brand/wndrr-wordmark.png" alt="WNDRR" width="727" height="241">
       <h3 class="ugc-cv-title">${esc(title)}</h3>
       ${lines.map((l) => `<div class="ugc-cv-meta">${esc(l)}</div>`).join('')}
-      <div class="ugc-creator-blocks">${noDirection ? `<div class="ugc-cv-block ugc-cv-direction"><h4>Creative direction</h4><div class="ugc-cv-empty ugc-cv-placeholder" data-preview-only>${icon('film')}<span>Your creative angle, hooks and what to include will appear here as you build the brief.</span></div></div>` : ''}${blocksHtml(blocks)}</div>
+      <div class="ugc-creator-blocks">${blocks.map(blockHtml).join('')}</div>
       ${foot.length ? `<div class="ugc-cv-foot">${foot.map((l) => `<p>${esc(l)}</p>`).join('')}</div>` : ''}`;
+    }
+    // Who it is for and the concept sit side by side, as on the PDF.
+    const pair = blocks.filter((bl) => bl.key === 'audience' || bl.key === 'concept');
+    const parts = [];
+    blocks.forEach((bl) => {
+      if (bl === pair[0]) parts.push(`<div class="ugc-cv-pair">${pair.map(blockHtml).join('')}</div>`);
+      else if (!pair.includes(bl)) { if (bl.key === 'deliverables' && empty) parts.push(empty); parts.push(blockHtml(bl)); }
+    });
+    return `<div class="ugc-cv-band"><img src="/brand/wndrr-wordmark.png" alt="WNDRR" width="727" height="241"><span class="ugc-cv-band-tag">WNDRR UGC</span>
+        <h3>${esc(title)}</h3><span class="ugc-cv-band-due">${lines.map(esc).join(' · ')}</span></div>
+      <div class="ugc-creator-blocks">${parts.join('')}</div>`;
   }
 
+  const NOT_READY = 'Say what they should create first';
+  // The one PDF that goes with the email, or what is missing before it can be made.
+  function attachHtml(d) {
+    const g = guideNow();
+    if (S.guide && !g) {
+      return `<h3 class="ugc-attach-h">Email attachment</h3><div class="ugc-caution">The Creator Guide hasn't been added yet, so the PDF can't be made. ${S.guide.can_replace ? '<button type="button" class="ugc-linkbtn" data-act="guide-open">Add the Creator Guide</button>' : 'Ask an admin to add it.'}</div>`;
+    }
+    return `<h3 class="ugc-attach-h">Email attachment</h3>
+      <div class="ugc-mail-att"><span class="ugc-mail-pdf">PDF</span><div><strong>${esc(B.pdfName(d.creator.name))}</strong><div class="ugc-muted">The Creator Guide with ${esc(first(d.creator.name))}'s own pages inside</div></div>${chip('One PDF', 'green')}</div>
+      <div class="ugc-muted ugc-attach-note">Made from this brief and attached when you email it. <button type="button" class="ugc-linkbtn ugc-linkbtn-sm" data-act="guide-open">Creator Guide${g ? ` · version ${esc(g.version)}` : ''}</button></div>`;
+  }
   function previewHtml() {
     const d = S.draft;
     const model = draftModel(d);
-    const empty = B.isEmpty(model);
-    const sendable = B.hasSpecifics(model);
-    return `<div class="ugc-cv-top"><div><h2 class="ugc-h2">Creator preview</h2><span class="ugc-muted">What ${esc(first(d.creator.name))} sees</span></div><span class="ugc-cv-live">${icon('eye')}Live preview</span></div>
+    return `<div class="ugc-cv-top"><div><h2 class="ugc-h2">Creator preview</h2><span class="ugc-muted">Personalised creative brief</span></div><button type="button" class="btn btn-sm ugc-btn-outline ugc-btn-pdf" data-act="brief-pdf"${B.hasSpecifics(model) ? '' : ` disabled title="${NOT_READY}"`}>Preview PDF</button></div>
       <div class="ugc-cv-scroll"><div class="ugc-cv-paper">${cvBody(model, { placeholder: true })}</div></div>
-      <div class="ugc-actions ugc-actions-left ugc-cv-acts">
-        <button type="button" class="btn btn-sm ugc-btn-outline ugc-btn-copy" data-act="brief-copy"${empty ? ' disabled' : ''}>${icon('copy')}Copy brief</button>
-        <button type="button" class="btn btn-sm ugc-btn-black" data-act="brief-email"${sendable ? '' : ' disabled title="Add some hooks or points to include first"'}>${icon('mail')}Email brief</button>
-        ${d.id ? `<button type="button" class="btn btn-ghost btn-sm" data-act="brief-sent"${sendable ? '' : ' disabled title="Add some hooks or points to include first"'}>${d.sentAt ? 'Mark as sent again' : 'Mark as sent'}</button>` : ''}
-        <span class="ugc-muted" id="ugc-copy-note" role="status">${esc(S.copyNote || '')}</span>
-      </div>`;
+      <div class="ugc-attach">${attachHtml(d)}</div>`;
   }
 
-  // A collapsible card like the others: it opens by itself when there are products, a picker is in use or there is a message to read.
-  function productsOpen() {
-    const d = S.draft;
-    if ((S.pick && S.pick.ctx === 'builder') || (S.fieldErrors && S.fieldErrors.products)) return true;
-    return S.fold.products === undefined ? d.products.length > 0 : S.fold.products;
-  }
   function renderBuilderProducts() {
     const d = S.draft;
-    const open = productsOpen();
-    const n = d.products.length;
-    const sum = n ? `${plural(n, 'product')} added` : 'No products added yet';
-    return `<div class="ugc-fold-row" data-act="b-fold" data-fold="products" role="button" tabindex="0" aria-expanded="${open}"><span class="ugc-fold-ico">${icon('shirt')}</span><strong>Products</strong><span class="ugc-muted" id="ugc-products-sum">${esc(sum)}</span>
-        <span class="ugc-fold-acts">${d.locked ? '' : '<span class="ugc-muted ugc-fold-hint">Sizes and stock from ApparelMagic</span>'}<span class="ugc-chev${open ? ' open' : ''}" aria-hidden="true"></span></span></div>
-      ${open ? `<div class="ugc-fold-body">${mentionHtml()}
+    return `<div class="ugc-ed-head"><h2 class="ugc-h2">Products</h2><span class="ugc-muted">From ApparelMagic</span></div>
+      ${mentionHtml()}
       ${productListHtml('builder', { locked: d.locked, empty: 'No products added yet.' })}
       ${d.locked ? `<div class="ugc-muted ugc-card-help">${esc(d.lockNote || '')}</div>` : ''}
-      ${fieldErr('products')}</div>` : (S.briefMention ? mentionHtml() : '') + fieldErr('products')}`;
+      ${fieldErr('products')}`;
   }
 
-  // Saved or unsaved, shown once (top right).
+  // Saved or unsaved, shown once (in the bar at the bottom).
   function saveStateHtml() {
     const s = S.saveState;
     if (s && s.saving) return '<span class="ugc-muted">Saving…</span>';
@@ -1146,12 +1145,16 @@
   }
 
   function bbarHtml() {
+    const d = S.draft;
     const general = S.fieldErrors && S.fieldErrors._;
     const busy = S.saveState && S.saveState.saving;
-    return `<div class="ugc-bbar-text"><span class="ugc-save-state">${saveStateHtml()}</span>${general ? `<div class="ugc-field-error" role="alert">${esc(general)}</div>` : ''}</div>
+    const ready = B.hasSpecifics(draftModel(d));
+    const state = saveStateHtml();
+    return `<div class="ugc-bbar-text"><span class="ugc-muted">${d.sentAt ? `Sent ${esc(fmtDay(isoDay(d.sentAt)))}` : 'Draft · Not sent'}</span>${state ? `<span class="ugc-muted" aria-hidden="true"> · </span><span class="ugc-save-state">${state}</span>` : ''}${general ? `<div class="ugc-field-error" role="alert">${esc(general)}</div>` : ''}</div>
       <div class="ugc-bbar-acts">
         <button type="button" class="btn ugc-btn-grey" data-act="brief-save"${busy ? ' disabled' : ''}>Save draft</button>
-        <button type="button" class="btn ugc-btn-black" data-act="brief-continue"${busy ? ' disabled' : ''}>Save and continue →</button></div>`;
+        <button type="button" class="btn ugc-btn-grey" data-act="brief-continue"${busy ? ' disabled' : ''}>Save &amp; continue</button>
+        <button type="button" class="btn ugc-btn-black" data-act="brief-email"${busy || !ready ? ' disabled' : ''}${ready ? '' : ` title="${NOT_READY}"`}>Preview &amp; email</button></div>`;
   }
 
   function renderBuilder() {
@@ -1159,47 +1162,44 @@
     const j = S.job;
     const saved = Boolean(d.id && j);
     const status = !d.id ? chip('Draft') : d.sentAt ? chip(`Sent ${fmtDay(isoDay(d.sentAt))}`, 'green') : chip(JOB_LABEL[d.status] || 'Draft', d.status === 'draft' ? 'neutral' : 'blue');
+    const menu = `<button type="button" data-act="brief-copy">Copy as text</button>${saved ? `<button type="button" data-act="brief-sent">${d.sentAt ? 'Mark as sent again' : 'Mark as sent another way'}</button><button type="button" class="ugc-danger" data-act="brief-delete" data-id="${d.id}">Delete brief</button>` : ''}`;
     return `
       <div class="ugc-bhead">
-        <div><div class="ugc-crumbs"><a href="#" data-act="to-home">UGC</a><span>/</span><a href="#" data-act="open-creator" data-id="${d.creator.id}">${esc(d.creator.name)}</a>${saved && !j.is_draft ? `<span>/</span><a href="#" data-act="to-job">${esc(j.short_label || j.label)}</a>` : ''}</div>
-          <h1>Build the brief ${status}</h1></div>
-        <div class="ugc-head-actions">${saved ? dotsMenu('Brief actions', `<button type="button" class="ugc-danger" data-act="brief-delete" data-id="${d.id}">Delete brief</button>`) : ''}</div>
+        <div><div class="ugc-crumbs"><a href="#" data-act="to-home">UGC</a><span>/</span><a href="#" data-act="to-jobs">Briefs</a><span>/</span>${saved && !j.is_draft ? `<a href="#" data-act="to-job">${esc(d.creator.name)}</a>` : `<a href="#" data-act="open-creator" data-id="${d.creator.id}">${esc(d.creator.name)}</a>`}</div>
+          <h1>Build the brief ${status}</h1>
+          <p class="ugc-muted ugc-bhead-sub">Personalise this collaboration. The WNDRR Creator Guide is included automatically.</p></div>
+        <div class="ugc-head-actions">${dotsMenu('Brief actions', menu)}<button type="button" class="btn ugc-btn-outline ugc-btn-back" data-act="to-jobs">Back to briefs</button></div>
       </div>
       <section class="aib-card ugc-assign" id="ugc-assign" aria-label="Creator and assignment">${renderAssign()}</section>
       <div class="ugc-builder">
         <div class="ugc-builder-main">
-          <section class="aib-card ugc-editor" id="ugc-editor" aria-label="Creative direction">${renderEditor()}</section>
-          <section class="aib-card ugc-fold" id="ugc-guide" aria-label="Do's and don'ts">${renderGuideCard()}</section>
-          <section class="aib-card ugc-fold" id="ugc-refs" aria-label="Reference examples">${renderRefsCard()}</section>
-          <section class="aib-card ugc-bproducts" id="ugc-bproducts" aria-label="Products">${renderBuilderProducts()}</section>
+          <section class="aib-card ugc-bcard" id="ugc-deliver" aria-label="Deliverables">${renderDeliver()}</section>
+          <section class="aib-card ugc-bcard ugc-bproducts" id="ugc-bproducts" aria-label="Products">${renderBuilderProducts()}</section>
+          <section class="aib-card ugc-bcard ugc-editor" id="ugc-editor" aria-label="Creative direction">${renderEditor()}</section>
         </div>
         <section class="aib-card ugc-creator-view" id="ugc-preview-pane" aria-label="Creator preview">${previewHtml()}</section>
       </div>
       <div class="ugc-bbar" id="ugc-bbar">${bbarHtml()}</div>`;
   }
 
-  function refreshBuilderBits({ editor = false, assign = false, products = false } = {}) {
+  function refreshBuilderBits({ editor = false, assign = false, products = false, deliver = false } = {}) {
     if (S.view !== 'brief' || !S.draft) return;
     const set = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
-    if (editor) { set('ugc-editor', renderEditor()); set('ugc-guide', renderGuideCard()); set('ugc-refs', renderRefsCard()); }
+    if (editor) set('ugc-editor', renderEditor());
+    if (deliver) set('ugc-deliver', renderDeliver());
     if (assign) set('ugc-assign', renderAssign());
     if (products) set('ugc-bproducts', renderBuilderProducts());
+    const was = (document.querySelector('#ugc-preview-pane .ugc-cv-scroll') || {}).scrollTop || 0; // typing never jumps the preview to its top
     set('ugc-preview-pane', previewHtml());
+    const now = document.querySelector('#ugc-preview-pane .ugc-cv-scroll');
+    if (now && was) now.scrollTop = was;
     set('ugc-bbar', bbarHtml());
-    document.querySelectorAll('#ugc-root .ugc-save-state').forEach((el) => { el.innerHTML = saveStateHtml(); });
     const hint = document.getElementById('ugc-fee-hint');
     if (hint) hint.textContent = feeHint(S.draft);
-    const gs = document.getElementById('ugc-guide-sum');
-    if (gs) gs.textContent = guideSummary(S.draft);
-    const rs = document.getElementById('ugc-refs-sum');
-    if (rs) rs.textContent = refsSummary(S.draft);
-    const ps = document.getElementById('ugc-products-sum');
-    if (ps) ps.textContent = S.draft.products.length ? `${plural(S.draft.products.length, 'product')} added` : 'No products added yet';
   }
   function touched() {
     S.dirty = true;
     if (S.saveState && !S.saveState.saving) S.saveState = null;
-    S.copyNote = null;
     refreshBuilderBits();
   }
   function productsTouched() {
@@ -1213,35 +1213,39 @@
     const errs = {};
     const v = Number(d.videos);
     if (!Number.isInteger(v) || v < 1 || v > 20) errs.videos_requested = 'Between 1 and 20 edited videos.';
+    const h = Number(d.hookVariations);
+    if (!Number.isInteger(h) || h < 0 || h > 20) errs.hook_variations = 'Between 0 and 20 extra hooks.';
     const fee = String(d.fee).replace(/[$,\s]/g, '');
     if (fee !== '' && (!Number.isFinite(Number(fee)) || Number(fee) < 0)) errs.fee = "Type the fee as a number, like 250, or 0 for gift only. Leave it empty if it isn't agreed yet.";
     // v3.0.1: each link is checked on its own row, and the message sits beside it; an empty row is left out, never an error
     d.refs.forEach((r, i) => { const p = B.refProblem(r); if (p) errs[`ref:${i}`] = p.message; });
-    if (Object.keys(errs).some((k) => k.startsWith('ref:'))) S.fold.refs = true;
     return errs;
   }
 
   function builderPayload(d) {
     const a = B.angleOf(d.angle);
     return {
-      creator_id: d.creator.id, videos_requested: Number(d.videos), raw_footage: d.raw, due_date: d.due || null, fee: String(d.fee).replace(/[$,\s]/g, ''),
-      angle: d.angle || null, concept: a ? a.concept || null : d.concept || null, direction: d.direction,
-      brief: d.brief, sections: d.sections, mention_notes: d.include, avoid_notes: d.avoid, guidelines_source: d.guidelines,
-      brand_notes: d.brandNotes, include_brand_notes: d.includeBrand, include_references: true, // v3.0.1: references are always shared
+      creator_id: d.creator.id, brief_format: 2, videos_requested: Number(d.videos), hook_variations: Number(d.hookVariations) || 0, raw_footage: d.raw, clean_edit: d.cleanEdit,
+      extra_deliverables: d.showExtra ? d.extra : '', due_date: d.due || null, fee: String(d.fee).replace(/[$,\s]/g, ''),
+      audience: d.audience, angle: d.angle || null, concept: a ? a.concept || null : d.concept || null, creative_direction: d.creative, direction: d.direction,
+      brief: d.brief, sections: d.sections, mention_notes: d.include, avoid_notes: d.avoid,
+      // an older brief's own Do's & don'ts and brand notes stay stored as they were (they are no longer sent); a new brief has none
+      guidelines_source: d.guidelines, brand_notes: d.brandNotes, include_brand_notes: d.includeBrand, include_references: true, // v3.0.1: references are always shared
       reference_links: d.refs.filter((r) => r.url.trim() || r.label.trim()).map((r) => ({ url: r.url.trim(), label: r.label.trim() })),
       products: d.products.map((p) => ({ id: p.id || undefined, style_code: p.style_code, product_name: p.product_name, colour: p.colour, size: p.size, quantity: Number(p.quantity) || 1, image_url: p.image_url || undefined })),
       products_changed: d.productsChanged, model: d.model || undefined,
     };
   }
 
-  // Save draft and Save and continue. On a problem nothing on the page changes: the message sits beside the field, or above the buttons.
+  // Save draft, Save & continue and Preview & email. On a problem nothing on the page changes: the message sits beside the field, or above the buttons.
   async function saveBrief() {
     const d = S.draft;
+    const all = { editor: true, assign: true, products: true, deliver: true };
     const errs = checkDraft(d);
     if (Object.keys(errs).length) {
       S.fieldErrors = errs;
       S.saveState = { error: true };
-      refreshBuilderBits({ editor: true, assign: true, products: true });
+      refreshBuilderBits(all);
       const el = document.querySelector('#ugc-root .ugc-field-error');
       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return false;
@@ -1252,12 +1256,9 @@
     try {
       const res = d.id ? await call(`/briefs/${d.id}/builder`, 'PUT', builderPayload(d)) : await call('/briefs', 'POST', builderPayload(d));
       const sizes = new Map(d.products.filter((p) => p.sizes).map((p) => [p.style_code, p.sizes]));
-      const keep = { showScript: d.showScript, showCaptions: d.showCaptions, showBrand: d.showBrand };
       S.job = res.brief;
       S.draft = draftFrom(res.brief, d.creator);
-      S.draft.showScript = S.draft.showScript || keep.showScript;
-      S.draft.showCaptions = S.draft.showCaptions || keep.showCaptions;
-      S.draft.showBrand = S.draft.showBrand || keep.showBrand;
+      S.draft.leftovers = d.leftovers; // still offered after a save, until they are copied or the brief is opened again
       S.draft.products.forEach((p) => { if (sizes.has(p.style_code)) p.sizes = sizes.get(p.style_code); });
       S.dirty = false;
       S.saveState = { at: new Date() };
@@ -1267,43 +1268,41 @@
       const field = err.data && err.data.field;
       const row = field === 'reference_links' && Number.isInteger(err.data.index) ? `ref:${err.data.index}` : null; // v3.0.1: beside that link
       S.fieldErrors = { [row || field || '_']: err.message || 'Something went wrong.' };
-      if (row) S.fold.refs = true;
       S.saveState = { error: true };
-      refreshBuilderBits({ editor: true, assign: true, products: true });
+      refreshBuilderBits(all);
       toast(`The brief wasn't saved: ${err.message || 'something went wrong'}. Your changes are still here.`, true);
       return false;
     }
   }
 
-  // Claude drafts hooks and "What to include" points (and the script or captions, when the brief has them) from what is on screen; products
+  // Claude drafts "What should they create?", and the hooks, script, notes or captions when the brief has them, from what is on screen; products
   // are optional. An empty part takes the draft; a part with text gets a suggestion beside it and only changes when someone uses it.
   // On a failure nothing changes.
-  const isFilled = (d, k) => (k === 'include' ? Boolean(String(d.include || '').trim()) : filledList(d.brief[k]));
+  const isFilled = (d, k) => (k === 'direction' ? Boolean(d.creative.trim()) : k === 'include' ? Boolean(d.include.trim()) : filledList(d.brief[k]));
   function applySuggestion(d, k, v, mode) {
-    if (k === 'include') {
-      const add = v.join('\n');
-      d.include = mode === 'add' && d.include.trim() ? `${d.include.replace(/\s+$/, '')}\n${add}` : add;
-      return;
-    }
-    const items = v.map((x) => (typeof x === 'string' ? x : { beat: x.beat || '', line: x.line || '', shot: '' }));
-    const mine = d.brief[k].filter((x) => (typeof x === 'string' ? x.trim() : x && (String(x.line || '').trim() || String(x.shot || '').trim())));
-    d.brief[k] = mode === 'add' ? [...mine, ...items] : items;
-    const part = { hooks: 'hooks', script: 'script', caption_ideas: 'captions' }[k];
+    const joined = (mine, text, gap) => (mode === 'add' && mine.trim() ? `${mine.replace(/\s+$/, '')}${gap}${text}` : text);
+    if (k === 'direction') { d.creative = joined(d.creative, v, '\n\n'); return; }
+    if (k === 'include') { d.include = joined(d.include, v.join('\n'), '\n'); d.showNotes = true; return; }
+    const mine = d.brief[k].filter((x) => filledList([x]));
+    const items = k === 'scripts' ? v.map((x) => ({ title: x.title || '', text: x.text || '' })) : v;
+    d.brief[k] = (mode === 'add' ? [...mine, ...items] : items).slice(0, MAX_ROWS[k] || 20);
+    const part = { hooks: 'hooks', caption_ideas: 'captions' }[k];
     if (part && mode !== 'add') d.sections = withKey(d.sections, part, true);
   }
   async function draftWithAi() {
     const d = S.draft;
-    const want = ['hooks', 'include', d.showScript ? 'script' : '', d.showCaptions ? 'captions' : ''].filter(Boolean);
+    const want = ['direction', d.brief.hooks.length ? 'hooks' : '', d.brief.scripts.length ? 'scripts' : '', d.showNotes ? 'include' : '', d.showCaptions ? 'captions' : ''].filter(Boolean);
     S.ai = { busy: true };
     refreshBuilderBits({ editor: true });
     try {
       const out = await call('/brief-draft', 'POST', {
-        creator_id: d.creator.id, angle: d.angle || null, concept: d.concept || null, direction: d.direction, videos_requested: Number(d.videos) || 1, raw_footage: d.raw,
-        sections: want, mention_notes: d.include, avoid_notes: d.avoid, dos: d.brief.dos, donts: d.brief.donts,
+        creator_id: d.creator.id, angle: d.angle || null, concept: d.concept || null, audience: d.audience, creative_direction: d.creative, direction: d.direction,
+        videos_requested: Number(d.videos) || 1, hook_variations: Number(d.hookVariations) || 0, raw_footage: d.raw,
+        sections: want, mention_notes: d.include, avoid_notes: d.avoid,
         products: d.products.map((p) => ({ style_code: p.style_code, product_name: p.product_name, colour: p.colour, size: p.size })),
       });
       if (!S.draft || S.draft !== d) return; // left the builder meanwhile
-      const keys = Object.keys(out.suggestion || {}).filter((k) => Array.isArray(out.suggestion[k]) && out.suggestion[k].length);
+      const keys = Object.keys(out.suggestion || {}).filter((k) => SUGGESTION_LABEL[k] && out.suggestion[k] && out.suggestion[k].length);
       const filled = keys.filter((k) => !isFilled(d, k));
       const pending = keys.filter((k) => isFilled(d, k));
       filled.forEach((k) => applySuggestion(d, k, out.suggestion[k], 'replace'));
@@ -1331,97 +1330,70 @@
     refreshBuilderBits({ editor: true });
   }
 
-  // Shots are gone from briefs: an older brief's shots move into What to include, as one point each, when someone asks.
-  function moveShots() {
+  // An older brief's leftovers, copied into Specific notes (one point each) when someone asks. Points already there aren't added twice.
+  function copyLeftovers() {
     const d = S.draft;
-    const lines = [...arr(d.brief.shots), ...d.brief.script.map((x) => x.shot || '')].map((x) => String(x).trim()).filter(Boolean);
+    const have = new Set(B.points(d.include).map((t) => t.toLowerCase()));
+    const lines = d.leftovers.flatMap((x) => x.lines).filter((l) => !have.has(l.toLowerCase()));
     if (!lines.length) return;
     d.include = [d.include.replace(/\s+$/, ''), ...lines].filter(Boolean).join('\n');
-    d.brief.shots = [];
-    d.brief.script = d.brief.script.map((x) => ({ ...x, shot: '' })).filter((x) => String(x.line || '').trim() || String(x.beat || '').trim());
+    d.showNotes = true;
     touched();
     refreshBuilderBits({ editor: true });
-    toast(`${plural(lines.length, 'shot')} moved to What to include. Save to keep it.`);
-  }
-  async function removePart(key) {
-    const d = S.draft;
-    const listKey = key === 'captions' ? 'caption_ideas' : 'script';
-    if (filledList(d.brief[listKey]) && !(await confirmDialog(key === 'script' ? 'Remove the script from this brief? Its steps are deleted when you save.' : 'Remove the caption ideas from this brief? They are deleted when you save.', { okLabel: 'Remove' }))) return;
-    d.brief[listKey] = listKey === 'script' ? d.brief.script.filter((x) => String(x.shot || '').trim()).map((x) => ({ beat: '', line: '', shot: x.shot })) : [];
-    d.sections = withKey(d.sections, key, false);
-    if (key === 'script') d.showScript = false; else d.showCaptions = false;
-    if (S.ai && S.ai.suggestion) { delete S.ai.suggestion[listKey]; if (!Object.keys(S.ai.suggestion).length) S.ai = null; }
-    touched();
-    refreshBuilderBits({ editor: true });
+    toast(`${plural(lines.length, 'point')} copied to Specific notes. Save to keep ${lines.length === 1 ? 'it' : 'them'}.`);
   }
 
-  async function resetGuidelines() {
-    const d = S.draft;
-    await loadDefaults(true);
-    const def = S.defaults;
-    if (sameList(d.brief.dos, def.dos) && sameList(d.brief.donts, def.donts)) {
-      d.guidelines = 'defaults';
-      refreshBuilderBits({ editor: true });
-      toast('These already match the WNDRR defaults.');
-      return;
-    }
-    const has = filledList(d.brief.dos) || filledList(d.brief.donts);
-    if (has && !(await confirmDialog("Replace this brief's Do's & don'ts with the WNDRR defaults? What's written here now will be lost.", { okLabel: 'Use the defaults' }))) return;
-    d.brief.dos = [...def.dos];
-    d.brief.donts = [...def.donts];
-    d.guidelines = 'defaults';
-    touched();
-    refreshBuilderBits({ editor: true });
+  // ---------- the Creator Guide ----------
+  // The approved PDF every brief goes out in (lib/ugc/guide.js): anyone here can view and download it, an admin adds the next version.
+  const guideNow = () => (S.guide && S.guide.versions && S.guide.versions[0]) || null;
+  async function loadGuide(force) {
+    if (S.guide && !force) return;
+    try { S.guide = await call('/guide'); } catch (err) { if (force) throw err; }
   }
-
-  // The default guidelines editor: what future briefs are filled with. Saving never changes a brief already made, including the one open.
-  async function openDefaults() {
-    await loadDefaults(true);
-    const x = S.defaults;
-    S.modal = { kind: 'defaults', d: { dos: [...x.dos], donts: [...x.donts], brand_notes: x.brand_notes || '', reference_links: arr(x.reference_links).map((r) => ({ ...r })), updated_at: x.updated_at, updated_by_name: x.updated_by_name }, error: null };
-    renderDefaultsModal();
+  async function openGuide() {
+    await loadGuide(true);
+    S.modal = { kind: 'guide', error: null, uploading: false };
+    renderGuideModal();
   }
-  function renderDefaultsModal() {
+  const guidePdf = (g, extra = '') => `/api/ugc/guide/pdf?version=${g.version}${extra}`;
+  function renderGuideModal() {
     const m = S.modal;
-    const x = m.d;
-    const refs = x.reference_links.length ? x.reference_links : [{ url: '', label: '' }];
-    showModal(`${modalHead('Default WNDRR guidelines', 'Copied into each new brief. Saving here never changes a brief already made, including any you have open.')}
-      <div class="modal-body"><form data-form="defaults" class="ugc-defaults">
+    if (!m || m.kind !== 'guide') return;
+    const [now, ...older] = S.guide.versions;
+    const about = (g) => [`Version ${g.version}`, plural(g.pages, 'page'), kb(Number(g.bytes))].join(' · ');
+    const added = (g) => `Added ${esc(when(g.created_at))}${g.uploaded_by_name ? ` by ${esc(g.uploaded_by_name)}` : ''}${g.note ? ` · ${esc(g.note)}` : ''}`;
+    const current = now ? `<div class="ugc-mail-att"><span class="ugc-mail-pdf">PDF</span><div><strong>${esc(now.file_name)}</strong><div class="ugc-muted">${esc(about(now))}</div><div class="ugc-muted">${added(now)}</div></div>
+        <a class="btn btn-ghost btn-sm ugc-btn-outline" href="${guidePdf(now)}" target="_blank" rel="noopener">View ↗</a><a class="btn btn-ghost btn-sm ugc-btn-outline" href="${guidePdf(now, '&download=1')}">Download</a></div>
+      ${now.numbered_pages < now.pages ? `<div class="ugc-muted">Page numbers were found on ${now.numbered_pages} of its ${now.pages} pages. The others are numbered in the usual corner.</div>` : ''}
+      <div class="ugc-muted">Every creator gets this guide as one PDF, with their name on the cover and their own pages after it. Its wording, photos and design are never changed. <a class="ugc-linkbtn" href="/api/ugc/guide/sample" target="_blank" rel="noopener">See a sample brief ↗</a></div>`
+      : `<div class="ugc-caution">The Creator Guide hasn't been added yet, so briefs can't be emailed.${S.guide.can_replace ? ' Add the approved PDF below.' : ' Ask an admin to add it.'}</div>`;
+    const form = S.guide.can_replace ? `<form data-form="guide" class="ugc-guideform">
+        <strong>${now ? 'Replace it with a newer approved version' : 'Add the approved guide'}</strong>
         ${m.error ? `<div class="ugc-warn" role="alert">${esc(m.error)}</div>` : ''}
-        <div class="ugc-two"><label class="ux-field">Do<textarea name="dos" rows="7" placeholder="One per line">${esc(x.dos.join('\n'))}</textarea></label><label class="ux-field">Don't<textarea name="donts" rows="7" placeholder="One per line">${esc(x.donts.join('\n'))}</textarea></label></div>
-        <label class="ux-field">Brand notes<textarea name="brand_notes" rows="4" maxlength="4000">${esc(x.brand_notes)}</textarea></label>
-        <div class="ux-field"><span class="ugc-field-name">Reference examples</span><div class="ugc-listed">${refs.map((r, i) => { const bad = m.refErr && m.refErr.i === i; return `<div class="ugc-refitem"><div class="ugc-listrow ugc-refrow"><input type="text" inputmode="url" autocomplete="off" spellcheck="false" name="ref_url" data-field="url" value="${esc(r.url)}" placeholder="https://…" aria-label="Reference ${i + 1} link"${bad ? ` aria-invalid="true" aria-describedby="ugc-def-ref-err"` : ''}><input type="text" name="ref_label" value="${esc(r.label)}" placeholder="Label (optional)" maxlength="80" aria-label="Reference ${i + 1} label"><button type="button" class="ugc-x" data-act="def-ref-remove" data-i="${i}" aria-label="Remove">×</button></div>${bad ? `<div class="ugc-field-error ugc-ref-error" id="ugc-def-ref-err" role="alert">${esc(m.refErr.message)}</div>` : ''}</div>`; }).join('')}
-          <button type="button" class="ugc-addline" data-act="def-ref-add">+ Add reference</button></div></div>
-        <div class="ugc-muted">${x.updated_by_name ? `Last saved ${esc(when(x.updated_at))} by ${esc(x.updated_by_name)}.` : "WNDRR's starting guidelines, from the Content Creation Brief."} A new brief shares the brand notes only when someone ticks them. Reference examples always go to the creator.</div>
-        <div class="ugc-actions"><button type="button" class="btn btn-ghost btn-sm" data-act="modal-close">Cancel</button><button type="submit" class="btn ugc-btn-black btn-sm">Save defaults</button></div>
-      </form></div>`, 'mid');
+        <label class="ux-field">PDF, landscape, up to 20 MB<input type="file" name="file" accept="application/pdf,.pdf"${m.uploading ? ' disabled' : ''}></label>
+        <label class="ux-field">What changed <span class="ux-field-opt">Optional</span><input type="text" name="note" maxlength="500" value="${esc(m.note || '')}"${m.uploading ? ' disabled' : ''}></label>
+        ${now ? '<div class="ugc-muted">Briefs emailed from then on use it. Briefs already sent keep the PDF that went.</div>' : ''}
+        <div class="ugc-actions"><button type="submit" class="btn btn-primary btn-sm"${m.uploading ? ' disabled' : ''}>${m.uploading ? 'Checking the PDF…' : now ? 'Use this version' : 'Add the guide'}</button></div></form>` : '';
+    const past = older.length ? `<details class="ugc-guide-past"><summary>Earlier versions (${older.length})</summary><ul class="ugc-mail-history">${older.map((g) => `<li><span>${esc(about(g))}</span> <span class="ugc-muted">${added(g)}</span> <a class="ugc-linkbtn" href="${guidePdf(g)}" target="_blank" rel="noopener">View ↗</a><a class="ugc-linkbtn" href="${guidePdf(g, '&download=1')}">Download</a></li>`).join('')}</ul></details>` : '';
+    showModal(`${modalHead('Creator Guide', 'The master PDF every creator brief is built from.')}<div class="modal-body ugc-guidebox">${current}${form}${past}</div>`, 'mid');
   }
-  function readDefaultsForm(form) {
+  async function uploadGuide(form) {
     const m = S.modal;
-    const urls = [...form.querySelectorAll('input[name=ref_url]')].map((i) => i.value.trim());
-    const labels = [...form.querySelectorAll('input[name=ref_label]')].map((i) => i.value.trim());
-    m.d.dos = form.querySelector('[name=dos]').value.split('\n');
-    m.d.donts = form.querySelector('[name=donts]').value.split('\n');
-    m.d.brand_notes = form.querySelector('[name=brand_notes]').value;
-    m.d.reference_links = urls.map((url, i) => ({ url, label: labels[i] || '' }));
-  }
-  async function saveDefaults(form) {
-    const m = S.modal;
-    readDefaultsForm(form);
-    // v3.0.1: empty rows are left out; a link that isn't complete is shown beside its own row, as typed
-    m.refErr = null; m.error = null;
-    const rows = m.d.reference_links.map((r, i) => ({ r, i })).filter(({ r }) => r.url || r.label);
-    const bad = rows.map(({ r, i }) => ({ i, p: B.refProblem(r) })).find((x) => x.p);
-    if (bad) { m.refErr = { i: bad.i, message: bad.p.message }; renderDefaultsModal(); return; }
+    const file = form.querySelector('[name=file]').files[0];
+    m.note = form.querySelector('[name=note]').value.trim();
+    m.error = null;
+    if (!file) { m.error = 'Choose the PDF first.'; renderGuideModal(); return; }
+    if (file.size > 20 * 1024 * 1024) { m.error = 'That PDF is over 20 MB, which is too big to email to a creator. Export a smaller copy.'; renderGuideModal(); return; }
+    m.uploading = true;
+    renderGuideModal();
     try {
-      const { defaults } = await call('/brief-defaults', 'PUT', { dos: m.d.dos, donts: m.d.donts, brand_notes: m.d.brand_notes, reference_links: rows.map(({ r }) => r) });
-      S.defaults = defaults;
-      hideModal();
-      toast('Default guidelines saved. Briefs already made keep their own.');
-    } catch (err) {
-      m.error = err.message || 'Something went wrong.';
-      renderDefaultsModal();
-    }
+      S.guide = await api('/ugc/guide', { method: 'POST', body: file, headers: { 'Content-Type': 'application/pdf', 'X-File-Name': encodeURIComponent(file.name), 'X-Guide-Note': encodeURIComponent(m.note) } });
+      m.note = '';
+      toast(`The Creator Guide is now version ${guideNow().version}. New briefs use it.`);
+    } catch (err) { m.error = err.message || "The PDF couldn't be added."; }
+    m.uploading = false;
+    if (S.modal === m) renderGuideModal();
+    refreshBuilderBits();
   }
 
   async function leaveBuilder(to) {
@@ -1656,6 +1628,7 @@
         ${showMore ? `<section class="ugc-cm-sec ugc-cm-perf" id="ugc-cm-perf">${perfHtml(c, m.perf)}</section>` : ''}
         ${creatorForm(c || (m.thenBrief ? { status: 'active' } : null))}
         ${showMore ? section('layers', 'Briefs', jobs ? `<div class="ugc-cm-briefs">${jobs}</div>` : '<div class="ugc-muted">No briefs yet.</div>', '', newBrief) : ''}
+        ${showMore && (m.emails || []).length ? section('mail', 'Sent briefs', emailHistoryHtml(m.emails, null, { limit: 50 })) : ''}
         ${history}
       </div>
       ${foot}`, null, 'ugc-modal-creator');
@@ -1696,8 +1669,8 @@
   async function openCreator(id, extra = {}) {
     if (!S.tagOptions) await loadTagOptions();
     if (!id) { S.modal = { kind: 'creator', creator: null, ...extra }; renderCreatorModal(); return; }
-    const { creator, briefs, events } = await call(`/creators/${id}`);
-    S.modal = { kind: 'creator', creator, briefs, events, perf: null, ...extra };
+    const { creator, briefs, events, emails } = await call(`/creators/${id}`);
+    S.modal = { kind: 'creator', creator, briefs, events, emails, perf: null, ...extra };
     renderCreatorModal();
     if (extra.thenGift) return;
     // The results are drawn into their own block, so anything already typed in the form stays.
@@ -1836,12 +1809,12 @@
   }
 
   async function openNewBrief(creatorId) {
-    const [{ creator }] = await Promise.all([call(`/creators/${creatorId}`), loadDefaults(true), loadConcepts()]);
+    const [{ creator }] = await Promise.all([call(`/creators/${creatorId}`), loadConcepts(), loadTagOptions(), loadGuide()]);
     if (creator.status === 'archived') { toast(`${creator.name} is archived. Set them back to Active first.`, true); return; }
     hideModal();
     S.job = null;
     S.creator = creator;
-    S.draft = newDraft(creator, S.defaults);
+    S.draft = newDraft(creator);
     resetBuilderState();
     S.view = 'brief';
     render();
@@ -1860,6 +1833,7 @@
     if (d.fee === '') { const s = suggestedFee(d.creator, d.videos); d.fee = feeText(s); d.feeAuto = s != null; } else d.feeAuto = false;
     touched();
     refreshBuilderBits({ assign: true });
+    refreshBuilderBits({ editor: true });
     toast(`Changed to ${creator.name}. The brief, products and fee stay as they were. Save to keep it.`);
   }
 
@@ -2121,7 +2095,7 @@
     const j = S.job || {};
     const d = S.draft;
     const b = d ? d.brief : j.brief || {};
-    const texts = [b.hooks, b.caption_ideas, (b.script || []).map((x) => (x && x.line) || x), d ? d.include : j.mention_notes, d ? d.direction : j.direction].flat().filter(Boolean).join('\n').toLowerCase();
+    const texts = [b.hooks, b.caption_ideas, (b.scripts || []).map((x) => x && x.text), (b.script || []).map((x) => (x && x.line) || x), d ? d.include : j.mention_notes, d ? d.creative : j.creative_direction].flat().filter(Boolean).join('\n').toLowerCase();
     if (texts.includes(name.toLowerCase())) S.briefMention = `The brief mentions ${nice(name)}, which is no longer in the gift. It may need a review.`;
   }
 
@@ -2195,7 +2169,7 @@
   function productListHtml(ctx, { locked = false, stockOf = null, empty = 'No products yet.' } = {}) {
     const list = pickLines(ctx);
     const picking = S.pick && S.pick.ctx === ctx;
-    const adders = locked || picking ? '' : `<div class="ugc-padd"><button type="button" class="btn btn-ghost btn-sm ugc-btn-outline" data-act="pk-open" data-ctx="${ctx}">Search products</button><button type="button" class="btn btn-ghost btn-sm ugc-btn-outline" data-act="pk-open" data-ctx="${ctx}" data-shot="1">Add from screenshot</button></div>`;
+    const adders = locked || picking ? '' : `<div class="ugc-padd"><button type="button" class="btn btn-ghost btn-sm ugc-btn-outline" data-act="pk-open" data-ctx="${ctx}">+ Search products</button><button type="button" class="btn btn-ghost btn-sm ugc-btn-outline" data-act="pk-open" data-ctx="${ctx}" data-shot="1">Add from screenshot</button></div>`;
     return `${list.length ? `<div class="ugc-plines">${list.map((l) => productRowHtml(ctx, l, { locked, stockOf })).join('')}</div>` : `<div class="ugc-muted ugc-pempty">${esc(empty)}</div>`}
       ${picking && !locked ? pickerHtml() : adders}`;
   }
@@ -2832,24 +2806,28 @@
     showModal(`${modalHead('Creator view', 'Exactly what is copied when you press Copy brief.')}<div class="modal-body ugc-creator-view ugc-cv-modal">
       <div class="ugc-cv-paper">${cvBody(model)}</div>
       <div class="ugc-actions ugc-actions-left ugc-cv-acts"><button type="button" class="btn ugc-btn-black btn-sm" data-act="brief-copy"${empty ? ' disabled' : ''}>Copy brief</button>
-        <button type="button" class="btn btn-ghost btn-sm ugc-btn-outline" data-act="brief-email"${sendable ? '' : ' disabled title="Add some hooks or points to include first"'}>Email brief</button>
-        <button type="button" class="btn btn-ghost btn-sm" data-act="brief-sent"${sendable ? '' : ' disabled title="Add some hooks or points to include first"'}>${j.brief_sent_at ? 'Mark as sent again' : 'Mark as sent'}</button></div>
+        <button type="button" class="btn btn-ghost btn-sm ugc-btn-outline" data-act="brief-email"${sendable ? '' : ` disabled title="${NOT_READY}"`}>Preview &amp; email</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-act="brief-sent"${sendable ? '' : ` disabled title="${NOT_READY}"`}>${j.brief_sent_at ? 'Mark as sent again' : 'Mark as sent'}</button></div>
       <div class="ugc-muted">Copying or emailing a preview doesn't mark it as sent. ${j.brief_sent_at ? `Sent ${esc(when(j.brief_sent_at))}.` : 'Not sent yet.'}</div></div>`, 'mid');
   }
 
-  // ---------- Email brief ----------
-  // The saved brief as a PDF, emailed from the signed-in person's own mailbox (lib/ugc/briefEmail.js). The builder saves first; the PDF is made
-  // from the saved brief, and if it changes after the preview the attachment is refreshed to review again. Opening this, previewing the PDF or
-  // copying never marks the brief sent: only Send email sends, and only an answer from the mail server marks it sent ("accepted": delivery to
-  // the creator itself is never confirmed). A failed send keeps what was typed here.
+  // ---------- Preview & email ----------
+  // The saved brief as ONE PDF (the approved Creator Guide with the creator's own pages in it), beside the email that carries it, sent from the
+  // signed-in person's own mailbox (lib/ugc/briefEmail.js). The builder saves first; the PDF is made from the saved brief, and if the brief or the
+  // guide changes after the preview the attachment is refreshed to review again. Opening this, previewing the PDF or copying never marks the brief
+  // sent: only Send email sends, and only an answer from the mail server marks it sent ("accepted": delivery to the creator itself is never
+  // confirmed, and it never means they accepted the collaboration). A failed send keeps what was typed here.
   const EMAIL_STATUS = { accepted: ['Sent · accepted by the mail server', 'green'], confirmed: ['Sent · confirmed by checking', 'green'], failed: ['Not sent', 'red'], unsure: ['Not known if sent', 'amber'], not_sent: ['Not sent', 'neutral'], sending: ['Sending', 'blue'] };
   const kb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
-  async function openEmail(fromBuilder) {
+  const whenFull = (v) => { const d = new Date(v); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('en-AU', { timeZone: 'Australia/Melbourne', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' }); };
+  const emailPdf = (briefId, e, extra = '') => `/api/ugc/briefs/${briefId}/emails/${e.id}/pdf${extra}`;
+  // view: 'compose' (the PDF and the email) or 'pdf' (only the PDF, from Preview PDF)
+  async function openEmail(fromBuilder, view = 'compose') {
     if (fromBuilder && S.draft && (S.dirty || !S.draft.id)) { if (!(await saveBrief())) return; }
     const id = S.job && S.job.id;
     if (!id) return;
     if (S.emailDraftsKey !== mailDraftsKey()) { S.emailDrafts = keptMailDrafts(); S.emailDraftsKey = mailDraftsKey(); }
-    S.modal = { kind: 'email', briefId: id, step: 'loading', sendKey: newSendKey() };
+    S.modal = { kind: 'email', briefId: id, step: 'loading', view, sendKey: newSendKey() };
     renderEmailModal();
     try {
       const prep = await call(`/briefs/${id}/email/prepare`, 'POST', {});
@@ -2859,7 +2837,7 @@
       m.draft = S.emailDrafts[id] || { to: prep.to, subject: prep.subject, intro: prep.intro };
       m.step = 'compose';
     } catch (err) {
-      if (S.modal && S.modal.kind === 'email') { S.modal.step = 'error'; S.modal.error = err.message; }
+      if (S.modal && S.modal.kind === 'email') { S.modal.step = 'error'; S.modal.error = err.message; S.modal.noGuide = Boolean(err.data && err.data.field === 'guide'); }
     }
     renderEmailModal();
   }
@@ -2877,36 +2855,48 @@
   const mailDraftsKey = () => { const u = typeof state !== 'undefined' && state && state.currentUser; return `wndrr-ugc-mail-drafts:${u && u.id ? u.id : 'anon'}`; };
   function keepMailDrafts() { try { sessionStorage.setItem(S.emailDraftsKey || mailDraftsKey(), JSON.stringify(S.emailDrafts || {})); } catch (_) { /* private mode: in memory only */ } }
   function keptMailDrafts() { try { const x = JSON.parse(sessionStorage.getItem(mailDraftsKey()) || '{}'); return x && typeof x === 'object' ? x : {}; } catch (_) { return {}; } }
+  // The emails a brief went out in: who to, when, who sent it, with the email itself and the exact PDF. Briefs sent and unsent attempts alike.
   function emailHistoryHtml(emails, briefId, { limit = 3 } = {}) {
-    const list = (emails || []).slice(0, limit);
+    // Once one has gone, the attempts that failed before it no longer matter here.
+    const went = (emails || []).findIndex((e) => e.status === 'accepted' || e.status === 'confirmed');
+    const list = (emails || []).filter((e, i) => went < 0 || i <= went || !['failed', 'not_sent'].includes(e.status)).slice(0, limit);
     if (!list.length) return '';
     return `<ul class="ugc-mail-history">${list.map((e) => {
       const [label, tone] = EMAIL_STATUS[e.status] || [e.status, 'neutral'];
+      const bid = briefId || e.brief_id;
       return `<li>${chip(label, tone)} <span>To ${esc(e.to_email)}</span> <span class="ugc-muted">${esc(when(e.accepted_at || e.created_at))}${e.sent_by_name ? ` · ${esc(e.sent_by_name)}` : ''}</span>
         ${e.status === 'failed' && e.error ? `<div class="ugc-muted">${esc(e.error)}</div>` : ''}
-        <a class="ugc-linkbtn" href="/api/ugc/briefs/${briefId}/emails/${e.id}/pdf" target="_blank" rel="noopener">PDF ↗</a></li>`;
+        <button type="button" class="ugc-linkbtn" data-act="mail-view" data-brief="${bid}" data-id="${e.id}">View email</button>
+        <a class="ugc-linkbtn" href="${emailPdf(bid, e, '?download=1')}">Download PDF</a></li>`;
     }).join('')}</ul>`;
   }
-  function renderEmailModal() {
-    const m = S.modal;
-    if (!m || m.kind !== 'email') return;
-    const close = '<button type="button" class="btn btn-ghost btn-sm" data-act="modal-close">Cancel</button>';
-    if (m.step === 'loading') { showModal(`${modalHead('Email brief', 'Saving the brief and making its PDF…')}<div class="modal-body"><div class="ugc-muted">Making the PDF…</div></div>`, 'mid', 'ugc-modal-email'); return; }
-    if (m.step === 'error') { showModal(`${modalHead('Email brief')}<div class="modal-body"><div class="ugc-warn">${esc(m.error || "Couldn't make the PDF.")}</div></div><div class="ugc-modal-foot"><span></span><div class="ugc-actions">${close}<button type="button" class="btn btn-primary btn-sm" data-act="mail-reload">Try again</button></div></div>`, 'mid', 'ugc-modal-email'); return; }
+  const factsHtml = (rows) => `<dl class="ugc-dl ugc-mail-facts">${rows.filter(([, v]) => v).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl>`;
+  const emailFacts = (e) => [['To', esc(e.to_email)], ['From', esc(e.from_email)], ['Sent', esc(whenFull(e.accepted_at || e.created_at))], ['By', esc(e.sent_by_name || '')],
+    ['Attachment', `${esc(e.pdf_name)}${e.pdf_pages ? ` <span class="ugc-muted">${plural(e.pdf_pages, 'page')}</span>` : ''}`], ['Creator Guide', e.guide_version ? `Version ${esc(e.guide_version)}` : '']];
+
+  // One email as it went, opened from a brief or from the creator's profile (closing goes back to the profile).
+  async function openSentEmail(briefId, emailId) {
+    const back = S.modal && S.modal.kind === 'creator' && S.modal.creator ? S.modal.creator.id : null;
+    const { email: e } = await call(`/briefs/${briefId}/emails/${emailId}`);
+    S.modal = { kind: 'sent-email', back };
+    const [label, tone] = EMAIL_STATUS[e.status] || [e.status, 'neutral'];
+    showModal(`${modalHead(e.subject || 'Email', `Emailed to ${e.creator_name}`)}<div class="modal-body ugc-mail">
+        <div>${chip(label, tone)}</div>
+        ${factsHtml(emailFacts(e))}
+        ${e.error ? `<div class="ugc-caution">${esc(e.error)}</div>` : ''}
+        <div class="ugc-mail-text">${esc(e.intro)}</div></div>
+      <div class="ugc-modal-foot"><a class="ugc-linkbtn" href="${emailPdf(briefId, e)}" target="_blank" rel="noopener">Open the PDF that went ↗</a><div class="ugc-actions"><a class="btn btn-ghost btn-sm ugc-btn-outline" href="${emailPdf(briefId, e, '?download=1')}">Download PDF</a><button type="button" class="btn btn-primary btn-sm" data-act="modal-close">${back ? 'Back' : 'Close'}</button></div></div>`, 'mid', 'ugc-modal-email');
+  }
+
+  // The connection, the last email's problem if any, and the email itself.
+  function emailSideHtml(m) {
     const p = m.prep;
     const mb = p.mailbox;
     const a = p.attachment;
     const d = m.draft;
     const j = S.job || {};
-    if (m.step === 'done') {
-      const e = m.result;
-      const body = `<div class="ugc-done-head ugc-done-green"><span class="ugc-done-icon">${TICK}</span><div><div><strong>Sent to ${esc(e.to_email)}</strong> from ${esc(e.from_email)}.</div>
-          <div class="ugc-muted">The mail server accepted it ${esc(when(e.accepted_at))}. Delivery to the creator isn't confirmed. ${e.saved_to_sent ? 'A copy is in your Sent folder.' : "A copy couldn't be saved to your Sent folder."}</div></div></div>
-        <div class="ugc-muted">The brief is marked as sent, and the PDF that went is kept with it.</div>`;
-      showModal(`${modalHead('Email sent')}<div class="modal-body">${body}</div><div class="ugc-modal-foot"><a class="ugc-linkbtn" href="/api/ugc/briefs/${m.briefId}/emails/${e.id}/pdf" target="_blank" rel="noopener">View the PDF that was sent ↗</a><div class="ugc-actions"><button type="button" class="btn btn-primary btn-sm" data-act="modal-close">Done</button></div></div>`, 'mid', 'ugc-modal-email');
-      return;
-    }
     const unsure = p.open && p.open.status === 'unsure' ? p.open : null;
+    const sending = m.step === 'sending';
     const connect = !mb.connected ? `<div class="ugc-mail-connect">
         <strong>Connect email</strong>
         ${mb.can_connect ? `<div class="ugc-muted">Briefs are sent from your own mailbox, <strong>${esc(mb.email)}</strong>, so replies come straight back to you. Signing in to the Pipeline doesn't give it access to your mailbox: enter your email account's password once to connect it. The mail server checks it, it's stored encrypted, and it's only used when you press Send email.</div>
@@ -2917,31 +2907,70 @@
       </div>` : '';
     const from = mb.connected ? `<div class="ugc-mail-row"><span class="ugc-label">From</span><span>${esc(mb.name)} &lt;${esc(mb.email)}&gt;</span><button type="button" class="ugc-linkbtn" data-act="mail-disconnect">Disconnect</button></div>` : '';
     const notice = m.notice ? `<div class="ugc-caution">${esc(m.notice)}</div>` : '';
-    const error = m.sendError ? `<div class="ugc-warn"><strong>Not sent.</strong> ${esc(m.sendError)} Your message is kept here.</div>` : '';
+    const error = m.sendError ? `<div class="ugc-warn" role="alert"><strong>Not sent.</strong> ${esc(m.sendError)} Your message is kept here, and the brief isn't marked as sent.</div>` : '';
     const unsureBox = unsure ? `<div class="ugc-caution ugc-mail-unsure"><div><strong>It isn't known whether the last email went.</strong> ${esc(unsure.error || '')}</div>
         <div>Ask ${esc(first(j.creator_name))} whether it arrived before sending again, so they don't get it twice.</div>
         <div class="ugc-actions ugc-actions-left"><button type="button" class="btn btn-ghost btn-sm ugc-btn-outline" data-act="mail-resolve" data-sent="1" data-id="${unsure.id}">It arrived: mark as sent</button><button type="button" class="btn btn-ghost btn-sm ugc-btn-outline" data-act="mail-resolve" data-sent="0" data-id="${unsure.id}">It didn't arrive: allow sending</button></div></div>` : '';
-    const sending = m.step === 'sending';
-    const ready = mb.connected && p.sendable && !unsure && !sending;
-    const why = !mb.connected ? 'Connect your email to send' : !p.sendable ? 'Add some hooks or points to include first' : unsure ? 'Settle the last email first' : '';
-    const body = `${unsureBox}${connect}${notice}${error}
+    const before = emailHistoryHtml(j.emails, m.briefId);
+    return `${unsureBox}${connect}${notice}${error}
       ${from}
       <label class="ux-field"><span class="ugc-label">To</span><input type="email" name="mail_to" value="${esc(d.to)}" maxlength="254" placeholder="creator@example.com" autocomplete="off"${sending ? ' disabled' : ''}></label>
       ${!p.to ? '<div class="ugc-muted ugc-mail-hint">No email is saved for this creator: type it here.</div>' : ''}
       <label class="ux-field"><span class="ugc-label">Subject</span><input type="text" name="mail_subject" value="${esc(d.subject)}" maxlength="200"${sending ? ' disabled' : ''}></label>
-      <label class="ux-field"><span class="ugc-label">Message</span><textarea name="mail_intro" rows="6" maxlength="5000"${sending ? ' disabled' : ''}>${esc(d.intro)}</textarea></label>
-      <div class="ugc-mail-att"><span class="ugc-mail-pdf">PDF</span><div><strong>${esc(a.name)}</strong><div class="ugc-muted">${plural(a.pages, 'page')} · ${kb(a.bytes)}${a.photos.unavailable ? ` · ${plural(a.photos.unavailable, 'product photo')} unavailable` : ''}</div></div>
-        <a class="btn btn-ghost btn-sm ugc-btn-outline" href="/api/ugc/briefs/${m.briefId}/email/pdf?v=${esc(a.sha256.slice(0, 12))}" target="_blank" rel="noopener" data-act="mail-previewed">Preview PDF ↗</a></div>
-      ${emailHistoryHtml(j.emails, m.briefId) ? `<div class="ugc-label">Sent before</div>${emailHistoryHtml(j.emails, m.briefId)}` : ''}`;
-    const foot = `<span class="ugc-muted">${sending ? 'Sending from your mailbox…' : 'Only Send email sends it. The brief is marked as sent once the mail server accepts it.'}</span>
-      <div class="ugc-actions">${close}<button type="button" class="btn btn-primary btn-sm" data-act="mail-send"${ready ? '' : ' disabled'}${why ? ` title="${esc(why)}"` : ''}>${sending ? 'Sending…' : 'Send email'}</button></div>`;
-    // v3.0.1: only the middle scrolls (ugc.css .ugc-modal-email). A redraw keeps the reader's place, except after connecting a mailbox or a
-    // failed send, when it goes back to the top so the From line, or the message about what happened, is in view.
-    const keepTop = m.toTop ? 0 : (document.querySelector('#ugc-modal .modal-body') || {}).scrollTop || 0;
+      <label class="ux-field"><span class="ugc-label">Message</span><textarea name="mail_intro" rows="18" maxlength="5000"${sending ? ' disabled' : ''}>${esc(d.intro)}</textarea></label>
+      <div class="ugc-mail-att"><span class="ugc-mail-pdf">PDF</span><div><strong>${esc(a.name)}</strong><div class="ugc-muted">${plural(a.pages, 'page')} · ${kb(a.bytes)} · Creator Guide version ${esc(a.guide_version)}</div></div>
+        <a class="btn btn-ghost btn-sm ugc-btn-outline" href="${m.pdfSrc}" target="_blank" rel="noopener">Open ↗</a></div>
+      ${before ? `<div class="ugc-label">Sent before</div>${before}` : ''}`;
+  }
+  function emailFootHtml(m) {
+    const p = m.prep;
+    const unsure = p.open && p.open.status === 'unsure';
+    const sending = m.step === 'sending';
+    const close = `<button type="button" class="btn btn-ghost btn-sm" data-act="modal-close"${sending ? ' disabled' : ''}>${m.view === 'pdf' ? 'Close' : 'Cancel'}</button>`;
+    if (m.view === 'pdf') return `<span class="ugc-muted">This is exactly what ${esc(first((S.job || {}).creator_name))} gets. Nothing has been sent.</span><div class="ugc-actions">${close}<button type="button" class="btn btn-primary btn-sm" data-act="mail-continue">Continue to email</button></div>`;
+    const why = !p.mailbox.connected ? 'Connect your email to send' : !p.sendable ? NOT_READY : unsure ? 'Settle the last email first' : '';
+    return `<span class="ugc-muted">${sending ? 'Sending from your mailbox…' : 'Only Send email sends it. The brief is marked as sent once the mail server accepts it.'}</span>
+      <div class="ugc-actions">${close}<button type="button" class="btn btn-primary btn-sm" data-act="mail-send"${why || sending ? ' disabled' : ''}${why ? ` title="${esc(why)}"` : ''}>${sending ? 'Sending…' : 'Send email'}</button></div>`;
+  }
+  function renderEmailModal() {
+    const m = S.modal;
+    if (!m || m.kind !== 'email') return;
+    const j = S.job || {};
+    if (m.step === 'loading') { showModal(`${modalHead('Preview & email', 'Saving the brief and making its PDF…')}<div class="modal-body"><div class="ugc-muted">Making the PDF…</div></div>`, 'mid', 'ugc-modal-email'); return; }
+    if (m.step === 'error') {
+      const guideBtn = m.noGuide ? '<button type="button" class="btn btn-primary btn-sm" data-act="guide-open">Open Creator Guide</button>' : '<button type="button" class="btn btn-primary btn-sm" data-act="mail-reload">Try again</button>';
+      showModal(`${modalHead('Preview & email')}<div class="modal-body"><div class="ugc-warn">${esc(m.error || "Couldn't make the PDF.")}</div></div><div class="ugc-modal-foot"><span class="ugc-muted">Your brief is saved. Nothing was sent.</span><div class="ugc-actions"><button type="button" class="btn btn-ghost btn-sm" data-act="modal-close">Close</button>${guideBtn}</div></div>`, 'mid', 'ugc-modal-email');
+      return;
+    }
+    if (m.step === 'done') {
+      const e = m.result;
+      const body = `<div class="ugc-done-head ugc-done-green"><span class="ugc-done-icon">${TICK}</span><div><div><strong>${esc(first(j.creator_name))}'s brief is on its way.</strong></div>
+          <div class="ugc-muted">The mail server accepted it. Delivery to the creator isn't confirmed. ${e.saved_to_sent ? 'A copy is in your Sent folder.' : "A copy couldn't be saved to your Sent folder."}</div></div></div>
+        ${factsHtml([...emailFacts(e), ['Status', chip('Brief sent', 'blue')]])}
+        <div class="ugc-muted">This email and its exact PDF are kept on the brief and on ${esc(first(j.creator_name))}'s profile. Sending it doesn't mean they've accepted the collaboration.</div>`;
+      showModal(`${modalHead('Email sent')}<div class="modal-body">${body}</div><div class="ugc-modal-foot"><a class="ugc-linkbtn" href="${emailPdf(m.briefId, e)}" target="_blank" rel="noopener">View the PDF that was sent ↗</a><div class="ugc-actions"><button type="button" class="btn btn-ghost btn-sm ugc-btn-outline" data-act="mail-view" data-brief="${m.briefId}" data-id="${e.id}">View email</button><button type="button" class="btn btn-primary btn-sm" data-act="modal-close">Done</button></div></div>`, 'mid', 'ugc-modal-email');
+      return;
+    }
+    const a = m.prep.attachment;
+    m.pdfSrc = `/api/ugc/briefs/${m.briefId}/email/pdf?v=${esc(a.sha256.slice(0, 12))}`;
+    const side = document.getElementById('ugc-mail-side');
+    const shown = document.getElementById('ugc-mail-pdf');
+    // A redraw touches only the email and the buttons, so the PDF being read stays where it is. It keeps the reader's place too, except after
+    // connecting a mailbox or a failed send, when it goes back to the top so the From line, or the message about what happened, is in view.
+    const keepTop = m.toTop ? 0 : (side || {}).scrollTop || 0;
     m.toTop = false;
-    showModal(`${modalHead('Email brief', `To ${j.creator_name || 'the creator'}`)}<div class="modal-body ugc-mail">${body}</div><div class="ugc-modal-foot">${foot}</div>`, 'mid', 'ugc-modal-email');
-    const box = document.querySelector('#ugc-modal .ugc-modal'); if (box) box.scrollTop = 0; // the box itself never scrolls now
-    const b2 = document.querySelector('#ugc-modal .modal-body'); if (b2) b2.scrollTop = keepTop;
+    if (side && shown && shown.dataset.src === m.pdfSrc) {
+      side.innerHTML = emailSideHtml(m);
+      document.getElementById('ugc-mail-foot').innerHTML = emailFootHtml(m);
+    } else {
+      const canShow = navigator.pdfViewerEnabled !== false;
+      const viewer = `<div class="ugc-mail-view" id="ugc-mail-pdf" data-src="${m.pdfSrc}">${canShow ? `<iframe src="${m.pdfSrc}#navpanes=0&view=FitH" title="${esc(a.name)}"></iframe>` : `<div class="ugc-mail-noview"><div>This browser can't show a PDF inside the page.</div><a class="btn btn-ghost btn-sm ugc-btn-outline" href="${m.pdfSrc}" target="_blank" rel="noopener">Open the PDF ↗</a></div>`}</div>`;
+      showModal(`${modalHead('Preview & email', `To ${j.creator_name || 'the creator'}: check the PDF, then the email.`)}<div class="modal-body ugc-mail-cols">${viewer}<div class="ugc-mail" id="ugc-mail-side">${emailSideHtml(m)}</div></div><div class="ugc-modal-foot" id="ugc-mail-foot">${emailFootHtml(m)}</div>`, 'wide', 'ugc-modal-email ugc-modal-preview');
+    }
+    const box = document.querySelector('#ugc-modal .ugc-modal');
+    if (box) box.scrollTop = 0; // the box itself never scrolls now
+    if (box) box.classList.toggle('ugc-pdf-only', m.view === 'pdf');
+    const now = document.getElementById('ugc-mail-side'); if (now) now.scrollTop = keepTop;
   }
   async function connectMailbox() {
     const m = S.modal;
@@ -2976,7 +3005,7 @@
       if (e.status === 'unsure') m.prep.open = e; else m.sendError = e.error || "It wasn't sent.";
     } catch (err) {
       m.step = 'compose';
-      if (err.data && err.data.changed) { m.prep.attachment = err.data.attachment; m.notice = 'The brief changed since you previewed it, so nothing was sent. The PDF has been remade from the saved brief: preview it again, then send.'; }
+      if (err.data && err.data.changed) { m.prep.attachment = err.data.attachment; m.notice = 'The brief or the Creator Guide changed since you previewed it, so nothing was sent. The PDF has been remade: check it again, then send.'; }
       else { m.sendError = err.message; if (err.data && err.data.field === 'mailbox') { try { m.prep.mailbox = (await call('/mailbox')).mailbox; } catch (_) { /* keep */ } } }
       m.sendKey = newSendKey();
     }
@@ -3112,7 +3141,7 @@
     window.scrollTo({ top: 0 });
   }
   async function openBuilder() {
-    await Promise.all([loadDefaults(), loadConcepts()]);
+    await Promise.all([loadConcepts(), loadTagOptions(), loadGuide()]);
     S.draft = draftFrom(S.job, S.creator);
     resetBuilderState();
     S.view = 'brief';
@@ -3186,25 +3215,15 @@
     }
     if (S.view === 'brief' && S.draft) {
       const d = S.draft;
-      const box = t.closest('.ux-field, .ugc-f, .ugc-stat, .ugc-fold-body, .ugc-aiinst, .ugc-assign-who');
+      const box = t.closest('.ux-field, .ugc-f, .ugc-stat, .ugc-aiinst, .ugc-assign-who');
       const err = box && box.querySelector('.ugc-field-error');
       if (err && t.id !== 'ugc-product-q') err.remove();
       const b = t.dataset.b;
-      if (b === 'videos') {
-        d.videos = t.value;
-        if (d.feeAuto) { const s = suggestedFee(d.creator, d.videos); d.fee = feeText(s); const f = root().querySelector('[data-b="fee"]'); if (f) f.value = d.fee; }
-        touched();
-        return;
-      }
+      if (b === 'videos') { setVideos(d, t.value); return; }
+      if (b === 'hookVariations') { d.hookVariations = t.value; touched(); return; }
       if (b === 'fee') { d.fee = t.value; d.feeAuto = false; touched(); return; }
       if (b === 'due') { d.due = t.value; touched(); return; }
-      if (b === 'direction' || b === 'brandNotes') { d[b] = t.value; touched(); return; }
-      if (t.dataset.guide) {
-        d.brief[t.dataset.guide] = t.value.split('\n');
-        d.guidelines = S.defaults && sameList(d.brief.dos, S.defaults.dos) && sameList(d.brief.donts, S.defaults.donts) ? 'defaults' : 'edited';
-        touched();
-        return;
-      }
+      if (b === 'audience' || b === 'creative' || b === 'extra' || b === 'direction') { d[b] = t.value; touched(); return; }
       if (t.dataset.ref !== undefined) {
         const i = Number(t.dataset.ref);
         while (d.refs.length <= i) d.refs.push({ url: '', label: '' });
@@ -3214,17 +3233,17 @@
         return;
       }
       if (t.dataset.list) { d.brief[t.dataset.list][Number(t.dataset.i)] = t.value; touched(); return; }
-      if (t.dataset.beat !== undefined) {
-        const i = Number(t.dataset.beat);
-        if (!d.brief.script[i]) d.brief.script[i] = { beat: '', line: '', shot: '' };
-        d.brief.script[i][t.dataset.field] = t.value;
-        touched();
-        return;
-      }
+      if (t.dataset.script !== undefined) { d.brief.scripts[Number(t.dataset.script)][t.dataset.field] = t.value; touched(); return; }
       if (t.dataset.note) { d[t.dataset.note] = t.value; touched(); return; }
     }
   }
 
+  // The number of videos changes a fee that came from their rate.
+  function setVideos(d, v) {
+    d.videos = v;
+    if (d.feeAuto) { d.fee = feeText(suggestedFee(d.creator, d.videos)); const f = root().querySelector('[data-b="fee"]'); if (f) f.value = d.fee; }
+    touched();
+  }
   // v3.0.1: a link row's message, shown or cleared in place (the boxes aren't redrawn, so typing and focus carry on). add: also show a new
   // problem (when the box is left); otherwise only an existing message is updated or cleared.
   function showRefError(i, add) {
@@ -3263,7 +3282,12 @@
         refreshBuilderBits({ editor: true });
         return;
       }
-      if (t.dataset.b === 'includeBrand') { d[t.dataset.b] = t.checked; touched(); refreshBuilderBits({ editor: true }); return; }
+      if (['raw', 'cleanEdit', 'showExtra'].includes(t.dataset.b)) {
+        d[t.dataset.b] = t.checked;
+        touched();
+        if (t.dataset.b === 'showExtra') { refreshBuilderBits({ deliver: true }); const x = t.checked && document.querySelector('#ugc-deliver [data-b="extra"]'); if (x) x.focus(); }
+        return;
+      }
       if (t.dataset.bp !== undefined) {
         const p = d.products[Number(t.dataset.bp)];
         if (!p) return;
@@ -3399,12 +3423,17 @@
         break;
       case 'brief-copy': {
         const text = B.toText(S.view === 'brief' && d ? draftModel(d) : jobModel(S.job));
-        if (!text) { toast('Nothing to copy yet: add some hooks or points to include.', true); break; }
+        if (!text) { toast('Nothing to copy yet: say what they should create first.', true); break; }
+        closeMenus();
         copyBrief(text);
         break;
       }
       case 'brief-email': run(() => openEmail(S.view === 'brief')); break;
+      case 'brief-pdf': run(() => openEmail(S.view === 'brief', 'pdf')); break;
+      case 'mail-view': run(() => openSentEmail(Number(t.dataset.brief), id)); break;
+      case 'guide-open': closeMenus(); run(openGuide); break;
       case 'brief-sent':
+        closeMenus();
         run(async () => {
           if (S.view === 'brief' && S.dirty && !(await saveBrief())) return;
           const job = (await call(`/briefs/${S.job.id}/brief-sent`, 'POST', {})).brief;
@@ -3418,39 +3447,51 @@
       case 'ai-use': useSuggestion(t.dataset.key, t.dataset.mode === 'add' ? 'add' : 'replace'); break;
       case 'menu': break; // a ⋯ menu opening or closing (a <details>): nothing else happens
       case 'b-change-creator': closeMenus(); run(() => openCreatorPicker('change')); break;
-      case 'b-raw-on': if (d) { d.raw = true; touched(); refreshBuilderBits({ assign: true }); } break;
-      case 'b-guide-reset': run(resetGuidelines); break;
-      case 'b-guide-defaults': run(openDefaults); break;
-      case 'b-fold': {
-        const key = t.dataset.fold || (t.closest('[data-fold]') || {}).dataset.fold;
-        if (key === 'aiNotes') { S.fold.aiNotes = !t.closest('details').open; break; }
-        if (key === 'products') { S.fold.products = !productsOpen(); refreshBuilderBits({ products: true }); break; }
-        if (key) { S.fold[key] = !S.fold[key]; refreshBuilderBits({ editor: true }); }
+      case 'b-step': {
+        if (!d) break;
+        const key = t.dataset.key;
+        const [min, max] = STEP[key];
+        const v = Math.min(max, Math.max(min, (Number(d[key]) || 0) + Number(t.dataset.by)));
+        const box = document.getElementById(`ugc-b-${key}`);
+        if (box) box.value = v;
+        if (key === 'videos') setVideos(d, v); else { d[key] = v; touched(); }
         break;
       }
-      case 'b-ref-add':
-        if (d) {
-          e.stopPropagation();
-          if (!S.fold.refs) { S.fold.refs = true; if (!d.refs.some((r) => r.url || r.label)) { refreshBuilderBits({ editor: true }); focusLast('[data-ref][data-field="url"]'); break; } }
-          if (!d.refs.length) d.refs.push({ url: '', label: '' });
-          d.refs.push({ url: '', label: '' });
-          touched(); refreshBuilderBits({ editor: true }); focusLast('[data-ref][data-field="url"]');
-        }
+      case 'b-fold': S.fold.aiNotes = !t.closest('details').open; break;
+      case 'b-add-hook':
+        if (d) { d.brief.hooks.push(''); d.sections = withKey(d.sections, 'hooks', true); touched(); refreshBuilderBits({ editor: true }); focusLast('input[data-list="hooks"]'); }
         break;
       case 'b-add-script':
-        if (d) { d.showScript = true; d.sections = withKey(d.sections, 'script', true); touched(); refreshBuilderBits({ editor: true }); const f = document.querySelector('#ugc-editor [data-beat="0"][data-field="line"]'); if (f) f.focus(); }
+        if (d) { d.brief.scripts.push({ title: '', text: '' }); touched(); refreshBuilderBits({ editor: true }); focusLast('textarea[data-script]'); }
         break;
-      case 'b-add-captions':
-        closeMenus();
-        if (d) { d.showCaptions = true; d.sections = withKey(d.sections, 'captions', true); touched(); refreshBuilderBits({ editor: true }); focusLast('input[data-list="caption_ideas"]'); }
+      case 'script-remove':
+        if (d) {
+          run(async () => {
+            const i = Number(t.dataset.i);
+            if (String((d.brief.scripts[i] || {}).text || '').trim() && !(await confirmDialog('Remove this script? What is written in it goes when you save.', { okLabel: 'Remove' }))) return;
+            d.brief.scripts.splice(i, 1);
+            if (S.ai && S.ai.suggestion && !d.brief.scripts.length) delete S.ai.suggestion.scripts;
+            touched(); refreshBuilderBits({ editor: true });
+          });
+        }
         break;
-      case 'b-add-brand':
-        closeMenus();
-        if (d) { d.showBrand = true; d.includeBrand = true; touched(); refreshBuilderBits({ editor: true }); const f = document.querySelector('#ugc-editor [data-b="brandNotes"]'); if (f) f.focus(); }
+      case 'b-ref-add':
+        if (d) { d.refs.push({ url: '', label: '' }); touched(); refreshBuilderBits({ editor: true }); focusLast('[data-ref][data-field="url"]'); }
         break;
-      case 'b-remove-part': if (d) run(() => removePart(t.dataset.key)); break;
+      case 'b-add-notes':
+        if (d) { d.showNotes = true; refreshBuilderBits({ editor: true }); focusLast('[data-note="include"]'); }
+        break;
+      case 'notes-remove':
+        if (d) {
+          run(async () => {
+            if (`${d.include}${d.avoid}`.trim() && !(await confirmDialog('Remove the specific notes and things to avoid? They go when you save.', { okLabel: 'Remove' }))) return;
+            d.include = ''; d.avoid = ''; d.showNotes = false;
+            touched(); refreshBuilderBits({ editor: true });
+          });
+        }
+        break;
+      case 'b-leftovers': if (d) copyLeftovers(); break;
       case 'b-share': if (d) { d.sections = withKey(d.sections, t.dataset.key, true); touched(); refreshBuilderBits({ editor: true }); } break;
-      case 'b-shots-move': if (d) moveShots(); break;
       case 'to-deleted': run(async () => { S.view = 'deleted'; S.job = null; await loadDeleted(); render(); window.scrollTo({ top: 0 }); }); break;
       case 'brief-delete':
         e.stopPropagation();
@@ -3480,17 +3521,8 @@
       } break;
       case 'b-product-search': openPicker('builder'); break;
       case 'b-products-ok': if (d) { d.productsChanged = false; touched(); refreshBuilderBits({ editor: true }); } break;
-      case 'list-add':
-        if (d) { d.brief[t.dataset.list] = [...d.brief[t.dataset.list].filter((x, i, a) => x || i < a.length), '']; if (d.brief[t.dataset.list].length === 1) d.brief[t.dataset.list].push(''); touched(); refreshBuilderBits({ editor: true }); focusLast(`input[data-list="${t.dataset.list}"]`); }
-        break;
       case 'list-remove':
-        if (d) { d.brief[t.dataset.list].splice(Number(t.dataset.i), 1); touched(); refreshBuilderBits({ editor: true }); }
-        break;
-      case 'beat-add':
-        if (d) { if (!d.brief.script.length) d.brief.script.push({ beat: '', line: '', shot: '' }); d.brief.script.push({ beat: '', line: '', shot: '' }); touched(); refreshBuilderBits({ editor: true }); focusLast('[data-field="line"]'); }
-        break;
-      case 'beat-remove':
-        if (d) { d.brief.script.splice(Number(t.dataset.i), 1); touched(); refreshBuilderBits({ editor: true }); }
+        if (d) { d.brief[t.dataset.list].splice(Number(t.dataset.i), 1); if (t.dataset.list === 'caption_ideas') d.showCaptions = d.brief.caption_ideas.length > 0; touched(); refreshBuilderBits({ editor: true }); }
         break;
       default:
     }
@@ -3555,6 +3587,8 @@
     if (m && m.kind === 'meta' && m.step === 'uploading') return;
     if (m && m.kind === 'email' && m.step === 'sending') return; // never closed half way through sending
     if (m && m.kind === 'email' && m.step === 'compose') readEmailForm();
+    if (m && m.kind === 'guide' && m.uploading) return;
+    if (m && m.kind === 'sent-email' && m.back) { run(() => openCreator(m.back)); return; }
     const then = m && m.kind === 'creator' && m.thenBrief;
     if (then) { run(() => openCreatorPicker(then.mode)); return; }
     if (m && m.kind === 'creator' && m.thenGift) { const g = m.thenGift; S.modal = g; g.step = 'loading'; renderGiftModal(); run(checkGift); return; }
@@ -3616,24 +3650,21 @@
     if (act === 'new-brief') run(async () => { if (!(await leaveCreator())) return; await openNewBrief(Number(t.dataset.creator)); });
     if (act === 'pick-creator' && m && m.kind === 'pick-creator') run(() => (m.mode === 'change' ? changeCreator(Number(t.dataset.id)) : openNewBrief(Number(t.dataset.id))));
     if (act === 'pick-new-creator' && m && m.kind === 'pick-creator') run(() => openCreator(null, { thenBrief: { mode: m.mode } }));
-    if ((act === 'def-ref-add' || act === 'def-ref-remove') && m && m.kind === 'defaults') {
-      readDefaultsForm(t.closest('form'));
-      if (act === 'def-ref-add') m.d.reference_links.push({ url: '', label: '' }); else m.d.reference_links.splice(Number(t.dataset.i), 1);
-      m.refErr = null;
-      renderDefaultsModal();
-    }
     if (act === 'copy-text') copyText(t.dataset.text);
     if (act === 'to-meta-upload') { hideModal(); if (typeof switchTab === 'function') switchTab('meta-upload'); }
     if (act === 'brief-copy') {
       const text = B.toText(m && m.fromBuilder && S.draft ? draftModel(S.draft) : jobModel(S.job));
-      if (!text) toast('Nothing to copy yet: write some hooks, or switch on a section that has text.', true);
+      if (!text) toast('Nothing to copy yet: say what they should create first.', true);
       else copyBrief(text);
     }
     if (act === 'brief-email') { const fb = Boolean(m && m.fromBuilder); hideModal(); run(() => openEmail(fb)); }
+    if (act === 'mail-view') run(async () => { if (!(await leaveCreator())) return; await openSentEmail(Number(t.dataset.brief), Number(t.dataset.id)); });
+    if (act === 'guide-open') run(openGuide);
     if (m && m.kind === 'email') {
+      if (act === 'mail-continue') { m.view = 'compose'; renderEmailModal(); }
       if (act === 'mail-connect') run(connectMailbox);
       if (act === 'mail-send') run(sendEmail);
-      if (act === 'mail-reload') { hideModal(); run(() => openEmail(false)); }
+      if (act === 'mail-reload') { const { view } = m; hideModal(); run(() => openEmail(false, view)); }
       if (act === 'mail-resolve') run(() => resolveEmail(Number(t.dataset.id), t.dataset.sent === '1'));
       if (act === 'mail-disconnect') run(async () => { readEmailForm(); m.prep.mailbox = (await call('/mailbox', 'DELETE')).mailbox; renderEmailModal(); });
     }
@@ -3683,7 +3714,7 @@
     if (!form) return;
     e.preventDefault();
     if (form.dataset.form === 'import-preview') { run(() => previewImport(form)); return; }
-    if (form.dataset.form === 'defaults') { run(() => saveDefaults(form)); return; }
+    if (form.dataset.form === 'guide') { run(() => uploadGuide(form)); return; }
     if (form.dataset.form === 'creator') form.querySelectorAll('[data-tags]').forEach(addTypedTags);
     const data = formData(form);
     if (form.dataset.form === 'creator') {

@@ -21,6 +21,7 @@ const screenshotRead = require('../lib/ugc/screenshotRead');
 const giftSetup = require('../lib/ugc/setup');
 const productImage = require('../lib/ugc/productImage');
 const briefEmail = require('../lib/ugc/briefEmail');
+const guides = require('../lib/ugc/guide');
 const tracker = require('../lib/ugc/tracker');
 
 const router = express.Router();
@@ -169,8 +170,8 @@ router.get('/creator-tags', route(async (req, res) => {
 }));
 router.get('/creators/:id', route(async (req, res) => {
   const cid = id(req.params.id);
-  const [creator, briefs, events] = await Promise.all([store.getCreator(pool, cid), store.listBriefs(pool, { creatorId: cid }), store.creatorEvents(pool, cid)]);
-  res.json({ creator, briefs, events });
+  const [creator, briefs, events, emails] = await Promise.all([store.getCreator(pool, cid), store.listBriefs(pool, { creatorId: cid }), store.creatorEvents(pool, cid), store.creatorEmails(pool, cid)]);
+  res.json({ creator, briefs, events, emails });
 }));
 router.patch('/creators/:id', route(async (req, res) => {
   res.json({ creator: await store.updateCreator(pool, id(req.params.id), req.body || {}, uid(req)) });
@@ -192,6 +193,30 @@ router.put('/brief-defaults', route(async (req, res) => {
   res.json({ defaults: await store.saveDefaults(pool, req.body || {}, uid(req)) });
 }));
 
+// ---------- The Creator Guide (lib/ugc/guide.js) ----------
+// The approved master PDF: everyone with the UGC module can view and download any version, an admin adds the next one. The PDF is sent as it is
+// (application/pdf, up to 20 MB: server.js), with its name and note in headers.
+const sendPdf = (req, res, pdf, name) => {
+  res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `${req.query.download ? 'attachment' : 'inline'}; filename="${name}"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  res.send(pdf);
+};
+const versionOf = (req) => (req.query.version ? id(req.query.version) : null);
+const isAdmin = (req) => Boolean(req.user && req.user.role === 'admin');
+router.get('/guide', route(async (req, res) => { res.json({ versions: await guides.versions(pool), can_replace: isAdmin(req) }); }));
+router.get('/guide/pdf', route(async (req, res) => {
+  const g = versionOf(req) ? await guides.byVersion(pool, versionOf(req)) : await guides.current(pool);
+  if (!g) throw new store.InputError("The Creator Guide hasn't been added yet.", 404);
+  sendPdf(req, res, g.pdf, g.file_name);
+}));
+// The guide with a made-up creator's pages in it, to check how it reads before a real brief goes out.
+router.get('/guide/sample', route(async (req, res) => { const s = await guides.sample(pool, versionOf(req)); sendPdf(req, res, s.pdf, s.name); }));
+router.post('/guide', route(async (req, res) => {
+  if (!isAdmin(req)) throw new store.InputError('Only an admin can replace the Creator Guide.', 403);
+  const header = (k) => { try { return decodeURIComponent(String(req.get(k) || '')); } catch (_) { return ''; } };
+  const versions = await guides.add(pool, { pdf: Buffer.isBuffer(req.body) ? req.body : null, fileName: header('x-file-name'), note: header('x-guide-note'), userId: uid(req) });
+  res.status(201).json({ versions, can_replace: true });
+}));
+
 // Claude drafts hooks and "What to include" points (and a script or captions when the brief has them) from what is on the builder now, saved or
 // not: the creator, the angle, the AI instructions, the products, the brief's points and limits, and its Do's & don'ts. Products are optional.
 // It is a SUGGESTION: nothing is saved here. Never shots or the Do's & don'ts.
@@ -205,8 +230,12 @@ router.post('/brief-draft', route(async (req, res) => {
     colour: p && p.colour ? String(p.colour).slice(0, 120) : null, size: p && p.size ? String(p.size).slice(0, 20) : null,
   })).filter((p) => p.style_code || p.product_name);
   const out = await ugcBrief.draftBrief({
-    brief: { angle: b.angle || null, concept: b.concept || null, direction: b.direction || null, videos_requested: Number(b.videos_requested) || 1, raw_footage: b.raw_footage === true },
-    creator, products, sections: want, mention: b.mention_notes, avoid: b.avoid_notes, guidelines: { dos: b.dos, donts: b.donts },
+    brief: {
+      angle: b.angle || null, concept: b.concept || null, direction: b.direction || null, videos_requested: Number(b.videos_requested) || 1, raw_footage: b.raw_footage === true,
+      hook_variations: Number(b.hook_variations) || 0, audience: b.audience || null, creative_direction: b.creative_direction || null,
+    },
+    // WNDRR's saved Do's & don'ts are still the rules Claude writes by, though they are no longer repeated in a brief
+    creator, products, sections: want, mention: b.mention_notes, avoid: b.avoid_notes, guidelines: b.dos || b.donts ? { dos: b.dos, donts: b.donts } : await store.getDefaults(pool),
   });
   res.json(out);
 }));
@@ -268,8 +297,7 @@ router.post('/briefs/:id/email/prepare', route(async (req, res) => { res.json(aw
 // Preview PDF: the saved brief's PDF, as it would be attached now.
 router.get('/briefs/:id/email/pdf', route(async (req, res) => {
   const a = await briefEmail.service().previewPdf(pool, id(req.params.id));
-  res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${a.name}"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-  res.send(a.pdf);
+  sendPdf(req, res, a.pdf, a.name);
 }));
 // Send email: only this press sends. 409 { changed } when the brief or its PDF moved on since the preview (nothing sent).
 router.post('/briefs/:id/email/send', route(async (req, res) => {
@@ -280,11 +308,12 @@ router.post('/briefs/:id/email/send', route(async (req, res) => {
 router.post('/briefs/:id/emails/:eid/resolve', route(async (req, res) => {
   res.json(await briefEmail.service().resolve(pool, id(req.params.id), id(req.params.eid), req.user, Boolean((req.body || {}).sent)));
 }));
+// One sent email, as it went (its PDF is the route after this one).
+router.get('/briefs/:id/emails/:eid', route(async (req, res) => { res.json({ email: await briefEmail.service().sentEmail(pool, id(req.params.id), id(req.params.eid)) }); }));
 // The exact PDF an email carried.
 router.get('/briefs/:id/emails/:eid/pdf', route(async (req, res) => {
   const a = await briefEmail.service().sentPdf(pool, id(req.params.id), id(req.params.eid));
-  res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${a.name}"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-  res.send(a.pdf);
+  sendPdf(req, res, a.pdf, a.name);
 }));
 
 // Delete brief (recoverable) and Restore. Anyone with the UGC module can do both, as they can edit briefs. Deleting hides the brief from the

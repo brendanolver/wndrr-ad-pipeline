@@ -75,7 +75,7 @@ const NONE = {
 const BRIEF_STATUS = {
   'Draft brief': { label: 'Brief in progress', tone: 'amber', action: 'Finalise brief' },
   'Brief ready': { label: 'Brief in progress', tone: 'amber', action: 'Finalise brief' },
-  Briefed: { label: 'Awaiting content', tone: 'blue', action: 'Check delivery progress' },
+  'Brief sent': { label: 'Brief sent', tone: 'blue', action: 'Check delivery progress' },
   Ordered: { label: 'Stock in transit', tone: 'blue', action: 'Confirm stock received' },
   Shipped: { label: 'Stock in transit', tone: 'blue', action: 'Confirm stock received' },
   Delivered: { label: 'Awaiting content', tone: 'blue', action: 'Check delivery progress' },

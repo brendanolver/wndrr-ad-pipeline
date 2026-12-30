@@ -213,7 +213,7 @@ test('suggested actions: every status has the action from the brief, and the ord
   assert.equal(sug('trial', 'trial_completed').text, 'Evaluate performance');
   assert.equal(sug('prospect', 'contacted').source, 'suggested');
   const briefAt = (label) => t.rowFor(base({ creator_type: 'rotational' }), [job({ state: { ...job().state, stage: { label, tone: 'neutral' } } })], 0, TODAY);
-  const want = { 'Draft brief': ['Brief in progress', 'Finalise brief'], 'Brief ready': ['Brief in progress', 'Finalise brief'], Briefed: ['Awaiting content', 'Check delivery progress'],
+  const want = { 'Draft brief': ['Brief in progress', 'Finalise brief'], 'Brief ready': ['Brief in progress', 'Finalise brief'], 'Brief sent': ['Brief sent', 'Check delivery progress'],
     Shipped: ['Stock in transit', 'Confirm stock received'], Ordered: ['Stock in transit', 'Confirm stock received'], Delivered: ['Awaiting content', 'Check delivery progress'],
     'Content due': ['In production', 'Check production progress'], 'Content received': ['Content received', 'Review content'] };
   for (const [label, [status, action]] of Object.entries(want)) { const r = briefAt(label); assert.equal(r.status.label, status, label); assert.equal(r.next_action.text, action, label); assert.equal(r.next_action.source, 'suggested'); }

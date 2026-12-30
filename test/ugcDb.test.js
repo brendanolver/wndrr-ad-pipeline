@@ -74,7 +74,7 @@ test.before(async () => {
   shippit = require('../src/lib/ugc/shippit');
   creatorImport = require('../src/lib/ugc/creatorImport');
   // a clean slate on reruns (this database is a throwaway one)
-  for (const t of ['ugc_events', 'ugc_content', 'ugc_shipments', 'ugc_brief_emails', 'ugc_mailboxes', 'ugc_brief_products', 'ugc_briefs', 'ugc_creators']) await q(`DELETE FROM ${t}`);
+  for (const t of ['ugc_events', 'ugc_content', 'ugc_shipments', 'ugc_brief_emails', 'ugc_guides', 'ugc_mailboxes', 'ugc_brief_products', 'ugc_briefs', 'ugc_creators']) await q(`DELETE FROM ${t}`);
   // the performance test's made-up Meta rows are dated relative to today, so a
   // rerun on another day would add to yesterday's instead of replacing them
   await q("DELETE FROM meta_ad_insights_daily WHERE meta_ad_id IN ('120210000000001', '120210000000002', '120210000000003')");
@@ -83,9 +83,9 @@ test.before(async () => {
 
 test.after(async () => { if (pool) await pool.end(); });
 
-test('migrations: the eleven UGC tables exist (nine, plus the tracker\'s stage history and targets), and the module starts admins-only', { skip }, async () => {
+test('migrations: the UGC tables exist (with the tracker\'s stage history and targets, and the Creator Guide), and the module starts admins-only', { skip }, async () => {
   const tables = (await q("SELECT table_name FROM information_schema.tables WHERE table_name LIKE 'ugc\\_%' ORDER BY 1")).map((r) => r.table_name);
-  assert.deepEqual(tables, ['ugc_brief_defaults', 'ugc_brief_emails', 'ugc_brief_products', 'ugc_briefs', 'ugc_content', 'ugc_creators', 'ugc_events', 'ugc_mailboxes', 'ugc_shipments', 'ugc_stage_history', 'ugc_targets', 'ugc_tracker_settings']);
+  assert.deepEqual(tables, ['ugc_brief_defaults', 'ugc_brief_emails', 'ugc_brief_products', 'ugc_briefs', 'ugc_content', 'ugc_creators', 'ugc_events', 'ugc_guides', 'ugc_mailboxes', 'ugc_shipments', 'ugc_stage_history', 'ugc_targets', 'ugc_tracker_settings']);
   const d = await store.getDefaults(pool);
   assert.ok(d.dos.length && d.donts.length && d.brand_notes, 'the WNDRR defaults are seeded once');
   assert.ok(![...d.dos, ...d.donts, d.brand_notes].some((t) => /trybe|usage rights|whitelist/i.test(t)), 'no submission process or usage-rights wording');
@@ -575,11 +575,11 @@ test('builder: one save holds the angle, sections, notes and products; products 
   const text = require('../public/ugcBrief').toText(model);
   assert.match(text, /One tee, two looks\./);
   assert.match(text, /\nCaption ideas\n/);
-  assert.match(text, /\nWhat to include\n- 280gsm cotton\./, 'What to include is the saved mention_notes');
+  assert.match(text, /\nSpecific notes\n- 280gsm cotton\./, 'Specific notes are the saved mention_notes');
   assert.doesNotMatch(text, /\nDo's & don'ts\n/, "Do's & don'ts are switched off");
   assert.doesNotMatch(text, /Two ways to wear it|\$300|300/, 'the AI instructions and the fee stay internal');
-  assert.doesNotMatch(text, /raw footage alongside/, 'no raw footage asked for on this one');
-  assert.match(text, /\nBrand notes\n/, 'ticked brand notes are shared');
+  assert.doesNotMatch(text, /raw footage/, 'no raw footage asked for on this one');
+  assert.doesNotMatch(text, /\nBrand notes\n/, 'brand notes are the Creator Guide\'s now (v3.3.1)');
 
   s = await store.saveBuilder(pool, b.id, { products: [{ id: pid, style_code: 'AB1234567CD', size: 'XL', quantity: 2 }] }, fx.admin);
   assert.ok(s.products_changed_at, 'products changed after a Claude draft: flagged for checking');
@@ -607,7 +607,7 @@ test('a new brief asks for raw footage; editing a creator without the filming fi
   const b = await store.createBrief(pool, { creator_id: fx.creator.id }, fx.admin);
   assert.equal(b.raw_footage, true, 'raw footage is always asked for on a new brief');
   const text = require('../public/ugcBrief').toText({ ...store.creatorBriefModel({ ...b, brief: { hooks: ['Hi'] }, brief_sections: ['hooks'] }) });
-  assert.match(text, /\nPlease supply all raw footage alongside your edited videos\.$/);
+  assert.match(text, /\nDeliverables\n- 1 edited vertical video\n- Original raw footage$/);
   assert.equal((await q('SELECT column_default FROM information_schema.columns WHERE table_name = $1 AND column_name = $2', ['ugc_briefs', 'raw_footage']))[0].column_default, 'true');
   const filmer = (await q("INSERT INTO content_creators (name) VALUES ('Test Filmer UGC') ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name RETURNING id"))[0].id;
   const c = await store.createCreator(pool, { name: 'Linked Sample', content_creator_id: filmer }, fx.admin);
@@ -840,8 +840,9 @@ test('check order: found by Customer PO, several flagged, none frees the parcel 
 
 test('email brief: from the person\'s own mailbox, only on Send email, with the exact PDF kept; never twice, and never marked sent on a failure', { skip }, async () => {
   const crypto = require('crypto');
-  const zlib = require('zlib');
   const briefEmail = require('../src/lib/ugc/briefEmail');
+  const guides = require('../src/lib/ugc/guide');
+  const { makeGuide, readPdf } = require('./_ugcGuide');
   const { normaliseBrief } = require('../src/lib/ugc/brief');
   const sends = [];
   const verifies = [];
@@ -857,7 +858,7 @@ test('email brief: from the person\'s own mailbox, only on Send email, with the 
     saveToSent: async () => ({ saved: true, folder: 'Sent Items' }),
   };
   const env = { SESSION_SECRET: 'a test secret, not a real one', UGC_MAIL_DOMAINS: 'test.invalid' };
-  const svc = briefEmail.create({ mail, env, getPhoto: async () => null });
+  const svc = briefEmail.create({ mail, env });
   const admin = (await q('SELECT id, name, email FROM users WHERE id = $1', [fx.admin]))[0];
   const member = (await q("SELECT id, name, email FROM users WHERE email = 'ugc-member@test.invalid'"))[0];
   const c = await store.createCreator(pool, { name: 'Mail Test', email: 'mail.test@example.com', address_line1: '12 Hidden St', suburb: 'Fitzroy', state: 'VIC', postcode: '3065' }, fx.admin);
@@ -865,10 +866,16 @@ test('email brief: from the person\'s own mailbox, only on Send email, with the 
   const text = (hook) => store.saveBriefText(pool, b.id, { brief: normaliseBrief({ hooks: [hook] }), sections: ['hooks'], mention_notes: 'Point one', avoid_notes: '' }, fx.admin);
   await text('A hook');
 
+  // No Creator Guide stored: nothing can be put together or sent, and the message says what to do.
+  assert.equal((await q('SELECT COUNT(*)::int AS n FROM ugc_guides'))[0].n, 0);
+  await assert.rejects(() => svc.prepare(pool, b.id, admin), (e) => e.status === 409 && e.field === 'guide' && /An admin can add it/.test(e.message));
+  await guides.add(pool, { pdf: await makeGuide(), fileName: 'Guide.pdf', userId: admin.id });
+
   // Opening the composer sends and marks nothing.
   const prep = await svc.prepare(pool, b.id, admin);
-  assert.deepEqual([prep.to, prep.subject, prep.mailbox.connected, prep.sendable], ['mail.test@example.com', 'Your WNDRR content brief', false, true]);
+  assert.deepEqual([prep.to, prep.subject, prep.mailbox.connected, prep.sendable], ['mail.test@example.com', 'WNDRR | Your Creative Brief', false, true]);
   assert.match(prep.intro, /^Hi Mail,/);
+  assert.deepEqual([prep.attachment.name, prep.attachment.guide_version, prep.attachment.pages], ['WNDRR Creative Brief - Mail Test.pdf', 1, 6], 'one PDF: the four guide pages with their two in it');
   assert.equal((await store.getBrief(pool, b.id)).brief_sent_at, null);
   const body = (p, extra = {}) => ({ to: p.to, subject: p.subject, intro: p.intro, fingerprint: p.attachment.fingerprint, pdf_sha256: p.attachment.sha256, ...extra });
 
@@ -925,19 +932,20 @@ test('email brief: from the person\'s own mailbox, only on Send email, with the 
   const sent = sends[sends.length - 1];
   assert.deepEqual([sent.user, sent.pass, sent.from, sent.to], [admin.email, 'right-password', admin.email, 'mail.test@example.com']);
   assert.match(sent.message, new RegExp(`^From: "${admin.name}" <${admin.email.replace('.', '\\.')}>`));
-  assert.match(sent.message, /Content-Type: application\/pdf; name="WNDRR brief - Mail Test.pdf"/);
+  assert.match(sent.message, /Content-Type: application\/pdf; name="WNDRR Creative Brief - Mail Test.pdf"/);
+  assert.equal((sent.message.match(/Content-Disposition: attachment/g) || []).length, 1, 'one attachment');
   const rec = (await q('SELECT * FROM ugc_brief_emails WHERE id = $1', [ok.email.id]))[0];
   assert.equal(rec.pdf_sha256, prep2.attachment.sha256, 'the PDF that went is the one previewed');
   assert.equal(crypto.createHash('sha256').update(rec.pdf).digest('hex'), rec.pdf_sha256);
   assert.ok(sent.message.replace(/\r\n/g, '').includes(rec.pdf.toString('base64')), 'and it is the attachment');
   assert.deepEqual([rec.from_email, rec.to_email, rec.sent_by_user_id, rec.saved_to_sent], [admin.email, 'mail.test@example.com', admin.id, true]);
   assert.ok(rec.brief_snapshot.blocks.some((bl) => bl.key === 'hooks' && bl.items[0] === 'A better hook'), 'the saved brief it was made from');
+  assert.equal(rec.brief_snapshot.doc.hooks[0], 'A better hook');
+  assert.deepEqual([rec.guide_version, rec.pdf_pages], [1, 6], 'and which guide went with it');
   // What the PDF says: the brief, and nothing private.
-  const words = [...rec.pdf.toString('latin1').matchAll(/<< \/Length (\d+) \/Filter \/FlateDecode >>\nstream\n/g)]
-    .map((m) => zlib.inflateSync(rec.pdf.subarray(m.index + m[0].length, m.index + m[0].length + Number(m[1]))).toString('latin1'))
-    .join('\n').match(/<([0-9A-F]+)> Tj/g).map((x) => Buffer.from(x.slice(1, -4), 'hex').toString('latin1')).join(' ');
+  const words = (await readPdf(rec.pdf)).map((x) => x.text).join(' ');
   assert.ok(words.includes('A better hook') && words.includes('Point one'));
-  assert.ok(!/250|Hidden|Fitzroy|3065/.test(words), 'no fee or address');
+  assert.ok(!/250|\$|Hidden|Fitzroy|3065/.test(words), 'no fee or address');
   // The same press again: the same record, nothing sent twice.
   const again = await svc.send(pool, b.id, admin, body(prep2, { send_key: 'email-key-000000009' }));
   assert.equal(again.email.id, ok.email.id);
@@ -948,11 +956,130 @@ test('email brief: from the person\'s own mailbox, only on Send email, with the 
   assert.ok(j.emails.every((e) => e.pdf === undefined && e.pdf_sha256));
   assert.equal(j.creator_email, 'mail.test@example.com');
   const ev = j.events.find((e) => e.kind === 'brief_emailed');
-  assert.match(ev.message, /^Brief emailed to mail\.test@example\.com from ugc-admin@test\.invalid, with the PDF\. The mail server accepted it \(delivery isn't confirmed\)\.$/);
+  assert.match(ev.message, /^Brief emailed to mail\.test@example\.com from ugc-admin@test\.invalid, with the PDF \(Creator Guide version 1\)\. The mail server accepted it \(delivery isn't confirmed\)\.$/);
   assert.equal((await svc.sentPdf(pool, b.id, ok.email.id)).pdf.equals(rec.pdf), true);
+  assert.equal(j.status, 'briefed', 'the tracker\'s Brief sent stage; nothing says the creator accepted');
+  // The email as it went, from the brief and from the creator's history.
+  const seen = await svc.sentEmail(pool, b.id, ok.email.id);
+  assert.deepEqual([seen.to_email, seen.subject, seen.intro, seen.guide_version, seen.creator_name], ['mail.test@example.com', 'WNDRR | Your Creative Brief', prep2.intro, 1, 'Mail Test']);
+  assert.equal(seen.pdf, undefined);
+  await assert.rejects(() => svc.sentEmail(pool, b.id + 1000, ok.email.id), (e) => e.status === 404, 'only from its own brief');
+  const history = await store.creatorEmails(pool, c.id);
+  assert.deepEqual(history.map((e) => [e.id, e.brief_id, e.status]), [[ok.email.id, b.id, 'accepted']], 'what was sent, not the attempts that failed');
+
+  // A new guide: a composer left open has to be checked again, and what was sent keeps the PDF and version it went with.
+  const prep3 = await svc.prepare(pool, b.id, admin);
+  await guides.add(pool, { pdf: await makeGuide({ pages: 6, words: 'New guide page' }), fileName: 'Guide 2.pdf', note: 'Six pages', userId: admin.id });
+  const stale = await svc.send(pool, b.id, admin, body(prep3, { send_key: 'email-key-000000010' }));
+  assert.equal(stale.changed, true);
+  assert.deepEqual([stale.attachment.guide_version, stale.attachment.pages], [2, 8]);
+  assert.equal(sends.length, count + 1, 'nothing went');
+  assert.equal((await svc.sentPdf(pool, b.id, ok.email.id)).pdf.equals(rec.pdf), true);
+  assert.equal((await svc.sentEmail(pool, b.id, ok.email.id)).guide_version, 1);
   // Disconnect removes the stored password.
   assert.equal((await svc.disconnect(pool, admin)).connected, false);
   assert.equal((await q('SELECT COUNT(*)::int AS n FROM ugc_mailboxes'))[0].n, 0);
+  // A brief first sent before v3.3.1, emailed again: it goes in the new form, and from then on the page reads the same as the PDF it went with.
+  next = 'accepted';
+  await svc.connect(pool, admin, 'right-password');
+  const old = await store.createBrief(pool, { creator_id: c.id, title: 'Sent the old way' }, fx.admin);
+  await q("UPDATE ugc_briefs SET brief_format = NULL, brief_sent_at = now() - interval '9 days', brief = $2, brief_sections = '[\"hooks\",\"dos_donts\"]' WHERE id = $1", [old.id, JSON.stringify(normaliseBrief({ hooks: ['Old hook'], dos: ['Old do'] }))]);
+  const oldPrep = await svc.prepare(pool, old.id, admin);
+  const oldText = (await readPdf((await svc.previewPdf(pool, old.id)).pdf)).map((x) => x.text).join(' ');
+  assert.ok(oldText.includes('Old hook') && !oldText.includes('Old do'), "the general do's and don'ts are the guide's now");
+  assert.equal((await store.getBrief(pool, old.id)).brief_format, null, 'looking changes nothing');
+  await svc.send(pool, old.id, admin, { to: oldPrep.to, subject: oldPrep.subject, intro: oldPrep.intro, fingerprint: oldPrep.attachment.fingerprint, pdf_sha256: oldPrep.attachment.sha256, send_key: 'email-key-000000099' });
+  const resent = await store.getBrief(pool, old.id);
+  assert.equal(resent.brief_format, 2);
+  assert.doesNotMatch(require('../public/ugcBrief').toText(store.creatorBriefModel(resent)), /Old do/);
+  await svc.disconnect(pool, admin);
+  await q('DELETE FROM ugc_briefs WHERE id = $1', [old.id]);
+});
+
+test('Creator Guide: every version is kept, the newest is used, the same file twice and anything that isn\'t a guide are refused', { skip }, async () => {
+  const guides = require('../src/lib/ugc/guide');
+  const { makeGuide, readPdf } = require('./_ugcGuide');
+  const start = await guides.versions(pool);
+  const file = await makeGuide({ pages: 5, words: 'Version test' });
+  const list = await guides.add(pool, { pdf: file, fileName: 'Autumn / Guide "v3"', note: '  New photos ', userId: fx.admin });
+  assert.equal(list.length, start.length + 1);
+  assert.deepEqual([list[0].version, list[0].file_name, list[0].pages, list[0].numbered_pages, list[0].note, list[0].uploaded_by_name], [(start[0] ? start[0].version : 0) + 1, 'Autumn Guide v3.pdf', 5, 5, 'New photos', 'UGC Test Admin']);
+  assert.ok(list.every((g) => g.pdf === undefined), 'the list doesn\'t carry the files');
+  assert.ok((await guides.current(pool)).pdf.equals(file), 'stored exactly as it was uploaded');
+  await assert.rejects(() => guides.add(pool, { pdf: file, fileName: 'again.pdf', userId: fx.admin }), (e) => e.status === 409 && /same file as version/.test(e.message));
+  await assert.rejects(() => guides.add(pool, { pdf: Buffer.from('x'.repeat(500)), fileName: 'x.pdf' }), (e) => e.status === 400 && e.field === 'file');
+  await assert.rejects(() => guides.add(pool, { pdf: null }), (e) => e.status === 400);
+  await assert.rejects(async () => guides.add(pool, { pdf: await makeGuide({ portrait: true }) }), (e) => /landscape/.test(e.message));
+  assert.equal((await guides.versions(pool)).length, list.length, 'a refused file changes nothing');
+  if (start.length) assert.equal((await guides.byVersion(pool, start[0].version)).sha256, start[0].sha256, 'the one before is still there');
+  await assert.rejects(() => guides.byVersion(pool, 9999), (e) => e.status === 404);
+  const sample = await guides.sample(pool);
+  assert.match((await readPdf(sample.pdf))[0].text, /PREPARED FOR SAMPLE CREATOR/);
+});
+
+test('Creator Guide and sent briefs over the web: anyone with the module can read and download, only an admin can replace', { skip }, async () => {
+  const express = require('express');
+  const { makeGuide } = require('./_ugcGuide');
+  const users = Object.fromEntries((await q("SELECT id, name, email, role FROM users WHERE email IN ('ugc-admin@test.invalid', 'ugc-member@test.invalid')")).map((u) => [u.role, u]));
+  const app = express();
+  app.use((req, res, next) => { req.user = users[req.get('x-test-user')]; next(); });
+  app.use('/api/ugc/guide', express.raw({ type: 'application/pdf', limit: '20mb' }));
+  app.use(express.json());
+  app.use('/api/ugc', require('../src/routes/ugc'));
+  const srv = await new Promise((r) => { const x = app.listen(0, '127.0.0.1', () => r(x)); });
+  const call = (who, url, opts = {}) => fetch(`http://127.0.0.1:${srv.address().port}/api/ugc${url}`, { ...opts, headers: { 'x-test-user': who, ...(opts.headers || {}) } });
+  try {
+    const file = await makeGuide({ pages: 3, words: 'Web test' });
+    const up = (who, body, type = 'application/pdf') => call(who, '/guide', { method: 'POST', body, headers: { 'Content-Type': type, 'X-File-Name': encodeURIComponent('Guide – web.pdf'), 'X-Guide-Note': encodeURIComponent('Café shoot') } });
+    const before = (await (await call('member', '/guide')).json());
+    assert.equal(before.can_replace, false);
+    const no = await up('member', file);
+    assert.equal(no.status, 403);
+    assert.match((await no.json()).error, /Only an admin/);
+    assert.equal((await (await call('member', '/guide')).json()).versions.length, before.versions.length);
+    const bad = await up('admin', 'words', 'text/plain');
+    assert.equal(bad.status, 400);
+    const ok = await up('admin', file);
+    assert.equal(ok.status, 201);
+    const { versions, can_replace: can } = await ok.json();
+    assert.deepEqual([can, versions[0].file_name, versions[0].note, versions[0].pages], [true, 'Guide web.pdf', 'Café shoot', 3]);
+    const view = await call('member', '/guide/pdf');
+    assert.deepEqual([view.status, view.headers.get('content-type'), view.headers.get('content-disposition')], [200, 'application/pdf', 'inline; filename="Guide web.pdf"']);
+    assert.ok(Buffer.from(await view.arrayBuffer()).equals(file), 'the very file that was uploaded');
+    assert.match((await call('member', `/guide/pdf?version=${versions[0].version}&download=1`)).headers.get('content-disposition'), /^attachment; /);
+    assert.equal((await call('member', '/guide/pdf?version=9999')).status, 404);
+    assert.equal((await call('member', '/guide/sample')).status, 200);
+    // a sent email and its PDF, and the creator's history
+    const e = (await q("SELECT e.id, e.brief_id, e.pdf_sha256, b.creator_id FROM ugc_brief_emails e JOIN ugc_briefs b ON b.id = e.brief_id WHERE e.status = 'accepted' LIMIT 1"))[0];
+    assert.equal((await (await call('member', `/briefs/${e.brief_id}/emails/${e.id}`)).json()).email.status, 'accepted');
+    const pdf = await call('member', `/briefs/${e.brief_id}/emails/${e.id}/pdf?download=1`);
+    assert.equal(pdf.headers.get('content-disposition'), 'attachment; filename="WNDRR Creative Brief - Mail Test.pdf"');
+    assert.equal(require('crypto').createHash('sha256').update(Buffer.from(await pdf.arrayBuffer())).digest('hex'), e.pdf_sha256);
+    assert.deepEqual((await (await call('member', `/creators/${e.creator_id}`)).json()).emails.map((x) => x.id), [e.id]);
+  } finally { await new Promise((r) => srv.close(r)); }
+});
+
+test('v3.3.1 brief fields: saved, shown to the creator, kept within limits; a brief sent before keeps its old reading until it goes in the new form', { skip }, async () => {
+  const B = require('../public/ugcBrief');
+  const b = await store.createBrief(pool, { creator_id: fx.creator.id, videos_requested: 2, hook_variations: 3, clean_edit: true, audience: ' Everyday  shopper ', creative_direction: 'Show the fit.\n\nKeep it loose.', extra_deliverables: 'Three stills', brief_format: 2, fee: '450', brief: { hooks: [], scripts: [{ title: 'Main', text: 'Say hi.' }, { title: '', text: ' ' }] }, brief_sections: ['hooks'] }, fx.admin);
+  assert.deepEqual([b.hook_variations, b.clean_edit, b.creative_direction, b.extra_deliverables, b.brief_format], [3, true, 'Show the fit.\n\nKeep it loose.', 'Three stills', 2]);
+  assert.equal(b.brief.scripts.length, 1, 'an empty script isn\'t kept');
+  const text = B.toText(store.creatorBriefModel(b));
+  for (const want of ['Show the fit.', 'Keep it loose.', '3 additional hook variations', 'Clean edits without captions', 'Three stills', 'Say hi.']) assert.ok(text.includes(want), want);
+  assert.doesNotMatch(text, /450|\$/);
+  const s = await store.saveBuilder(pool, b.id, { creative_direction: 'New words', hook_variations: 0, clean_edit: false, extra_deliverables: '', brief_format: 2 }, fx.admin);
+  assert.deepEqual([s.creative_direction, s.hook_variations, s.clean_edit, s.extra_deliverables || null], ['New words', 0, false, null]);
+  await assert.rejects(() => store.saveBuilder(pool, b.id, { hook_variations: 99 }, fx.admin), (e) => e.status === 400 && e.field === 'hook_variations');
+  await assert.rejects(() => store.saveBuilder(pool, b.id, { creative_direction: 'x'.repeat(8001) }, fx.admin), (e) => e.status === 400 && e.field === 'creative_direction');
+  assert.ok((await store.listJobs(pool, { creatorId: fx.creator.id })).every((j) => j.creative_direction === undefined), 'the list stays light');
+
+  // Sent before v3.3.1: read as it was sent.
+  await q("UPDATE ugc_briefs SET brief_format = NULL, brief_sent_at = now(), brief = $2, brief_sections = '[\"hooks\",\"dos_donts\"]' WHERE id = $1", [b.id, JSON.stringify({ hooks: ['Old hook'], dos: ['Old do'], donts: [] })]);
+  assert.match(B.toText(store.creatorBriefModel(await store.getBrief(pool, b.id))), /Do's & don'ts[\s\S]*Old do/);
+  await store.saveBuilder(pool, b.id, { creative_direction: 'Newer words', brief_format: 2 }, fx.admin);
+  const now = await store.getBrief(pool, b.id);
+  assert.doesNotMatch(B.toText(store.creatorBriefModel(now)), /Old do/);
+  assert.deepEqual(now.brief.dos, ['Old do'], 'the old wording is still stored');
 });
 
 test('v3.0.7 country: a New Zealand creator saves without a state and their address counts; gifts outside Australia stay by hand', { skip }, async () => {

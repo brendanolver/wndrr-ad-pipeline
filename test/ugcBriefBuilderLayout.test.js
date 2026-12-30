@@ -1,61 +1,65 @@
-// v3.2.7: the "Build the brief" page. Layout and wording only: the fields, the fee rule, saving, copying and emailing are unchanged.
+// The "Build the brief" page as it is from v3.3.1: only what is specific to this creator, since the Creator Guide carries the general rules; optional
+// parts appear when they are added; the preview is a small copy of the creator's own page; Preview & email shows the whole PDF beside the email.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const ugc = fs.readFileSync(path.join(__dirname, '..', 'public', 'ugc.js'), 'utf8');
-const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'ugc.css'), 'utf8');
+const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
+const ugc = read('public', 'ugc.js');
+const css = read('public', 'ugc.css');
+const routes = read('src', 'routes', 'ugc.js');
+const server = read('src', 'server.js');
 const B = require('../public/ugcBrief.js');
+const between = (a, b) => { const i = ugc.indexOf(a); const j = ugc.indexOf(b, i); assert.ok(i >= 0 && j > i, `${a} … ${b}`); return ugc.slice(i, j); };
 
-test('the editor is called Creative direction and keeps every field', () => {
-  assert.match(ugc, /<h2 class="ugc-h2 ugc-h2-ico">\$\{icon\('film'\)\}Creative direction<\/h2>/);
-  assert.doesNotMatch(ugc, />Your brief</);
-  for (const f of ['Creative angle', 'Hooks', 'What to include', 'Things not to mention', 'AI instructions']) assert.ok(ugc.includes(`<span class="ugc-f-label">${f}</span>`), f);
-  assert.match(ugc, /data-act="b-add-script"/);
+test('the fields the brief keeps, and none the Creator Guide now covers', () => {
+  const builder = between('// ===================== brief builder =====================', 'async function leaveBuilder(to)');
+  for (const f of ['Edited videos', 'Extra hook variations', 'Content due', 'Agreed fee (AUD) · internal', 'Original raw footage', 'Clean edit (no captions)', 'Other', 'Target audience / avatar', 'Concept or angle', 'What should they create?']) assert.ok(builder.includes(f), f);
+  assert.match(builder, /productListHtml\('builder'/, 'products come from the same ApparelMagic picker as before');
+  for (const gone of ["Do's & don'ts</", 'Brand notes', 'What to include', 'Reset to WNDRR defaults', 'data-guide=', 'data-b="includeBrand"']) assert.ok(!builder.includes(gone), `no "${gone}"`);
+  assert.doesNotMatch(ugc, /openDefaults|def-ref-add|loadDefaults/, 'nothing left pointing at the old defaults window');
+});
+
+test('optional parts are buttons until they are needed', () => {
+  for (const [act, label] of [['b-add-hook', 'Hook'], ['b-add-script', 'Script'], ['b-ref-add', 'Reference'], ['b-add-notes', 'Specific notes']]) assert.ok(ugc.includes(`\${add('${act}', '${label}'`), label);
+  for (const act of ['b-add-hook', 'b-add-script', 'b-ref-add', 'b-add-notes', 'script-remove', 'notes-remove', 'list-remove', 'b-step', 'b-leftovers', 'brief-pdf', 'guide-open', 'mail-view']) assert.ok(ugc.includes(`case '${act}':`), `${act} is handled`);
+  assert.match(ugc, /Not shared with the creator/, 'instructions for Claude stay internal');
   assert.match(ugc, /data-act="brief-ai"/);
-  assert.match(ugc, /Not shared with the creator/);
 });
 
-test('Do\'s & don\'ts, Reference examples and Products are matching collapsible cards with icons and a summary', () => {
-  for (const [ic, label] of [['checkc', "Do's & don'ts"], ['link', 'Reference examples'], ['shirt', 'Products']]) {
-    assert.ok(ugc.includes("<span class=\"ugc-fold-ico\">${icon('" + ic + "')}</span><strong>" + label + "</strong>"), label);
-  }
-  assert.match(ugc, /references? added|reference.{0,40}added/);
-  assert.match(ugc, /\$\{plural\(n, 'product'\)\} added`? : 'No products added yet'/);
-  assert.match(ugc, /data-act="b-fold" data-fold="products"/);
-  assert.match(ugc, /key === 'products'\) \{ S\.fold\.products = !productsOpen\(\); refreshBuilderBits\(\{ products: true \}\)/);
-  assert.match(ugc, /productListHtml\('builder'/, 'Search products and Add from screenshot come from the same picker as before');
+test('every button in the builder and its windows does something', () => {
+  const acts = new Set([...ugc.matchAll(/data-act="([a-z0-9-]+)"/g)].map((m) => m[1]));
+  const handled = (a) => a === 'tag-remove' || ugc.includes(`case '${a}':`) || ugc.includes(`act === '${a}'`) || new RegExp(`\\['?[^\\]]*'${a}'[^\\]]*\\]\\.includes\\(`).test(ugc);
+  assert.deepEqual([...acts].filter((a) => !handled(a)), []);
 });
 
-test('the creator header shows the image or initials, handle and type, with an icon on each field', () => {
-  assert.match(ugc, /class="ugc-cm-avatar">\$\{img\}/);
-  assert.match(ugc, /\[handle, TYPE_LABEL\[creatorTypeOf\(c\)\]\]/);
-  for (const i of ['video', 'calendar', 'coins']) assert.ok(ugc.includes(`<span class="ugc-stat-ico">\${icon('${i}')}</span>`), i);
-  assert.match(ugc, /data-b="fee"/);
-  assert.match(ugc, /id="ugc-fee-hint"/);
-});
-
-test('the preview has a Live preview mark, a scrolling document, green and red Do and Don\'t icons, and the buttons beneath', () => {
-  assert.match(ugc, /<span class="ugc-cv-live">\$\{icon\('eye'\)\}Live preview<\/span>/);
-  assert.match(ugc, /<div class="ugc-cv-scroll"><div class="ugc-cv-paper">/);
-  assert.match(ugc, /col\("Do's", bl\.dos, 'checkc', 'do'\)\}\$\{col\("Don'ts", bl\.donts, 'xc', 'dont'\)/);
-  assert.match(css, /\.ugc-root \.ugc-cv-dd-do \.ugc-ico\{color:#16a34a;\}/);
-  assert.match(css, /\.ugc-root \.ugc-cv-dd-dont \.ugc-ico\{color:#dc2626;\}/);
-  assert.match(ugc, /ugc-btn-outline ugc-btn-copy" data-act="brief-copy"\$\{empty \? ' disabled' : ''\}/);
-  assert.match(ugc, /class="btn btn-sm ugc-btn-black" data-act="brief-email"\$\{sendable \? '' : ' disabled/);
+test('the preview is the creator\'s own page: a dark heading with the WNDRR logo, the parts filled in, and the one attachment', () => {
+  assert.match(ugc, /class="ugc-cv-band"/);
+  assert.match(css, /\.ugc-cv-band img\{[^}]*filter:brightness\(0\) invert\(1\);/, 'the official logo, in white');
+  assert.match(ugc, /Email attachment</, 'one attachment, not two');
+  assert.doesNotMatch(ugc, /Both PDFs|WNDRR Creator Guide\.pdf<|Always attached/);
+  assert.match(ugc, /B\.pdfName\(/, 'named as the PDF will be');
   assert.match(css, /\.ugc-cv-scroll\{flex:1 1 auto;min-height:0;overflow-y:auto;/);
 });
 
 test('the placeholder is on the builder page only, so it can never reach the copied or emailed brief', () => {
-  assert.match(ugc, /const noDirection = placeholder && !B\.hasSpecifics\(model\);/);
-  assert.match(ugc, /cvBody\(model, \{ placeholder: true \}\)/);
-  assert.equal((ugc.match(/cvBody\(model\)/g) || []).length >= 1, true, 'the Creator view window has none');
-  // the copied text is built from the model, which has no placeholder, AI instructions or angle
-  const model = { creatorName: 'Zed Test', deliverables: '1 edited video', due: '', raw: true, brief: { hooks: ['Hook one'], dos: ['Do a'], donts: ['Dont a'] }, sections: B.DEFAULT_SECTIONS, direction: 'SECRET-AI-NOTE', mention: 'Show the fit' };
+  assert.match(ugc, /placeholder: true/);
+  assert.equal((ugc.match(/cvBody\([^)]*placeholder: true/g) || []).length, 1, 'the Creator view window has none');
+  const model = { guided: true, creatorName: 'Zed Test', videos: 1, creative: 'Show the fit', brief: { hooks: ['Hook one'], dos: ['Do a'], donts: ['Dont a'] }, sections: B.DEFAULT_SECTIONS, direction: 'SECRET-AI-NOTE', fee: '450' };
   const text = B.toText(model);
-  assert.match(text, /Hook one/);
-  assert.doesNotMatch(text, /SECRET-AI-NOTE|will appear here|Live preview/);
+  assert.match(text, /Show the fit[\s\S]*Hook one/);
+  assert.doesNotMatch(text, /SECRET-AI-NOTE|will appear here|450|Do a/);
+});
+
+test('Preview & email: the whole PDF and the email side by side; a redraw leaves the PDF where the reader had it', () => {
+  const mail = between('// ---------- Preview & email ----------', 'async function connectMailbox()');
+  assert.match(mail, /<iframe src="\$\{m\.pdfSrc\}#navpanes=0&view=FitH"/);
+  assert.match(mail, /if \(side && shown && shown\.dataset\.src === m\.pdfSrc\)/);
+  assert.match(mail, /navigator\.pdfViewerEnabled !== false/, 'a browser that can\'t show PDFs gets a button to open it');
+  assert.match(mail, /fromBuilder && S\.draft && \(S\.dirty \|\| !S\.draft\.id\)\) \{ if \(!\(await saveBrief\(\)\)\) return; \}/, 'the brief is saved first');
+  assert.match(mail, /Sending it doesn't mean they've accepted the collaboration\./);
+  assert.match(css, /\.ugc-modal-preview > \.modal-body\.ugc-mail-cols\{flex:1 1 auto;display:grid;/);
 });
 
 test('55 / 45 split, a preview that stays in view, and stacking on narrow windows', () => {
@@ -64,4 +68,15 @@ test('55 / 45 split, a preview that stays in view, and stacking on narrow window
   assert.match(css, /@media \(max-width:980px\)\{\s*\.ugc-root \.ugc-builder\{grid-template-columns:minmax\(0,1fr\);\}/);
   assert.match(ugc, /data-act="brief-save"/);
   assert.match(ugc, /data-act="brief-continue"/);
+});
+
+test('the Creator Guide: staff read it, only an admin replaces it, and only a PDF for that address is taken as a file', () => {
+  assert.match(routes, /router\.post\('\/guide', route\(async \(req, res\) => \{\n\s+if \(!isAdmin\(req\)\) throw new store\.InputError\('Only an admin can replace the Creator Guide\.', 403\);/);
+  assert.match(server, /'\/api\/ugc\/guide'[^\n]*requireAuth[^\n]*express\.raw\(\{ type: 'application\/pdf', limit: '20mb' \}\)/, 'signed in before the file is read');
+  assert.match(ugc, /can_replace/, 'the upload form is only shown to an admin');
+});
+
+test('"Brief sent" is the stage\'s name everywhere', () => {
+  assert.match(ugc, /briefed: 'Brief sent'/);
+  assert.equal(require('../src/lib/ugc/job').STATUS_LABEL ? require('../src/lib/ugc/job').STATUS_LABEL.briefed : 'Brief sent', 'Brief sent');
 });

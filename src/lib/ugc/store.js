@@ -294,6 +294,12 @@ const BRIEF_FIELDS = {
   avoid_notes: withField('avoid_notes', (v) => str(v, 4000, 'Things not to mention')),
   owner_user_id: (v) => userRef(v, 'Owner'),
   raw_footage: bool,
+  // v3.3.1: the simplified brief (docs/ugc-module.md)
+  hook_variations: withField('hook_variations', (v) => (v == null || v === '' ? 0 : int(v, 0, 20, 'Hook variations'))),
+  clean_edit: bool,
+  audience: withField('audience', (v) => str(v, 200, 'Target audience')),
+  creative_direction: withField('creative_direction', (v) => str(v, 8000, 'What should they create')),
+  extra_deliverables: withField('extra_deliverables', (v) => str(v, 2000, 'Additional deliverables')),
   brand_notes: withField('brand_notes', (v) => str(v, 4000, 'Brand notes')),
   include_brand_notes: bool,
   reference_links: refsJson,
@@ -334,7 +340,7 @@ const MONTH_SEQ_SQL = `(SELECT COUNT(*)::int FROM ugc_briefs b2 WHERE b2.creator
     AND to_char(b2.created_at AT TIME ZONE 'Australia/Melbourne', 'YYYY-MM') = to_char(b.created_at AT TIME ZONE 'Australia/Melbourne', 'YYYY-MM'))`;
 const JOB_LIST_SQL = `
   SELECT b.id, b.creator_id, b.title, b.concept, b.angle, b.status, b.due_date, b.videos_requested, b.raw_footage, b.fee, b.payment_status,
-         b.direction, b.brief, b.brief_sections, b.mention_notes, b.brief_sent_at, b.last_chased_at, b.updated_at, b.created_at, ${MONTH_SEQ_SQL} AS month_seq,
+         b.direction, b.brief, b.brief_sections, b.mention_notes, b.creative_direction, b.brief_sent_at, b.last_chased_at, b.updated_at, b.created_at, ${MONTH_SEQ_SQL} AS month_seq,
          COALESCE(b.owner_user_id, b.created_by_user_id) AS owner_id, ou.name AS owner_name, b.deleted_at, du.name AS deleted_by_name,
          c.name AS creator_name, c.instagram_handle, ${ADDRESS_OK_SQL} AS address_ok,
          (SELECT COUNT(*)::int FROM ugc_brief_products p WHERE p.brief_id = b.id) AS products
@@ -370,7 +376,7 @@ async function listJobs(db, { creatorId, includeClosed = true, deleted = false, 
   const contentBy = group(content.rows);
   return jobs.map((j) => {
     const st = jobLib.jobState(j, { shipments: shipsBy.get(j.id) || [], content: contentBy.get(j.id) || [], today });
-    const { brief: _b, brief_sections: _s, direction: _d, mention_notes: _m, ...row } = j;
+    const { brief: _b, brief_sections: _s, direction: _d, mention_notes: _m, creative_direction: _c, ...row } = j;
     const name = jobLib.jobLabel(j);
     return { ...row, label: name.label, short_label: name.short, has_brief: st.has_brief, is_draft: st.is_draft, state: listState(st) };
   });
@@ -402,7 +408,7 @@ async function getBrief(db, id, { today = jobLib.melbourneToday() } = {}) {
     // Emails of this brief (Email brief), newest first: never the PDF itself, only its name, size and checksum.
     db.query(
       `SELECT e.id, e.status, e.from_email, e.to_email, e.subject, e.created_at, e.accepted_at, e.pdf_name, e.pdf_sha256, octet_length(e.pdf) AS pdf_bytes,
-              e.saved_to_sent, e.error, e.resolved_at, u.name AS sent_by_name, r.name AS resolved_by_name
+              e.guide_version, e.pdf_pages, e.saved_to_sent, e.error, e.resolved_at, u.name AS sent_by_name, r.name AS resolved_by_name
          FROM ugc_brief_emails e LEFT JOIN users u ON u.id = e.sent_by_user_id LEFT JOIN users r ON r.id = e.resolved_by_user_id
         WHERE e.brief_id = $1 ORDER BY e.created_at DESC, e.id DESC LIMIT 20`, [id]),
   ]);
@@ -468,6 +474,7 @@ async function createBrief(db, input = {}, userId = null) {
   if (!has(input, 'reference_links')) data.reference_links = JSON.stringify(defaults.reference_links || []);
   const model = typeof input.model === 'string' && input.model.trim() ? input.model.trim().slice(0, 100) : null;
   if (model) { data.brief_model = model; data.brief_generated_at = new Date(); }
+  if (input.brief_format === 2) data.brief_format = 2;
   const products = has(input, 'products') ? cleanProducts(input.products) : [];
   const id = await tx(db, async (c) => {
     const cols = ['creator_id', ...Object.keys(data), 'created_by_user_id'];
@@ -488,7 +495,7 @@ async function createBrief(db, input = {}, userId = null) {
 // Everything on the builder in one save: the creator and assignment details, the creative angle, the brief text (every section, switched on or
 // not), the notes, the Do's & don'ts, the brand notes and references, and the product list. Only the fields sent change. Products are saved as
 // the list on the page (added, changed, removed); once the gift has been sent they are fixed. Nothing here orders, ships, sends or uploads.
-const BUILDER_FIELDS = ['angle', 'concept', 'videos_requested', 'raw_footage', 'due_date', 'fee', 'direction', 'mention_notes', 'avoid_notes',
+const BUILDER_FIELDS = ['hook_variations', 'clean_edit', 'audience', 'creative_direction', 'extra_deliverables', 'angle', 'concept', 'videos_requested', 'raw_footage', 'due_date', 'fee', 'direction', 'mention_notes', 'avoid_notes',
   'brand_notes', 'include_brand_notes', 'reference_links', 'include_references', 'guidelines_source'];
 async function saveBuilder(db, id, input = {}, userId = null) {
   const before = (await db.query(
@@ -497,6 +504,7 @@ async function saveBuilder(db, id, input = {}, userId = null) {
   notDeleted(before);
   const fields = Object.fromEntries(BUILDER_FIELDS.filter((k) => has(input, k)).map((k) => [k, input[k]]));
   const data = angleConcept(pick(fields, BRIEF_FIELDS));
+  if (input.brief_format === 2) data.brief_format = 2;
   if (input.brief !== undefined) {
     const text = briefText.normaliseBrief(input.brief || {});
     if (!text) throw new InputError("That isn't a brief.");
@@ -584,6 +592,7 @@ async function saveBriefText(db, id, { brief, sections: shared, mention_notes: m
 
 // The creator-facing brief of a stored brief, as ugcBrief builds it for the page.
 function creatorBriefModel(job) {
+  if (ugcBrief.isGuided(job)) return ugcBrief.jobModel(job);
   return {
     creatorName: job.creator_name, raw: Boolean(job.raw_footage), brief: job.brief || {}, sections: job.brief_sections, include: job.mention_notes, avoid: job.avoid_notes,
     brandNotes: job.include_brand_notes ? job.brand_notes : null, references: job.reference_links || null, // v3.0.1: references always shared
@@ -596,8 +605,8 @@ function creatorBriefModel(job) {
 async function markBriefSent(db, id, userId) {
   const job = await getBrief(db, id);
   notDeleted(job);
-  if (!ugcBrief.hasSpecifics(creatorBriefModel(job))) throw new InputError('There is nothing in this brief to send yet. Add some hooks or points to include, then save.', 409);
-  await db.query('UPDATE ugc_briefs SET brief_sent_at = now(), brief_sent_by_user_id = $2, updated_at = now() WHERE id = $1', [id, userId || null]);
+  if (!ugcBrief.hasSpecifics(creatorBriefModel(job))) throw new InputError('There is nothing in this brief to send yet. Say what they should create, then save.', 409);
+  await db.query('UPDATE ugc_briefs SET brief_sent_at = now(), brief_sent_by_user_id = $2, brief_format = CASE WHEN brief_sent_at IS NULL THEN 2 ELSE brief_format END, updated_at = now() WHERE id = $1', [id, userId || null]);
   await logEvent(db, { briefId: id, creatorId: job.creator_id, kind: 'brief_sent', message: 'Brief marked as sent to the creator.', userId });
   await advanceStatus(db, id, 'briefed', userId);
   return getBrief(db, id);
@@ -942,6 +951,16 @@ async function creatorEvents(db, creatorId) {
       WHERE e.creator_id = $1 ORDER BY e.created_at DESC, e.id DESC LIMIT 100`, [creatorId])).rows;
 }
 
+// Every brief emailed to a creator, newest first, for their profile: which brief, to whom, when, by whom, and the Creator Guide version. Never the
+// PDF or the message (those are opened one at a time).
+async function creatorEmails(db, creatorId) {
+  return (await db.query(
+    `SELECT e.id, e.brief_id, e.status, e.from_email, e.to_email, e.subject, e.created_at, e.accepted_at, e.pdf_name, octet_length(e.pdf) AS pdf_bytes, e.guide_version, e.pdf_pages,
+            u.name AS sent_by_name, (b.deleted_at IS NOT NULL) AS brief_deleted
+       FROM ugc_brief_emails e JOIN ugc_briefs b ON b.id = e.brief_id LEFT JOIN users u ON u.id = e.sent_by_user_id
+      WHERE b.creator_id = $1 AND e.status IN ('accepted', 'confirmed', 'unsure') ORDER BY e.created_at DESC, e.id DESC LIMIT 50`, [creatorId])).rows;
+}
+
 // ---------- Meta results (stored data only) ----------
 // A creator's ads are the ones Ad Matching gave their name as Creator (case and spaces ignored), plus any ad typed on their content and any ad
 // their content became through Meta Upload.
@@ -1012,5 +1031,5 @@ module.exports = {
   addProduct, updateProduct, removeProduct,
   addContent, reviewContent, linkMetaUpload, listPeople,
   nextCustomerPo, insertShipment, claimShipment, getShipment, updateShipment,
-  logEvent, creatorEvents, creatorPerformance, summary, plainDates,
+  logEvent, creatorEvents, creatorEmails, creatorPerformance, summary, plainDates,
 };

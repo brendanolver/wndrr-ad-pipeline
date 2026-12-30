@@ -3,7 +3,11 @@
 // v2.9.4: a brief is hooks, "What to include" points and "Things not to mention", plus an optional script and caption ideas, the WNDRR Do's & don'ts,
 // any shared reference links and brand notes, and the products. Shots are no longer part of a brief: stored ones are kept but never shown or copied.
 // The stored `brief_sections` still says which optional parts are shared, so a part someone switched off in an older brief stays unshared.
-// Internal things (the fee, payment, owner, the brief's title, the angle, the AI instructions, addresses) are never part of it.
+// v3.3.1: the approved Creator Guide now covers the brand, the general do's and don'ts and how to film, so a brief is only what is personal to this
+// creator: who it is for, the concept, one creative direction, what to send, and the optional parts someone added. `creatorDoc` is that, for the
+// combined PDF; `build` gives the same content as blocks for the preview and "Copy brief". A model with `guided` false (a brief sent before
+// v3.3.1) still reads exactly as it did then, with its own Do's & don'ts.
+// Internal things (the fee, payment, owner, the brief's title, the AI instructions, addresses) are never part of it.
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -73,6 +77,17 @@
   }
   const refs = (a) => (Array.isArray(a) ? a.map((r) => ({ url: refUrl(r && r.url), label: clean(r && r.label) })).filter((r) => r.url) : []);
 
+  // Text someone wrote over several lines, tidied at its ends only.
+  const written = (v) => String(v == null ? '' : v).replace(/\r\n?/g, '\n').replace(/[ \t]+\n/g, '\n').trim();
+  // A brief's scripts as written text. An older brief's step-by-step script (shared only when its section was on) reads as one script.
+  function scriptsOf(brief, sections) {
+    const b = brief || {};
+    const own = (Array.isArray(b.scripts) ? b.scripts : []).map((x) => ({ title: clean(x && x.title), text: written(x && x.text) })).filter((x) => x.text);
+    if (own.length) return own;
+    const old = sectionsOf(sections, b).includes('script') ? steps(b.script) : [];
+    return old.length ? [{ title: '', text: old.map((x) => (x.beat ? `${x.beat}: ${x.line}` : x.line)).join('\n') }] : [];
+  }
+
   function hasText(brief, key) {
     const b = brief || {};
     if (key === 'hooks') return list(b.hooks).length > 0;
@@ -104,6 +119,7 @@
   // script and captions, then the Do's & don'ts, references, brand notes and products. Empty parts are left out entirely.
   function build(model) {
     const m = model || {};
+    if (m.guided) return buildGuided(m);
     const b = m.brief || {};
     const on = new Set(sectionsOf(m.sections, b));
     const blocks = [];
@@ -132,6 +148,61 @@
     return { head, blocks, foot };
   }
 
+  // ---------- v3.3.1: the brief that goes with the Creator Guide ----------
+  // What the creator hands over, in the PDF's words.
+  function sendList(m) {
+    const videos = Number(m.videos) || 0;
+    const hooks = Number(m.hookVariations) || 0;
+    return [
+      videos ? `${videos} edited vertical video${videos === 1 ? '' : 's'}` : '',
+      hooks ? `${hooks} additional hook variation${hooks === 1 ? '' : 's'}` : '',
+      m.raw ? 'Original raw footage' : '',
+      m.cleanEdit ? `Clean edit${videos === 1 ? '' : 's'} without captions` : '',
+      ...points(m.extra),
+    ].filter(Boolean);
+  }
+  const titled = (v) => clean(v).split(' ').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+  const sizeText = (v) => { const t = clean(v); return !t ? '' : /^(size|one|os|free)\b/i.test(t) ? (/^os$/i.test(t) ? 'One size' : t) : `Size ${t}`; };
+  // "WNDRR Creative Brief - Ben Henaway.pdf", in plain letters so every mail app shows it as it is.
+  function pdfName(name) {
+    const safe = String(name || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 '&.-]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^[. ]+|[. ]+$/g, '').slice(0, 80);
+    return `WNDRR Creative Brief${safe ? ` - ${safe}` : ''}.pdf`;
+  }
+  // Everything on the personalised pages, and nothing else (lib/ugc/creatorPdf.js draws it).
+  function creatorDoc(model) {
+    const m = model || {};
+    const b = m.brief || {};
+    const on = new Set(sectionsOf(m.sections, b));
+    return {
+      name: clean(m.creatorName), due: longDay(m.dueOn), audience: clean(m.audience), concept: clean(m.concept), direction: written(m.creative),
+      deliverables: sendList(m),
+      products: (m.products || []).map((p) => ({ name: titled(p.name), detail: [titled(p.colour), sizeText(p.size), Number(p.quantity) > 1 ? `Qty ${p.quantity}` : ''].filter(Boolean).join(' · ') })).filter((p) => p.name),
+      hooks: on.has('hooks') ? list(b.hooks) : [],
+      scripts: scriptsOf(b, m.sections),
+      notes: points(m.include), avoid: points(m.avoid),
+      captions: on.has('captions') ? list(b.caption_ideas) : [],
+      references: refs(m.references),
+    };
+  }
+  function buildGuided(m) {
+    const d = creatorDoc(m);
+    const blocks = [];
+    const push = (key, label, kind, items) => { if (items.length) blocks.push({ key, label, kind, items }); };
+    push('products', 'Products', 'products', (m.products || []).map((p) => ({ text: productText(p && p.name ? { ...p, name: titled(p.name), colour: titled(p.colour) } : p), style: (p && p.style) || null })).filter((p) => p.text));
+    push('audience', 'Target audience', 'lines', d.audience ? [d.audience] : []);
+    push('concept', 'Concept', 'lines', d.concept ? [d.concept] : []);
+    push('creative', 'Creative direction', 'lines', d.direction ? d.direction.split('\n').map((t) => t.trim()).filter(Boolean) : []);
+    push('hooks', d.hooks.length === 1 ? 'Suggested hook' : 'Suggested hooks', 'list', d.hooks);
+    push('deliverables', 'Deliverables', 'list', d.deliverables);
+    d.scripts.forEach((x, i) => push(d.scripts.length > 1 ? `script${i + 1}` : 'script', `Script${d.scripts.length > 1 ? ` ${i + 1}` : ''}${x.title ? `: ${x.title}` : ''}`, 'lines', x.text.split('\n').map((t) => t.trim()).filter(Boolean)));
+    push('include', 'Specific notes', 'list', d.notes);
+    push('avoid', 'Things to avoid', 'list', d.avoid);
+    push('captions', 'Caption ideas', 'list', d.captions);
+    push('references', 'References', 'links', d.references);
+    const first = d.name.split(' ')[0];
+    return { head: ['WNDRR', first ? `${first}'s creative brief` : 'Your creative brief', d.due ? `Content due ${d.due}` : ''].filter(Boolean), blocks, foot: [] };
+  }
+
   // A saved brief's model, the same in the browser and on the server (the brief PDF and its sent record are made from it). today: 'YYYY-MM-DD'
   // (Melbourne), so a due date this year reads "24 Dec" and another year's "24 Dec 2027". Only creator-facing fields are read.
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -141,10 +212,27 @@
     if (!y || !mo || !d) return '';
     return `${d} ${MONTHS[mo - 1]}${today && String(y) === String(today).slice(0, 4) ? '' : ` ${y}`}`;
   }
-  const deliverablesText = (videos, raw) => { const n = Number(videos) || 1; return `${n} edited video${n === 1 ? '' : 's'}${raw ? ' + raw footage' : ''}`; };
+  const LONG_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  // "15 January 2027", as the brief and its email write the due date.
+  function longDay(v) {
+    const [y, mo, d] = String(v == null ? '' : v).slice(0, 10).split('-').map(Number);
+    return y && mo && d && mo <= 12 ? `${d} ${LONG_MONTHS[mo - 1]} ${y}` : '';
+  }
+  // "2 edited videos + raw footage". more (v3.3.1): { hooks, clean }, when they are asked for.
+  const deliverablesText = (videos, raw, more = {}) => {
+    const n = Number(videos) || 1;
+    const h = Number(more.hooks) || 0;
+    return [`${n} edited video${n === 1 ? '' : 's'}`, h ? `${h} extra hook${h === 1 ? '' : 's'}` : '', raw ? 'raw footage' : '', more.clean ? `clean edit${n === 1 ? '' : 's'}` : ''].filter(Boolean).join(' + ');
+  };
+  // The concept in the creator's words: the angle's name, or the shared concept's in sentence case.
+  const conceptText = (angle, concept) => { const a = angleOf(angle); return a ? a.label : concept ? sentenceCase(concept) : ''; };
   const productView = (p) => ({ name: p.product_name ? sentenceCase(p.product_name) : p.style_code, colour: p.colour ? sentenceCase(p.colour) : p.colour, size: p.size, quantity: p.quantity, style: p.style_code || null });
+  // v3.3.1: a brief not sent yet, or saved or sent in the new form, goes with the Creator Guide. One sent before keeps its old reading.
+  const isGuided = (j) => Number(j.brief_format) === 2 || !j.brief_sent_at;
   function jobModel(j, { today } = {}) {
     return {
+      guided: isGuided(j), dueOn: j.due_date || '', audience: j.audience || '', concept: conceptText(j.angle, j.concept), creative: j.creative_direction || '',
+      videos: j.videos_requested, hookVariations: j.hook_variations || 0, cleanEdit: Boolean(j.clean_edit), extra: j.extra_deliverables || '',
       creatorName: j.creator_name, deliverables: deliverablesText(j.videos_requested, j.raw_footage), due: j.due_date ? dayText(j.due_date, today) : '', raw: Boolean(j.raw_footage),
       brief: j.brief || {}, sections: j.brief_sections, include: j.mention_notes, avoid: j.avoid_notes,
       // v3.0.1: every saved reference link is shared, whatever the old "Share these with the creator" tick said (include_references is no longer read)
@@ -155,9 +243,9 @@
 
   const stepText = (x, i) => `${i + 1}. ${x.beat ? `${x.beat}: ` : ''}${x.line}`;
   // Nothing to share: no part other than the products (the raw footage line alone isn't a brief).
-  const isEmpty = (model) => !build(model).blocks.some((bl) => bl.key !== 'products');
+  const isEmpty = (model) => !build(model).blocks.some((bl) => bl.key !== 'products' && bl.key !== 'deliverables');
   // Something written for this brief, beyond the standard Do's & don'ts and the products: what makes it a brief worth sending.
-  const GENERAL = new Set(['products', 'dos_donts']);
+  const GENERAL = new Set(['products', 'dos_donts', 'deliverables', 'audience', 'concept']);
   const hasSpecifics = (model) => build(model).blocks.some((bl) => !GENERAL.has(bl.key));
 
   // Exactly what the preview shows, as plain text. Empty when there is nothing to share.
@@ -184,7 +272,7 @@
   // For the brief page's Brief card: "Hooks, what to include, do's & don'ts" and "2 hooks · 3 points".
   function summary(model) {
     const { blocks } = build(model);
-    const parts = blocks.filter((bl) => bl.key !== 'products');
+    const parts = blocks.filter((bl) => bl.key !== 'products' && bl.key !== 'deliverables');
     const name = parts.length ? parts.map((bl, i) => (i === 0 ? bl.label : bl.label.charAt(0).toLowerCase() + bl.label.slice(1))).join(', ') : 'Nothing written yet';
     const count = (key) => { const bl = blocks.find((x) => x.key === key); return bl ? bl.items.length : 0; };
     const n = (c, one, many) => (c ? `${c} ${c === 1 ? one : many}` : '');
@@ -192,5 +280,5 @@
     return { name, detail };
   }
 
-  return { SECTIONS, KEYS, DEFAULT_SECTIONS, RAW_LINE, ANGLES, angleOf, sentenceCase, sectionsOf, hasText, points, productText, build, toText, isEmpty, hasSpecifics, summary, dayText, deliverablesText, productView, jobModel, refUrl, refProblem };
+  return { SECTIONS, KEYS, DEFAULT_SECTIONS, RAW_LINE, ANGLES, angleOf, sentenceCase, sectionsOf, hasText, points, productText, build, toText, isEmpty, hasSpecifics, summary, dayText, deliverablesText, productView, jobModel, refUrl, refProblem, creatorDoc, pdfName, scriptsOf, conceptText, longDay, isGuided, sendList };
 }));

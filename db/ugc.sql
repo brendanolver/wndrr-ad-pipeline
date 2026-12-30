@@ -314,6 +314,34 @@ CREATE TABLE IF NOT EXISTS ugc_brief_emails (
 CREATE INDEX IF NOT EXISTS idx_ugc_brief_emails_brief ON ugc_brief_emails (brief_id, created_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_ugc_brief_emails_open ON ugc_brief_emails (brief_id) WHERE status IN ('sending', 'unsure');
 
+-- v3.3.1: the approved WNDRR Creator Guide (the master PDF every brief is built around), kept in the database because it holds brand photography
+-- and the code repository is public. Each upload is a new version and older ones are never changed or removed: the newest is the one in use, and a
+-- sent brief says which version it was made with.
+CREATE TABLE IF NOT EXISTS ugc_guides (
+  id SERIAL PRIMARY KEY,
+  version INTEGER NOT NULL UNIQUE,
+  file_name VARCHAR(255) NOT NULL,
+  pdf BYTEA NOT NULL,
+  sha256 VARCHAR(64) NOT NULL,
+  pages INTEGER NOT NULL,
+  numbered_pages INTEGER NOT NULL DEFAULT 0,
+  note TEXT,
+  uploaded_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE ugc_brief_emails ADD COLUMN IF NOT EXISTS guide_id INTEGER REFERENCES ugc_guides(id) ON DELETE SET NULL;
+ALTER TABLE ugc_brief_emails ADD COLUMN IF NOT EXISTS guide_version INTEGER;
+ALTER TABLE ugc_brief_emails ADD COLUMN IF NOT EXISTS pdf_pages INTEGER;
+-- v3.3.1: the simplified brief. creative_direction is the one main text the creator reads (`direction` stays the internal AI instructions and is
+-- never shared). hook_variations and clean_edit are asked for in the brief but aren't tracked deliverables. extra_deliverables: one per line.
+-- brief_format 2 = saved or sent in this form; NULL and already sent = shown as it was then, with its own copy of the Do's & don'ts.
+ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS hook_variations INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS clean_edit BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS audience TEXT;
+ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS creative_direction TEXT;
+ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS extra_deliverables TEXT;
+ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS brief_format SMALLINT;
+
 -- v3.0.7: a creator's Genre and Avatar, several tags of each (typed on the profile, or picked from ones already used). Before this the
 -- spreadsheet import kept them in the Notes as "GENRE: value" lines; lib/ugc/creatorTags.js moves those into these columns once.
 ALTER TABLE ugc_creators ADD COLUMN IF NOT EXISTS genres TEXT[] NOT NULL DEFAULT '{}';

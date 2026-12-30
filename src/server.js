@@ -70,6 +70,7 @@ app.use('/api/update-requests', cookieParser(), requireAuth, express.json({ limi
 app.use('/api/copy-library', cookieParser(), requireAuth, express.json({ limit: '8mb' })); // CSV import of the copy reference tabs
 app.use('/api/ugc/creators/import', cookieParser(), requireAuth, express.json({ limit: '2mb' })); // a spreadsheet of UGC creators (up to 500 rows)
 app.use('/api/ugc/products/read', cookieParser(), requireAuth, express.json({ limit: '12mb' })); // up to 4 screenshots to read products from
+app.use('/api/ugc/guide', cookieParser(), requireAuth, express.raw({ type: 'application/pdf', limit: '20mb' })); // the Creator Guide PDF itself (admins)
 // AI Ads Builder: the Video Engine on a Mac sends small video previews as base64, so its own routes get a larger
 // JSON limit and their own token (no cookie). See docs/ai-ads-builder.md.
 const aiBuilderRoutes = require('./routes/aiBuilder');

@@ -324,10 +324,26 @@ test('the Claude brief: a suggestion for the ticked sections only, read even ins
   await assert.rejects(() => ugcBrief.draftBrief({ brief: {}, creator: {}, products: [], sections: ['hooks'] }, { call: async () => ({ text: 'nope', model: 'm' }) }), /Couldn't draft the brief\. Your saved text is unchanged\./);
 });
 
+test('v3.3.1 Draft with AI: one creative direction, then only the parts that were added; the Creator Guide\'s ground is left out', async () => {
+  let sent;
+  const answer = { direction: 'Show how you wear it.\n\nKeep it loose.', hooks: ['Not asked for'], scripts: [{ title: '', text: '[Walks in]\nWait for the fit.' }, { title: 'x', text: '' }] };
+  const ask = (sections, brief = {}) => ugcBrief.draftBrief({ brief: { videos_requested: 2, hook_variations: 3, audience: 'Everyday shopper', creative_direction: 'It has to be outdoors.', fee: '450', ...brief }, creator: { name: 'Jess Lee', email: 'jess@example.com' }, products: [], sections, guidelines: { dos: ['Film in natural light'], donts: [] } },
+    { call: async (req) => { sent = req; return { text: JSON.stringify(answer), model: 'claude-test' }; } });
+  const one = await ask(['direction']);
+  assert.deepEqual(one.suggestion, { direction: 'Show how you wear it.\n\nKeep it loose.' }, 'nothing that was not asked for');
+  const prompt = sent.messages[0].content;
+  for (const want of [/Target audience: Everyday shopper/, /It has to be outdoors\./, /3 extra opening hooks/, /Creator Guide, which already covers/]) assert.match(prompt, want);
+  assert.doesNotMatch(prompt, /"hooks"|"scripts"|"include"/);
+  assert.doesNotMatch(JSON.stringify(sent), /450|jess@example/, 'no fee and no email goes to Claude');
+  assert.ok(sent.maxTokens >= 4000, 'room to finish a script');
+  const two = await ask(['direction', 'scripts']);
+  assert.deepEqual(two.suggestion.scripts, [{ title: '', text: '[Walks in]\nWait for the fit.' }], 'line breaks kept, an empty script dropped');
+});
+
 // ---------- static guards ----------
 test('only amOrders.createOrder and shippit.createOrder write outside the app, and the ApparelMagic client stays GET-only', () => {
   const dir = path.join(__dirname, '..', 'src', 'lib', 'ugc');
-  for (const f of fs.readdirSync(dir)) {
+  for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.js'))) {
     const src = fs.readFileSync(path.join(dir, f), 'utf8');
     const posts = (src.match(/method:\s*['"](POST|PUT|PATCH|DELETE)['"]/g) || []).length;
     if (f === 'amOrders.js') assert.equal(posts, 1, f);
