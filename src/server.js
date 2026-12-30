@@ -289,6 +289,9 @@ async function start() {
     require('./routes/aiCloud').startFootageScheduler();
     // v2.7.7: the on-screen hooks of each Creative Playbook concept's best-selling past ads, read off their covers once (Meta read-only).
     require('./lib/provenHooks').startScheduler(require('./db').pool);
+    // v3.2.9: what the caption writer learns from: the reference sheet, read again every day, and the words on the best-selling ads (both read-only).
+    require('./lib/copyLibrary').startScheduler(require('./db').pool);
+    require('./lib/liveCaptions').startScheduler(require('./db').pool);
     // v2.2.5: a team example whose Meta ad isn't in the app yet (e.g. one that only starts running at a drop's launch) is tried again every 3 hours.
     setInterval(() => {
       require('./lib/exampleAds').applyTeamExamples(require('./db').pool)

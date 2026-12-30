@@ -1,5 +1,6 @@
 // v3.2.3 (WNDRR, 30 Dec 2026: "why arent all the products coming up? also when you select what type of video it is … would be good if you can
 // type and search rather than scroll"): Meta Upload finds every product, in a drop or not, and concepts by typing.
+process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgres://unused:unused@localhost:5432/unused';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -64,12 +65,18 @@ test('the server gives the ad window those facts, with no drop', () => {
 });
 
 test('new text for a product with no drop never says it is new', () => {
-  const types = require('../src/lib/copyTypes');
-  const src = read('src/routes/aiMeta.js');
-  assert.match(src, /const adCategory = info\.drop\.id \? 'new_drop' : 'core';/);
-  const t = types.classifyCopyType({ adCategory: 'core', productCount: 1, styles: [], texts: { hook: 'YOUR SUMMER UNIFORM' } });
-  assert.equal(t.type, 'core');
-  assert.equal(t.newnessAllowed, false);
+  const cw = require('../src/lib/captionWriter');
+  const { isNewRelease } = require('../src/routes/aiMeta');
+  const now = Date.parse('2026-12-30');
+  const at = (launch, code, id = 7) => isNewRelease({ drop: { id, launch_date: launch }, codes: [code] }, now);
+  assert.equal(at('2026-12-08', 'W26MA002BKG'), true);
+  assert.equal(at('2027-02-04', 'W27MA002BKG'), true, 'not launched yet');
+  assert.equal(at('2026-10-01', 'W26MA002BKG'), false, 'out for three months');
+  assert.equal(at('2026-11-11', 'W24IK018BLK'), false, 'an older style back in a new drop');
+  assert.equal(isNewRelease({ drop: {}, codes: ['W26GK019BLU'] }, now), false, 'no drop');
+  const subject = { name: 'Reaper Carpenter Short', colours: ['blue'], features: [], isNew: false };
+  assert.match(cw.factLines(subject).join(' '), /isn't a new release/);
+  assert.match(cw.problemsWith('New jorts just landed\n\nThe Reaper Carpenter Short is available now in blue.', { subject, ad: { hook: '' } }).join(' '), /new|landed/i);
 });
 
 const CONCEPTS = [['STYLING', 'STYLING & TRY-ONS'], ['TRY ON', 'STYLING & TRY-ONS'], ['FACELESS TRY ON', 'STYLING & TRY-ONS'], ['CONCRETE FLATLAY', 'FLAT LAYS'], ['CONCRETE DROP', 'FLAT LAYS'], ['IN THE WILD', 'UGC'], ['REVIEW', null]].map(([name, group]) => ({ name, group }));

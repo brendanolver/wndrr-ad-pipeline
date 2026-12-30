@@ -2,6 +2,19 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "3.2.9",
+      "date": "2026-12-30",
+      "title": "Better ad text: written by AI for every ad, from the caption sheet and the best-selling ads",
+      "changes": [
+        "Every ad's text in Send to Meta is now written by AI for that ad, instead of the text on screen with a standard line under it. The window opens straight away and each text drops in a few seconds later. A box you've typed in is left alone, and Undo gives back the standard text.",
+        "It learns from the caption reference sheet and from the words on the ads that sold the most in the last 240 days, best first. Both are kept up to date by themselves every day (the sheet was last read in October).",
+        "It works for bundles too: AI writes the headline, and the deal line is always the one on the website.",
+        "Each text is checked before you see it: no made-up discounts, prices, stock, reviews or fabric details, no colour that isn't in stock, never \"new\" for something that isn't, and never the opening line of another WNDRR ad. One that fails is written again.",
+        "\"Write new text\" gives three more in the same way, for products and bundles.",
+        "Copy that someone wrote or approved in Ad Setup is kept as it is."
+      ]
+    },
+    {
       "version": "3.2.8",
       "date": "2026-12-30",
       "title": "Meta Upload: style names only, Apply to all, bundles, and links to the first colour in the video",

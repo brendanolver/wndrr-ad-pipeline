@@ -53,7 +53,7 @@ test('the send window: hook videos get the hook copy, the others keep the produc
   assert.match(route, /am\.hookCopy\(\{ hook: v\.hook, productName: info\.styles\.length \? info\.fullName : '', colours \}\)/);
   assert.match(route, /stockColours\(info\.catalogue, am\.inStockCodes\(info\.codes, await stockOnHand\(info\.codes\)\)\)/);
   assert.match(route, /apparelmagic\.getStockByStyle\(\)/);
-  assert.match(route, /primary_text: hookTexts\.get\(v\.id\) \|\| primaryText/);
+  assert.match(route, /primary_text: \(mayWrite\(v\) && keptText\.get\(v\.id\)\) \|\| hookTexts\.get\(v\.id\) \|\| primaryText/); // v3.2.9: the one AI wrote, once there is one
   assert.match(route, /const copy = needCopy \? await approvedCopy\(productCode\) : null/);
   assert.match(route, /apparelmagic\.resolveColourName\(catalogue/);
   const ui = read('public/aiBuilder.js');

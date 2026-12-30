@@ -475,6 +475,24 @@ async function syncLibrary({ db, sheets, userId = null, source = 'sheets', dryRu
   }
 }
 
+// v3.2.9: the sheet is read again by itself once a day (it was only read when an admin pressed the button: last on 18 October, 26 captions ago). The same checks
+// as the button: one that comes back empty or much smaller never replaces what's there. Read-only on the sheet.
+const DAILY_MS = 20 * 60 * 60 * 1000;
+async function refreshIfOld(db, sheets, { now = Date.now() } = {}) {
+  if (!sheets.readCredentials().configured) return { ran: false, reason: 'Google Sheets is not set up' };
+  const last = await latestSuccess(db);
+  if (last && last.finished_at && now - new Date(last.finished_at).getTime() < DAILY_MS) return { ran: false, reason: 'read today already' };
+  const r = await syncLibrary({ db, sheets });
+  return { ran: true, ...r };
+}
+function startScheduler(db, sheets = require('./googleSheets')) {
+  const run = () => refreshIfOld(db, sheets)
+    .then((r) => { if (r.ran) console.log(r.ok ? `Caption reference sheet: ${r.examples} captions read` : `Caption reference sheet: not replaced (${r.error})`); })
+    .catch((e) => console.error('Caption reference sheet: reading failed:', e.message));
+  setTimeout(run, 2 * 60 * 1000).unref();
+  setInterval(run, 6 * 60 * 60 * 1000).unref();
+}
+
 async function latestSuccess(db) {
   const r = await db.query("SELECT * FROM copy_reference_syncs WHERE status = 'success' ORDER BY id DESC LIMIT 1");
   return r.rows[0] || null;
@@ -522,5 +540,5 @@ async function loadGuidelines(db) {
 
 module.exports = {
   EXPECTED_TABS, FAMILIES, parseTab, matchTabs, analyseTone, statsFor, guidelinesText, familiesFor, selectExamples, promptExample, enrichExample, productQuery, relevanceScore,
-  readLibraryPlan, validatePlan, syncLibrary, latestSuccess, status, loadExamples, loadGuidelines, typeForCategory,
+  readLibraryPlan, validatePlan, syncLibrary, refreshIfOld, startScheduler, latestSuccess, status, loadExamples, loadGuidelines, typeForCategory,
 };

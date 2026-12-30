@@ -175,6 +175,8 @@ a.aim-chip:hover{text-decoration:underline;}
 .aim-label.need .aic-input{border-color:var(--red);box-shadow:0 0 0 1px var(--red);background:var(--red-light);}
 /* flex:none so the box takes the height aimFit gives it (flex:1 from .aic-input would squash it to 3 lines) */
 .aim-label .aim-text{flex:none;overflow:hidden;resize:none;min-height:72px;line-height:1.45;}
+/* v3.2.9: only there so an ad's text part can be drawn on its own; its rows sit in the card as before */
+[data-aim-text-part]{display:contents;}
 .aim-actions{display:flex;align-items:center;gap:var(--sp-3);flex-wrap:wrap;}
 .aim-actions:empty{display:none;}
 .aim-left{align-self:flex-start;}

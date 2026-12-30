@@ -1115,6 +1115,7 @@ async function aimLoad(what, body) {
   }
   aimState.loading = false;
   aimRender();
+  if (aimState.data) aimFirstCaptions();
 }
 
 // v3.1.8 (WNDRR: "we need to be able to select which creative library it goes into"): picking one gets its ad sets from Meta.
@@ -1300,6 +1301,82 @@ function aimFit(el) {
   el.style.height = `${el.scrollHeight + 2}px`;
 }
 
+// v3.2.9: an ad's text box with its note and buttons, drawn on its own when the AI's text arrives.
+function aimTextHtml(it, i, many) {
+  const d = aimState.data;
+  return `<label class="aim-label">Ad text<textarea class="aic-input aim-text" data-aim-fit rows="3" oninput="aimEdit(${i}, 'primary_text', this.value); aimFit(this)">${escapeHtml(it.primary_text || '')}</textarea></label>
+      ${it._first ? '<div class="aim-from" role="status">✨ Writing this ad\'s text… You can carry on with the rest.</div>'
+        : it.text_note ? `<div class="aim-from${it.check_text ? ' check' : ''}">${escapeHtml(it.text_note)}</div>` : ''}
+      <div class="aim-actions">
+        ${d.can_write_copy && it.can_write_copy !== false ? `<button type="button" class="btn btn-ghost btn-sm" onclick="aimWriteCopy(${i})" ${it._writing || it._first ? 'disabled' : ''}>${it._writing ? 'Writing…' : '✨ Write new text'}</button>` : ''}
+        ${it._history && it._history.length ? `<button type="button" class="aib-link" onclick="aimUndoCopy(${i})">↩ Undo</button>` : ''}
+        ${i === 0 && many ? '<button type="button" class="aib-link" onclick="aimSameForAll(\'primary_text\')">Use this text for all the ads</button>' : ''}
+      </div>
+      ${it._copyError ? `<div class="aim-copy-err" role="alert">New text didn't work: ${escapeHtml(it._copyError)}</div>` : ''}`;
+}
+
+// v3.2.9 (WNDRR: "feel like it isnt reading Shez's reference sheet well enough, or the copy in the live ads"): the window opens at once with the fixed layout
+// in each box, then each ad's text is written by AI, one product at a time (three products at once), and put in. A box someone has typed in is left
+// alone: the AI's text is then the first one "Write new text" gives.
+const AIM_CAPTIONS_AT_ONCE = 8;
+async function aimFirstCaptions() {
+  const d = aimState.data;
+  const groups = new Map();
+  aimState.items.filter((it) => it.write_caption).forEach((it) => {
+    Object.assign(it, { _first: true, _given: it.primary_text || '' });
+    groups.set(it.caption_group, [...(groups.get(it.caption_group) || []), it]);
+  });
+  if (!groups.size) return;
+  const waiting = [...groups.values()];
+  const lane = async () => {
+    while (waiting.length && aimState.data === d) {
+      const list = waiting.shift();
+      for (let n = 0; n < list.length && aimState.data === d; n += AIM_CAPTIONS_AT_ONCE) {
+        const some = list.slice(n, n + AIM_CAPTIONS_AT_ONCE);
+        let got = [];
+        try {
+          got = (await api(`${aimApi()}/captions`, {
+            method: 'POST',
+            body: JSON.stringify({ ...(aimState.mode === 'drop' ? { drop_id: aibpState.dropId, product_code: aibpState.product.product_code } : {}), video_ids: some.map((it) => it.video_id) }),
+          })).captions || [];
+        } catch (err) { got = []; }
+        if (aimState.data !== d) return; // closed, or opened again, in the meantime
+        some.forEach((it) => aimCaptionArrived(it, got.find((c) => c.video_id === it.video_id)));
+      }
+    }
+  };
+  aimState.items.forEach((it) => aimDrawText(it));
+  await Promise.all([lane(), lane(), lane()]);
+}
+function aimCaptionArrived(it, got) {
+  it._first = false;
+  const typed = (it.primary_text || '') !== it._given;
+  if (got && got.text && !typed) {
+    it._history = [...(it._history || []), it._given]; // Undo gives back what the box had
+    it._seen = [...(it._seen || []), got.text];
+    Object.assign(it, { primary_text: got.text, text_note: got.note || '', check_text: false });
+    delete aimState.problems[it.video_id];
+  } else if (got && got.text) {
+    it._options = [got.text, ...(it._options || [])];
+    it.text_note = '';
+  } else if (!typed) {
+    Object.assign(it, { text_note: "The AI couldn't write this one just now, so it's the standard text. Press Write new text to try again.", check_text: true });
+  }
+  aimDrawText(it);
+}
+function aimDrawText(it) {
+  const i = aimState.items.indexOf(it);
+  const box = i < 0 ? null : document.querySelector(`[data-aim-text-part="${i}"]`);
+  if (!box) return;
+  const old = box.querySelector('textarea');
+  const at = old && document.activeElement === old ? [old.selectionStart, old.selectionEnd] : null;
+  box.innerHTML = aimTextHtml(it, i, aimState.items.length > 1);
+  const now = box.querySelector('textarea');
+  aimFit(now);
+  if (at) { now.focus(); now.setSelectionRange(at[0], at[1]); }
+}
+const aimStillWriting = () => aimState.items.filter((it) => it._first).length;
+
 // "Write new text": the app's copy assistant writes three at a time; each press shows the next, then asks for three more
 // that differ from every one shown. Undo goes back one.
 async function aimWriteCopy(i) {
@@ -1387,9 +1464,9 @@ function aimRender() {
   // v2.3.8: an ad whose video has a hook starts with the hook, then the product and its colours, then www.wndrr.com.
   const hookAds = (d.hook_copy && d.hook_copy.ads) || 0;
   const allHook = hookAds > 0 && hookAds >= d.items.length;
-  const hookNote = !hookAds ? ''
+  const hookNote = d.written_by_ai ? 'Each ad\'s text is written by AI from your caption sheet, your best-selling ads and the product\'s page. Check it, and change anything in the box.' : !hookAds ? ''
     : `${allHook ? (d.items.length === 1 ? 'The ad text starts with the video\'s hook' : 'Each ad\'s text starts with its video\'s hook') : `${hookAds === 1 ? 'The ad with a hook starts' : 'Ads with a hook start'} with it`}, then the product${d.hook_copy.colours ? ' and its colours' : ''}, then www.wndrr.com. Change anything in the box.${d.hook_copy.colours ? '' : ' The stock system didn\'t give the colours, so add them.'}`;
-  const ownNote = allHook ? ''
+  const ownNote = allHook || (d.written_by_ai && !['approved', 'written'].includes(d.copy_source)) ? ''
     : d.copy_source === 'approved' ? `${hookAds ? 'The others use' : 'The ad text is'} this product's approved copy from Ad Setup.`
       : d.copy_source === 'written' ? `${hookAds ? 'The others use' : 'The ad text is'} this product's latest copy from Ad Setup (not approved yet).`
         : d.copy_source === 'creative_library' ? `This product has no ad text in Ad Setup yet, so the ${hookAds ? 'others\' ' : ''}text${d.link_note ? '' : ' and link'} come from its newest Creative Library ad${d.copy_from_ad ? ` (${escapeHtml(d.copy_from_ad)})` : ''}. Check they fit this video.`
@@ -1462,14 +1539,7 @@ function aimItemHtml(it, i) {
       ${it.creator_from === 'same_footage' ? `<div class="aim-from" data-aim-from="${i}">Filled in from an earlier ad made from the same footage. Change it if someone else is in this one.</div>` : ''}
       ${i === 0 && many ? `<div class="aim-row aim-same"><button type="button" class="aib-link" onclick="aimSameCreatorForAll()">Same person in all the ads</button>
         <button type="button" class="aib-link" onclick="aimSameForAll('product_type')">Same product type in all the ads</button></div>` : ''}
-      <label class="aim-label">Ad text<textarea class="aic-input aim-text" data-aim-fit rows="3" oninput="aimEdit(${i}, 'primary_text', this.value); aimFit(this)">${escapeHtml(it.primary_text || '')}</textarea></label>
-      ${it.text_note ? `<div class="aim-from${it.check_text ? ' check' : ''}">${escapeHtml(it.text_note)}</div>` : ''}
-      <div class="aim-actions">
-        ${d.can_write_copy && it.can_write_copy !== false ? `<button type="button" class="btn btn-ghost btn-sm" onclick="aimWriteCopy(${i})" ${it._writing ? 'disabled' : ''}>${it._writing ? 'Writing…' : '✨ Write new text'}</button>` : ''}
-        ${it._history && it._history.length ? `<button type="button" class="aib-link" onclick="aimUndoCopy(${i})">↩ Undo</button>` : ''}
-        ${i === 0 && many ? '<button type="button" class="aib-link" onclick="aimSameForAll(\'primary_text\')">Use this text for all the ads</button>' : ''}
-      </div>
-      ${it._copyError ? `<div class="aim-copy-err" role="alert">New text didn't work: ${escapeHtml(it._copyError)}</div>` : ''}
+      <div data-aim-text-part="${i}">${aimTextHtml(it, i, many)}</div>
       <div class="aim-row">
         <label class="aim-label">Headline<input type="text" class="aic-input" value="${aibAttr(it.headline)}" oninput="aimEdit(${i}, 'headline', this.value)"></label>
         <label class="aim-label">Description<input type="text" class="aic-input" value="${aibAttr(it.description || '')}" oninput="aimEdit(${i}, 'description', this.value)"></label>
@@ -1489,6 +1559,7 @@ function aimItemHtml(it, i) {
 async function aimSend() {
   const d = aimState.data;
   if (!d || aimState.sending || !aimLibraryReady()) return;
+  if (aimStillWriting()) { toast('The ad text is still being written. Give it a few seconds, then press Create again.', true); return; } // v3.2.9
   const campaignId = d.campaign.id; // v3.1.8
   const adset = aimState.adset === 'new' ? { name: aimState.newName } : { id: aimState.adset };
   aimState.sending = true;

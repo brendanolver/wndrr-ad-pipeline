@@ -34,9 +34,9 @@ test('what a bundle is comes from its own address, and nothing is made up', () =
 
 test('the ad text: the text on screen, the deal once, then the site', () => {
   const b = bundles.bundleOf('bundle-shorts-buy-3-save-20');
-  assert.equal(bundles.copyFor(b, 'Your summer uniform'), 'Your summer uniform\n\nBuy 3 shorts, get 20% off.\n\nwww.wndrr.com');
+  assert.equal(bundles.copyFor(b, 'Your summer uniform'), 'Your summer uniform\n\nBuy 3 selected shorts, save 20%.\n\nwww.wndrr.com');
   assert.equal(bundles.copyFor(b, 'Buy 3 get 20% off'), 'Buy 3 get 20% off\n\nMix and match your 3 shorts.\n\nwww.wndrr.com', 'said on screen already');
-  assert.equal(bundles.copyFor(b, ''), 'Buy 3 shorts, get 20% off.\n\nwww.wndrr.com');
+  assert.equal(bundles.copyFor(b, ''), 'Buy 3 selected shorts, save 20%.\n\nwww.wndrr.com');
 });
 
 test('the list: the website\'s, kept for hours; the saved one when the website can\'t be read', async () => {

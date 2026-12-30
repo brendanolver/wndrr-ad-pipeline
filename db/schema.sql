@@ -1615,6 +1615,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_meta_uploads_ai_video ON meta_uploads(ai_v
 ALTER TABLE meta_uploads ADD COLUMN IF NOT EXISTS bundle VARCHAR(120);
 ALTER TABLE meta_uploads ADD COLUMN IF NOT EXISTS open_frames BYTEA[];
 ALTER TABLE meta_uploads ADD COLUMN IF NOT EXISTS first_colour JSONB;
+-- v3.2.9: ai_caption, the ad text written for it by AI ({ key, text, at }; key = what it was written from), so opening the window again shows the same one.
+ALTER TABLE meta_uploads ADD COLUMN IF NOT EXISTS ai_caption JSONB;
+ALTER TABLE ai_builder_videos ADD COLUMN IF NOT EXISTS ai_caption JSONB;
 
 -- Editing workflow revision: Ready for Approval is now a Concept-level
 -- action (submit once every required Final Edit is complete) rather than a
@@ -3760,6 +3763,16 @@ ALTER TABLE copy_reference_examples ADD COLUMN IF NOT EXISTS subject TEXT;
 ALTER TABLE copy_reference_examples ADD COLUMN IF NOT EXISTS kind VARCHAR(20);
 ALTER TABLE copy_reference_examples ADD COLUMN IF NOT EXISTS excluded BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE copy_reference_examples ADD COLUMN IF NOT EXISTS exclude_reason VARCHAR(30);
+-- v3.2.9: the words on the best-selling Meta ads (src/lib/liveCaptions.js), for the caption writer to learn from. purchases: sales in the last 240 days.
+CREATE TABLE IF NOT EXISTS live_ad_captions (
+  meta_creative_id TEXT PRIMARY KEY,
+  meta_ad_id TEXT NOT NULL,
+  ad_name TEXT,
+  purchases INTEGER NOT NULL DEFAULT 0,
+  body TEXT NOT NULL DEFAULT '',
+  headline TEXT NOT NULL DEFAULT '',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 
 -- AI Copy Assistant: which AI provider wrote each generation (a controlled Claude / OpenAI comparison). NULL = a generation from before providers existed (Claude).
 -- Additive and idempotent; no existing row is rewritten.

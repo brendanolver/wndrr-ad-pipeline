@@ -4,6 +4,7 @@
 // tile is a picture with a link: "bundle-shorts-buy-3-save-20" says what it is (3 SHORTS, 20% off). When the page can't be read, the last
 // list read is used, else BUNDLES (that page on 30 Dec 2026).
 const site = require('./wndrrSite');
+const { dealLine } = require('./captionWriter');
 
 const PAGE = '/pages/bundles-deals';
 const KEEP_MS = 6 * 60 * 60 * 1000;
@@ -74,7 +75,7 @@ const known = (id) => (typeof id === 'string' && ((kept.ids || []).includes(id) 
 // The ad text a bundle ad starts with: the text on screen, the deal (unless the text on screen says it already), then the site.
 function copyFor(bundle, hookLine) {
   const said = bundle.off && new RegExp(`\\b${bundle.off}\\s?%`).test(hookLine || '');
-  const line = said ? (bundle.count ? `Mix and match your ${bundle.count} ${small(bundle.what)}.` : `Pick your ${small(bundle.what)}.`) : bundle.offer;
+  const line = said ? (bundle.count ? `Mix and match your ${bundle.count} ${small(bundle.what)}.` : `Pick your ${small(bundle.what)}.`) : dealLine(bundle);
   return [hookLine, line, 'www.wndrr.com'].filter(Boolean).join('\n\n');
 }
 

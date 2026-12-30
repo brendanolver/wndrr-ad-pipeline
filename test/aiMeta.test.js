@@ -459,7 +459,9 @@ async function withAiMetaRoute(stubs, fn) {
     [library, 'selectExamples', () => [{ id: 1, body: 'An example.' }]],
     [library, 'promptExample', (e) => e],
     [library, 'guidelinesText', () => ''],
-    [copyAi, 'generate', async (args) => { stubs.generated = args; return { options: [{ text: 'New text one' }, { text: 'New text two' }, { text: 'New text three' }] }; }],
+    [require('../src/lib/liveCaptions'), 'load', async () => []],
+    [require('../src/lib/firstColour'), 'coloursFor', async () => []],
+    [copyAi, 'callModel', async (args) => { (stubs.asked = stubs.asked || []).push(args); return { text: JSON.stringify({ captions: (stubs.answers.shift() || []).map((texts, i) => ({ ad: i + 1, texts })) }) }; }],
   ];
   const before = swaps.map(([o, k]) => o[k]);
   swaps.forEach(([o, k, v]) => { o[k] = v; });
@@ -553,21 +555,36 @@ test('footage keys: cloud jobs by their Dropbox folder, Mac jobs by their footag
   assert.deepEqual([...m], [['mac:a', '*']], '"*" (no one on camera) is remembered too');
 });
 
-test('write new text: the copy assistant writes drop copy from the product\'s facts, different from what was shown', async () => {
+const written = (line) => `${line}\n\nThe Stream Panel Box Fit Tee is available now.\n\nwww.wndrr.com`;
+
+test('write new text: three from the caption writer, from the product\'s facts and the text on screen, different from what was shown (v3.2.9)', async () => {
   const db = fakeDb();
+  db.answers = [[['Panels done properly', 'For blokes bored of plain tees', 'Not your average tee'].map(written)]];
   await metaEnv(() => withAiMetaRoute(db, async (post) => {
-    const r = await post('/write-copy', { drop_id: 7, product_code: 'W26MA002', video_id: 31, previous: ['Old text'] });
+    const r = await post('/write-copy', { drop_id: 7, product_code: 'W26MA002', video_id: 31, previous: [written('Old text')] });
     assert.equal(r.status, 200, JSON.stringify(r.body));
-    assert.deepEqual(r.body.options, ['New text one', 'New text two', 'New text three']);
-    const g = db.generated;
-    assert.equal(g.mode, 'more');
-    assert.deepEqual(g.previousTexts, ['Old text']);
-    assert.equal(g.copyType, 'new_range');
-    assert.equal(g.facts.productName, 'STREAM PANEL BOX FIT TEE');
-    assert.equal(g.facts.isPromotion, false);
-    assert.equal(g.facts.hook, 'those sleeve panels tho');
+    assert.deepEqual(r.body.options, ['Panels done properly', 'For blokes bored of plain tees', 'Not your average tee'].map(written));
+    const asked = db.asked[0].messages[0].content;
+    assert.match(asked, /Old text/, 'told what was shown already');
+    assert.match(asked, /Stream Panel Box Fit Tee/);
+    assert.match(asked, /Text on screen: "those sleeve panels tho"/);
     const none = await post('/write-copy', { drop_id: 7, product_code: 'W26MA002', video_id: 999 });
     assert.equal(none.status, 404);
+  }));
+});
+
+test('the first text of each ad: asked for by the window, and one that can\'t be used leaves the box as it is (v3.2.9)', async () => {
+  const db = fakeDb();
+  db.answers = [[[written('Panels done properly')]], [[written('90% off everything')]], [[written('90% off everything')]]];
+  await metaEnv(() => withAiMetaRoute(db, async (post) => {
+    const p = (await post('/preview', { drop_id: 7, product_code: 'W26MA002', video_ids: [31] })).body.items[0];
+    assert.equal(p.write_caption, true); assert.equal(p.caption_group, 'W26MA002'); assert.match(p.primary_text, /^Those sleeve panels tho/, 'the fixed layout until it arrives');
+    const ask = () => post('/captions', { drop_id: 7, product_code: 'W26MA002', video_ids: [31] });
+    const r = await ask();
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual([r.body.captions[0].video_id, r.body.captions[0].text], [31, written('Panels done properly')]);
+    assert.equal((await ask()).body.captions[0].text, null, 'a made-up discount never gets through');
+    assert.equal((await post('/captions', { drop_id: 7, product_code: 'W26MA002', video_ids: [999] })).status, 404);
   }));
 });
 

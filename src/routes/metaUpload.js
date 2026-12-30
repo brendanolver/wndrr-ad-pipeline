@@ -11,7 +11,7 @@
 //   POST   /videos/:id/read-text  Claude reads the words on screen from a few stills of the video's first seconds (v2.4.7)
 //   DELETE /videos/:id          takes it off the page (the file stays in Dropbox)
 //   POST   /from-ads            ads made on the AI Ads Builder page (from clips uploaded there), added here to send (v3.1.0)
-//   POST   /preview, /library, /write-copy, /send   the same check window as Upcoming Drops (src/routes/aiMeta.js): the team's Meta
+//   POST   /preview, /library, /captions (v3.2.9), /write-copy, /send   the same check window as Upcoming Drops (src/routes/aiMeta.js): the team's Meta
 //                               template filled in, then queued as ads in the creative library picked there
 //                               (switched on since v2.9.7; paused drafts before).
 // v3.1.0 (WNDRR, 29 Dec 2026: "need to be able to upload a still here too"): a still image (JPG or PNG) goes the same way, as an image ad.
@@ -34,6 +34,7 @@ const { deriveProductCode } = require('../lib/apparelmagic');
 const allProducts = require('../lib/allProducts');
 const bundles = require('../lib/bundles');
 const firstColour = require('../lib/firstColour');
+const captions = require('../lib/captions');
 const { computeDropDisplayNames } = require('./drops');
 const aim = require('./aiMeta');
 
@@ -407,6 +408,10 @@ router.post('/preview', route(async (req, res) => {
     groups.get(key).push(v);
   });
 
+  // v3.2.9: each ad's text is written by AI once the window is open (POST /captions); one written before is shown straight away
+  const canWrite = providers.providerConfig(providers.DEFAULT_PROVIDER).configured;
+  const forWriter = (v) => ({ id: v.id, hook: v.hook, still: isStill(v) });
+  const written = (what, list) => (canWrite ? captions.kept(pool, 'meta_uploads', what, list.map(forWriter)) : new Map());
   const byId = new Map();
   const types = new Set();
   let firstDrop = null;
@@ -433,18 +438,20 @@ router.post('/preview', route(async (req, res) => {
     if (key.startsWith('bundle|')) {
       const deal = bundles.bundleOf(list[0].bundle);
       types.add(am.BUNDLE_TYPE);
+      const have = await written(deal.id, list);
       list.forEach((v) => {
         byId.set(v.id, {
           product_label: deal.label,
           name: (creator) => am.aiAdName({ date, productName: deal.name, productCategory: '', productType: am.BUNDLE_TYPE, hook: v.hook, conceptName: v.concept_name, creator, urlLinkPage: 'sale_bundle', mediaType: media(v) }),
           product_type: am.BUNDLE_TYPE,
-          primary_text: bundles.copyFor(deal, am.hookLine(v.hook)),
+          primary_text: have.get(v.id) || bundles.copyFor(deal, am.hookLine(v.hook)),
           text_from_hook: Boolean(am.hookLine(v.hook)),
-          text_note: v.hook ? 'Starts with the text on screen, then the bundle.' : 'The bundle, from the website.',
+          text_note: have.has(v.id) ? captions.NOTE_BUNDLE : v.hook ? 'Starts with the text on screen, then the bundle.' : 'The bundle, from the website.',
+          write_caption: canWrite && !have.has(v.id),
           headline: deal.headline,
           link: deal.url,
           link_note: "Goes to this bundle's page on the website.",
-          can_write_copy: false,
+          can_write_copy: true,
         });
       });
       continue;
@@ -484,8 +491,10 @@ router.post('/preview', route(async (req, res) => {
       : pc.copySource === 'written' ? "From this product's latest copy in Ad Setup (not approved yet)."
         : pc.copySource === 'creative_library' ? `This product has no copy in Ad Setup, so it's from its newest Creative Library ad${pc.fromAd && pc.fromAd.ad_name ? ` (${pc.fromAd.ad_name})` : ''}. Check it fits.`
           : 'This product has no ad text in Ad Setup yet, so write it (or press Write new text).';
+    const have = await written(list[0].product_code, list);
     list.forEach((v) => {
       const fromHook = texts.get(v.id);
+      const mayWrite = canWrite && (Boolean(fromHook) || !['approved', 'written'].includes(pc.copySource)); // someone's own copy in Ad Setup stays
       const page = pages.get(v.id);
       // no page: its own link, never a guess at the colour, and it always says to check
       const said = page ? firstColour.linkNote(page, { still: isStill(v) })
@@ -495,9 +504,10 @@ router.post('/preview', route(async (req, res) => {
         product_label: `${am.productTitle(info.fullName)} · ${(v.from_concept && info.drop.label) || ''}`.replace(/ · $/, ''),
         name: (creator) => am.aiAdName({ date, productName: info.productName, productCategory: info.productCategory, productType: info.productType, hook: v.hook, conceptName: spelt.get(v.id) || v.concept_name, creator, mediaType: media(v) }),
         product_type: info.productType || '',
-        primary_text: fromHook || pc.primaryText,
+        primary_text: (mayWrite && have.get(v.id)) || fromHook || pc.primaryText,
         text_from_hook: Boolean(fromHook),
-        text_note: fromHook ? 'Starts with the text on screen, then the product and its colours.' : ownNote,
+        write_caption: mayWrite && !have.has(v.id),
+        text_note: mayWrite && have.has(v.id) ? captions.NOTE : fromHook ? 'Starts with the text on screen, then the product and its colours.' : ownNote,
         headline: pc.headline,
         link: (page && page.url) || pc.link || '',
         link_note: said.note,
@@ -533,6 +543,8 @@ router.post('/preview', route(async (req, res) => {
       text_from_hook: f.text_from_hook,
       text_note: was ? 'What was typed last time (it didn’t reach Meta).' : f.text_note,
       check_text: !was && Boolean(f.check_text),
+      write_caption: !was && Boolean(f.write_caption),
+      caption_group: groupOf(v),
       headline: (was && was.headline) || f.headline,
       description: (was && was.description) || am.DROP_DESCRIPTION,
       link: (was && was.link) || f.link,
@@ -558,7 +570,7 @@ router.post('/preview', route(async (req, res) => {
     product_types: [...new Set([...types, ...am.SEND_TYPES])],
     creators,
     cta_options: am.CTA_OPTIONS,
-    can_write_copy: providers.providerConfig(providers.DEFAULT_PROVIDER).configured,
+    can_write_copy: canWrite,
     items,
   });
 }));
@@ -569,8 +581,25 @@ router.post('/write-copy', route(async (req, res) => {
   const id = ab.positiveId(req.body && req.body.video_id);
   const [v] = id ? await uploadsFor(req, [id]) : [];
   if (!v) throw fail(404, gone(req));
-  if (!v.product_code) throw fail(400, 'New text needs a product. With no product, write it yourself.');
-  res.json({ options: await aim.writeCopyOptions({ dropId: v.drop_id, productCode: v.product_code, video: { ...v, still: isStill(v) }, previous: req.body.previous }) });
+  if (!v.product_code && !v.bundle) throw fail(400, 'New text needs a product or a bundle. With neither, write it yourself.');
+  res.json({ options: await aim.writeCopyOptions({ dropId: v.drop_id, productCode: v.product_code, bundle: v.bundle ? bundles.bundleOf(v.bundle) : null, video: { ...v, still: isStill(v) }, previous: req.body.previous }) });
+}));
+
+// v3.2.9: the first text of each ad (the window asks once it's open, one product or bundle at a time)
+router.post('/captions', route(async (req, res) => {
+  aim.needWriter();
+  const videos = (await uploadsFor(req, idList(req.body && req.body.video_ids))).filter((v) => v.product_code || v.bundle);
+  if (!videos.length) throw fail(404, gone(req));
+  const groups = new Map();
+  videos.forEach((v) => groups.set(groupOf(v), [...(groups.get(groupOf(v)) || []), v]));
+  const out = [];
+  for (const list of groups.values()) {
+    const { bundle, product_code: code, drop_id: dropId } = list[0];
+    const subject = bundle ? { bundle: bundles.bundleOf(bundle) } : await aim.captionSubject(await aim.productInfo(dropId, code));
+    const wrote = await captions.first(pool, 'meta_uploads', { what: bundle || code, subject, videos: list.map((v) => ({ id: v.id, hook: v.hook, still: isStill(v) })) });
+    out.push(...wrote.map((c) => ({ video_id: c.id, text: c.text, note: bundle ? captions.NOTE_BUNDLE : captions.NOTE })));
+  }
+  res.json({ captions: out });
 }));
 
 router.post('/send', route(async (req, res) => {

@@ -1,5 +1,22 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## v3.2.9: ad text written by AI for every ad
+
+WNDRR, 30 Dec 2026: "feel like it isnt reading Shez's reference sheet well enough, or the copy in the live ads we have".
+
+* **The writer** (`src/lib/captionWriter.js`): one request per product or bundle, up to 8 ads in each. It's shown the opening lines that sold (with how many sales), about 20
+  captions from the sheet and 24 from the best-selling ads, wording left in, the same kind of product first; old prices, discounts and dates in them are blanked. The facts:
+  name, colours in stock, the features every colour has on its own page of the website, and whether it's new (a drop launched in the last 60 days, or not yet).
+  Each ad is given a layout (short, features or a second line at the end), so a batch isn't all the same. For a bundle it writes the headline; the app adds the deal line.
+* **The check** (`problemsWith`): `copyClaims.js`, plus colours, newness, ratings, where it's made, sale talk, tags, the full product name, and an opening line that's already on another ad.
+  One that fails is asked for once more with the reason; if that fails too, the box keeps the standard text.
+* **What it learns from**: the caption sheet, read again when the last read is 20 hours old (`copyLibrary.startScheduler`; an empty or much smaller sheet never replaces it), and
+  `live_ad_captions`, the words on the 300 best-selling creatives of the last 240 days (`src/lib/liveCaptions.js`: 50 ads in one read, each only once, giving way to
+  everything else that uses Meta).
+* **The window**: the preview marks the ads to write (`write_caption`, `caption_group`), and `POST …/captions` `{ video_ids }` writes them, a product at a time. Kept in
+  `ai_caption` on `meta_uploads` / `ai_builder_videos` for three days, so opening the window again costs nothing. Copy approved or written in Ad Setup isn't replaced.
+* **The model**: Claude Opus 5.6 (`CAPTION_AI_MODEL` to change it), or the app's usual one where the key can't use it. Under a cent an ad.
+
 ## v3.2.8: Meta Upload: style names, Apply to all, bundles, links to the first colour
 
 WNDRR, 30 Dec 2026, five notes on the page.

@@ -25,8 +25,9 @@ const { deriveProductCode } = apparelmagic;
 const vocab = require('../lib/metaMatchingVocab');
 const copyAi = require('../lib/copyAi');
 const providers = require('../lib/aiProviders');
-const library = require('../lib/copyLibrary');
-const copyTypes = require('../lib/copyTypes');
+const captions = require('../lib/captions');
+const captionWriter = require('../lib/captionWriter');
+const firstColour = require('../lib/firstColour');
 const { deriveProductNameAndCategory } = require('../lib/adSetupProduct');
 const { computeDropDisplayNames } = require('./drops');
 const productPageUrl = require('../lib/productPageUrl');
@@ -315,6 +316,10 @@ router.post('/preview', route(async (req, res) => {
   const { colours, texts: hookTexts } = await hookTextsFor(videos, info);
   const needCopy = videos.some((v) => !hookTexts.get(v.id));
   const { headline, primaryText, link, linkNote, copySource, fromAd } = await productCopy({ productCode, fullName: info.fullName, campaignId: dropCampaign && dropCampaign.id, needCopy });
+  // v3.2.9: written by AI once the window is open; a product's own copy in Ad Setup is someone's work, so an ad that starts on it keeps it
+  const canWrite = providers.providerConfig(providers.DEFAULT_PROVIDER).configured;
+  const mayWrite = (v) => canWrite && (Boolean(hookTexts.get(v.id)) || !['approved', 'written'].includes(copySource));
+  const keptText = canWrite ? await captions.kept(pool, 'ai_builder_videos', productCode, videos.map((v) => ({ id: v.id, hook: v.hook, still: false }))) : new Map();
   const date = am.todayInAustralia();
   const creators = await creatorNames();
   // Same footage = same person: who was typed for the newest ad already sent from each footage folder.
@@ -346,8 +351,11 @@ router.post('/preview', route(async (req, res) => {
       creator_from: own ? 'this_video' : (fromFootage ? 'same_footage' : null),
       footage_group: key ? groups.get(key) : null,
       product_type: info.productType || '',
-      primary_text: hookTexts.get(v.id) || primaryText,
+      primary_text: (mayWrite(v) && keptText.get(v.id)) || hookTexts.get(v.id) || primaryText,
       text_from_hook: !!hookTexts.get(v.id),
+      text_note: mayWrite(v) && keptText.has(v.id) ? captions.NOTE : '',
+      write_caption: mayWrite(v) && !keptText.has(v.id),
+      caption_group: productCode,
       headline,
       description: am.DROP_DESCRIPTION,
       link: link || '',
@@ -369,14 +377,15 @@ router.post('/preview', route(async (req, res) => {
     product_types: [...new Set([...(info.productType ? [info.productType] : []), ...am.SEND_TYPES])],
     creators,
     cta_options: am.CTA_OPTIONS,
-    can_write_copy: providers.providerConfig(providers.DEFAULT_PROVIDER).configured,
+    can_write_copy: canWrite,
+    written_by_ai: items.some((it) => it.write_caption || it.text_note),
     items,
   });
 }));
 
 // ---------- New ad text for one video ----------
-// The copy assistant Ad Setup uses (the WNDRR copy library's style references and rules, and the facts guard: nothing the
-// app has no record of, such as a discount or a fabric weight, is kept). previous = texts already shown, so the new ones differ.
+// v3.2.9: written by src/lib/captionWriter.js from the caption sheet, the best-selling ads' own words and the product's page; nothing the
+// app has no record of, such as a discount or a fabric weight, is kept. previous = texts already shown, so the new ones differ.
 router.post('/write-copy', route(async (req, res) => {
   const { dropId, productCode } = productKey(req.body || {});
   const videoId = ab.positiveId(req.body.video_id);
@@ -385,41 +394,53 @@ router.post('/write-copy', route(async (req, res) => {
   res.json({ options: await writeCopyOptions({ dropId, productCode, video, previous: req.body.previous }) });
 }));
 
-// Three new ad texts for one video of a product (v2.4.6: shared with Meta Upload). video = { concept_name, hook, still (v3.1.0) }.
-async function writeCopyOptions({ dropId, productCode, video, previous: asked }) {
-  const provider = providers.DEFAULT_PROVIDER;
-  const cfg = providers.providerConfig(provider);
-  if (!cfg.configured) throw fail(503, "The app can't write ad text yet: the AI key isn't set up on the server.", { code: 'ai_not_configured' });
-  const { examples: all } = await library.loadExamples(pool);
-  if (!all || !all.length) throw fail(409, 'The WNDRR copy library has not been loaded yet. An admin loads it in Settings > Copy Library.', { code: 'library_unavailable' });
-  const info = await productInfo(dropId, productCode);
-
-  // v3.2.3: with no drop it's an established product, so nothing may call it new
-  const adCategory = info.drop.id ? 'new_drop' : 'core';
-  const evidence = {
-    adCategory, productCount: 1,
-    styles: info.styles.map((s) => ({ style_code: s.style_code, name: s.name, drop_name: info.drop.label, drop_launch_date: info.drop.launch_date })),
-    texts: { conceptName: video.concept_name, hook: video.hook },
-  };
-  const type = copyTypes.effectiveCopyType(null, copyTypes.classifyCopyType(evidence));
-  const facts = {
-    productName: info.fullName, productNames: [info.fullName], productCategory: info.styles[0] && info.styles[0].category_name ? info.styles[0].category_name : info.productCategory,
-    adCategoryLabel: info.drop.id ? 'New Drop' : 'Core', copyType: type.type, copyTypeLabel: type.label, newnessAllowed: type.newnessAllowed,
-    dropName: info.drop.label, dropLaunch: info.drop.launch_date ? new Date(info.drop.launch_date).toISOString().slice(0, 10) : null,
-    format: video.still ? 'image' : 'video', verifiedFeatures: [], conceptName: video.concept_name, hook: video.hook, isPromotion: false,
-  };
-  const examples = library.selectExamples(all, { copyType: type.type, stageType: null, productName: facts.productName, productCategory: facts.productCategory, limit: 6 });
-  const plan = copyTypes.TAB_PLAN[type.type] || copyTypes.TAB_PLAN.general;
-  const g = await library.loadGuidelines(pool);
-  const guidelines = library.guidelinesText(g && g.analysis, g && g.ai_summary, [...new Set([...plan.families.primary, ...plan.families.secondary])]);
-  const previous = (Array.isArray(asked) ? asked : []).map((t) => String(t || '').trim().slice(0, 2200)).filter(Boolean).slice(-9);
-  const out = await copyAi.generate({
-    mode: previous.length ? 'more' : 'generate', facts, guidelines, examples: examples.map(library.promptExample), referenceTexts: examples.map((e) => e.body),
-    instruction: '', baseText: '', history: [], ruleKey: 'standard', previousTexts: previous, copyType: type.type,
-    call: (request) => providers.callProvider(provider, request),
-  });
-  return out.options.map((o) => o.text);
+// v3.2.9: what the caption writer may say about a product: its name, the colours in stock, the features every colour has on its own page of the website, and
+// whether it's new (its drop launched in the last 60 days, or hasn't yet; with no drop it's an established product, so nothing may call it new).
+const NEW_DAYS = 60;
+const DAY = 24 * 60 * 60 * 1000;
+// An older style back in a drop isn't new (W24IK018 in the November 2026 drop): the year in its code is before the drop's season.
+function isNewRelease({ drop, codes }, now = Date.now()) {
+  const launch = drop && drop.id && drop.launch_date ? new Date(drop.launch_date).getTime() : NaN;
+  if (Number.isNaN(launch) || now - launch >= NEW_DAYS * DAY) return false;
+  const season = new Date(launch - 90 * DAY).getUTCFullYear() % 100;
+  const year = /^[A-Z]+(\d\d)/i.exec(String((codes || [])[0] || ''));
+  return !year || Number(year[1]) >= season;
 }
+async function captionSubject(info) {
+  const all = stockColours(info.catalogue, info.codes);
+  const site = Promise.race([
+    firstColour.coloursFor(info.fullName, { colourNames: all }).catch(() => []),
+    new Promise((r) => { setTimeout(() => r([]), 9000).unref(); }),
+  ]);
+  const [stock, pages] = await Promise.all([stockOnHand(info.codes), site]);
+  const inStock = stockColours(info.catalogue, am.inStockCodes(info.codes, stock));
+  const colours = inStock.length ? inStock : (pages || []).filter((c) => c.available).map((c) => c.colour);
+  return {
+    name: am.productTitle(info.fullName), colours: [...new Set(colours.map((c) => String(c).toLowerCase()))],
+    features: captionWriter.featuresFrom(pages || []), isNew: isNewRelease(info),
+  };
+}
+function needWriter() {
+  if (!providers.providerConfig(providers.DEFAULT_PROVIDER).configured) throw fail(503, "The app can't write ad text yet: the AI key isn't set up on the server.", { code: 'ai_not_configured' });
+}
+
+// Three new ad texts for one ad of a product or a bundle (shared with Meta Upload). video = { id, hook, still }.
+async function writeCopyOptions({ dropId, productCode, bundle = null, video, previous }) {
+  needWriter();
+  const subject = bundle ? { bundle } : await captionSubject(await productInfo(dropId, productCode));
+  return captions.options(pool, { subject, video: { id: video.id, hook: video.hook, still: !!video.still }, previous });
+}
+
+// v3.2.9: the first text of each ad picked, asked for by the window once it's open. { captions: [{ video_id, text }] }; text null leaves the box as it is.
+router.post('/captions', route(async (req, res) => {
+  const { dropId, productCode } = productKey(req.body || {});
+  needWriter();
+  const videos = await productVideos(dropId, productCode, idList(req.body.video_ids));
+  if (!videos.length) throw fail(404, "Those ads aren't on this product.");
+  const subject = await captionSubject(await productInfo(dropId, productCode));
+  const out = await captions.first(pool, 'ai_builder_videos', { what: productCode, subject, videos: videos.map((v) => ({ id: v.id, hook: v.hook, still: false })) });
+  res.json({ captions: out.map((c) => ({ video_id: c.id, text: c.text, note: captions.NOTE })) });
+}));
 
 // ---------- Make them (switched on) ----------
 router.post('/send', route(async (req, res) => {
@@ -665,6 +686,6 @@ async function startQueue() {
 module.exports = {
   router, startQueue, kick, _processOne: processOne,
   // v2.4.6: shared with Meta Upload (src/routes/metaUpload.js)
-  route, fail, idList, MAX_ADS, busyOrDone, dropInfo, productInfo, creatorNames, metaBasics, hookTextsFor, stockColours, productCopy, writeCopyOptions, chooseAdSet,
+  route, fail, idList, MAX_ADS, busyOrDone, dropInfo, productInfo, creatorNames, metaBasics, hookTextsFor, stockColours, productCopy, writeCopyOptions, captionSubject, isNewRelease, needWriter, chooseAdSet,
   libraryView, libraryRoute, adSetToCopy, // v3.1.8
 };
