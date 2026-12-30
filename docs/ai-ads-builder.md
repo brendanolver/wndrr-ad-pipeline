@@ -1,5 +1,20 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## v3.2.8: Meta Upload: style names, Apply to all, bundles, links to the first colour
+
+WNDRR, 30 Dec 2026, five notes on the page.
+
+* **What's it for?** lists style names only. `muLoadProducts` adds the code only when two different products share a name.
+* **Apply to all** under What's it for? and Concept: `POST /api/meta-upload/videos/:id/apply` `{ what: 'product' | 'concept', video_ids }` copies that box to the
+  uploads still waiting (`meta_status` empty or failed), nothing else.
+* **Bundles** (`src/lib/bundles.js`): the tiles on wndrr.com/pages/bundles-deals, read every 6 hours. A tile's address says the deal
+  (`bundle-shorts-buy-3-save-20`). When the page can't be read, the last list read is used, else the eight saved in the file. The one picked is in
+  `meta_uploads.bundle`. The ad is named with the bundle, type BUNDLE (`am.SEND_TYPES`) and `Sale/Bundle Page`.
+* **First colour** (`src/lib/firstColour.js`): the website's search gives a product's colours, pages and photos (`src/lib/wndrrSite.js`: one request at a time, and
+  a 10 minute rest after "too many requests"). Claude sees the video's first seconds (`open_frames`, saved when the text on screen is read, cleared once it's sent)
+  and the shop photos, and names the first colour (`first_colour`). It starts as soon as a product is picked. An older upload only has a still from about a second
+  in, so it says to check. Not on the website, or not seen: the product's usual link, with a note to check it. Tried on 26 finished ads: all 26 right.
+
 ## v3.2.4: Links for products outside a drop
 
 The live app has no Shopify connection, so a link comes from past ads, and `productAd` only looks in the drops' library. When there's still no link,

@@ -2,6 +2,18 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "3.2.8",
+      "date": "2026-12-30",
+      "title": "Meta Upload: style names only, Apply to all, bundles, and links to the first colour in the video",
+      "changes": [
+        "\"What's it for?\" shows the style name only: no drop, year or code. Two different products with the same name keep their code so they can be told apart. A code typed in still finds its product.",
+        "\"Apply to all\" under What's it for? and under Concept puts that product (or bundle) or that concept on everything still waiting in the list. Each changes only its own box, and nothing already sent is touched.",
+        "The bundles on the website's Bundles & Deals page are at the top of \"What's it for?\", and follow that page by themselves. Picking one gives the ad that bundle's page as its link, its deal in the headline and ad text, and a name like \"3 SHORTS_BUNDLE_…_Sale/Bundle Page\".",
+        "BUNDLE is in the Product type list, filled in by itself for a bundle and there to pick for any other ad.",
+        "The link goes to the page of the colour that's on screen first: Claude looks at the opening of the video and the website's photos of each colour. A note under the link says which colour, in amber when it needs a check (two colours in shot, sold out, or not on the website)."
+      ]
+    },
+    {
       "version": "3.2.7",
       "date": "2026-12-30",
       "title": "UGC brief builder: clearer layout, Creative direction, collapsible cards, document-style preview",

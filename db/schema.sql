@@ -1609,6 +1609,12 @@ CREATE INDEX IF NOT EXISTS idx_ai_upload_clips_set ON ai_upload_clips(set_id);
 -- an ad made from uploaded clips goes to Meta through Meta Upload (what it's for is picked there): the ad it came from
 ALTER TABLE meta_uploads ADD COLUMN IF NOT EXISTS ai_video_id INTEGER REFERENCES ai_builder_videos(id) ON DELETE SET NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_meta_uploads_ai_video ON meta_uploads(ai_video_id) WHERE ai_video_id IS NOT NULL AND hidden_at IS NULL;
+-- v3.2.8: bundle: the ad is for a bundle on the website (its collection's address, src/lib/bundles.js), not one product. open_frames: up to 3
+-- small stills from the video's first seconds (cleared once it's sent), and first_colour: { code, handle, sure }, which of the product's
+-- colours is on screen first, for the ad's link (src/lib/firstColour.js).
+ALTER TABLE meta_uploads ADD COLUMN IF NOT EXISTS bundle VARCHAR(120);
+ALTER TABLE meta_uploads ADD COLUMN IF NOT EXISTS open_frames BYTEA[];
+ALTER TABLE meta_uploads ADD COLUMN IF NOT EXISTS first_colour JSONB;
 
 -- Editing workflow revision: Ready for Approval is now a Concept-level
 -- action (submit once every required Final Edit is complete) rather than a

@@ -7,6 +7,7 @@ const muState = {
   loading: false,
   videos: [],
   products: null,
+  bundles: [], // the website's bundles [{ id, label }] (v3.2.8)
   concepts: null, // the team's approved concepts [{ name, group }] (v2.4.7)
   reading: new Set(), // ids whose text on screen Claude is reading right now
   byLabel: new Map(),
@@ -27,8 +28,7 @@ const muBusy = (v) => v.meta_status === 'queued' || v.meta_status === 'working';
 const muSent = (v) => muBusy(v) || v.meta_status === 'done';
 const muToSend = () => muState.videos.filter((v) => !muSent(v));
 const muReady = (v) => v.upload_status === 'ready' && !muSent(v);
-const muHasProduct = (v) => v.no_product || Boolean(v.product_code); // v3.2.3: a core or older product has no drop
-const muProductKey = (p) => `${p.drop_id || ''}|${p.product_code}`;
+const muHasProduct = (v) => v.no_product || Boolean(v.product_code) || Boolean(v.bundle); // v3.2.3: a core or older product has no drop
 const muPicked = () => muState.videos.filter((v) => muReady(v) && !muState.unpicked.has(v.id));
 const muExt = (name) => (/\.[a-z0-9]+$/i.exec(name || '') || [''])[0].toLowerCase();
 const MU_VIDEO_EXT = ['.mp4', '.mov', '.m4v'];
@@ -90,16 +90,17 @@ async function muLoadConcepts() {
 async function muLoadProducts() {
   if (muState.products) return;
   try {
-    const { products } = await api('/meta-upload/products');
+    const { products, bundles } = await api('/meta-upload/products');
     muState.products = products;
-    const count = new Map();
-    const base = (p) => `${p.name}${p.drop ? ` — ${p.drop}` : ''}`;
-    products.forEach((p) => count.set(base(p), (count.get(base(p)) || 0) + 1));
+    muState.bundles = bundles || [];
+    // v3.2.8 (WNDRR: "when they dropped, we dont need that, just the style name"): a product in two drops is on the list once, the newest.
+    // Two different products with the same name (a new season's) keep their codes, or nobody could tell them apart.
+    const codes = new Map();
+    products.forEach((p) => codes.set(p.name, (codes.get(p.name) || new Set()).add(p.product_code)));
     products.forEach((p) => {
-      const label = count.get(base(p)) > 1 ? `${base(p)} (${p.product_code})` : base(p);
-      muState.byLabel.set(label, p);
-      muState.labelOf.set(muProductKey(p), label);
-      if (!muState.labelOf.has(p.product_code)) muState.labelOf.set(p.product_code, label); // picked before it joined (or left) a drop
+      const label = codes.get(p.name).size > 1 ? `${p.name} (${p.product_code})` : p.name;
+      if (!muState.byLabel.has(label)) muState.byLabel.set(label, p);
+      muState.labelOf.set(p.product_code, label);
     });
     muRender(true);
   } catch (err) {
@@ -226,7 +227,8 @@ function muItemHtml(v) {
   const pct = local.progress != null ? local.progress : Math.round((Number(v.uploaded_bytes) / Math.max(1, Number(v.size))) * 100);
   const thumb = v.has_thumb ? `<img src="/api/meta-upload/videos/${v.id}/thumb" alt="" loading="lazy">` : '<div class="aib-nothumb"></div>';
   const facts = [muDuration(v.seconds), muShape(v), muSize(v.size), v.uploaded_by ? `added by ${v.uploaded_by}` : ''].filter(Boolean).join(' · ');
-  const productLabel = v.no_product ? MU_NO_PRODUCT : (v.product_code ? muState.labelOf.get(muProductKey(v)) || muState.labelOf.get(v.product_code) || v.product_code : '');
+  const productLabel = v.no_product ? MU_NO_PRODUCT : v.bundle ? v.bundle_label : (v.product_code ? muState.labelOf.get(v.product_code) || v.product_code : '');
+  const many = muToSend().length > 1;
   const picked = muReady(v) && !muState.unpicked.has(v.id);
   const reading = muState.reading.has(v.id);
   let status = '';
@@ -243,11 +245,13 @@ function muItemHtml(v) {
       ${status ? `<div class="mu-status">${status}</div>` : ''}
       <div class="aim-row">
         <div class="aim-label mu-for${productLabel ? '' : ' need'}">What's it for?
-          ${muSearchHtml(v.id, 'product', productLabel, 'Type a product name, or “no product”', "What's it for?")}</div>
+          ${muSearchHtml(v.id, 'product', productLabel, 'Type a product name, a bundle, or “no product”', "What's it for?")}
+          ${many ? muApplyHtml(v.id, 'product') : ''}</div>
       </div>
       <div class="aim-row">
         <div class="aim-label">Concept <span class="aib-muted">(goes in the ad name)</span>
-          ${muConceptHtml(v)}</div>
+          ${muConceptHtml(v)}
+          ${many ? muApplyHtml(v.id, 'concept') : ''}</div>
         <div class="aim-label">Text on screen <span class="aib-muted">(optional: starts the ad text)</span>
           <div class="mu-hook">
             <input type="text" class="aic-input" maxlength="300" aria-label="Text on screen" data-mu-hook="${v.id}" placeholder="${muHookHint(still, reading)}" value="${aibAttr(v.hook || '')}" onchange="muSave(${v.id}, { hook: this.value })">
@@ -256,6 +260,33 @@ function muItemHtml(v) {
       </div>
     </div>
   </div>`;
+}
+
+// v3.2.8 (WNDRR: "would be good to … click apply to all and it fills in the product and another one for the concept")
+const MU_APPLY = { product: { name: 'product', pick: 'Pick what this one is for first, then press Apply to all.' }, concept: { name: 'concept', pick: 'Pick a concept first, then press Apply to all.' } };
+const muApplyHtml = (id, what) => `<button type="button" class="aib-link mu-apply" onclick="muApplyToAll(${id}, '${what}')" title="Puts this ${MU_APPLY[what].name} on everything in the list, instead of what's picked there now">Apply to all</button>`;
+async function muApplyToAll(id, what) {
+  await new Promise((r) => { setTimeout(r, 200); }); // a concept typed in full is picked as the box is left
+  await muState.pending;
+  const v = muState.videos.find((x) => x.id === id);
+  if (!v) return;
+  if (what === 'product' ? !muHasProduct(v) : !v.concept_name) { toast(MU_APPLY[what].pick, true); return; }
+  const others = muToSend().filter((x) => x.id !== id).map((x) => x.id);
+  if (!others.length) return;
+  const run = async () => {
+    try {
+      const { videos } = await api(`/meta-upload/videos/${id}/apply`, { method: 'POST', body: JSON.stringify({ what, video_ids: others }) });
+      const now = new Map(videos.map((x) => [x.id, x]));
+      const fields = what === 'product' ? ['no_product', 'drop_id', 'product_code', 'bundle', 'bundle_label'] : ['concept_name'];
+      // only what was applied: an upload's own progress may have moved on since the app answered
+      muState.videos = muState.videos.map((x) => (now.has(x.id) ? { ...x, ...Object.fromEntries(fields.map((f) => [f, now.get(x.id)[f]])) } : x));
+      muRender(true);
+      toast(`That ${MU_APPLY[what].name} is on all ${videos.length + 1} now.`);
+    } catch (err) {
+      toast(err.message, true);
+    }
+  };
+  muState.pending = muState.pending.then(run);
 }
 
 const muHookHint = (still, reading) => (reading ? `Reading the text ${still ? 'on the still' : 'in the video'}…` : `The hook, as it's written ${still ? 'on the still' : 'in the video'}`);
@@ -306,16 +337,17 @@ function muSave(id, body) {
   return muState.pending;
 }
 
-// The product search (the same look as Ad Matching's): every word typed must be in the product's name, code or drop.
-// "No product" is always offered at the top.
+// The product search (the same look as Ad Matching's): every word typed must be in the product's name or code.
+// "No product" is always offered at the top, then the bundles (v3.2.8), then the products.
 // An "s" on the end doesn't matter: "shorts" finds SHORT.
 const muNorm = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const muTokens = (query) => muNorm(query).split(' ').filter(Boolean).map((t) => (t.length > 3 ? t.replace(/s$/, '') : t));
 function muMatches(query, limit = 8) {
   const tokens = muTokens(query);
   const all = [...muState.byLabel.keys()];
-  const hits = tokens.length ? all.filter((l) => { const n = muNorm(l); return tokens.every((t) => n.includes(t)); }) : all;
-  return { tokens, list: hits.slice(0, limit), total: hits.length };
+  const fits = (text) => { const n = muNorm(text); return tokens.every((t) => n.includes(t)); };
+  const hits = tokens.length ? all.filter((l) => fits(`${l} ${muState.byLabel.get(l).product_code}`)) : all;
+  return { tokens, list: hits.slice(0, limit), total: hits.length, bundles: muState.bundles.filter((b) => fits(b.label)) };
 }
 // v3.2.3: the concepts that match, best first: the ones that start with what's typed, then the rest in the list's order. The first letters
 // work too ("itw" finds IN THE WILD).
@@ -356,15 +388,16 @@ function muPickOpen(r) {
   const typed = r.input.value.trim();
   const res = muMatches(typed === r.input.dataset.chosen ? '' : typed);
   const none = `<li class="mpm-opt" role="option" data-label="${aibAttr(MU_NO_PRODUCT)}"><span class="mpm-opt-name">${escapeHtml(MU_NO_PRODUCT)}</span></li>`;
-  const opts = res.list.map((l) => {
-    const p = muState.byLabel.get(l);
-    return `<li class="mpm-opt" role="option" data-label="${aibAttr(l)}"><span class="mpm-opt-name">${mpmHighlight(p.name, res.tokens)}</span><small>${mpmHighlight(p.drop || `${p.year ? `${p.year} · ` : ''}${p.product_code}`, res.tokens)}</small></li>`;
-  }).join('');
+  const opt = (l) => `<li class="mpm-opt" role="option" data-label="${aibAttr(l)}"><span class="mpm-opt-name">${mpmHighlight(l, res.tokens)}</span></li>`;
+  const head = (t) => `<li class="mpm-hint mu-group" role="presentation">${t}</li>`;
+  const deals = res.bundles.length ? head('Bundles') + res.bundles.map((b) => opt(b.label)).join('') + (res.list.length ? head('Products') : '') : '';
+  const opts = deals + res.list.map(opt).join('');
   const more = res.total > res.list.length ? `<li class="mpm-hint" role="presentation">${res.total - res.list.length} more: keep typing to narrow it down</li>` : '';
   const empty = !muState.products ? '<li class="mpm-hint" role="presentation">Loading the products…</li>'
-    : !res.list.length && res.tokens.length ? `<li class="mpm-hint" role="presentation">No product matches “${escapeHtml(typed)}”</li>` : '';
+    : !res.list.length && !res.bundles.length && res.tokens.length ? `<li class="mpm-hint" role="presentation">No product matches “${escapeHtml(typed)}”</li>` : '';
   r.results.innerHTML = none + opts + more + empty;
   r.results.hidden = false;
+  r.results.scrollTop = 0;
   r.input.setAttribute('aria-expanded', 'true');
 }
 function muPickMove(r, dir) {
@@ -386,7 +419,9 @@ function muPickChoose(r, label) {
     return;
   }
   let product = null;
+  const deal = muState.bundles.find((b) => b.label === label);
   if (label === MU_NO_PRODUCT) product = 'none';
+  else if (deal) product = { bundle: deal.id };
   else if (muState.byLabel.has(label)) {
     const p = muState.byLabel.get(label);
     product = { drop_id: p.drop_id, product_code: p.product_code };
@@ -419,7 +454,7 @@ function muPickChoose(r, label) {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (r.results.hidden) muPickOpen(r); muPickMove(r, e.key === 'ArrowDown' ? 1 : -1); }
     else if (e.key === 'Enter') {
       e.preventDefault();
-      const opts = [...r.results.querySelectorAll('.mpm-opt')]; // [No product, …the products that match]
+      const opts = [...r.results.querySelectorAll('.mpm-opt')]; // [No product, …the bundles and products that match]
       const typed = r.input.value.trim();
       const first = r.concept ? opts[0] : (opts[1] || (/^(no|none|brand)\b/i.test(typed) ? opts[0] : null));
       const changed = typed && typed !== r.input.dataset.chosen; // v3.2.3: Enter in a box that's already picked leaves it as it is
@@ -854,7 +889,7 @@ async function muOpenSend() {
   const missing = picked.filter((v) => !muHasProduct(v));
   if (missing.length) {
     missing.forEach((v) => { const el = document.querySelector(`[data-mu-id="${v.id}"] .mu-for`); if (el) el.classList.add('need'); });
-    toast(`Pick what ${missing.length === 1 ? `“${missing[0].file_name}” is` : `${missing.length} of them are`} for first (red box): a product, or No product.`, true);
+    toast(`Pick what ${missing.length === 1 ? `“${missing[0].file_name}” is` : `${missing.length} of them are`} for first (red box): a product, a bundle, or No product.`, true);
     return;
   }
   await aimLoad({ mode: 'upload' }, { video_ids: picked.map((v) => v.id) });

@@ -1,12 +1,13 @@
 // Meta Upload (v2.4.6): /api/meta-upload, its own page in the sidebar.
 // (WNDRR, 10 Dec 2026: "a section … that does exactly what it does in the upcoming drops when we are sending ads to meta, but its
 // more for like miscellaneous ones, so shez can drag/upload a video in and then it fills out the template and can get sent to meta")
-//   GET    /products            the products to pick from: the drops' (newest drop first), then every other one (v3.2.3)
+//   GET    /products            what to pick from: the website's bundles (v3.2.8), then the drops' products (newest drop first) and every other one (v3.2.3)
 //   GET    /videos              the videos dragged in, newest first, with where each is up to in Meta
 //   POST   /videos              starts one (name, size); PUT /videos/:id/data?offset=N sends it in 8 MB pieces to Dropbox
 //                               (AI ADS BUILDER/META UPLOADS/<month>); PUT /videos/:id/thumb is a still the browser takes
 //   GET    /concepts            the team's approved concepts (the same list as Ad Matching), for the Concept pick list (v2.4.7)
 //   PATCH  /videos/:id          what it's for (a product, or no product), the concept, the text on screen
+//   POST   /videos/:id/apply    puts its product (or bundle), or its concept, on the other uploads named (v3.2.8)
 //   POST   /videos/:id/read-text  Claude reads the words on screen from a few stills of the video's first seconds (v2.4.7)
 //   DELETE /videos/:id          takes it off the page (the file stays in Dropbox)
 //   POST   /from-ads            ads made on the AI Ads Builder page (from clips uploaded there), added here to send (v3.1.0)
@@ -31,6 +32,8 @@ const copyAi = require('../lib/copyAi');
 const vocab = require('../lib/metaMatchingVocab');
 const { deriveProductCode } = require('../lib/apparelmagic');
 const allProducts = require('../lib/allProducts');
+const bundles = require('../lib/bundles');
+const firstColour = require('../lib/firstColour');
 const { computeDropDisplayNames } = require('./drops');
 const aim = require('./aiMeta');
 
@@ -38,7 +41,7 @@ const { route, fail, idList, MAX_ADS, busyOrDone } = aim;
 const router = express.Router();
 
 const COLUMNS = `u.id, u.file_name, u.size, u.file_path, u.upload_status, u.uploaded_bytes, (u.thumb IS NOT NULL) AS has_thumb,
-  u.seconds, u.width, u.height, u.drop_id, u.product_code, u.no_product, u.concept_name, u.hook, u.created_at,
+  u.seconds, u.width, u.height, u.drop_id, u.product_code, u.no_product, u.bundle, u.concept_name, u.hook, u.created_at,
   u.from_concept, u.creative_asset_id, u.drop_creative_id,
   u.meta_status, u.meta_step, u.meta_error, u.meta_warnings, u.meta_payload, u.meta_ad_id, u.meta_ad_name, u.meta_adset_name,
   u.meta_sent_at, u.meta_done_at, us.name AS uploaded_by`;
@@ -75,7 +78,7 @@ async function oneUpload(req) {
 
 const publicRow = (v) => {
   const { meta_payload: payload, file_path: filePath, ...rest } = v;
-  return { ...rest, is_still: isStill(v), size: Number(v.size), uploaded_bytes: Number(v.uploaded_bytes), seconds: v.seconds == null ? null : Number(v.seconds), in_dropbox: Boolean(filePath) };
+  return { ...rest, is_still: isStill(v), size: Number(v.size), uploaded_bytes: Number(v.uploaded_bytes), seconds: v.seconds == null ? null : Number(v.seconds), in_dropbox: Boolean(filePath), bundle_label: v.bundle ? bundles.bundleOf(v.bundle).label : null };
 };
 
 // ---------- What to pick from ----------
@@ -89,7 +92,8 @@ router.get('/products', route(async (req, res) => {
       ORDER BY d.launch_date DESC NULLS LAST, d.id DESC, s.style_code`
   )).rows.map((r) => ({ ...r, drop_label: label.get(r.drop_id) }));
   const inDrops = mu.productList(rows, deriveProductCode);
-  res.json({ products: [...inDrops, ...(await allProducts.list(pool, new Set(inDrops.map((p) => p.product_code))))] });
+  const [others, deals] = await Promise.all([allProducts.list(pool, new Set(inDrops.map((p) => p.product_code))), bundles.list()]);
+  res.json({ products: [...inDrops, ...others], bundles: deals.map(({ id, label }) => ({ id, label })) });
 }));
 
 router.get('/concepts', route(async (req, res) => {
@@ -179,7 +183,7 @@ router.put('/videos/:id/data', express.raw({ type: () => true, limit: mu.CHUNK_B
     buffer: req.body,
     check: async (first) => {
       if (!isStill(v) || mu.stillBytesOk(first)) return;
-      await pool.query('UPDATE meta_uploads SET hidden_at = now() WHERE id = $1', [v.id]);
+      await pool.query('UPDATE meta_uploads SET hidden_at = now(), open_frames = NULL WHERE id = $1', [v.id]);
       throw fail(400, "It isn't really a JPG or PNG inside (an iPhone photo with its name changed, perhaps). Export it as a JPG, then upload that.");
     },
     place: async () => {
@@ -242,7 +246,11 @@ router.patch('/videos/:id', route(async (req, res) => {
   if ('hook' in body) set('hook', text(body.hook, 300));
   if ('product' in body) {
     const p = body.product;
+    const deal = p && typeof p === 'object' && p.bundle ? bundles.known(String(p.bundle)) : null;
+    if (p && p.bundle && !deal) throw fail(400, "That bundle isn't on the website any more. Refresh the page, then pick another.");
+    set('bundle', deal ? deal.id : null); // v3.2.8
     if (p === 'none') { set('no_product', true); set('drop_id', null); set('product_code', null); }
+    else if (deal) { set('no_product', false); set('drop_id', null); set('product_code', null); }
     else if (p && typeof p === 'object') {
       const dropId = ab.positiveId(p.drop_id) || null;
       const code = String(p.product_code || '').trim().toUpperCase().slice(0, 64);
@@ -256,7 +264,43 @@ router.patch('/videos/:id', route(async (req, res) => {
   if (sets.length) await pool.query(`UPDATE meta_uploads SET ${sets.join(', ')} WHERE id = $1`, vals);
   const [row] = await uploadsByIds([v.id]);
   res.json({ video: publicRow(row) });
+  if ('product' in body) lookAhead([row]);
 }));
+
+// v3.2.8 (WNDRR, 30 Dec 2026: "click apply to all and it fills in the product and another one for the concept"): what: 'product' or 'concept'.
+// Only uploads still waiting on this page change.
+router.post('/videos/:id/apply', route(async (req, res) => {
+  const v = await oneUpload(req);
+  const { what } = req.body || {};
+  const to = [...new Set((Array.isArray(req.body && req.body.video_ids) ? req.body.video_ids : []).map(ab.positiveId).filter(Boolean))].filter((id) => id !== v.id).slice(0, 300);
+  const columns = { product: ['no_product', 'drop_id', 'product_code', 'bundle'], concept: ['concept_name'] }[what];
+  if (!columns) throw fail(400, 'Apply what? The product or the concept.');
+  if (what === 'product' && !productChosen(v)) throw fail(400, 'Pick what this one is for first.');
+  if (what === 'concept' && !v.concept_name) throw fail(400, 'Pick a concept first.');
+  const changed = (await pool.query(
+    `UPDATE meta_uploads u SET ${columns.map((c) => `${c} = s.${c}`).join(', ')} FROM meta_uploads s
+      WHERE s.id = $1 AND u.id = ANY($2::int[]) AND u.hidden_at IS NULL AND NOT u.from_concept AND (u.meta_status IS NULL OR u.meta_status = 'failed') RETURNING u.id`, [v.id, to]
+  )).rows.map((r) => r.id);
+  const rows = await uploadsByIds(changed);
+  res.json({ videos: rows.map(publicRow) });
+  if (what === 'product') lookAhead(rows);
+}));
+
+// v3.2.8: which colour is on screen first is worked out as soon as the product is picked, so the window opens without a wait. It's asked for
+// again there, so a problem here only means that one waits a moment.
+async function colourPage(v, info, deps) {
+  return firstColour.forUpload(pool, v.id, { productCode: v.product_code, name: info.fullName, colourNames: aim.stockColours(info.catalogue, info.codes), still: isStill(v) }, deps);
+}
+function lookAhead(rows) {
+  if (!providers.providerConfig('anthropic').configured) return;
+  const byProduct = new Map();
+  rows.filter((v) => v && v.product_code).forEach((v) => byProduct.set(groupOf(v), [...(byProduct.get(groupOf(v)) || []), v]));
+  byProduct.forEach((list) => {
+    aim.productInfo(list[0].drop_id, list[0].product_code)
+      .then((info) => Promise.all(list.map((v) => colourPage(v, info))))
+      .catch((e) => console.warn(`[first-colour] ${list[0].product_code}: ${e.message}`));
+  });
+}
 
 // The text on screen, read by Claude (the same Claude key as Write new text). The browser sends a few stills from the first
 // seconds of the video, where the hook is. With none (a video added on another computer, or one Dropbox won't let the browser
@@ -267,6 +311,9 @@ router.post('/videos/:id/read-text', route(async (req, res) => {
   if (['queued', 'working', 'done'].includes(v.meta_status)) throw fail(409, wordFor(v, 'That video has already gone to Meta.'));
   const body = req.body || {};
   let frames = (Array.isArray(body.frames) ? body.frames : []).slice(0, mu.MAX_FRAMES).map(mu.frameBuffer).filter(Boolean);
+  // v3.2.8: the opening is kept until it's sent, to tell which colour is on screen first; what was worked out from less is worked out again
+  if (frames.length) await pool.query('UPDATE meta_uploads SET open_frames = $2::bytea[], first_colour = NULL WHERE id = $1', [v.id, frames.slice(0, 3)]);
+  if (frames.length && v.product_code) lookAhead([v]);
   if (!frames.length) {
     const saved = (await pool.query('SELECT thumb FROM meta_uploads WHERE id = $1', [v.id])).rows[0];
     if (saved && saved.thumb) frames = [saved.thumb];
@@ -305,13 +352,15 @@ router.delete('/videos/:id', route(async (req, res) => {
   if (['queued', 'working'].includes(v.meta_status)) throw fail(409, wordFor(v, "That video is being sent to Meta, so it can't come off the page yet."));
   // v3.1.0: a concept's still that's in Meta is what its row counts as uploaded, so it stays
   if (req.conceptStills && v.meta_status === 'done') throw fail(409, "That still is already in Meta, so it stays on the concept. Switch the ad off in Ads Manager instead.");
-  await pool.query('UPDATE meta_uploads SET hidden_at = now() WHERE id = $1', [v.id]);
+  await pool.query('UPDATE meta_uploads SET hidden_at = now(), open_frames = NULL WHERE id = $1', [v.id]);
   res.json({ ok: true });
 }));
 
 // ---------- The check window (the same one as Upcoming Drops) ----------
-const productChosen = (v) => v.no_product || Boolean(v.product_code) || v.from_concept;
-const groupOf = (v) => (v.product_code ? `${v.drop_id || ''}|${v.product_code}` : v.from_concept && v.drop_id ? `drop|${v.drop_id}|${v.concept_name}` : 'none');
+const productChosen = (v) => v.no_product || Boolean(v.product_code) || Boolean(v.bundle) || v.from_concept;
+const groupOf = (v) => (v.bundle ? `bundle|${v.bundle}` : v.product_code ? `${v.drop_id || ''}|${v.product_code}` : v.from_concept && v.drop_id ? `drop|${v.drop_id}|${v.concept_name}` : 'none');
+
+const COLOUR_WAIT_MS = 25000;
 
 // v3.1.0: an Overall Drop Creative still is for the whole drop, not one product: named the way the team names them
 // ("…_DECEMBER DROP 2_OTHER_*_Image_Single_*_RANGE LAYOUT_New Arrivals"), with the text, headline and link of the team's last ad of the
@@ -345,7 +394,7 @@ router.post('/preview', route(async (req, res) => {
   const videos = (await uploadsFor(req, ids)).filter((v) => v.upload_status === 'ready');
   if (!videos.length) throw fail(404, req.conceptStills ? "Those stills aren't there any more. Refresh the page." : "Those aren't on Meta Upload any more.");
   const unset = videos.filter((v) => !productChosen(v));
-  if (unset.length) throw fail(400, `Pick what ${unset.length === 1 ? `“${unset[0].file_name}” is` : `${unset.length} of them are`} for first: a product, or No product.`);
+  if (unset.length) throw fail(400, `Pick what ${unset.length === 1 ? `“${unset[0].file_name}” is` : `${unset.length} of them are`} for first: a product, a bundle, or No product.`);
 
   // v3.1.8: a still on a drop's concept starts on the DROPS library; on Meta Upload the person picks (UGC, core, promotions, a drop)
   const { libraries, campaign, dropCampaign, nextBatch } = await aim.metaBasics({ drop: Boolean(req.conceptStills), choose: Boolean(req.body.choose_library) });
@@ -380,6 +429,26 @@ router.post('/preview', route(async (req, res) => {
       });
       continue;
     }
+    // v3.2.8: a bundle on the website: its own page, and named the way the team names them ("…_3 FOR $100 BUNDLE_…_Sale/Bundle Page")
+    if (key.startsWith('bundle|')) {
+      const deal = bundles.bundleOf(list[0].bundle);
+      types.add(am.BUNDLE_TYPE);
+      list.forEach((v) => {
+        byId.set(v.id, {
+          product_label: deal.label,
+          name: (creator) => am.aiAdName({ date, productName: deal.name, productCategory: '', productType: am.BUNDLE_TYPE, hook: v.hook, conceptName: v.concept_name, creator, urlLinkPage: 'sale_bundle', mediaType: media(v) }),
+          product_type: am.BUNDLE_TYPE,
+          primary_text: bundles.copyFor(deal, am.hookLine(v.hook)),
+          text_from_hook: Boolean(am.hookLine(v.hook)),
+          text_note: v.hook ? 'Starts with the text on screen, then the bundle.' : 'The bundle, from the website.',
+          headline: deal.headline,
+          link: deal.url,
+          link_note: "Goes to this bundle's page on the website.",
+          can_write_copy: false,
+        });
+      });
+      continue;
+    }
     if (key === 'none') {
       list.forEach((v) => {
         const hookText = am.hookCopy({ hook: v.hook, productName: '', colours: [] });
@@ -404,22 +473,35 @@ router.post('/preview', route(async (req, res) => {
     if (info.productType) types.add(info.productType);
     const { texts } = await aim.hookTextsFor(list, info);
     const needCopy = list.some((v) => !texts.get(v.id));
-    const pc = await aim.productCopy({ productCode: list[0].product_code, fullName: info.fullName, campaignId: info.drop.id && dropCampaign ? dropCampaign.id : null, needCopy }); // no drop: not in the drops' library
+    // v3.2.8: the page of the colour that's on screen first; one that can't be told in time keeps the product's own link
+    const pages = new Map();
+    if (providers.providerConfig('anthropic').configured) {
+      await Promise.all(list.map((v) => Promise.race([colourPage(v, info), new Promise((r) => { setTimeout(() => r(null), COLOUR_WAIT_MS); })])
+        .then((found) => { if (found) pages.set(v.id, found); }, (e) => console.warn(`[first-colour] upload ${v.id}: ${e.message}`))));
+    }
+    const pc = await aim.productCopy({ needLink: list.some((v) => !pages.has(v.id)), productCode: list[0].product_code, fullName: info.fullName, campaignId: info.drop.id && dropCampaign ? dropCampaign.id : null, needCopy }); // no drop: not in the drops' library
     const ownNote = pc.copySource === 'approved' ? "From this product's approved copy in Ad Setup."
       : pc.copySource === 'written' ? "From this product's latest copy in Ad Setup (not approved yet)."
         : pc.copySource === 'creative_library' ? `This product has no copy in Ad Setup, so it's from its newest Creative Library ad${pc.fromAd && pc.fromAd.ad_name ? ` (${pc.fromAd.ad_name})` : ''}. Check it fits.`
           : 'This product has no ad text in Ad Setup yet, so write it (or press Write new text).';
     list.forEach((v) => {
       const fromHook = texts.get(v.id);
+      const page = pages.get(v.id);
+      // no page: its own link, never a guess at the colour, and it always says to check
+      const said = page ? firstColour.linkNote(page, { still: isStill(v) })
+        : { check: true, note: !pc.link ? "This product's page wasn't found on the website, so paste its link." : pc.linkNote ? `Link: ${pc.linkNote}` : `The ${isStill(v) ? 'colour' : 'first colour'} couldn't be matched to the website, so check this is the right page.` };
       byId.set(v.id, {
-        product_label: `${am.productTitle(info.fullName)} · ${info.drop.label || ''}`.replace(/ · $/, ''),
+        // v3.2.8 (WNDRR: "we dont need that, just the style name"): the drop only beside a still on its drop's own concept
+        product_label: `${am.productTitle(info.fullName)} · ${(v.from_concept && info.drop.label) || ''}`.replace(/ · $/, ''),
         name: (creator) => am.aiAdName({ date, productName: info.productName, productCategory: info.productCategory, productType: info.productType, hook: v.hook, conceptName: spelt.get(v.id) || v.concept_name, creator, mediaType: media(v) }),
         product_type: info.productType || '',
         primary_text: fromHook || pc.primaryText,
         text_from_hook: Boolean(fromHook),
-        text_note: [fromHook ? 'Starts with the text on screen, then the product and its colours.' : ownNote, pc.linkNote ? `Link: ${pc.linkNote}` : ''].filter(Boolean).join(' '),
+        text_note: fromHook ? 'Starts with the text on screen, then the product and its colours.' : ownNote,
         headline: pc.headline,
-        link: pc.link || '',
+        link: (page && page.url) || pc.link || '',
+        link_note: said.note,
+        check_link: said.check,
         can_write_copy: true,
       });
     });
@@ -454,6 +536,8 @@ router.post('/preview', route(async (req, res) => {
       headline: (was && was.headline) || f.headline,
       description: (was && was.description) || am.DROP_DESCRIPTION,
       link: (was && was.link) || f.link,
+      link_note: was && was.link ? '' : f.link_note || '',
+      check_link: !(was && was.link) && Boolean(f.check_link),
       cta: (was && was.cta) || 'SHOP_NOW',
       can_write_copy: f.can_write_copy,
     };
@@ -471,7 +555,7 @@ router.post('/preview', route(async (req, res) => {
     note: req.conceptStills ? 'Filled in from the concept. Check every box, then press Create.'
       : `Each ad is filled in from what you picked for ${videos.every(isStill) ? 'its still' : videos.some(isStill) ? 'it' : 'its video'}. Check every box, then press Create.`,
     display_link: am.DISPLAY_LINK,
-    product_types: [...new Set([...types, ...am.PRODUCT_TYPES])],
+    product_types: [...new Set([...types, ...am.SEND_TYPES])],
     creators,
     cta_options: am.CTA_OPTIONS,
     can_write_copy: providers.providerConfig(providers.DEFAULT_PROVIDER).configured,
@@ -518,7 +602,7 @@ router.post('/send', route(async (req, res) => {
     const r = await pool.query(
       `UPDATE meta_uploads SET meta_status = 'queued', meta_step = NULL, meta_error = NULL, meta_warnings = '[]'::jsonb,
               meta_payload = $2, meta_adset_id = $3, meta_adset_name = $4, meta_ad_name = $5,
-              meta_sent_by_user_id = $6, meta_sent_at = now(), meta_done_at = NULL
+              meta_sent_by_user_id = $6, meta_sent_at = now(), meta_done_at = NULL, open_frames = NULL
         WHERE id = $1 AND upload_status = 'ready' AND hidden_at IS NULL AND (meta_status IS NULL OR meta_status = 'failed')`,
       [ad.video_id, JSON.stringify(ad), adSet.id, adSet.name, ad.name, req.user ? req.user.id : null]
     );

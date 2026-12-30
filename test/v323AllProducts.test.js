@@ -98,14 +98,14 @@ test('the product box: a product with no drop is found, shown and saved', async 
   await p.run('muLoadProducts()');
   const find = (q) => plain(p.run(`muMatches(${JSON.stringify(q)}).list`));
   assert.deepEqual(find('REAPER CARPENTER SHORT'), ['REAPER CARPENTER SHORT']);
-  assert.deepEqual(find('reaper shorts'), ['REAPER PANEL TRACKSHORT — January Drop 1', 'REAPER CARPENTER SHORT']);
+  assert.deepEqual(find('reaper shorts'), ['REAPER PANEL TRACKSHORT', 'REAPER CARPENTER SHORT'], 'v3.2.8: the style name only, no drop');
   assert.deepEqual(find('offcut hood'), ['OFFCUT HOOD SWEAT (W21DE010)', 'OFFCUT HOOD SWEAT (W20EE009)'], 'two seasons of the same name can be told apart');
   await p.run(`(() => { const r = ${box('reaper car')}; muPickOpen(r); shown = r.results.innerHTML; muPickChoose(r, 'REAPER CARPENTER SHORT'); return muState.pending; })()`);
-  assert.match(p.run('shown'), /REAPER CARPENTER SHORT<\/span><small>2026 · W26GK019<\/small>/);
+  assert.match(p.run('shown'), /REAPER CARPENTER SHORT<\/span><\/li>/);
   assert.deepEqual(p.saved, [['/meta-upload/videos/7', { product: { drop_id: null, product_code: 'W26GK019' } }]]);
   const item = (v) => p.run(`muItemHtml(${JSON.stringify({ id: 7, file_name: 'a.mov', size: 1, uploaded_bytes: 1, upload_status: 'ready', ...v })})`);
   assert.match(item({ drop_id: null, product_code: 'W26GK019' }), /mu-for">What's it for\?[\s\S]*value="REAPER CARPENTER SHORT"/);
-  assert.match(item({ drop_id: null, product_code: 'W27BK022' }), /value="REAPER PANEL TRACKSHORT — January Drop 1"/, 'picked before it joined a drop');
+  assert.match(item({ drop_id: null, product_code: 'W27BK022' }), /value="REAPER PANEL TRACKSHORT"/, 'picked before it joined a drop');
   assert.match(item({ drop_id: null, product_code: null }), /mu-for need"/);
   assert.equal(p.run('muHasProduct({ drop_id: null, product_code: "W26GK019" })'), true);
   assert.equal(p.run('muHasProduct({ drop_id: null, product_code: null })'), false);

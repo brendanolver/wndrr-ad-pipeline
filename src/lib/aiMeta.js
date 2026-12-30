@@ -21,6 +21,10 @@ const PRODUCT_TYPES = [
   'BOX FIT TEES', 'HEAVY WEIGHT TEES', 'BASE FIT TEES', 'REGULAR FIT TEES', 'CUSTOM FIT TEES', 'VINTAGE FIT TEES', 'CLUB TEES',
   'SWEATS', 'SHORTS', 'SHIRTS', 'OUTERWEAR', 'L/S TOPS', 'TRACKPANTS', 'MUSCLE TOPS', 'SPORTS JERSEYS', 'PANTS', 'ACCESSORIES', 'OTHER',
 ];
+// v3.2.8 (WNDRR: "if a bundle was selected lets add in here bundle"): what the send window's Product type offers. Not one of the stock system's
+// categories, so it isn't in PRODUCT_TYPES (the Playbook's lists use those).
+const BUNDLE_TYPE = 'BUNDLE';
+const SEND_TYPES = [BUNDLE_TYPE, ...PRODUCT_TYPES];
 // Shown in the creator slot until someone types who is in the video. An ad can't be sent with it.
 const NO_CREATOR = '?';
 
@@ -266,7 +270,7 @@ function hookCopy({ hook, productName, colours } = {}) {
 }
 
 module.exports = {
-  MONTHS, MONTH_LETTERS, CTA_TYPES, CTA_OPTIONS, DISPLAY_LINK, DROP_DESCRIPTION, PRODUCT_TYPES, NO_CREATOR, HOOK_COPY_SITE,
+  MONTHS, MONTH_LETTERS, CTA_TYPES, CTA_OPTIONS, DISPLAY_LINK, DROP_DESCRIPTION, PRODUCT_TYPES, BUNDLE_TYPE, SEND_TYPES, NO_CREATOR, HOOK_COPY_SITE,
   parseDrop, batchFromAdSetName, batchTyped, suggestAdSet, suggestLibrary, newAdSetName, todayInAustralia, aiAdName, withBatch, namePart, withNamePart, productTypeFor, footageKey, creatorsByFootage,
   videoDropboxPath, cleanAd, isHttpUrl, hookLine, productTitle, colourList, hookCopy, inStockCodes,
 };

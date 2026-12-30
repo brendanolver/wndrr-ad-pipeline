@@ -1173,6 +1173,12 @@ function aimEdit(i, field, value) {
   aimState.items[i][field] = value;
   delete aimState.problems[aimState.items[i].video_id];
 }
+// v3.2.8: the note under a link says where the app sent it, so it goes once someone types their own.
+function aimLinkTyped(i) {
+  aimState.items[i].link_note = '';
+  const note = document.querySelector(`[data-aim-link-note="${i}"]`);
+  if (note) note.remove();
+}
 function aimChooseAdset(value) {
   aimState.adset = value;
   aimRender();
@@ -1215,6 +1221,7 @@ function aimSameForAll(field) {
     if (!i) return;
     it[field] = first[field];
     if (field === 'product_type') it.name = aimNamePart(it.name, 'type', first.product_type); // it's in the ad name too
+    if (field === 'link') delete it.link_note; // v3.2.8: what it said was about its own link
     delete aimState.problems[it.video_id];
   });
   aimRender();
@@ -1469,9 +1476,10 @@ function aimItemHtml(it, i) {
       </div>
       ${i === 0 && many ? '<button type="button" class="aib-link aim-left" onclick="aimSameForAll(\'headline\')">Use this headline for all the ads</button>' : ''}
       <div class="aim-row">
-        <label class="aim-label aim-grow">Link<input type="url" class="aic-input" value="${aibAttr(it.link)}" placeholder="https://www.wndrr.com/products/…" oninput="aimEdit(${i}, 'link', this.value)"></label>
+        <label class="aim-label aim-grow">Link<input type="url" class="aic-input" value="${aibAttr(it.link)}" placeholder="https://www.wndrr.com/products/…" oninput="aimEdit(${i}, 'link', this.value); aimLinkTyped(${i})"></label>
         <label class="aim-label aim-cta">Button<select class="aic-input" onchange="aimEdit(${i}, 'cta', this.value)">${ctaOptions}</select></label>
       </div>
+      ${it.link_note ? `<div class="aim-from${it.check_link ? ' check' : ''}" data-aim-link-note="${i}">${escapeHtml(it.link_note)}</div>` : ''}
       ${i === 0 && many ? '<button type="button" class="aib-link aim-left" onclick="aimSameForAll(\'link\')">Use this link for all the ads</button>' : ''}
       ${problems.length ? `<div class="aib-banner warn">${problems.map(escapeHtml).join(' ')}</div>` : ''}
     </div>

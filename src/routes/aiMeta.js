@@ -270,11 +270,12 @@ async function hookTextsFor(videos, info) {
 
 // The product's ad text, headline and link: its copy in Ad Setup and its product page; with no copy in Ad Setup, or no
 // product page found, the newest Creative Library ad for this product fills the gap.
-async function productCopy({ productCode, fullName, campaignId, needCopy }) {
+// needLink false (v3.2.8): every ad already has its own colour's page, so no link is looked up.
+async function productCopy({ productCode, fullName, campaignId, needCopy, needLink = true }) {
   const copy = needCopy ? await approvedCopy(productCode) : null;
   let link = null;
   let linkNote = null;
-  try {
+  if (needLink) try {
     const found = await productPageUrl.resolveProductPageUrl(productCode, { db: pool });
     link = found && found.url ? found.url : null;
     linkNote = link ? null : (found && found.message) || null;
@@ -283,12 +284,12 @@ async function productCopy({ productCode, fullName, campaignId, needCopy }) {
   }
   const headline = String(fullName || '').toUpperCase();
   let fromAd = null;
-  if ((needCopy && !copy) || !link) {
+  if ((needCopy && !copy) || (needLink && !link)) {
     try { fromAd = await meta.productAd(campaignId, headline); } catch (e) { fromAd = null; }
   }
   const primaryText = copy ? copy.primary_text : (fromAd && fromAd.primary_text) || '';
-  if (!link && fromAd && fromAd.link) { link = fromAd.link; linkNote = null; }
-  if (!link) { // v3.2.4: a core or older product's ads aren't in the drops' library: the page its own newest ad goes to
+  if (needLink && !link && fromAd && fromAd.link) { link = fromAd.link; linkNote = null; }
+  if (needLink && !link) { // v3.2.4: a core or older product's ads aren't in the drops' library: the page its own newest ad goes to
     try {
       const own = await allProducts.linkFromLastAd(pool, productCode, meta.adCopy);
       if (own) { link = own.url; linkNote = `from this product's last ad (${own.page}). Check it's the right colour.`; }
@@ -365,7 +366,7 @@ router.post('/preview', route(async (req, res) => {
     hook_copy: { ads: videos.length - videos.filter((v) => !hookTexts.get(v.id)).length, colours: colours.length > 0 },
     link_note: linkNote,
     display_link: am.DISPLAY_LINK,
-    product_types: [...new Set([...(info.productType ? [info.productType] : []), ...am.PRODUCT_TYPES])],
+    product_types: [...new Set([...(info.productType ? [info.productType] : []), ...am.SEND_TYPES])],
     creators,
     cta_options: am.CTA_OPTIONS,
     can_write_copy: providers.providerConfig(providers.DEFAULT_PROVIDER).configured,
@@ -664,6 +665,6 @@ async function startQueue() {
 module.exports = {
   router, startQueue, kick, _processOne: processOne,
   // v2.4.6: shared with Meta Upload (src/routes/metaUpload.js)
-  route, fail, idList, MAX_ADS, busyOrDone, dropInfo, productInfo, creatorNames, metaBasics, hookTextsFor, productCopy, writeCopyOptions, chooseAdSet,
+  route, fail, idList, MAX_ADS, busyOrDone, dropInfo, productInfo, creatorNames, metaBasics, hookTextsFor, stockColours, productCopy, writeCopyOptions, chooseAdSet,
   libraryView, libraryRoute, adSetToCopy, // v3.1.8
 };
