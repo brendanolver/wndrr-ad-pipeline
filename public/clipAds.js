@@ -28,6 +28,9 @@ const CA_LANES = 2; // clips sent at once (v3.1.4): a short clip doesn't wait fo
 const CA_GOING_KEY = 'wndrr-clip-ads-going'; // the ads asked for while their clips were uploading, so a refresh doesn't forget them
 const CA_GOING_MS = 12 * 60 * 60 * 1000;
 const CA_MINUTES_EACH = 3; // how long the video maker takes over one ad (they're made one after another)
+const CA_MINUTES_MIXED = 6; // v3.3.0: a mixed edit looks at its own work before it's made
+const caMinutes = (mixed) => (mixed ? CA_MINUTES_MIXED : CA_MINUTES_EACH);
+const caIsMixed = (style) => Boolean(style && aibState.data && style === aibState.data.mixed_style);
 
 const caOnScreen = () => {
   const panel = document.getElementById('tab-ai-builder');
@@ -39,7 +42,7 @@ const caEl = (id) => document.getElementById(id);
 // One ad being set up. id: its set on the server, once there's something to keep. going: Make ads was pressed, and it starts as soon as its
 // clips are in. starting: being asked for right now.
 const caNewAd = (more = {}) => ({
-  key: `n${caState.nextKey++}`, id: null, open: true, clips: [], adding: 0, name: '', kind: null, style: '', hook: '', notes: '', song: null,
+  key: `n${caState.nextKey++}`, id: null, open: true, clips: [], adding: 0, name: '', kind: null, style: '', count: 1, hook: '', notes: '', song: null,
   going: false, starting: false, gone: false, error: '', ...more,
 });
 const caAd = (key) => caState.ads.find((a) => a.key === key) || null;
@@ -134,7 +137,7 @@ function caSchedule() {
 }
 
 // What's typed and picked for an ad is kept on the server a moment after it changes, so a refresh doesn't lose ten ads' worth of typing.
-const caDetails = (ad) => ({ name: ad.name, kind: ad.kind, style: ad.style, hook: ad.hook, notes: ad.notes, song: ad.song && ad.song.path ? { name: ad.song.name, path: ad.song.path } : null });
+const caDetails = (ad) => ({ name: ad.name, kind: ad.kind, style: ad.style, count: ad.count, hook: ad.hook, notes: ad.notes, song: ad.song && ad.song.path ? { name: ad.song.name, path: ad.song.path } : null });
 function caEnsure(ad) {
   if (ad.id) return Promise.resolve(ad.id);
   if (!ad.creating) {
@@ -211,13 +214,14 @@ function caCardsRender() {
 function caCardHtml(ad) {
   const d = aibState.data;
   const k = ad.key;
-  const style = d.styles.includes(ad.style) ? ad.style : (ad.style = '');
+  const style = ad.style === d.mixed_style || d.styles.includes(ad.style) ? ad.style : (ad.style = '');
+  const counts = Array.from({ length: d.max_takes || 1 }, (_, i) => i + 1);
   return `<section class="aib-card ca-ad" id="ca-ad-${k}" data-key="${k}">
     <div class="ca-ad-head" id="ca-head-${k}"></div>
     <div class="ca-ad-body">
     <div class="mu-drop"><div class="mu-drop-box">
       <div class="mu-drop-title">Drag your clips here</div>
-      <div class="aib-muted">or <button type="button" class="aib-link mu-choose" onclick="caChoose('${k}')">choose files</button> · MP4 or MOV, up to ${d.max_clips} clips. They all go into one ad.</div>
+      <div class="aib-muted">or <button type="button" class="aib-link mu-choose" onclick="caChoose('${k}')">choose files</button> · MP4 or MOV, up to ${d.max_clips} clips. Different places and kinds of shot together make the best ads.</div>
     </div></div>
     <div id="ca-clips-${k}" class="ca-clips" hidden></div>
     <div class="ca-fields">
@@ -226,12 +230,15 @@ function caCardHtml(ad) {
       <div class="aim-label ca-wide" role="radiogroup" aria-labelledby="ca-kind-label-${k}"><span id="ca-kind-label-${k}">Which folder? <span class="aib-muted">(in Dropbox, in ${escapeHtml(d.folder)})</span></span>
         <div class="ca-kinds" id="ca-kinds-${k}">${d.kinds.map((x) => `<button type="button" class="ca-kind" role="radio" aria-checked="${x.key === ad.kind}" data-kind="${aibAttr(x.key)}" onclick="caPickKind('${k}', '${aibAttr(x.key)}')">${escapeHtml(x.label)}</button>`).join('')}</div></div>
       <label class="aim-label" for="ca-style-${k}"><span>Edit style</span>
-        <select class="aic-input" id="ca-style-${k}" onchange="caField('${k}', 'style', this.value)"><option value="">Let the AI pick</option>${d.styles.map((s) => `<option value="${aibAttr(s)}"${s === style ? ' selected' : ''}>${escapeHtml(s)}</option>`).join('')}</select></label>
+        <select class="aic-input" id="ca-style-${k}" onchange="caField('${k}', 'style', this.value)"><option value="">Let the AI pick</option>${d.mixed_style ? `<option value="${aibAttr(d.mixed_style)}"${style === d.mixed_style ? ' selected' : ''}>Mixed: different kinds of clips</option>` : ''}${d.styles.map((s) => `<option value="${aibAttr(s)}"${s === style ? ' selected' : ''}>${escapeHtml(s)}</option>`).join('')}</select></label>
+      <div class="aim-label" role="radiogroup" aria-labelledby="ca-count-label-${k}"><span id="ca-count-label-${k}">How many videos? <span class="aib-muted">(each one different)</span></span>
+        <div class="ca-kinds" id="ca-count-${k}">${counts.map((n) => `<button type="button" class="ca-kind" role="radio" aria-checked="${n === ad.count}" data-count="${n}" onclick="caPickCount('${k}', ${n})">${n}</button>`).join('')}</div></div>
       <label class="aim-label" for="ca-hook-${k}"><span>Hook text <span class="aib-muted">(optional)</span></span>
-        <input type="text" class="aic-input" id="ca-hook-${k}" maxlength="150" value="${aibAttr(ad.hook)}" placeholder="Blank = the AI writes one" oninput="caField('${k}', 'hook', this.value)"></label>
+        <input type="text" class="aic-input" id="ca-hook-${k}" maxlength="150" value="${aibAttr(ad.hook)}" placeholder="Blank = one from your best ads" oninput="caField('${k}', 'hook', this.value)"></label>
       <div class="aim-label"><span>Song <span class="aib-muted">(optional)</span></span><div id="ca-song-${k}"></div></div>
+      <div class="aib-muted ca-wide ca-first" id="ca-first-${k}" hidden></div>
       <label class="aim-label ca-wide" for="ca-notes-${k}"><span>Anything else the AI should know? <span class="aib-muted">(optional)</span></span>
-        <textarea class="aic-input" id="ca-notes-${k}" rows="2" maxlength="2000" placeholder="e.g. Start on the back print, keep it quick" oninput="caField('${k}', 'notes', this.value)">${escapeHtml(ad.notes)}</textarea></label>
+        <textarea class="aic-input" id="ca-notes-${k}" rows="2" maxlength="2000" placeholder="Say it like you would to a person, e.g. start with the camo pair, use a harder rap song, don't show the back" oninput="caField('${k}', 'notes', this.value)">${escapeHtml(ad.notes)}</textarea></label>
     </div>
     </div>
   </section>`;
@@ -250,11 +257,27 @@ function caPickKind(key, kind) {
   caField(key, 'kind', kind);
 }
 
+// v3.3.0: how many different videos to make from the clips.
+function caPickCount(key, count) {
+  document.querySelectorAll(`#ca-count-${key} .ca-kind`).forEach((b) => b.setAttribute('aria-checked', String(Number(b.dataset.count) === count)));
+  caField(key, 'count', count);
+}
+const caVideos = (ad) => Math.max(1, Number(ad.count) || 1);
+// A hook line or song given goes on the first video only, so it says so when there are more.
+function caFirstRender(ad) {
+  const box = caEl(`ca-first-${ad.key}`);
+  if (!box) return;
+  const given = [ad.hook.trim() ? 'hook text' : '', ad.song ? 'song' : ''].filter(Boolean);
+  box.hidden = caVideos(ad) < 2 || !given.length;
+  box.textContent = box.hidden ? '' : `Your ${given.join(' and ')} ${given.length > 1 ? 'go' : 'goes'} on the first video. The other${caVideos(ad) > 2 ? 's get their' : ' gets its'} own.`;
+}
+
 // The heading: which ad it is and what it still needs. Pressing it folds the card away, or opens it.
 function caHeadRender(ad) {
   const box = caEl(`ca-head-${ad.key}`);
   const card = caEl(`ca-ad-${ad.key}`);
   if (!box || !card) return;
+  caFirstRender(ad);
   const n = caState.ads.indexOf(ad) + 1;
   const only = caState.ads.length === 1;
   const need = caNeed(ad);
@@ -265,7 +288,7 @@ function caHeadRender(ad) {
         : ad.error ? ['fail', "Didn't start"] : need ? ['wait', need]
           : wait ? ['busy', wait] : ['done', 'Ready'];
   const kind = ((aibState.data && aibState.data.kinds) || []).find((x) => x.key === ad.kind);
-  const about = [kind ? kind.label : '', ad.clips.length ? caPlural(ad.clips.length, 'clip') : ''].filter(Boolean).join(' · ');
+  const about = [kind ? kind.label : '', ad.clips.length ? caPlural(ad.clips.length, 'clip') : '', caVideos(ad) > 1 ? caPlural(caVideos(ad), 'video') : ''].filter(Boolean).join(' · ');
   const pics = ad.open ? '' : ad.clips.slice(0, 5).map((c) => { const src = caThumb(c); return src ? `<img src="${src}" alt="">` : ''; }).join('');
   card.classList.toggle('shut', !ad.open && !only);
   box.innerHTML = `<button type="button" class="ca-ad-fold" onclick="caFold('${ad.key}')" aria-expanded="${ad.open}" ${only ? 'hidden' : ''}>
@@ -409,15 +432,16 @@ function caGoRender() {
   const can = here.filter((a) => !caNeed(a));
   const short = here.filter(caNeed);
   btn.disabled = !can.length;
-  btn.textContent = can.length > 1 ? `Make ${can.length} ads` : 'Make ad';
-  const waiting = ((aibState.data && aibState.data.jobs) || []).filter(aicBusy).length;
+  const total = can.reduce((n, a) => n + caVideos(a), 0); // v3.3.0: one card can ask for several videos
+  btn.textContent = total > 1 ? `Make ${total} ads` : 'Make ad';
+  const mins = can.reduce((n, a) => n + caVideos(a) * caMinutes(caIsMixed(a.style)), ((aibState.data && aibState.data.jobs) || []).filter(aicBusy).length * CA_MINUTES_EACH);
   let why = '';
   if (asked.length) why = `${caPlural(asked.length, 'ad')} ${asked.length === 1 ? 'starts by itself when its' : 'start by themselves when their'} clips are in. Keep the app open.`;
   else if (!here.length) why = 'Add your clips first.';
   else if (short.length && caState.ads.length === 1) why = `${caNeed(short[0])}.`;
   else if (short.length) why = short.length === 1 ? `${caNumbers(short)}: ${caNeed(short[0])}.` : `${short.length > 4 ? `${short.length} ads` : caNumbers(short)} aren't finished yet.`;
-  else if (can.length === 1) why = `Usually ready in about ${caAbout((waiting + 1) * CA_MINUTES_EACH)}.`;
-  else why = `Made one after another, about ${caAbout((waiting + can.length) * CA_MINUTES_EACH)} for all ${can.length}.`;
+  else if (total === 1) why = `Usually ready in about ${caAbout(mins)}.`;
+  else why = `Made one after another, about ${caAbout(mins)} for all ${total}.`;
   caEl('ca-why').textContent = why;
   caEl('ca-add').disabled = caState.ads.length >= caMaxAds();
 }
@@ -702,11 +726,11 @@ async function caPump() {
     caHeadRender(ad);
     caGoRender();
     try {
-      await api('/ai-uploads/make', { method: 'POST', body: JSON.stringify({ set_id: ad.id, name: ad.name, kind: ad.kind, style: ad.style, hook: ad.hook, notes: ad.notes, music_path: ad.song ? ad.song.path : null }) });
-      made += 1;
+      await api('/ai-uploads/make', { method: 'POST', body: JSON.stringify({ set_id: ad.id, name: ad.name, kind: ad.kind, style: ad.style, count: ad.count, hook: ad.hook, notes: ad.notes, music_path: ad.song ? ad.song.path : null }) });
+      made += caVideos(ad);
       caLetGo(ad);
     } catch (err) {
-      if (err.status === 409 && /already being made/.test(err.message)) { caLetGo(ad); made += 1; } else { stuck += 1; Object.assign(ad, { going: false, starting: false, open: true, error: err.message }); }
+      if (err.status === 409 && /already being made/.test(err.message)) { caLetGo(ad); made += caVideos(ad); } else { stuck += 1; Object.assign(ad, { going: false, starting: false, open: true, error: err.message }); }
     }
     caCardsRender();
   }
@@ -721,12 +745,22 @@ async function caPump() {
 
 // ---------- The ads ----------
 const caSetOf = (job) => Number(job.brief && job.brief.cloud && job.brief.cloud.upload_set) || 0;
-// [[newest job, …earlier ones made from the same clips], …], the newest clips first
+// v3.3.0: which of the videos made from its clips an ad is (Video 2). Its own versions are the ads with the same clips and number.
+const caTakeOf = (job) => Math.max(1, Number(job.brief && job.brief.cloud && job.brief.cloud.take) || 1);
+// [{ id, set, take, takes, jobs: [newest job, …earlier versions of that video] }, …], the newest clips first, then Video 1, 2, 3...
 function caSets(jobs) {
   const sets = new Map();
-  jobs.forEach((j) => { const id = caSetOf(j); if (!sets.has(id)) sets.set(id, []); sets.get(id).push(j); });
-  return [...sets.entries()].map(([id, list]) => ({ id, jobs: list }));
+  jobs.forEach((j) => {
+    const set = caSetOf(j);
+    if (!sets.has(set)) sets.set(set, new Map());
+    const takes = sets.get(set);
+    if (!takes.has(caTakeOf(j))) takes.set(caTakeOf(j), []);
+    takes.get(caTakeOf(j)).push(j);
+  });
+  return [...sets.entries()].flatMap(([set, takes]) => [...takes.entries()].sort((a, b) => a[0] - b[0])
+    .map(([take, list]) => ({ id: set * 100 + take, set, take, takes: takes.size, jobs: list })));
 }
+const caNameOf = (job, takes) => `${job.brief.cloud.product_name || job.folder_name}${takes > 1 ? ` · Video ${caTakeOf(job)}` : ''}`;
 const caPicked = () => ((aibState.data && aibState.data.jobs) || []).flatMap((j) => j.videos).filter((v) => v.picked && !v.hidden_at && !aimInMetaOrSending(v));
 const caCanSend = () => !(typeof state !== 'undefined' && (state.restrictedModules || []).includes('meta-upload'));
 
@@ -738,7 +772,8 @@ function caAdsRender() {
   const d = aibState.data;
   if (!d.jobs.length) { box.innerHTML = '<div class="aib-empty">Your ads show here once they\'re made.</div>'; return; }
   const offline = !d.worker.online && d.jobs.some(aicBusy) ? '<div class="aib-banner quiet">The video maker is offline right now. Ads you asked for are made as soon as it\'s back.</div>' : '';
-  box.innerHTML = offline + caSets(d.jobs).map(caSetHtml).join('');
+  const sets = caSets(d.jobs);
+  box.innerHTML = offline + sets.map((s, i) => caSetHtml(s, !sets[i + 1] || sets[i + 1].set !== s.set)).join('');
 }
 
 // "Your ads" and its two buttons, in a bar that stays at the top while the ads scroll past: Edit ads for every change written below, and Send to
@@ -751,7 +786,7 @@ function caBarRender() {
   if (box.hidden) { box.innerHTML = ''; return; }
   const edits = caEdits();
   const picked = caPicked().length;
-  const names = edits.ready.map((e) => e.job.brief.cloud.product_name || e.job.folder_name);
+  const names = edits.ready.map((e) => e.name);
   const more = names.length > 3 ? ` and ${names.length - 3} more` : '';
   const text = caState.editing ? `Sending ${caState.editing.at} of ${caState.editing.of}…`
     : edits.wait ? edits.wait
@@ -762,16 +797,21 @@ function caBarRender() {
     ${caCanSend() ? `<button type="button" class="btn btn-primary btn-sm" onclick="caSend(this)" ${picked && !caState.sending ? '' : 'disabled'} title="Tick Pick on the ads you want. They open in Meta Upload, where you say what each is for and check everything before it goes.">Send ${picked || ''} to Meta</button>` : ''}`;
 }
 
-function caSetHtml({ id, jobs }) {
+function caSetHtml({ id, set, takes, jobs }, last) {
   const latest = jobs[0];
   const c = latest.brief.cloud;
   // v3.1.1: left to the AI, the style it picked once it has seen the clips
-  const style = c.concept_name !== 'AI Pick' ? `${c.concept_name}${c.ai_picked && c.ai_picked.style ? ' (picked by the AI)' : ''}` : c.ai_picked ? "None of your edit styles fit, so the AI planned it" : 'AI picks the style';
+  const style = c.concept_name === aibState.data.mixed_style ? 'Mixed'
+    : c.concept_name !== 'AI Pick' ? `${c.concept_name}${c.ai_picked && c.ai_picked.style ? ' (picked by the AI)' : ''}` : c.ai_picked ? 'Mixed (picked by the AI)' : 'AI picks the style';
   const again = ['failed', 'cancelled'].includes(latest.status)
     ? `<button type="button" class="btn btn-ghost btn-sm" onclick="caRetry(${latest.id})" ${caState.retrying.has(latest.id) ? 'disabled' : ''}>Try again</button>` : '';
+  // v3.3.0: one more, different video from the same clips, under the last one made from them
+  const more = last && set && jobs.some((j) => j.status === 'done') && takes < 12
+    ? `<div class="ca-more"><button type="button" class="btn btn-ghost btn-sm" onclick="caAnother(${latest.id})" ${caState.retrying.has(latest.id) ? 'disabled' : ''}>+ Make another video from these clips</button><span class="aib-muted">A different opening, song and words.</span></div>` : '';
   return `<div class="aib-card ca-set">
-    <div class="ca-set-head"><h3 class="aib-h3">${escapeHtml(c.product_name || latest.folder_name)}</h3><span class="aib-muted">${[c.upload_kind, c.clip_count ? caPlural(c.clip_count, 'clip') : '', style].filter(Boolean).map(escapeHtml).join(' · ')}</span>${again}</div>
+    <div class="ca-set-head"><h3 class="aib-h3">${escapeHtml(caNameOf(latest, takes))}</h3><span class="aib-muted">${[c.upload_kind, c.clip_count ? caPlural(c.clip_count, 'clip') : '', style].filter(Boolean).map(escapeHtml).join(' · ')}</span>${again}</div>
     ${aicRunsHtml(jobs, { earlierOpen: aibState.showEarlier.has(id), toggleEarlier: `caToggleEarlier(${id})`, together: true })}
+    ${more}
   </div>`;
 }
 
@@ -794,19 +834,33 @@ async function caRetry(jobId) {
   await loadAiBuilderPage();
 }
 
+async function caAnother(jobId) {
+  if (caState.retrying.has(jobId)) return;
+  caState.retrying.add(jobId);
+  caAdsRender();
+  try {
+    await api('/ai-uploads/another', { method: 'POST', body: JSON.stringify({ job_id: jobId }) });
+    toast(`Making another one from these clips, about ${caAbout(CA_MINUTES_MIXED)}. It shows here when it's ready.`);
+  } catch (err) {
+    toast(err.message, true);
+  }
+  caState.retrying.delete(jobId);
+  await loadAiBuilderPage();
+}
+
 // ---------- Edit ads ----------
 // What's written for each ad: a note of what to change, a new hook line and/or a new song. ready: the ads with something to send. wait: why
 // they can't go yet (a song still on its way).
 function caEdits() {
   const ready = [];
   let wait = '';
-  caSets((aibState.data && aibState.data.jobs) || []).forEach(({ jobs }) => {
+  caSets((aibState.data && aibState.data.jobs) || []).forEach(({ jobs, takes }) => {
     if (aicBusy(jobs[0])) return; // being made again already
     const job = jobs.find((j) => j.status === 'done' && (j.videos || []).length); // the one its boxes are for (aicRunsHtml)
     if (!job) return;
     const note = (aicFeedbackDrafts[job.id] || '').trim();
     const song = (aicSongHook[job.id] || {}).song;
-    const name = job.brief.cloud.product_name || job.folder_name;
+    const name = caNameOf(job, takes);
     if (song && song.uploading) wait = `Uploading the song for ${escapeHtml(name)}…`;
     else if (song && song.error) wait = `The song for ${escapeHtml(name)} didn't upload. Take it off, or try another.`;
     if (note || aicShReady(job)) ready.push({ job, note, name });

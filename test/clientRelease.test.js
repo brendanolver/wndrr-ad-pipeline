@@ -24,7 +24,7 @@ test('no database client is given back twice (early release + finally release)',
     while ((m = re.exec(s))) {
       const name = m[1];
       const rest = s.slice(m.index);
-      const end = rest.search(/\n\}\)?;?\n/); // the end of the function (top level)
+      const end = rest.search(/\n\}\)*;?\n/); // the end of the function (top level; a route wrapped in route() ends with two brackets)
       const body = rest.slice(0, end === -1 ? rest.length : end);
       const inFinally = new RegExp(`finally \\{[^}]*${name}\\.release\\(\\)`).test(body);
       const releases = (body.match(new RegExp(`${name}\\.release\\(\\)`, 'g')) || []).length;

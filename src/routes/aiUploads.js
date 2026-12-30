@@ -113,6 +113,8 @@ router.get('/', route(async (req, res) => {
     dropbox: { connected: Boolean(dropbox.connected && dropbox.base_path) },
     worker: await workerSummary(),
     styles: await styles(),
+    mixed_style: cu.MIXED, // v3.3.0: first in the list
+    max_takes: cu.MAX_TAKES,
     kinds: cu.KINDS.map(({ key, label }) => ({ key, label })),
     folder: cu.FOLDER,
     ads: await openAds(req.user.id),
@@ -261,7 +263,7 @@ router.post('/make', route(async (req, res) => {
   const kind = cu.kindOf(b.kind);
   if (!kind) throw fail(400, 'Pick which folder it goes in first.');
   const style = String(b.style || '').trim();
-  if (style && !(await styles()).includes(style)) throw fail(400, "That edit style isn't there any more. Pick another.");
+  if (style && style !== cu.MIXED && !(await styles()).includes(style)) throw fail(400, "That edit style isn't there any more. Pick another.");
   const set = await oneSet(req, b.set_id);
   const clips = await clipsOf(set.id);
   if (!clips.length) throw fail(400, 'Add at least one clip first.');
@@ -276,7 +278,7 @@ router.post('/make', route(async (req, res) => {
 
   const home = cu.homeFolder(base, kind, name, set.folder_path);
   const hook = cloud.cleanHook(b.hook);
-  const brief = cu.briefFor({
+  const asked = {
     base,
     footagePath: home,
     setId: set.id,
@@ -288,7 +290,11 @@ router.post('/make', route(async (req, res) => {
     musicPaths: song ? [song] : [],
     notes: b.notes,
     ...(await knownFor({ style, name, hook })),
-  });
+  };
+  // v3.3.0: this many different videos from the clips, a job each, so one can be changed or sent without the others. A hook line or song given goes on
+  // the first; the others get their own (WNDRR never puts one song on two videos).
+  const takes = cu.takesOf(b.count);
+  const others = takes > 1 ? { ...asked, hook: '', musicPaths: [], ...(hook ? await knownFor({ style, name, hook: '' }) : {}) } : null;
 
   // closing the set, moving its folder and queueing the ad go together, so two presses make one ad (the second waits here, then finds it closed)
   const db = await pool.connect();
@@ -304,12 +310,53 @@ router.post('/make', route(async (req, res) => {
     await db.query('UPDATE ai_upload_sets SET folder_path = $2 WHERE id = $1', [set.id, home]);
     await db.query(`UPDATE ai_upload_clips SET file_path = $2::text || right(file_path, -length($3::text))
         WHERE set_id = $1 AND hidden_at IS NULL AND lower(left(file_path, length($3::text))) = lower($3::text)`, [set.id, home, set.folder_path]);
-    job = (await newJob(db, { folderName: dbx.safeName(name, 200) || 'Uploaded clips', brief, userId: req.user.id })).rows[0];
+    for (let take = 1; take <= takes; take += 1) {
+      const row = (await newJob(db, { folderName: dbx.safeName(name, 200) || 'Uploaded clips', brief: cu.briefFor({ ...(take === 1 ? asked : others), take }), userId: req.user.id })).rows[0];
+      job = job || row;
+    }
     await db.query('UPDATE ai_upload_sets SET job_id = $2 WHERE id = $1', [set.id, job.id]);
     await db.query('COMMIT');
   } catch (err) {
     await db.query('ROLLBACK').catch(() => {});
     if (moved) await client.move(home, set.folder_path).catch(() => {}); // no ad after all: the clips go back to waiting
+    throw err;
+  } finally {
+    db.release();
+  }
+  res.status(201).json({ job, videos: takes });
+}));
+
+// v3.3.0: one more video from clips that were uploaded before, different from the ones made already (the video maker is told about them, lib/freshAd.js).
+// job_id: any ad made from them. What was asked for the first time still counts; its words and song don't, so this one gets its own.
+router.post('/another', route(async (req, res) => {
+  const jobId = ab.positiveId(req.body && req.body.job_id);
+  const prev = jobId ? (await jobsWithVideos(`WHERE j.id = $1 AND j.runner = 'cloud' AND j.brief->'cloud' ? 'upload_set'`, [jobId], 1))[0] : null;
+  if (!prev) throw fail(404, "That ad isn't there any more.");
+  const c = prev.brief.cloud;
+  const { client, base } = await store.connected();
+  const footage = await client.getMetadata(c.footage_path);
+  if (!footage || footage['.tag'] !== 'folder') throw fail(400, "Those clips aren't in Dropbox any more, so nothing more can be made from them.");
+  const kind = cu.KINDS.find((k) => k.label === c.upload_kind) || cu.KINDS[0];
+  // a style that has been turned off since is left to the AI
+  const was = c.concept_name;
+  const style = was === cu.MIXED || (was !== cu.AI_PICK && !(c.ai_picked && c.ai_picked.style) && (await styles()).includes(was)) ? was : '';
+  const db = await pool.connect();
+  let job;
+  try {
+    await db.query('BEGIN');
+    const set = (await db.query('SELECT id FROM ai_upload_sets WHERE id = $1 FOR UPDATE', [c.upload_set])).rows[0]; // two presses: two videos, not the same number twice
+    if (!set) throw fail(404, "That ad isn't there any more.");
+    const last = (await db.query(
+      `SELECT max(COALESCE((brief->'cloud'->>'take')::int, 1))::int AS n FROM ai_builder_jobs WHERE runner = 'cloud' AND brief->'cloud'->>'upload_set' = $1`, [String(c.upload_set)])).rows[0].n;
+    if (last >= cu.MAX_TAKES_EVER) throw fail(400, `That's ${cu.MAX_TAKES_EVER} videos from the same clips. Upload some more footage for the next one.`);
+    const brief = cu.briefFor({
+      base, footagePath: c.footage_path, setId: c.upload_set, clipCount: c.clip_count, kind, name: c.product_name, style, hook: '', musicPaths: [],
+      notes: cloud.originalNotesOf(prev.brief), take: last + 1, ...(await knownFor({ style, name: c.product_name, hook: '' })),
+    });
+    job = (await newJob(db, { folderName: prev.folder_name, brief, userId: req.user.id })).rows[0];
+    await db.query('COMMIT');
+  } catch (err) {
+    await db.query('ROLLBACK').catch(() => {});
     throw err;
   } finally {
     db.release();
