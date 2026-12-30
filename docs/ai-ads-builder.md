@@ -1,5 +1,14 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## v3.3.2: a whole folder at once
+
+WNDRR, 30 Dec 2026: "would be good if you can just upload a folder and then it knows to make what ever video types are in the folder with the footage".
+
+* `public/clipFolders.js` (pure, `test/v332Folders.test.js`): the footage folders are sorted PRODUCT / VIDEO TYPE / (shoot or colour) / clips. `cfPlan` gives one ad for each video type of each product. A new nickname for a type goes in `CF_TYPES`; a type with no edit style of its own goes in `CF_OTHER_TYPES`.
+* `public/clipAds.js` `caAddFolder` fills a card for each (name, style, Core products unless the path says UGC, Collabs or Brand) and uploads its clips as usual. Nothing on the server is different: each card is an ordinary upload set.
+* The browser gives the folder names only from the folder picked down, so picking just STYLING knows the type but not the product: the name is asked for.
+* Clips that are online-only in Dropbox download to the Mac as they're read, so they take longer.
+
 ## v3.3.0: Mixed edits, several videos from one set of clips
 
 WNDRR, 30 Dec 2026: "ads builder needs work, i found it was just easier to do it in this chat ... look through the sessions and try make the improvements on the ai ads builder

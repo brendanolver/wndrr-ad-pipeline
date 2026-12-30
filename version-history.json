@@ -2,6 +2,17 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "3.3.2",
+      "date": "2026-12-30",
+      "title": "AI Ads Builder: upload a whole folder and get an ad for each video type in it",
+      "changes": [
+        "Drag a folder onto the page, or press \"choose a folder\". The folder names say what to make: one ad for each video type (Concrete Drop, Styling, In the Wild and so on) of each product, with its name, edit style and clips filled in. Check them, then press Make ads once.",
+        "Folders inside a video type (a shoot, a colour) stay together in that ad. A video type with no edit style of its own is left to the AI, which is told what the folder was called.",
+        "A folder with more ads in it than fit on the page (20) says so, and nothing is uploaded: add one product at a time.",
+        "Asking for the words at the top of a Mixed edit: the AI now checks them in the exact spot they'll be, so they stay off faces and caps. A change to something else never moves them."
+      ]
+    },
+    {
       "version": "3.3.1",
       "date": "2026-12-30",
       "title": "UGC: simpler briefs, and one PDF emailed to the creator",

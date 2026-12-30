@@ -15,6 +15,7 @@ const caState = {
   queue: [], // clip ids waiting their turn to upload
   uploading: 0, // how many are on their way (CA_LANES at most)
   adding: 0, // files being looked at before they're on a card
+  turn: null, // files are looked at one lot after another (a folder fills several cards at once)
   fileFor: null, // the card "choose files" was pressed on
   making: false,
   editing: null, // { at, of } while Edit ads is sending
@@ -176,6 +177,7 @@ function renderAiBuilder() {
   if (!document.getElementById('ca-form')) {
     root.innerHTML = `<div class="ca-form" id="ca-form">
         <input type="file" id="ca-file" accept="video/mp4,video/quicktime,.mp4,.mov,.m4v" multiple hidden onchange="caAddFiles(this.files, caAd(caState.fileFor)); this.value = ''">
+        <input type="file" id="ca-folder" webkitdirectory hidden onchange="caFolderPicked(this.files); this.value = ''">
         <div id="ca-stopped" class="aib-banner warn ca-stopped" hidden></div>
         <div id="ca-cards" class="ca-cards"></div>
         <div class="ca-go">
@@ -220,8 +222,9 @@ function caCardHtml(ad) {
     <div class="ca-ad-head" id="ca-head-${k}"></div>
     <div class="ca-ad-body">
     <div class="mu-drop"><div class="mu-drop-box">
-      <div class="mu-drop-title">Drag your clips here</div>
-      <div class="aib-muted">or <button type="button" class="aib-link mu-choose" onclick="caChoose('${k}')">choose files</button> · MP4 or MOV, up to ${d.max_clips} clips. Different places and kinds of shot together make the best ads.</div>
+      <div class="mu-drop-title">Drag your clips or a whole folder here</div>
+      <div class="aib-muted">or <button type="button" class="aib-link mu-choose" onclick="caChoose('${k}')">choose clips</button> or <button type="button" class="aib-link mu-choose" onclick="caChooseFolder('${k}')">choose a folder</button> · MP4 or MOV, up to ${d.max_clips} clips an ad.</div>
+      <div class="aib-muted">A folder sorted by video type (In the Wild, Styling, Concrete Drop…) sets up an ad for each type.</div>
     </div></div>
     <div id="ca-clips-${k}" class="ca-clips" hidden></div>
     <div class="ca-fields">
@@ -288,7 +291,7 @@ function caHeadRender(ad) {
         : ad.error ? ['fail', "Didn't start"] : need ? ['wait', need]
           : wait ? ['busy', wait] : ['done', 'Ready'];
   const kind = ((aibState.data && aibState.data.kinds) || []).find((x) => x.key === ad.kind);
-  const about = [kind ? kind.label : '', ad.clips.length ? caPlural(ad.clips.length, 'clip') : '', caVideos(ad) > 1 ? caPlural(caVideos(ad), 'video') : ''].filter(Boolean).join(' · ');
+  const about = [caIsMixed(ad.style) ? 'Mixed' : ad.style, kind ? kind.label : '', ad.clips.length ? caPlural(ad.clips.length, 'clip') : '', caVideos(ad) > 1 ? caPlural(caVideos(ad), 'video') : ''].filter(Boolean).join(' · ');
   const pics = ad.open ? '' : ad.clips.slice(0, 5).map((c) => { const src = caThumb(c); return src ? `<img src="${src}" alt="">` : ''; }).join('');
   card.classList.toggle('shut', !ad.open && !only);
   box.innerHTML = `<button type="button" class="ca-ad-fold" onclick="caFold('${ad.key}')" aria-expanded="${ad.open}" ${only ? 'hidden' : ''}>
@@ -495,9 +498,13 @@ async function caAddFiles(fileList, ad) {
   if (!good.length) return;
   caState.adding += good.length;
   ad.adding += good.length;
+  const before = caState.turn;
+  let done;
+  caState.turn = new Promise((r) => { done = r; });
   upKeepAwake('clips', true); // asked as they're dropped in: a moment later Safari says no
   const redraw = () => { caState.rev += 1; if (!ad.gone) { caHeadRender(ad); caClipsRender(ad); } caGoRender(); };
   redraw();
+  await before;
   for (const file of good) {
     try {
       if (ad.gone) throw new Error('that ad was taken off.');
@@ -528,7 +535,68 @@ async function caAddFiles(fileList, ad) {
     redraw();
     caNextUpload();
   }
+  done();
   caPump();
+}
+
+// ---------- A whole folder (v3.3.2) ----------
+// The folder names say which video types the clips are for (clipFolders.js), so each type gets a card of its own, filled in and ready for Make ads.
+function caChooseFolder(key) {
+  caState.fileFor = key;
+  caEl('ca-folder').click();
+}
+function caFolderPicked(files) {
+  caAddFolder(Array.from(files || []).map((file) => ({ file, path: file.webkitRelativePath || file.name })), caAd(caState.fileFor));
+}
+// What was dropped, folders opened all the way down -> [{ file, path }]
+async function caReadEntries(entries) {
+  const out = [];
+  const look = async (entry) => {
+    if (entry.isFile) { out.push({ file: await new Promise((ok, no) => { entry.file(ok, no); }), path: String(entry.fullPath || entry.name).replace(/^\//, '') }); return; }
+    const reader = entry.createReader();
+    for (;;) { // the browser hands them over a hundred at a time
+      const some = await new Promise((ok, no) => { reader.readEntries(ok, no); });
+      if (!some.length) return;
+      for (const e of some) await look(e);
+    }
+  };
+  for (const e of entries) await look(e);
+  return out;
+}
+function caAddFolder(found, ad) {
+  const d = aibState.data;
+  const back = new Set(caPutBack(found.map((x) => x.file), ad));
+  const clips = found.filter((x) => back.has(x.file) && !caFileProblem(x.file)); // a folder has all sorts in it: what isn't a clip is just left
+  if (!clips.length) { if (back.size || !found.length) toast('There are no video clips (MP4 or MOV) in that folder.', true); return; }
+  const plan = cfPlan(clips, { styles: d.styles, mixed: d.mixed_style, max: d.max_clips });
+  const into = ad && !ad.going && !ad.starting && (plan.length === 1 || (!ad.clips.length && !ad.adding)) ? ad : null;
+  const free = caState.ads.filter((a) => a !== into && caBlank(a));
+  const room = caMaxAds() - caState.ads.length + free.length + (into ? 1 : 0);
+  if (plan.length > room) {
+    toast(`That folder has ${plan.length} ads in it, and ${room < caMaxAds() ? `there's room for ${room} more` : `${room} fit`} on the page at once. ${plan.length > caMaxAds() ? 'Add one product at a time.' : 'Make the ones here first.'}`, true);
+    return;
+  }
+  const last = caState.ads[caState.ads.length - 1];
+  const typed = into ? { name: into.name.trim(), notes: into.notes.trim() } : { name: '', notes: '' };
+  const oneProduct = new Set(plan.map((g) => g.name)).size === 1;
+  if (plan.length > 1) caState.ads.forEach((a) => { if (!caBlank(a) && !caNeed(a)) a.open = false; });
+  plan.forEach((g, i) => {
+    let card = i === 0 && into ? into : free.shift();
+    if (!card) { card = caNewAd(); caState.ads.push(card); }
+    card.name = card.name.trim() || (oneProduct && typed.name) || g.name;
+    if (plan.length > 1 || !card.style) card.style = g.style;
+    card.kind = card.kind || g.kind || (last && last.kind) || 'core';
+    card.notes = [card.notes.trim() || typed.notes, g.note].filter((x, n, all) => x && all.indexOf(x) === n).join('\n').slice(0, 2000);
+    card.open = plan.length === 1 || !card.name;
+    const el = caEl(`ca-ad-${card.key}`);
+    if (el) el.remove(); // drawn again with what's filled in
+    caAddFiles(g.items.map((x) => x.file), card);
+    caChanged(card);
+  });
+  caCardsRender();
+  const over = plan.reduce((n, g) => n + g.over, 0);
+  const what = plan.map((g) => `${g.label || g.name || 'your clips'} (${caPlural(g.items.length, 'clip')})`);
+  toast(`${plan.length === 1 ? 'Set up 1 ad' : `Set up ${plan.length} ads`} from that folder: ${what.slice(0, 5).join(', ')}${what.length > 5 ? ` and ${what.length - 5} more` : ''}.${over ? ` ${caPlural(over, 'clip')} left out: ${d.max_clips} is the most for one ad.` : ''}`);
 }
 
 function caRetryClip(id) {
@@ -667,6 +735,13 @@ document.addEventListener('drop', (e) => {
   e.preventDefault();
   caDropShow(null);
   const under = caUnder(e);
+  const entries = Array.from(e.dataTransfer.items || []).map((x) => (x.kind === 'file' && x.webkitGetAsEntry ? x.webkitGetAsEntry() : null)).filter(Boolean); // now: it's gone a moment later
+  if (entries.some((x) => x.isDirectory)) {
+    upKeepAwake('clips', true); // asked as it's dropped, like caAddFiles
+    const ad = under && under.dataset.key ? caAd(under.dataset.key) : caState.ads.find((a) => !a.clips.length && !a.adding) || null;
+    caReadEntries(entries).then((found) => caAddFolder(found, ad)).catch(() => toast("That folder couldn't be opened. Try “choose a folder” instead.", true)).finally(caNextUpload);
+    return;
+  }
   const files = caPutBack(Array.from(e.dataTransfer.files || []), under && under.dataset.key ? caAd(under.dataset.key) : null);
   if (files.length) caAddFiles(files, caDropAd(under));
 });

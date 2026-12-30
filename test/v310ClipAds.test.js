@@ -177,7 +177,7 @@ test('the page has no Mac or Dropbox-folder steps left', () => {
   assert.ok(html.indexOf('<script src="clipAds.js"></script>') > html.indexOf('<script src="metaUpload.js"></script>'), 'it uses Meta Upload\'s sender');
   const words = page.replace(/^\s*\/\/.*$/gm, '');
   assert.doesNotMatch(words, /\bMac\b|Make a folder|last seen/);
-  assert.match(words, /Drag your clips here/);
+  assert.match(words, /Drag your clips or a whole folder here/);
 });
 
 test("the ad's ready message says what it is, and opens the page", () => {
