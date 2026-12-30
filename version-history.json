@@ -2,6 +2,15 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "3.3.4",
+      "date": "2026-12-30",
+      "title": "Styling ads follow the example ad whatever the product is",
+      "changes": [
+        "Before a Styling ad is made, the AI checks the clips were filmed the way the example ad was. It now goes only by the kinds of shots (held up on a hanger, then worn), not by the product. Shorts were sometimes turned down because the example shows long-sleeve tees, and the ad then wasn't cut like the example.",
+        "Clips that really were filmed another way (never held up, or never worn) are still turned down, as before."
+      ]
+    },
+    {
       "version": "3.3.3",
       "date": "2026-12-30",
       "title": "Words stay off the print in every opening shot",
