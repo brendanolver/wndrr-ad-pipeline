@@ -847,7 +847,7 @@
   const hasRate = (c) => Boolean(c) && c.rate_per_video != null && c.rate_per_video !== '';
   const suggestedFee = (c, videos) => (hasRate(c) ? Math.round(Number(c.rate_per_video) * (Number(videos) || 1) * 100) / 100 : null);
   const feeText = (n) => (n == null || n === '' ? '' : String(Number(n)));
-  const creatorBits = (c) => ({ id: c.id, name: c.name, instagram_handle: c.instagram_handle || null, rate_per_video: c.rate_per_video, top_size: c.top_size, bottom_alpha_size: c.bottom_alpha_size, bottom_waist_size: c.bottom_waist_size });
+  const creatorBits = (c) => ({ id: c.id, name: c.name, instagram_handle: c.instagram_handle || null, creator_type: c.creator_type || null, status: c.status || null, profile_image_url: c.profile_image_url || null, rate_per_video: c.rate_per_video, top_size: c.top_size, bottom_alpha_size: c.bottom_alpha_size, bottom_waist_size: c.bottom_waist_size });
   const withKey = (list, key, on) => B.KEYS.filter((k) => (k === key ? on : list.includes(k)));
   const PART = { hooks: 'These hooks are', script: 'This script is', captions: 'These caption ideas are', dos_donts: "These Do's & don'ts are" };
 
@@ -857,7 +857,7 @@
   }
   function resetBuilderState() {
     S.dirty = false; S.ai = null; S.saveState = null; S.fieldErrors = {}; S.productSearch = false; S.copyNote = null; S.pick = null; S.stock = null;
-    S.fold = { guide: false, refs: false, aiNotes: false };
+    S.fold = { guide: false, refs: false, aiNotes: false }; // products is left unset: open when there are products, until it is clicked
   }
 
   // A new brief: the WNDRR defaults copied in, hooks and Do's & don'ts shared, raw footage asked for, the fee suggested from their rate.
@@ -921,12 +921,15 @@
     const lock = d.lockedCreator;
     const menu = dotsMenu(`More for ${c.name}`, `<button type="button" data-act="b-change-creator"${lock ? ' disabled' : ''}>Change creator</button>${lock ? `<div class="ugc-menu-note">Can't change: ${esc(lock)}. Start a new brief for the other creator.</div>` : ''}`);
     const raw = d.raw ? 'Raw footage included' : `No raw footage${d.sentAt ? '' : ' · <button type="button" class="ugc-linkbtn ugc-linkbtn-sm" data-act="b-raw-on">Request it</button>'}`;
-    return `<div class="ugc-assign-who"><span class="ugc-avatar ugc-avatar-lg">${esc(initials(c.name))}</span>
-        <div class="ugc-assign-name"><strong>${esc(c.name)}</strong>${c.instagram_handle ? `<span class="ugc-muted">@${esc(c.instagram_handle)}</span>` : ''}</div>
+    const handle = c.instagram_handle ? `@${String(c.instagram_handle).replace(/^@/, '')}` : '';
+    const sub = [handle, TYPE_LABEL[creatorTypeOf(c)]].filter(Boolean).join(' · ');
+    const img = c.profile_image_url ? `<img src="${esc(c.profile_image_url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : '';
+    return `<div class="ugc-assign-who"><span class="ugc-cm-avatar">${img}<span>${esc(initials(c.name))}</span></span>
+        <div class="ugc-assign-name"><strong>${esc(c.name)}</strong>${sub ? `<span class="ugc-muted">${esc(sub)}</span>` : ''}</div>
         ${menu}${fieldErr('creator_id')}</div>
-      <label class="ugc-stat"><span class="ugc-stat-label">Edited videos</span><input type="number" min="1" max="20" class="ugc-stat-input ugc-stat-num" data-b="videos" value="${esc(d.videos)}"><span class="ugc-stat-note">${raw}</span>${fieldErr('videos_requested')}</label>
-      <label class="ugc-stat"><span class="ugc-stat-label">Content due</span><input type="date" class="ugc-stat-input" data-b="due" value="${esc(d.due)}">${fieldErr('due_date')}</label>
-      <label class="ugc-stat"><span class="ugc-stat-label">Agreed fee (AUD)</span><span class="ugc-stat-money"><span aria-hidden="true">$</span><input type="text" inputmode="decimal" class="ugc-stat-input" data-b="fee" value="${esc(d.fee)}" placeholder="Not set" aria-label="Agreed fee in AUD"></span><span class="ugc-stat-note" id="ugc-fee-hint">${esc(feeHint(d))}</span>${fieldErr('fee')}</label>`;
+      <label class="ugc-stat"><span class="ugc-stat-ico">${icon('video')}</span><span class="ugc-stat-body"><span class="ugc-stat-label">Edited videos</span><input type="number" min="1" max="20" class="ugc-stat-input ugc-stat-num" data-b="videos" value="${esc(d.videos)}"><span class="ugc-stat-note">${raw}</span>${fieldErr('videos_requested')}</span></label>
+      <label class="ugc-stat"><span class="ugc-stat-ico">${icon('calendar')}</span><span class="ugc-stat-body"><span class="ugc-stat-label">Content due</span><input type="date" class="ugc-stat-input" data-b="due" value="${esc(d.due)}">${fieldErr('due_date')}</span></label>
+      <label class="ugc-stat"><span class="ugc-stat-ico">${icon('coins')}</span><span class="ugc-stat-body"><span class="ugc-stat-label">Agreed fee (AUD)</span><span class="ugc-stat-money"><span aria-hidden="true">$</span><input type="text" inputmode="decimal" class="ugc-stat-input" data-b="fee" value="${esc(d.fee)}" placeholder="Not set" aria-label="Agreed fee in AUD"></span><span class="ugc-stat-note" id="ugc-fee-hint">${esc(feeHint(d))}</span>${fieldErr('fee')}</span></label>`;
   }
 
   // The UGC angles, then the shared concepts shown in sentence case ("IKEA store try on"). The saved value is the concept's own name.
@@ -1008,14 +1011,14 @@
     const aiReady = S.status.claude.configured;
     const more = [d.showCaptions ? '' : '<button type="button" data-act="b-add-captions">Caption ideas</button>', d.showBrand ? '' : '<button type="button" data-act="b-add-brand">Brand notes</button>'].join('');
     return `
-      <div class="ugc-ed-head"><h2 class="ugc-h2">Your brief</h2>
-        <button type="button" class="btn btn-sm ugc-btn-soft" data-act="brief-ai"${aiReady ? '' : ' disabled title="Claude is not set up on this server (ANTHROPIC_API_KEY)"'}${S.ai && S.ai.busy ? ' disabled' : ''}>✦ Draft with AI</button></div>
+      <div class="ugc-ed-head"><h2 class="ugc-h2 ugc-h2-ico">${icon('film')}Creative direction</h2>
+        <button type="button" class="btn btn-sm ugc-btn-soft ugc-btn-ai" data-act="brief-ai"${aiReady ? '' : ' disabled title="Claude is not set up on this server (ANTHROPIC_API_KEY)"'}${S.ai && S.ai.busy ? ' disabled' : ''}>${icon('sparkle')}Draft with AI</button></div>
       ${d.productsChanged ? '<div class="ugc-caution ugc-prod-changed"><span>The products changed after Claude\'s draft. Check the brief still fits them.</span><button type="button" class="btn btn-ghost btn-sm" data-act="b-products-ok">Checked</button></div>' : ''}
       ${renderAiPanel()}
-      <label class="ugc-f"><span class="ugc-f-label">Creative angle</span>${angleSelect(d)}${fieldErr('angle')}</label>
-      <div class="ugc-f" data-part="hooks"><span class="ugc-f-label">Hooks</span><span class="ugc-f-help">A couple of opening lines.</span>${offNote('hooks')}${listEditor('hooks', d.brief.hooks, { add: 'Add hook', label: 'Hook' })}</div>
-      <label class="ugc-f"><span class="ugc-f-label">What to include</span><textarea data-note="include" rows="3" maxlength="4000" placeholder="One point per line, e.g. Show the fit from the front and back.">${esc(d.include)}</textarea>${fieldErr('mention_notes')}</label>
-      <label class="ugc-f"><span class="ugc-f-label">Things not to mention</span><textarea data-note="avoid" rows="1" maxlength="4000" placeholder="e.g. No prices or discount codes.">${esc(d.avoid)}</textarea>${fieldErr('avoid_notes')}</label>
+      <label class="ugc-f"><span class="ugc-f-label">Creative angle</span><span class="ugc-f-help">The style of video you're asking for.</span>${angleSelect(d)}${fieldErr('angle')}</label>
+      <div class="ugc-f" data-part="hooks"><span class="ugc-f-label">Hooks</span><span class="ugc-f-help">A couple of opening lines to capture attention.</span>${offNote('hooks')}${listEditor('hooks', d.brief.hooks, { add: 'Add hook', label: 'Hook' })}</div>
+      <label class="ugc-f"><span class="ugc-f-label">What to include</span><span class="ugc-f-help">Key talking points, product features and shots to capture.</span><textarea data-note="include" rows="3" maxlength="4000" placeholder="One point per line, e.g. Show the fit from the front and back.">${esc(d.include)}</textarea>${fieldErr('mention_notes')}</label>
+      <label class="ugc-f"><span class="ugc-f-label">Things not to mention</span><span class="ugc-f-help">Anything the creator should avoid saying or showing.</span><textarea data-note="avoid" rows="1" maxlength="4000" placeholder="e.g. No prices or discount codes.">${esc(d.avoid)}</textarea>${fieldErr('avoid_notes')}</label>
       ${d.showScript ? scriptEditor() : ''}
       ${d.showCaptions ? captionsEditor() : ''}
       ${d.showBrand ? brandEditor() : ''}
@@ -1024,7 +1027,7 @@
         ${d.showScript ? '' : '<button type="button" class="btn btn-sm ugc-btn-outline ugc-btn-add" data-act="b-add-script">+ Add a script</button>'}
         ${more ? `<details class="ugc-menu ugc-more"><summary class="ugc-quiet" data-act="menu">Add more detail</summary><div class="ugc-menu-list ugc-menu-left" data-act="menu">${more}</div></details>` : ''}
       </div>
-      <details class="ugc-aiinst"${S.fold.aiNotes || d.direction.trim() ? ' open' : ''}><summary data-act="b-fold" data-fold="aiNotes"><span class="ugc-f-label">AI instructions</span><span class="ugc-muted">Not shared with the creator</span></summary>
+      <details class="ugc-aiinst"${S.fold.aiNotes || d.direction.trim() ? ' open' : ''}><summary data-act="b-fold" data-fold="aiNotes"><span class="ugc-fold-ico">${icon('sparkle')}</span><span class="ugc-f-label">AI instructions</span><span class="ugc-muted ugc-aiinst-note">${icon('lock')}Not shared with the creator</span><span class="ugc-chev" aria-hidden="true"></span></summary>
         <textarea data-b="direction" rows="2" maxlength="4000" placeholder="For Claude only: the feeling, the moment, the must-show detail." aria-label="AI instructions">${esc(d.direction)}</textarea>${fieldErr('direction')}</details>`;
   }
 
@@ -1038,7 +1041,7 @@
   function renderGuideCard() {
     const d = S.draft;
     const open = S.fold.guide;
-    return `<div class="ugc-fold-row" data-act="b-fold" data-fold="guide" role="button" tabindex="0" aria-expanded="${open}"><strong>Do's & don'ts</strong><span class="ugc-muted" id="ugc-guide-sum">${esc(guideSummary(d))}</span>
+    return `<div class="ugc-fold-row" data-act="b-fold" data-fold="guide" role="button" tabindex="0" aria-expanded="${open}"><span class="ugc-fold-ico">${icon('checkc')}</span><strong>Do's & don'ts</strong><span class="ugc-muted" id="ugc-guide-sum">${esc(guideSummary(d))}</span>
         <span class="ugc-fold-acts"><button type="button" class="ugc-linkbtn ugc-linkbtn-plain" data-act="b-fold" data-fold="guide">${open ? 'Done' : 'Edit'}</button><span class="ugc-chev${open ? ' open' : ''}" aria-hidden="true"></span></span></div>
       ${open ? `<div class="ugc-fold-body">${offNote('dos_donts')}
         <div class="ugc-two ugc-guide-boxes">
@@ -1053,7 +1056,7 @@
   function refsSummary(d) {
     const n = d.refs.filter((r) => B.refUrl(r.url)).length;
     const fix = d.refs.filter((r) => B.refProblem(r)).length;
-    return [n ? plural(n, 'link') : fix ? '' : 'No links added', fix ? `${fix} to fix` : ''].filter(Boolean).join(' · ');
+    return [n ? `${plural(n, 'reference')} added` : fix ? '' : 'No links added', fix ? `${fix} to fix` : ''].filter(Boolean).join(' · ');
   }
   // A reference row's message, beside the box it is about. Kept in S.fieldErrors as ref:<row>.
   const refErr = (i) => { const m = S.fieldErrors && S.fieldErrors[`ref:${i}`]; return m ? `<div class="ugc-field-error ugc-ref-error" id="ugc-ref-err-${i}" role="alert">${esc(m)}</div>` : ''; };
@@ -1061,7 +1064,7 @@
     const d = S.draft;
     const open = S.fold.refs;
     const refs = d.refs.length ? d.refs : [{ url: '', label: '' }];
-    return `<div class="ugc-fold-row" data-act="b-fold" data-fold="refs" role="button" tabindex="0" aria-expanded="${open}"><strong>Reference examples</strong><span class="ugc-muted" id="ugc-refs-sum">${esc(refsSummary(d))}</span>
+    return `<div class="ugc-fold-row" data-act="b-fold" data-fold="refs" role="button" tabindex="0" aria-expanded="${open}"><span class="ugc-fold-ico">${icon('link')}</span><strong>Reference examples</strong><span class="ugc-muted" id="ugc-refs-sum">${esc(refsSummary(d))}</span>
         <span class="ugc-fold-acts"><button type="button" class="ugc-linkbtn ugc-linkbtn-plain" data-act="b-ref-add">+ Add</button><span class="ugc-chev${open ? ' open' : ''}" aria-hidden="true"></span></span></div>
       ${open ? `<div class="ugc-fold-body">
         <div class="ugc-listed">${refs.map((r, i) => { const bad = Boolean(S.fieldErrors && S.fieldErrors[`ref:${i}`]); return `<div class="ugc-refitem"><div class="ugc-listrow ugc-refrow"><input type="text" inputmode="url" autocomplete="off" spellcheck="false" data-ref="${i}" data-field="url" value="${esc(r.url)}" placeholder="https://…" aria-label="Reference ${i + 1} link"${bad ? ` aria-invalid="true" aria-describedby="ugc-ref-err-${i}"` : ''}><input type="text" data-ref="${i}" data-field="label" value="${esc(r.label)}" placeholder="Label (optional)" maxlength="80" aria-label="Reference ${i + 1} label"><button type="button" class="ugc-x" data-act="b-ref-remove" data-i="${i}" aria-label="Remove reference ${i + 1}">×</button></div>${refErr(i)}</div>`; }).join('')}
@@ -1075,8 +1078,8 @@
       let body;
       if (bl.kind === 'steps') body = `<ol class="ugc-cv-steps">${bl.items.map((x) => `<li>${x.beat ? `<strong>${esc(x.beat)}:</strong> ` : ''}${esc(x.line)}</li>`).join('')}</ol>`;
       else if (bl.kind === 'guidelines') {
-        const col = (label, items) => (items.length ? `<div class="ugc-cv-dd-col"><h5>${label}</h5><ul>${items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>` : '');
-        body = `<div class="ugc-cv-dd">${col('Do', bl.dos)}${col("Don't", bl.donts)}</div>`;
+        const col = (label, items, ic, tone) => (items.length ? `<div class="ugc-cv-dd-col"><h5 class="ugc-cv-dd-${tone}">${icon(ic)}${label}</h5><ul>${items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>` : '');
+        body = `<div class="ugc-cv-dd">${col("Do's", bl.dos, 'checkc', 'do')}${col("Don'ts", bl.donts, 'xc', 'dont')}</div>`;
       } else if (bl.kind === 'lines') body = bl.items.map((t) => `<p>${esc(t)}</p>`).join('');
       else if (bl.kind === 'links') body = `<ul>${bl.items.map((r) => `<li><a href="${esc(r.url)}" target="_blank" rel="noopener"${r.label ? ` title="${esc(r.url)}"` : ''}>${esc(r.label || r.url)}</a></li>`).join('')}</ul>`; // v3.0.1: the label is the link's text
       else if (bl.kind === 'products') body = `<div class="ugc-cv-prods">${bl.items.map((p) => `<div class="ugc-cv-prod">${photo(p.style, 'lg')}<span>${esc(p.text)}</span></div>`).join('')}</div>`;
@@ -1086,15 +1089,16 @@
   }
 
   // The creator's brief, as it will read and in the order it is copied.
-  function cvBody(model) {
+  function cvBody(model, { placeholder = false } = {}) {
     const { head, blocks, foot } = B.build(model);
     const [, title, ...lines] = head;
-    const empty = B.isEmpty(model);
+    // Only the builder's preview carries the placeholder; it is never part of the copied, emailed or PDF brief (those are built from the model).
+    const noDirection = placeholder && !B.hasSpecifics(model);
     return `<img class="ugc-cv-logo" src="/brand/wndrr-wordmark.png" alt="WNDRR" width="727" height="241">
       <h3 class="ugc-cv-title">${esc(title)}</h3>
       ${lines.map((l) => `<div class="ugc-cv-meta">${esc(l)}</div>`).join('')}
-      <div class="ugc-creator-blocks">${empty ? `<div class="ugc-muted ugc-cv-empty">Nothing to share yet. Add some hooks or points to include.</div>${blocksHtml(blocks.filter((bl) => bl.key === 'products'))}` : blocksHtml(blocks)}</div>
-      ${!empty && foot.length ? `<div class="ugc-cv-foot">${foot.map((l) => `<p>${esc(l)}</p>`).join('')}</div>` : ''}`;
+      <div class="ugc-creator-blocks">${noDirection ? `<div class="ugc-cv-block ugc-cv-direction"><h4>Creative direction</h4><div class="ugc-cv-empty ugc-cv-placeholder" data-preview-only>${icon('film')}<span>Your creative angle, hooks and what to include will appear here as you build the brief.</span></div></div>` : ''}${blocksHtml(blocks)}</div>
+      ${foot.length ? `<div class="ugc-cv-foot">${foot.map((l) => `<p>${esc(l)}</p>`).join('')}</div>` : ''}`;
   }
 
   function previewHtml() {
@@ -1102,23 +1106,33 @@
     const model = draftModel(d);
     const empty = B.isEmpty(model);
     const sendable = B.hasSpecifics(model);
-    return `<div class="ugc-cv-top"><h2 class="ugc-h2">Creator preview</h2><span class="ugc-muted">What ${esc(first(d.creator.name))} sees</span></div>
-      <div class="ugc-cv-paper">${cvBody(model)}</div>
+    return `<div class="ugc-cv-top"><div><h2 class="ugc-h2">Creator preview</h2><span class="ugc-muted">What ${esc(first(d.creator.name))} sees</span></div><span class="ugc-cv-live">${icon('eye')}Live preview</span></div>
+      <div class="ugc-cv-scroll"><div class="ugc-cv-paper">${cvBody(model, { placeholder: true })}</div></div>
       <div class="ugc-actions ugc-actions-left ugc-cv-acts">
-        <button type="button" class="btn btn-sm ugc-btn-grey" data-act="brief-copy"${empty ? ' disabled' : ''}>⧉ Copy brief</button>
-        <button type="button" class="btn btn-sm ugc-btn-grey" data-act="brief-email"${sendable ? '' : ' disabled title="Add some hooks or points to include first"'}>✉ Email brief</button>
+        <button type="button" class="btn btn-sm ugc-btn-outline ugc-btn-copy" data-act="brief-copy"${empty ? ' disabled' : ''}>${icon('copy')}Copy brief</button>
+        <button type="button" class="btn btn-sm ugc-btn-black" data-act="brief-email"${sendable ? '' : ' disabled title="Add some hooks or points to include first"'}>${icon('mail')}Email brief</button>
         ${d.id ? `<button type="button" class="btn btn-ghost btn-sm" data-act="brief-sent"${sendable ? '' : ' disabled title="Add some hooks or points to include first"'}>${d.sentAt ? 'Mark as sent again' : 'Mark as sent'}</button>` : ''}
         <span class="ugc-muted" id="ugc-copy-note" role="status">${esc(S.copyNote || '')}</span>
       </div>`;
   }
 
+  // A collapsible card like the others: it opens by itself when there are products, a picker is in use or there is a message to read.
+  function productsOpen() {
+    const d = S.draft;
+    if ((S.pick && S.pick.ctx === 'builder') || (S.fieldErrors && S.fieldErrors.products)) return true;
+    return S.fold.products === undefined ? d.products.length > 0 : S.fold.products;
+  }
   function renderBuilderProducts() {
     const d = S.draft;
-    return `<div class="ugc-card-head"><h2 class="ugc-h2">Products</h2>${d.locked ? '' : '<span class="ugc-muted">Sizes and stock from ApparelMagic</span>'}</div>
-      ${mentionHtml()}
+    const open = productsOpen();
+    const n = d.products.length;
+    const sum = n ? `${plural(n, 'product')} added` : 'No products added yet';
+    return `<div class="ugc-fold-row" data-act="b-fold" data-fold="products" role="button" tabindex="0" aria-expanded="${open}"><span class="ugc-fold-ico">${icon('shirt')}</span><strong>Products</strong><span class="ugc-muted" id="ugc-products-sum">${esc(sum)}</span>
+        <span class="ugc-fold-acts">${d.locked ? '' : '<span class="ugc-muted ugc-fold-hint">Sizes and stock from ApparelMagic</span>'}<span class="ugc-chev${open ? ' open' : ''}" aria-hidden="true"></span></span></div>
+      ${open ? `<div class="ugc-fold-body">${mentionHtml()}
       ${productListHtml('builder', { locked: d.locked, empty: 'No products added yet.' })}
       ${d.locked ? `<div class="ugc-muted ugc-card-help">${esc(d.lockNote || '')}</div>` : ''}
-      ${fieldErr('products')}`;
+      ${fieldErr('products')}</div>` : (S.briefMention ? mentionHtml() : '') + fieldErr('products')}`;
   }
 
   // Saved or unsaved, shown once (top right).
@@ -1154,7 +1168,7 @@
       <section class="aib-card ugc-assign" id="ugc-assign" aria-label="Creator and assignment">${renderAssign()}</section>
       <div class="ugc-builder">
         <div class="ugc-builder-main">
-          <section class="aib-card ugc-editor" id="ugc-editor" aria-label="Your brief">${renderEditor()}</section>
+          <section class="aib-card ugc-editor" id="ugc-editor" aria-label="Creative direction">${renderEditor()}</section>
           <section class="aib-card ugc-fold" id="ugc-guide" aria-label="Do's and don'ts">${renderGuideCard()}</section>
           <section class="aib-card ugc-fold" id="ugc-refs" aria-label="Reference examples">${renderRefsCard()}</section>
           <section class="aib-card ugc-bproducts" id="ugc-bproducts" aria-label="Products">${renderBuilderProducts()}</section>
@@ -1179,6 +1193,8 @@
     if (gs) gs.textContent = guideSummary(S.draft);
     const rs = document.getElementById('ugc-refs-sum');
     if (rs) rs.textContent = refsSummary(S.draft);
+    const ps = document.getElementById('ugc-products-sum');
+    if (ps) ps.textContent = S.draft.products.length ? `${plural(S.draft.products.length, 'product')} added` : 'No products added yet';
   }
   function touched() {
     S.dirty = true;
@@ -1486,6 +1502,17 @@
     right: '<polyline points="9 18 15 12 9 6"/>',
     trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>',
     plus: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
+    video: '<polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/>',
+    calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
+    coins: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>',
+    sparkle: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.7 1.8 1.8.7-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7z"/>',
+    film: '<rect x="2" y="2" width="20" height="20" rx="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="2" y1="7" x2="7" y2="7"/><line x1="2" y1="17" x2="7" y2="17"/><line x1="17" y1="17" x2="22" y2="17"/><line x1="17" y1="7" x2="22" y2="7"/>',
+    checkc: '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>',
+    xc: '<circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/>',
+    link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+    eye: '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>',
+    copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+    lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
   };
   const icon = (name, cls = '') => `<svg class="ugc-ico${cls ? ` ${cls}` : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
   const TYPE_LABEL = { prospect: 'New creator', trial: 'Trial creator', rotational: 'Existing creator', retained: 'Monthly retainer' };
@@ -3397,6 +3424,7 @@
       case 'b-fold': {
         const key = t.dataset.fold || (t.closest('[data-fold]') || {}).dataset.fold;
         if (key === 'aiNotes') { S.fold.aiNotes = !t.closest('details').open; break; }
+        if (key === 'products') { S.fold.products = !productsOpen(); refreshBuilderBits({ products: true }); break; }
         if (key) { S.fold[key] = !S.fold[key]; refreshBuilderBits({ editor: true }); }
         break;
       }

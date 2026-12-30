@@ -267,6 +267,18 @@ Opening a creator (from the Creators tab, the Tracker's "Edit details", or "View
 * **Footer:** Delete (left, with the same "can't be undone" confirmation), Cancel and **Save changes** (right, black). Add creator uses the same layout with **Add creator**; it has no performance, briefs or history yet.
 * **Unsaved changes:** closing with the X, Cancel or a click outside, or opening a brief, asks "You have unsaved changes" with *Discard changes* or *Keep editing*. A form put back as it was closes without asking.
 
+### The Build the brief page (v3.2.7)
+
+A visual refresh of the brief builder. No field, calculation, saved data or workflow changed, and there are no database changes.
+
+* **Layout:** the same full-width two columns, about 55% builder and 45% creator preview, on the creator profile's look (rounded cards, thin borders, purple icons). Below about 980px the columns stack and the preview is no longer sticky.
+* **Creator and deliverables card:** profile image or initials, name, `@handle · creator type`, then Edited videos (with "Raw footage included"), Content due and Agreed fee (AUD), each with a small purple icon. The fee is still worked out from the creator's rate × videos until typed over, and the options menu is unchanged.
+* **Creative direction** (was "Your brief"): short helper text under each heading, and a soft purple **Draft with AI** button. Every field is still there: Creative angle, Hooks, What to include, Things not to mention, Add a script and AI instructions. AI instructions stay collapsed unless used, and say "Not shared with the creator". They never appear in the preview, copy or email.
+* **Do's & don'ts, Reference examples, Products** are three matching cards that open and close without losing anything typed. Each shows a summary (guidelines included, "N references added", "N products added"). Products open by themselves when the brief has products or while picking one, and keep Search products, Add from screenshot and the sizes and stock from ApparelMagic.
+* **Creator preview:** a "Live preview" tag and a white document with the WNDRR logo, creator and title, deliverables, creative direction, references, products, Do's (green tick) and Don'ts (red cross) and the raw footage line. While there is no creative direction it shows a placeholder. **The placeholder is on this page only** (it is built into the page's HTML, not the brief), so Copy brief and Email brief never contain it. The panel stays on screen while scrolling; a long brief scrolls inside the document and Copy brief / Email brief stay visible beneath it.
+* **Copy brief** (outlined) and **Email brief** (black) follow the same rules as before: Copy needs some content, Email and Mark as sent need hooks, points or a script.
+* **Footer:** save state on the left, Save draft and Save and continue (black) on the right.
+
 ### Assumptions and limits (read these)
 
 * **Existing creators were typed by a guess**, once, on first deploy: a creator with a live brief is an **Existing creator**, everyone else a **New creator**. Nobody was made a Monthly retainer. Set the real type of each creator (for James: Monthly retainer, existing, 50 a month). Nothing in production is changed by the code beyond adding the columns.

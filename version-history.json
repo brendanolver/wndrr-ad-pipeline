@@ -2,6 +2,17 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "3.2.7",
+      "date": "2026-12-30",
+      "title": "UGC brief builder: clearer layout, Creative direction, collapsible cards, document-style preview",
+      "changes": [
+        "Build the brief: 55/45 layout with the creator and deliverables card (image or initials, name, handle and type, icons on each field)",
+        "'Your brief' is now 'Creative direction' with helper text and a prominent Draft with AI button; every field and the AI drafting are unchanged",
+        "Do's & don'ts, Reference examples and Products are matching collapsible cards with a summary; Products now collapse and open by themselves when they have items",
+        "Creator preview is a branded document with a Live preview tag, a placeholder that is never copied or emailed, green and red Do and Don't icons and a preview that stays in view; Copy brief is outlined and Email brief is black"
+      ]
+    },
+    {
       "version": "3.2.6",
       "date": "2026-12-30",
       "title": "UGC creator profile: wider, clearer layout",
