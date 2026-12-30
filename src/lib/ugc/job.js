@@ -220,6 +220,14 @@ const briefHasText = (b) => Boolean(b) && BRIEF_KEYS.some((k) => Array.isArray(b
 
 const flag = (key, label, tone) => ({ key, label, tone });
 
+// The brief's products against the last stock check (lib/ugc/awaiting.js): how many are still waiting for stock, and how many that were waiting are in.
+function stockState(job) {
+  const list = Array.isArray(job.products) ? job.products : null;
+  const waiting = list ? list.filter((p) => p.awaiting_since && !p.stock_ready_at).length : Number(job.products_awaiting) || 0;
+  const arrived = list ? list.filter((p) => p.stock_ready_at).length : Number(job.products_arrived) || 0;
+  return { state: waiting ? 'awaiting' : arrived ? 'ready' : null, waiting, arrived };
+}
+
 // job: a ugc_briefs row with creator_name, address_ok and products (a list, or a count). shipments and content: its rows (content with the mu_* columns
 // of its Meta Upload row). today: YYYY-MM-DD in Melbourne.
 function jobState(job, { shipments = [], content = [], today = melbourneToday() } = {}) {
@@ -236,9 +244,12 @@ function jobState(job, { shipments = [], content = [], today = melbourneToday() 
 
   // The timeline. status: done | current | late | attention | todo. A step is only done with evidence for it; the first step not done is
   // current (never styled as done). Content due is a deadline, not a step: it is never current, and it is "met" once everything is in.
+  // Until a gift is recorded or ordered, a product that is out of stock holds the order back; the moment it is all in, the brief says so.
+  const stock = sh.any || closed ? { state: null, waiting: 0, arrived: 0 } : stockState(job);
   const readyToOrder = products > 0 && job.address_ok !== false;
   const m = [];
-  if (!sh.any) m.push({ key: 'ordered', label: readyToOrder ? 'Ready to order' : 'Not ordered', status: 'todo', sub: readyToOrder ? null : !products ? 'No products yet' : 'Address missing' });
+  if (stock.state === 'awaiting') m.push({ key: 'ordered', label: 'Awaiting stock', status: 'todo', sub: `${stock.waiting} of ${plural(products, 'product')}` });
+  else if (!sh.any) m.push({ key: 'ordered', label: readyToOrder ? 'Ready to order' : 'Not ordered', status: 'todo', sub: readyToOrder ? null : !products ? 'No products yet' : 'Address missing' });
   else if (!sh.ordered && sh.attention) m.push({ key: 'ordered', label: 'Needs attention', status: 'attention', sub: 'Order not confirmed' });
   else if (!sh.ordered && sh.checking) m.push({ key: 'ordered', label: 'Checking order', status: 'attention', sub: 'Not confirmed by ApparelMagic yet' });
   else if (!sh.ordered) m.push({ key: 'ordered', label: 'Not ordered', status: 'attention', sub: 'Recorded only' });
@@ -283,7 +294,9 @@ function jobState(job, { shipments = [], content = [], today = melbourneToday() 
     if (sh.any && !sh.all_delivered && sh.late) flags.push(flag('parcel_late', 'Parcel late', 'red'));
     if (sh.any && sh.problem) flags.push(flag('parcel_problem', `Parcel: ${sh.problem}`, 'red'));
     if (sh.any && sh.attention) flags.push(flag('shipping_attention', 'Parcel needs checking', 'red'));
+    if (stock.state === 'ready') flags.push(flag('stock_ready', 'Stock ready to order', 'green'));
     if (dueToday) flags.push(flag('due_today', 'Due today', 'amber'));
+    if (stock.state === 'awaiting') flags.push(flag('awaiting_stock', 'Awaiting stock', 'amber'));
     if (c.changes) flags.push(flag('changes_requested', 'Changes requested', 'amber'));
     if (sh.any && sh.checking) flags.push(flag('checking_order', 'Checking order', 'amber'));
     if (sh.any && sh.not_raised) flags.push(flag('order_not_raised', 'Order not raised', 'amber'));
@@ -313,7 +326,7 @@ function jobState(job, { shipments = [], content = [], today = melbourneToday() 
   else if (sh.any && sh.checking) stage = { label: 'Checking order', tone: 'amber', sub: 'Not confirmed by ApparelMagic yet' };
   else if (sh.any) stage = { label: 'Not ordered', tone: 'neutral', sub: 'Gift recorded only' };
   else if (!hasBrief) stage = { label: 'Draft brief', tone: 'neutral', sub: 'Not ordered' };
-  else if (job.brief_sent_at) stage = { label: 'Brief sent', tone: 'blue', sub: products && job.address_ok !== false ? 'Ready to order' : 'Not ordered' };
+  else if (job.brief_sent_at) stage = { label: 'Brief sent', tone: 'blue', sub: stock.state === 'awaiting' ? 'Awaiting stock' : readyToOrder ? 'Ready to order' : 'Not ordered' };
   else stage = { label: 'Brief ready', tone: 'neutral', sub: 'Brief not sent yet' };
 
   // The one next thing to do.
@@ -327,6 +340,7 @@ function jobState(job, { shipments = [], content = [], today = melbourneToday() 
   else if (c.meta_ready.length) next = { key: 'finish_meta', label: 'Finish in Meta Upload' };
   else if (!sh.any && !hasBrief && c.received === 0) next = { key: 'finish_brief', label: 'Continue brief' };
   else if (!sh.any && (!products || job.address_ok === false)) next = { key: 'finish_job', label: 'Finish setup' };
+  else if (stock.state === 'awaiting') next = { key: 'await_stock', label: 'Check stock' };
   else if (!sh.any) next = { key: 'send_gift', label: 'Send to warehouse' };
   else if (sh.checking) next = { key: 'check_order', label: 'Check order' };
   else if (sh.not_raised) next = { key: 'record_order', label: 'Record order' };
@@ -374,6 +388,7 @@ function jobState(job, { shipments = [], content = [], today = melbourneToday() 
     sort_date: (nextDate && nextDate.date) || due || '9999-12-31',
     content: c,
     shipping: sh,
+    stock,
     closed,
     has_brief: hasBrief,
     // A saved draft reopens in the brief builder: not sent, no gift, no content yet.

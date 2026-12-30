@@ -297,8 +297,9 @@ const BRIEF_FIELDS = {
   // v3.3.1: the simplified brief (docs/ugc-module.md)
   hook_variations: withField('hook_variations', (v) => (v == null || v === '' ? 0 : int(v, 0, 20, 'Hook variations'))),
   clean_edit: bool,
-  audience: withField('audience', (v) => str(v, 200, 'Target audience')),
-  creative_direction: withField('creative_direction', (v) => str(v, 8000, 'What should they create')),
+  audience: withField('audience', (v) => str(v, 200, 'Who are we targeting')),
+  avatar_id: withField('audience', (v) => (v == null || v === '' ? null : int(v, 1, 2147483647, 'Audience'))), // v3.3.5: the saved audience (customer_avatars)
+  creative_direction: withField('creative_direction', (v) => str(v, 8000, 'Content direction')),
   extra_deliverables: withField('extra_deliverables', (v) => str(v, 2000, 'Additional deliverables')),
   brand_notes: withField('brand_notes', (v) => str(v, 4000, 'Brand notes')),
   include_brand_notes: bool,
@@ -307,6 +308,11 @@ const BRIEF_FIELDS = {
   guidelines_source: (v) => (v == null || v === '' ? null : oneOf(v, GUIDELINE_SOURCES, 'Guidelines')),
   content_folder_url: withField('content_folder_url', (v) => link(v, "The creator's folder link")),
 };
+// A saved audience deleted from the library since the page opened: the brief keeps its words and saves without the link.
+async function savedAudience(db, data) {
+  if (data.avatar_id && !(await db.query('SELECT 1 FROM customer_avatars WHERE id = $1', [data.avatar_id])).rows.length) data.avatar_id = null;
+  return data;
+}
 // Styling is the existing STYLING concept; choosing it sets the concept too.
 function angleConcept(data) {
   const a = has(data, 'angle') ? ugcBrief.angleOf(data.angle) : null;
@@ -343,7 +349,9 @@ const JOB_LIST_SQL = `
          b.direction, b.brief, b.brief_sections, b.mention_notes, b.creative_direction, b.brief_sent_at, b.last_chased_at, b.updated_at, b.created_at, ${MONTH_SEQ_SQL} AS month_seq,
          COALESCE(b.owner_user_id, b.created_by_user_id) AS owner_id, ou.name AS owner_name, b.deleted_at, du.name AS deleted_by_name,
          c.name AS creator_name, c.instagram_handle, ${ADDRESS_OK_SQL} AS address_ok,
-         (SELECT COUNT(*)::int FROM ugc_brief_products p WHERE p.brief_id = b.id) AS products
+         (SELECT COUNT(*)::int FROM ugc_brief_products p WHERE p.brief_id = b.id) AS products,
+         (SELECT COUNT(*)::int FROM ugc_brief_products p WHERE p.brief_id = b.id AND p.awaiting_since IS NOT NULL AND p.stock_ready_at IS NULL) AS products_awaiting,
+         (SELECT COUNT(*)::int FROM ugc_brief_products p WHERE p.brief_id = b.id AND p.stock_ready_at IS NOT NULL) AS products_arrived
     FROM ugc_briefs b JOIN ugc_creators c ON c.id = b.creator_id LEFT JOIN users ou ON ou.id = COALESCE(b.owner_user_id, b.created_by_user_id)
     LEFT JOIN users du ON du.id = b.deleted_by_user_id`;
 
@@ -352,7 +360,7 @@ function listState(st) {
   const c = st.content;
   return {
     stage: st.stage, flags: st.flags, next_action: st.next_action, next_date: st.next_date, filters: st.filters, priority: st.priority,
-    sort_date: st.sort_date, overdue_days: st.overdue_days, closed: st.closed,
+    sort_date: st.sort_date, overdue_days: st.overdue_days, closed: st.closed, stock: st.stock,
     counts: { total: c.total, received: c.received, approved: c.approved, videos: c.videos, videos_received: c.videos_received, videos_approved: c.videos_approved, uploaded: c.uploaded, to_review: c.to_review },
   };
 }
@@ -450,7 +458,7 @@ async function createBrief(db, input = {}, userId = null) {
   const creatorId = int(input && input.creator_id, 1, 2147483647, 'Creator');
   const creator = await getCreator(db, creatorId);
   if (creator.status === 'archived') throw new InputError('This creator is archived. Set them back to Active first.', 409);
-  const data = angleConcept(pick(input, BRIEF_FIELDS));
+  const data = await savedAudience(db, angleConcept(pick(input, BRIEF_FIELDS)));
   // A fee left out entirely starts from their UGC video rate × videos. One sent empty is "not agreed yet" and stays empty (never 0).
   if (!has(input, 'fee') && creator.rate_per_video != null) data.fee = Number(creator.rate_per_video) * (data.videos_requested || 1);
   // Raw footage is always asked for in a new brief.
@@ -495,7 +503,7 @@ async function createBrief(db, input = {}, userId = null) {
 // Everything on the builder in one save: the creator and assignment details, the creative angle, the brief text (every section, switched on or
 // not), the notes, the Do's & don'ts, the brand notes and references, and the product list. Only the fields sent change. Products are saved as
 // the list on the page (added, changed, removed); once the gift has been sent they are fixed. Nothing here orders, ships, sends or uploads.
-const BUILDER_FIELDS = ['hook_variations', 'clean_edit', 'audience', 'creative_direction', 'extra_deliverables', 'angle', 'concept', 'videos_requested', 'raw_footage', 'due_date', 'fee', 'direction', 'mention_notes', 'avoid_notes',
+const BUILDER_FIELDS = ['hook_variations', 'clean_edit', 'audience', 'avatar_id', 'creative_direction', 'extra_deliverables', 'angle', 'concept', 'videos_requested', 'raw_footage', 'due_date', 'fee', 'direction', 'mention_notes', 'avoid_notes',
   'brand_notes', 'include_brand_notes', 'reference_links', 'include_references', 'guidelines_source'];
 async function saveBuilder(db, id, input = {}, userId = null) {
   const before = (await db.query(
@@ -503,7 +511,7 @@ async function saveBuilder(db, id, input = {}, userId = null) {
   if (!before) throw new InputError('Brief not found.', 404);
   notDeleted(before);
   const fields = Object.fromEntries(BUILDER_FIELDS.filter((k) => has(input, k)).map((k) => [k, input[k]]));
-  const data = angleConcept(pick(fields, BRIEF_FIELDS));
+  const data = await savedAudience(db, angleConcept(pick(fields, BRIEF_FIELDS)));
   if (input.brief_format === 2) data.brief_format = 2;
   if (input.brief !== undefined) {
     const text = briefText.normaliseBrief(input.brief || {});
@@ -551,7 +559,7 @@ async function updateBrief(db, id, input, userId) {
   const before = (await db.query('SELECT id, creator_id, status, payment_status, content_folder_url, deleted_at FROM ugc_briefs WHERE id = $1', [id])).rows[0];
   if (!before) throw new InputError('Brief not found.', 404);
   notDeleted(before);
-  const data = angleConcept(pick(input, BRIEF_FIELDS));
+  const data = await savedAudience(db, angleConcept(pick(input, BRIEF_FIELDS)));
   const keys = Object.keys(data);
   if (keys.length) {
     try {
@@ -605,7 +613,7 @@ function creatorBriefModel(job) {
 async function markBriefSent(db, id, userId) {
   const job = await getBrief(db, id);
   notDeleted(job);
-  if (!ugcBrief.hasSpecifics(creatorBriefModel(job))) throw new InputError('There is nothing in this brief to send yet. Say what they should create, then save.', 409);
+  if (!ugcBrief.hasSpecifics(creatorBriefModel(job))) throw new InputError('There is nothing in this brief to send yet. Add the content direction, then save.', 409);
   await db.query('UPDATE ugc_briefs SET brief_sent_at = now(), brief_sent_by_user_id = $2, brief_format = CASE WHEN brief_sent_at IS NULL THEN 2 ELSE brief_format END, updated_at = now() WHERE id = $1', [id, userId || null]);
   await logEvent(db, { briefId: id, creatorId: job.creator_id, kind: 'brief_sent', message: 'Brief marked as sent to the creator.', userId });
   await advanceStatus(db, id, 'briefed', userId);
@@ -695,6 +703,8 @@ async function insertProduct(db, briefId, data) {
   await db.query(`INSERT INTO ugc_brief_products (${cols.join(', ')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(', ')})`, [briefId, ...Object.values(row)]);
 }
 const productName = (p) => `${p.product_name || p.style_code}${p.size ? `, size ${p.size}` : ''}`;
+// A different size is a different SKU, and fewer pieces may no longer be short: what the last stock check said no longer applies (and it isn't stock arriving).
+const NOT_CHECKED = ', awaiting_since = NULL, stock_ready_at = NULL, stock_checked_at = NULL';
 // Makes the brief's products match the list. Returns what changed (for the history); nothing when it already matches. Refuses any change once a
 // parcel exists (not cancelled): what was ordered is what the brief lists.
 async function syncProducts(db, briefId, wanted) {
@@ -716,7 +726,7 @@ async function syncProducts(db, briefId, wanted) {
   const notes = [];
   for (const p of plan.add) { await insertProduct(db, briefId, p); notes.push(`Added ${productName(p)}`); }
   for (const { cur, p } of plan.change) {
-    await db.query('UPDATE ugc_brief_products SET size = $3, quantity = $4, colour = COALESCE($5, colour) WHERE id = $1 AND brief_id = $2', [cur.id, briefId, p.size || null, p.quantity, has(p, 'colour') ? p.colour : null]);
+    await db.query(`UPDATE ugc_brief_products SET size = $3, quantity = $4, colour = COALESCE($5, colour)${(cur.size || null) !== (p.size || null) || Number(p.quantity) < Number(cur.quantity) ? NOT_CHECKED : ''} WHERE id = $1 AND brief_id = $2`, [cur.id, briefId, p.size || null, p.quantity, has(p, 'colour') ? p.colour : null]);
     notes.push(`Changed ${productName({ ...cur, size: p.size })} × ${p.quantity}`);
   }
   for (const p of plan.remove) { await db.query('DELETE FROM ugc_brief_products WHERE id = $1 AND brief_id = $2', [p.id, briefId]); notes.push(`Removed ${productName(p)}`); }
@@ -763,9 +773,21 @@ async function updateProduct(db, briefId, productId, input) {
   const keys = Object.keys(data);
   if (keys.length) {
     await productsLocked(db, briefId);
-    const r = await db.query(
-      `UPDATE ugc_brief_products SET ${keys.map((k, i) => `${k} = $${i + 3}`).join(', ')} WHERE id = $1 AND brief_id = $2`, [productId, briefId, ...Object.values(data)]);
-    if (!r.rowCount) throw new InputError('Product not found on this brief.', 404);
+    const rows = (await db.query('SELECT * FROM ugc_brief_products WHERE brief_id = $1 ORDER BY id', [briefId])).rows;
+    const cur = rows.find((p) => p.id === Number(productId));
+    if (!cur) throw new InputError('Product not found on this brief.', 404);
+    const up = (v) => String(v || '').toUpperCase();
+    const resized = has(data, 'size') && up(data.size) !== up(cur.size);
+    // Changed to a size the brief already has: one line per SKU, so the two become one.
+    const same = resized ? rows.find((p) => p.id !== cur.id && p.style_code === cur.style_code && up(p.size) === up(data.size)) : null;
+    if (same) {
+      const qty = Number(same.quantity) + Number(has(data, 'quantity') ? data.quantity : cur.quantity);
+      if (qty > 10) throw new InputError(`${cur.product_name || cur.style_code}${data.size ? `, size ${data.size},` : ''} is already on the brief × ${same.quantity}: ten of one product at most.`);
+      await db.query('WITH gone AS (DELETE FROM ugc_brief_products WHERE id = $3 AND brief_id = $4 RETURNING id) UPDATE ugc_brief_products SET quantity = $2 WHERE id = $1 AND EXISTS (SELECT 1 FROM gone)',
+        [same.id, qty, cur.id, briefId]); // one statement, so a failure can't count the pieces twice
+    } else {
+      await db.query(`UPDATE ugc_brief_products SET ${keys.map((k, i) => `${k} = $${i + 3}`).join(', ')}${resized || (has(data, 'quantity') && Number(data.quantity) < Number(cur.quantity)) ? NOT_CHECKED : ''} WHERE id = $1 AND brief_id = $2`, [cur.id, briefId, ...Object.values(data)]);
+    }
   }
   return getBrief(db, briefId);
 }

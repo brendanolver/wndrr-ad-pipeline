@@ -180,7 +180,7 @@ test('product photos: the style\'s own catalogue photo (its colour), else the ad
 // ---------- the message, the address, the stored password ----------
 test('email: one recipient, a plain note and the PDF attached; the mailbox password is stored sealed', () => {
   const msg = briefEmail.mimeMessage({ fromName: 'Lucy Olver', from: 'lucy@kohindustries.com', to: 'alex@example.com', subject: 'Your WNDRR content brief — Dec', intro: 'Hi Alex,\n\nAttached.', pdf: Buffer.from('%PDF-1.4 test'), pdfName: 'WNDRR brief - Alex Example.pdf', messageId: '<x@kohindustries.com>', date: new Date('2026-12-18T03:00:00Z') });
-  assert.match(msg, /^From: "Lucy Olver" <lucy@kohindustries.com>\r\nTo: <alex@example.com>\r\nSubject: =\?UTF-8\?B\?/);
+  assert.match(msg, /^From: "Lucy Olver" <lucy@kohindustries.com>\r\nReply-To: <lucy@kohindustries.com>\r\nTo: <alex@example.com>\r\nSubject: =\?UTF-8\?B\?/);
   assert.match(msg, /Date: Fri, 18 Dec 2026 03:00:00 \+0000/);
   assert.match(msg, /Content-Disposition: attachment; filename="WNDRR brief - Alex Example.pdf"/);
   assert.ok(msg.includes(Buffer.from('%PDF-1.4 test').toString('base64')));
@@ -188,10 +188,16 @@ test('email: one recipient, a plain note and the PDF attached; the mailbox passw
   assert.equal(briefEmail.recipient(' alex@example.com '), 'alex@example.com');
   for (const bad of ['', 'alex', 'alex@example', 'a@b.com, c@d.com', 'a@b.com\r\nBcc: x@y.com', 'Alex <a@b.com>']) assert.throws(() => briefEmail.recipient(bad), (e) => e.status === 400 && e.field === 'to', bad);
   const env = { SESSION_SECRET: 'one' };
-  const sealed = briefEmail.seal('my mailbox password', briefEmail.secretKey(env));
+  const key = briefEmail.secretKey(env);
+  const lucy = { id: 1, email: 'lucy@kohindustries.com' };
+  const sealed = briefEmail.seal('my mailbox password', key, lucy);
   assert.ok(!sealed.includes('my mailbox password'));
-  assert.equal(briefEmail.open(sealed, briefEmail.secretKey(env)), 'my mailbox password');
-  assert.throws(() => briefEmail.open(sealed, briefEmail.secretKey({ SESSION_SECRET: 'two' })), 'another key can\'t read it');
+  assert.equal(briefEmail.open(sealed, key, lucy), 'my mailbox password');
+  assert.throws(() => briefEmail.open(sealed, briefEmail.secretKey({ SESSION_SECRET: 'two' }), lucy), 'another key can\'t read it');
+  // Sealed to its owner: the same stored value on someone else's row, or after their address changes, can't be opened.
+  assert.throws(() => briefEmail.open(sealed, key, { id: 2, email: 'lucy@kohindustries.com' }));
+  assert.throws(() => briefEmail.open(sealed, key, { id: 1, email: 'shez@kohindustries.com' }));
+  assert.throws(() => briefEmail.open(sealed.replace('v2:', 'v1:'), key, lucy), 'the seal can\'t be passed off as the older kind');
   assert.throws(() => briefEmail.secretKey({}), (e) => e.status === 503);
   const s = briefEmail.defaultSettings({});
   assert.deepEqual([s.smtp.host, s.smtp.port, s.smtp.secure, s.imap.port, s.domains], ['ventraip.email', 465, true, 993, ['kohindustries.com']]);

@@ -17,12 +17,15 @@ const apparelmagic = require('../lib/apparelmagic');
 const copyAi = require('../lib/copyAi');
 const vocab = require('../lib/metaMatchingVocab');
 const stock = require('../lib/ugc/stock');
+const awaiting = require('../lib/ugc/awaiting');
+const catalogue = require('../lib/ugc/catalogue');
 const screenshotRead = require('../lib/ugc/screenshotRead');
 const giftSetup = require('../lib/ugc/setup');
 const productImage = require('../lib/ugc/productImage');
 const briefEmail = require('../lib/ugc/briefEmail');
 const guides = require('../lib/ugc/guide');
 const tracker = require('../lib/ugc/tracker');
+const audiences = require('../lib/ugc/audiences');
 
 const router = express.Router();
 
@@ -52,11 +55,36 @@ function requireSender(req) {
   if (!req.user || !['admin', 'lead'].includes(req.user.role)) throw new store.InputError('Only an admin or a lead can send gifts.', 403);
 }
 
-// Products about to be saved on a brief are checked against fresh stock first (stock.gate): nothing is saved when one can't be sent.
+// Products about to be saved on a brief: a size ApparelMagic doesn't have is refused; one with no stock yet is saved, and waits for it (stock.gate).
+// Saving never orders anything. The gift check (gifting.js) reads every line's stock again before a person can send it.
 const normStyle = stock.normStyle;
-async function stockGate(wanted, have = [], { strict = false } = {}) {
-  const why = await stock.gate(wanted, have, { strict });
+async function productGate(wanted, have = []) {
+  const list = wanted.filter((p) => p && p.style_code);
+  const sizes = await catalogue.sizesFor(list.map((p) => p.style_code));
+  const known = new Set(Object.entries(sizes).flatMap(([style, s]) => s.filter((x) => x.state !== 'loading').map((x) => am.skuAlt(style, x.size))));
+  const why = await stock.gate(list, have, { known });
   if (why) throw new store.InputError(why, 409, 'products');
+}
+// After products are saved: what ApparelMagic says about their stock is kept with them (awaiting.js). A check that fails never undoes the save, and a slow
+// one is not waited for: it carries on, and the page's own stock check shows what it found.
+const STOCK_WAIT_MS = 4000;
+async function withStock(brief) {
+  if (!brief.products.length || brief.shipments.some((s) => s.status !== 'cancelled')) return brief;
+  try {
+    const checking = awaiting.check(pool, brief.id, { fresh: false });
+    checking.catch(() => {}); // it may fail after we stopped waiting
+    await Promise.race([checking, new Promise((resolve) => { setTimeout(resolve, STOCK_WAIT_MS).unref(); })]);
+    return await store.getBrief(pool, brief.id);
+  } catch (err) {
+    console.error('UGC stock after a save:', err.message);
+    return brief;
+  }
+}
+// A stock answer with the sizes each line can be changed to, for the product list.
+async function withSizes(out, lines) {
+  const sizes = await catalogue.sizesFor(lines.map((l) => l.style_code));
+  const styleOf = new Map(lines.map((l) => [Number(l.id), normStyle(l.style_code)])); // by id: a product may have been added or removed during the check
+  return { ...out, lines: out.lines.map((l) => ({ ...l, sizes: sizes[styleOf.get(Number(l.id))] || [] })) };
 }
 
 // ---------- Overview ----------
@@ -206,7 +234,7 @@ router.get('/guide', route(async (req, res) => { res.json({ versions: await guid
 router.get('/guide/pdf', route(async (req, res) => {
   const g = versionOf(req) ? await guides.byVersion(pool, versionOf(req)) : await guides.current(pool);
   if (!g) throw new store.InputError("The Creator Guide hasn't been added yet.", 404);
-  sendPdf(req, res, g.pdf, g.file_name);
+  sendPdf(req, res, await guides.viewable(g), g.file_name);
 }));
 // The guide with a made-up creator's pages in it, to check how it reads before a real brief goes out.
 router.get('/guide/sample', route(async (req, res) => { const s = await guides.sample(pool, versionOf(req)); sendPdf(req, res, s.pdf, s.name); }));
@@ -216,6 +244,21 @@ router.post('/guide', route(async (req, res) => {
   const versions = await guides.add(pool, { pdf: Buffer.isBuffer(req.body) ? req.body : null, fileName: header('x-file-name'), note: header('x-guide-note'), userId: uid(req) });
   res.status(201).json({ versions, can_replace: true });
 }));
+// The guide's inspiration stills and the public videos they open. Everyone can see them, an admin sets them.
+router.get('/guide/:version/videos', route(async (req, res) => { res.json({ videos: await guides.videos(pool, id(req.params.version)) }); }));
+router.put('/guide/:version/videos', route(async (req, res) => {
+  if (!isAdmin(req)) throw new store.InputError("Only an admin can change the guide's videos.", 403);
+  res.json({ videos: await guides.setVideos(pool, id(req.params.version), (req.body || {}).videos) });
+}));
+router.get('/guide/:version/stills/:image', route(async (req, res) => {
+  const jpeg = await guides.still(pool, id(req.params.version), req.params.image);
+  res.set({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
+  res.send(jpeg);
+}));
+
+// Who we are targeting: Concept Dev's Customer Avatars, and the suggestions not saved there yet. keep: a brief's own saved audience, listed even when
+// it has been switched off since. Read-only: a new one is saved through /api/customer-avatars.
+router.get('/audiences', route(async (req, res) => { res.json(await audiences.list(pool, { keep: req.query.keep ? id(req.query.keep) : null })); }));
 
 // Claude drafts hooks and "What to include" points (and a script or captions when the brief has them) from what is on the builder now, saved or
 // not: the creator, the angle, the AI instructions, the products, the brief's points and limits, and its Do's & don'ts. Products are optional.
@@ -234,6 +277,7 @@ router.post('/brief-draft', route(async (req, res) => {
       angle: b.angle || null, concept: b.concept || null, direction: b.direction || null, videos_requested: Number(b.videos_requested) || 1, raw_footage: b.raw_footage === true,
       hook_variations: Number(b.hook_variations) || 0, audience: b.audience || null, creative_direction: b.creative_direction || null,
     },
+    profile: await audiences.resolve(pool, { avatarId: b.avatar_id, audience: b.audience }),
     // WNDRR's saved Do's & don'ts are still the rules Claude writes by, though they are no longer repeated in a brief
     creator, products, sections: want, mention: b.mention_notes, avoid: b.avoid_notes, guidelines: b.dos || b.donts ? { dos: b.dos, donts: b.donts } : await store.getDefaults(pool),
   });
@@ -246,8 +290,8 @@ router.get('/briefs', route(async (req, res) => {
 }));
 router.post('/briefs', route(async (req, res) => {
   const body = req.body || {};
-  if (Array.isArray(body.products)) await stockGate(body.products);
-  res.status(201).json({ brief: await store.createBrief(pool, body, uid(req)) });
+  if (Array.isArray(body.products)) await productGate(body.products);
+  res.status(201).json({ brief: await withStock(await store.createBrief(pool, body, uid(req))) });
 }));
 router.get('/briefs/:id', route(async (req, res) => {
   res.json({ brief: await store.getBrief(pool, id(req.params.id)) });
@@ -264,7 +308,7 @@ router.post('/briefs/:id/write-brief', route(async (req, res) => {
   const job = await store.getBrief(pool, bid);
   const creator = await store.getCreator(pool, job.creator_id);
   const out = await ugcBrief.draftBrief({
-    brief: job, creator, products: job.products, sections: b.sections,
+    brief: job, creator, products: job.products, sections: b.sections, profile: await audiences.resolve(pool, { avatarId: job.avatar_id, audience: job.audience }),
     mention: b.mention_notes !== undefined ? b.mention_notes : job.mention_notes, avoid: b.avoid_notes !== undefined ? b.avoid_notes : job.avoid_notes,
   });
   res.json(out);
@@ -272,8 +316,9 @@ router.post('/briefs/:id/write-brief', route(async (req, res) => {
 // The brief builder's Save draft / Save and continue: everything on the builder, products included, in one go. Never orders, ships, sends or uploads.
 router.put('/briefs/:id/builder', route(async (req, res) => {
   const body = req.body || {};
-  if (Array.isArray(body.products)) await stockGate(body.products, (await store.getBrief(pool, id(req.params.id))).products);
-  res.json({ brief: await store.saveBuilder(pool, id(req.params.id), body, uid(req)) });
+  if (Array.isArray(body.products)) await productGate(body.products, (await store.getBrief(pool, id(req.params.id))).products);
+  const brief = await store.saveBuilder(pool, id(req.params.id), body, uid(req));
+  res.json({ brief: Array.isArray(body.products) ? await withStock(brief) : brief });
 }));
 // Saves the brief as it is on the page: every section's text (ticked or not), which sections are shared, and the two notes.
 router.put('/briefs/:id/brief', route(async (req, res) => {
@@ -335,11 +380,9 @@ router.post('/briefs/:id/chased', route(async (req, res) => {
 
 router.post('/briefs/:id/products', route(async (req, res) => {
   const bid = id(req.params.id);
-  const job = await liveBrief(bid);
+  await liveBrief(bid);
   const b = req.body || {};
-  // The new line counts together with a line of the same product and size already on the brief (it is topped up, not doubled).
-  const same = job.products.filter((p) => normStyle(p.style_code) === normStyle(b.style_code) && String(p.size || '').toUpperCase() === String(b.size || '').trim().toUpperCase());
-  await stockGate([...same, { ...b, quantity: Number(b.quantity) || 1 }], [], { strict: true });
+  await productGate([b]);
   res.status(201).json({ brief: await store.addProduct(pool, bid, b, uid(req)) });
 }));
 router.patch('/briefs/:id/products/:pid', route(async (req, res) => {
@@ -350,13 +393,15 @@ router.patch('/briefs/:id/products/:pid', route(async (req, res) => {
   if (!cur) throw new store.InputError('Product not found on this brief.', 404);
   const b = req.body || {};
   const next = { ...cur, ...(b.size !== undefined ? { size: b.size } : {}), ...(b.quantity !== undefined ? { quantity: b.quantity } : {}) };
-  await stockGate(job.products.map((p) => (p.id === pid ? next : p)), job.products, { strict: true });
+  await productGate([next], [cur]);
   res.json({ brief: await store.updateProduct(pool, bid, pid, b) });
 }));
-// The brief's products against fresh stock (read-only): each line's status, for the product list and the gift check.
+// The brief's products against fresh stock: each line's status and sizes, for the product list. Reads ApparelMagic only; what it says is kept with the
+// products, so a line that is waiting for stock is marked, and marked again when the stock is in. Never orders.
 router.post('/briefs/:id/products/stock', route(async (req, res) => {
   const job = await store.getBrief(pool, id(req.params.id));
-  res.json(await stock.checkLines(job.products, { fresh: true }));
+  const out = await withSizes(await awaiting.check(pool, job.id), job.products);
+  res.json({ ...out, brief: await store.getBrief(pool, job.id) });
 }));
 router.delete('/briefs/:id/products/:pid', route(async (req, res) => {
   res.json({ brief: await store.removeProduct(pool, id(req.params.id), id(req.params.pid)) });
@@ -451,44 +496,13 @@ router.post('/briefs/:id/shipments/:sid/refresh-tracking', route(async (req, res
 }));
 
 // ---------- Pickers ----------
-// Products: ApparelMagic's catalogue (cached, read-only) when connected, plus the app's own Styles. Every word typed must appear in the name, style
-// code or colour (Tuesday's catalogue search); an exact style code comes first, then style codes and names that start with what was typed.
-const catalogueRows = (catalogue) => [...catalogue].filter(([style]) => apparelmagic.isWndrrStyleCode(style)).map(([style, d]) => ({
-  style_code: style,
-  product_name: d.productName || style,
-  colour: apparelmagic.resolveColourName(catalogue, style) || apparelmagic.resolveColourLabel(catalogue, style),
-  image_url: d.imageUrl || null,
-}));
-router.get('/products', route(async (req, res) => {
-  const q = String(req.query.q || '').trim().toLowerCase();
-  if (q.length < 2) return res.json({ products: [] });
-  const words = q.split(/\s+/).filter(Boolean);
-  const out = new Map();
-  if (apparelmagic.configured()) {
-    try {
-      const catalogue = await apparelmagic.getStyleCatalogue();
-      const rank = (r) => {
-        const code = r.style_code.toLowerCase();
-        const name = String(r.product_name || '').toLowerCase();
-        return code === q ? 0 : code.startsWith(q) ? 1 : name.startsWith(q) ? 2 : 3;
-      };
-      catalogueRows(catalogue)
-        .filter((r) => { const hay = `${r.style_code} ${r.product_name || ''} ${r.colour || ''}`.toLowerCase(); return words.every((w) => hay.includes(w)); })
-        .sort((a, b) => rank(a) - rank(b) || String(a.product_name).localeCompare(String(b.product_name)) || a.style_code.localeCompare(b.style_code))
-        .slice(0, 30)
-        .forEach((r) => out.set(r.style_code, { ...r, source: 'apparelmagic' }));
-    } catch (err) {
-      console.error('UGC product search: ApparelMagic catalogue unavailable:', err.message);
-    }
-  }
-  const like = `%${q.replace(/[%_\\]/g, '\\$&')}%`;
-  const local = (await pool.query(
-    'SELECT style_code, name FROM styles WHERE lower(style_code) LIKE $1 OR lower(name) LIKE $1 ORDER BY style_code LIMIT 30', [like])).rows;
-  for (const s of local) {
-    if (out.size >= 30) break;
-    if (!out.has(s.style_code)) out.set(s.style_code, { style_code: s.style_code, product_name: s.name || s.style_code, colour: null, image_url: null, source: 'styles' });
-  }
-  res.json({ products: [...out.values()] });
+// Products (lib/ugc/catalogue.js): one card per colour with every size, found by words (name, colour, style code or SKU), by an ApparelMagic collection, or
+// both, a page at a time. Nothing is listed until one of them is given. Read-only, from what the app already holds.
+const cardCreator = async (v) => (v ? store.getCreator(pool, id(v)) : null);
+router.get('/products/collections', route(async (req, res) => { res.json(await catalogue.listCollections({ today: jobLib.melbourneToday() })); }));
+router.get('/products/cards', route(async (req, res) => {
+  const { q, collection, offset, creator_id: cid } = req.query;
+  res.json(await catalogue.findCards({ q: String(q || '').slice(0, 200), collection: String(collection || '').slice(0, 200), offset, creator: await cardCreator(cid), today: jobLib.melbourneToday() }));
 }));
 
 // A product's photo, by style code (the colour is part of the style code, so it is that colour's photo), from the app's own address: see
@@ -500,30 +514,29 @@ router.get('/products/image', route(async (req, res) => {
   res.send(image.bytes);
 }));
 
-// One product for the picker: every size with its available stock in warehouse 1002, and the creator's saved size for it (preselected only when it
-// is in stock; never swapped for another). fresh=1 reads ApparelMagic again instead of the minute-old reading. Read-only.
-router.get('/products/options', route(async (req, res) => {
-  const style = normStyle(req.query.style);
-  if (!style) throw new store.InputError('Which product?');
-  let creator = null;
-  if (req.query.creator_id) creator = await store.getCreator(pool, id(req.query.creator_id));
-  res.json({ product: await stock.productOptions(style, { creator, fresh: req.query.fresh === '1' }) });
-}));
-
 // Any list of products against fresh stock (read-only): the builder's list before it is saved. lines: [{ style_code, size, quantity }], 20 at most.
 router.post('/products/stock', route(async (req, res) => {
-  const lines = Array.isArray(req.body && req.body.lines) ? req.body.lines.slice(0, 20) : [];
-  res.json(await stock.checkLines(lines.map((l, i) => ({ id: i, style_code: normStyle(l && l.style_code), size: String((l && l.size) || '').trim(), quantity: Math.max(1, Math.min(10, Number(l && l.quantity) || 1)), product_name: l && l.product_name })).filter((l) => l.style_code), { fresh: true }));
+  const lines = (Array.isArray(req.body && req.body.lines) ? req.body.lines.slice(0, 20) : [])
+    .map((l, i) => ({ id: i, style_code: normStyle(l && l.style_code), size: String((l && l.size) || '').trim(), quantity: Math.max(1, Math.min(10, Number(l && l.quantity) || 1)), product_name: l && l.product_name }))
+    .filter((l) => l.style_code);
+  res.json(await withSizes(await stock.checkLines(lines, { fresh: true }), lines));
 }));
 
 // Products from a screenshot (or a pasted list): Claude reads the lines, they are matched to ApparelMagic's catalogue, and everything comes back
-// for a person to check. Nothing is added, ordered or stored. Read-only.
+// for a person to check, with a card (sizes and stock) for each match. Nothing is added, ordered or stored. Read-only.
+const catalogueRows = (map) => [...map].filter(([style]) => apparelmagic.isWndrrStyleCode(style)).map(([style, d]) => ({
+  style_code: style,
+  product_name: d.productName || style,
+  colour: apparelmagic.resolveColourName(map, style) || apparelmagic.resolveColourLabel(map, style),
+}));
 router.post('/products/read', route(async (req, res) => {
   if (!screenshotRead.allowRead(uid(req))) throw new store.InputError('That is a lot of screenshots in an hour. Try again later, or search for the products.', 429);
-  const catalogue = apparelmagic.configured() ? catalogueRows(await apparelmagic.getStyleCatalogue()) : [];
-  const names = [...new Set(catalogue.map((r) => r.product_name).filter(Boolean))];
-  const lines = await screenshotRead.readLines(req.body || {}, { catalogueNames: names });
-  res.json({ lines: screenshotRead.matchLines(lines, catalogue), catalogue_checked: catalogue.length > 0 });
+  const body = req.body || {};
+  const rows = apparelmagic.configured() ? catalogueRows(await apparelmagic.getStyleCatalogue()) : [];
+  const names = [...new Set(rows.map((r) => r.product_name).filter(Boolean))];
+  const lines = screenshotRead.matchLines(await screenshotRead.readLines(body, { catalogueNames: names }), rows);
+  const found = await catalogue.cardsFor(lines.flatMap((l) => l.candidates.map((c) => c.style_code)), { creator: await cardCreator(body.creator_id), today: jobLib.melbourneToday() });
+  res.json({ lines, ...found, catalogue_checked: rows.length > 0 });
 }));
 
 router.get('/concepts', route(async (req, res) => {

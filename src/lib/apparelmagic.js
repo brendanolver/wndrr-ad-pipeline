@@ -29,6 +29,8 @@ const WAREHOUSE_IDS = (process.env.AM_WAREHOUSE_IDS || '')
   .map((s) => s.trim())
   .filter(Boolean);
 
+const IDLE_MS = 2 * 60 * 1000;
+
 function configured() {
   return Boolean(AM_SUBDOMAIN && AM_TOKEN);
 }
@@ -54,6 +56,8 @@ function amRequest(method, endpoint, params = {}) {
       });
     });
     req.on('error', reject);
+    // Nothing at all for two minutes: give up, so whatever is waiting (a crawl, a stock check, a save) fails and can be tried again instead of hanging.
+    req.setTimeout(IDLE_MS, () => req.destroy(new Error('ApparelMagic did not answer in time')));
     req.end();
   });
 }
@@ -149,7 +153,13 @@ async function fetchStockByStyleUncached() {
 
   const stockByStyle = new Map();
   const sizes = new Map(); // style -> Map(size -> qty)
+  const rowsBySku = new Map(); // sku_id -> its /sku_warehouse rows, for .skus below
   for (const row of whRows) {
+    if (row && row.sku_id != null) {
+      const skuId = String(row.sku_id);
+      if (!rowsBySku.has(skuId)) rowsBySku.set(skuId, []);
+      rowsBySku.get(skuId).push({ sku_id: skuId, warehouse_id: row.warehouse_id, qty_avail_sell: row.qty_avail_sell, qty_inventory: row.qty_inventory, qty_open_sales: row.qty_open_sales });
+    }
     if (WAREHOUSE_IDS.length > 1 && !WAREHOUSE_IDS.includes(String(row.warehouse_id))) continue;
     const style = styleBySku.get(String(row.sku_id));
     if (!style) continue;
@@ -163,6 +173,17 @@ async function fetchStockByStyleUncached() {
   }
   stockByStyle.sizes = sizes;
   stockByStyle.sizeField = sizeField; // null = no size field found on /inventory rows
+  // v3.3.5: every SKU a style really has, with its own warehouse rows, from the same crawl (no extra requests): the UGC product picker's sizes and stock
+  // (lib/ugc/catalogue.js). A one-size SKU has size ''. Nothing else reads it.
+  const skus = new Map(); // STYLE -> [{ size, sku_id, rows }]
+  for (const [skuId, styleNumber] of styleBySku) {
+    const style = String(styleNumber).trim().toUpperCase();
+    if (!skus.has(style)) skus.set(style, []);
+    skus.get(style).push({ size: sizeBySku.get(skuId) || '', sku_id: skuId, rows: rowsBySku.get(skuId) || [] });
+  }
+  stockByStyle.skus = skus;
+  stockByStyle.warehouses = whParams.warehouse_id ? [String(whParams.warehouse_id)] : null; // null = every warehouse was read
+  stockByStyle.crawledAt = new Date().toISOString();
   stockByStyle.sample = { inventoryKeys: skuRows[0] ? Object.keys(skuRows[0]) : [], skuWarehouseKeys: whRows[0] ? Object.keys(whRows[0]) : [] };
   return stockByStyle; // Map<style_code, total SOH> (+ .sizes / .sizeField / .sample)
 }
@@ -444,6 +465,8 @@ async function fetchStyleCatalogueUncached() {
       // (demandplanning's per-style AM product lookup) -- distinct from
       // `group` (used for isCore above). '' when AM has no category set.
       category: (row.category || '').trim().toUpperCase(),
+      // v3.3.5: AM's own collection name ("2027 AW1 - IKIZAMA"), as it is written there; '' when it has none. Read by the UGC product picker only.
+      collection: String(row.collection || row.group || '').trim(),
       // Unverified against live WNDRR AM data (see resolveColourLabel/
       // resolveStyleSizing) -- read defensively, never assumed present.
       colorCode: row.color_code != null ? String(row.color_code).trim() || null : null,
@@ -452,7 +475,7 @@ async function fetchStyleCatalogueUncached() {
       colourNameFromWebTitle,
     });
   }
-  return map; // Map<style_code, { productName, imageUrl, launchDateRaw, launchDate, isCore, category, colorCode, sizeRangeId, colourNameFromDescription, colourNameFromWebTitle }>
+  return map; // Map<style_code, { productName, imageUrl, launchDateRaw, launchDate, isCore, category, collection, colorCode, sizeRangeId, colourNameFromDescription, colourNameFromWebTitle }>
 }
 
 // Resolves a display-friendly colour name for a style, falling back to null

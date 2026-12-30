@@ -2,14 +2,16 @@
 // The creator's ONE brief document (docs/ugc-module.md, "Creator Guide and the combined PDF"): the approved WNDRR Creator Guide with the
 // creator's name on its cover, their personalised pages straight after it, then the rest of the guide, numbered as one document.
 //
-// The guide is the master and is never redrawn: its pages are copied as they are. Only two things are written on them: the name on the cover,
-// and the page number (the old "03 / 08" is taken out of the page and "04 / 10" put in the same place, size and colour).
+// The guide is the master and is never redrawn: its pages are copied as they are. Only three things are written on them: the name on the cover,
+// the page number (the old "03 / 08" is taken out of the page and "04 / 10" put in the same place, size and colour), and, for an inspiration still
+// whose original video is known, a link over the picture with a small "Watch video" under it (v3.3.5; the links are kept with the guide, guide.js).
 // The personalised pages follow the approved design (30 Dec 2026): 1440 x 810, Barlow Condensed headings, Inter text, the WNDRR logo, black on
 // white. Text never shrinks below BODY_MIN: when something doesn't fit it carries on to another page. Empty parts are left out.
 // Same brief + same guide = byte-for-byte the same file (no dates or random ids inside), so what was previewed can be checked against what is sent.
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { PDFDocument, PDFName, PDFArray, PDFRawStream, PDFString, rgb, decodePDFRawStream, pushGraphicsState, popGraphicsState, concatTransformationMatrix } = require('pdf-lib');
+const { PDFDocument, PDFName, PDFArray, PDFDict, PDFRawStream, PDFString, rgb, decodePDFRawStream, pushGraphicsState, popGraphicsState, concatTransformationMatrix } = require('pdf-lib');
 const fontkit = require('@pdf-lib/fontkit');
 const { pdfName } = require('../../../public/ugcBrief');
 
@@ -111,6 +113,82 @@ async function inspect(buf) {
   const { width, height } = pages[0].getSize();
   const numbered = pages.filter((p) => findNumber(pageStreams(doc, p).map((s) => s.text), p.getHeight())).length;
   return { pages: pages.length, width, height, numbered };
+}
+
+// ---------- the inspiration stills ----------
+const times = (m, n) => [m[0] * n[0] + m[1] * n[2], m[0] * n[1] + m[1] * n[3], m[2] * n[0] + m[3] * n[2], m[2] * n[1] + m[3] * n[3], m[4] * n[0] + m[5] * n[2] + n[4], m[4] * n[1] + m[5] * n[3] + n[5]];
+// The pictures a page places, as { name, box: [x, y, width, height] }, by following its q, Q, cm and Do.
+function placedImages(text) {
+  const out = [];
+  const stack = [];
+  let at = [1, 0, 0, 1, 0, 0];
+  let args = [];
+  for (const [t] of text.matchAll(/\((?:\\[\s\S]|[^\\()]|\((?:\\[\s\S]|[^\\()])*\))*\)|<[0-9A-Fa-f\s]*>|<<|>>|[[\]{}]|\/[^\s/<>[\](){}]*|[^\s/<>[\](){}]+/g)) {
+    if (/^[-+.\d]/.test(t) || t[0] === '/') { args.push(t); continue; }
+    if (t === 'q') stack.push(at);
+    else if (t === 'Q') at = stack.pop() || at;
+    else if (t === 'cm' && args.length >= 6) at = times(args.slice(-6).map(Number), at);
+    else if (t === 'Do' && args.length && !at[1] && !at[2]) out.push({ name: args[args.length - 1].slice(1), box: [Math.min(at[4], at[4] + at[0]), Math.min(at[5], at[5] + at[3]), Math.abs(at[0]), Math.abs(at[3])] });
+    args = [];
+  }
+  return out;
+}
+// The video stills on a guide's pages: upright 9:16 pictures (its photos are 4:3 or wider). `image` is the picture's own checksum, so a link belongs to
+// the picture itself: it follows it to a new version of the guide, and can never end up on a different one.
+function stillsOf(doc) {
+  return doc.getPages().flatMap((page, i) => {
+    const res = page.node.Resources();
+    const x = res && res.lookupMaybe(PDFName.of('XObject'), PDFDict);
+    if (!x) return [];
+    const wide = page.getWidth();
+    return placedImages(pageStreams(doc, page).map((s) => s.text).join('\n')).map(({ name, box }) => {
+      const obj = x.lookup(PDFName.of(name));
+      if (!(obj instanceof PDFRawStream) || String(obj.dict.get(PDFName.of('Subtype'))) !== '/Image') return null;
+      if (box[2] < wide / 12 || Math.abs(box[3] / box[2] - 16 / 9) > 0.06) return null;
+      return { page: i + 1, image: crypto.createHash('sha1').update(obj.getContents()).digest('hex'), box, obj };
+    }).filter(Boolean).sort((a, b) => a.box[0] - b.box[0]);
+  });
+}
+const stills = async (buf) => stillsOf(await open(buf)).map(({ page, image }) => ({ page, image }));
+// One still as a JPEG, for the page that sets the links. null when it is stored as anything else.
+async function stillJpeg(buf, image) {
+  const doc = await open(buf);
+  const hit = stillsOf(doc).find((s) => s.image === image);
+  if (!hit) return null;
+  const filter = hit.obj.dict.lookup(PDFName.of('Filter'));
+  const names = filter instanceof PDFArray ? filter.asArray().map(String) : [String(filter)];
+  if (names.pop() !== '/DCTDecode') return null;
+  if (!names.length) return Buffer.from(hit.obj.getContents());
+  const outer = doc.context.obj({ Filter: names.map((n) => n.slice(1)) });
+  return Buffer.from(decodePDFRawStream(PDFRawStream.of(outer, hit.obj.getContents())).decode());
+}
+const annotation = (pdf, { box, url }) => pdf.context.register(pdf.context.obj({
+  Type: 'Annot', Subtype: 'Link', Rect: box, Border: [0, 0, 0], A: { Type: 'Action', S: 'URI', URI: PDFString.of(encodeURI(url).replace(/%25/g, '%').replace(/[()\\]/g, '\\$&')) },
+}));
+// videos: [{ image, url }]. A still with a link becomes clickable and gets "Watch video" under it; every other one is left exactly as it is.
+function linkStills(pdf, videos, font) {
+  const by = new Map((videos || []).map((v) => [v.image, v.url]));
+  if (!by.size) return;
+  const pages = pdf.getPages();
+  stillsOf(pdf).filter((s) => by.has(s.image)).forEach(({ page: n, image, box: [x, y, w, h] }) => {
+    const page = pages[n - 1];
+    const url = by.get(image);
+    const k = page.getWidth() / W;
+    const links = [{ box: [x, y, x + w, y + h], url }];
+    const size = 17 * k;
+    const label = 'Watch video';
+    const wide = font.widthOfTextAtSize(label, size);
+    const mark = 11 * k; // the play triangle
+    const left = x + (w - wide - mark - 8 * k) / 2;
+    const base = y - 32 * k;
+    if (base > 20 * k) {
+      page.drawSvgPath(`M 0 0 L ${mark} ${mark * 0.6} L 0 ${mark * 1.2} Z`, { x: left, y: base + mark * 1.16, color: INK });
+      page.drawText(label, { x: left + mark + 8 * k, y: base, size, font, color: INK });
+      page.drawLine({ start: { x: left + mark + 8 * k, y: base - 4 * k }, end: { x: left + mark + 8 * k + wide, y: base - 4 * k }, thickness: k, color: INK });
+      links.push({ box: [left - 8 * k, base - 10 * k, left + mark + 16 * k + wide, base + 22 * k], url });
+    }
+    links.forEach((l) => page.node.addAnnot(annotation(pdf, l)));
+  });
 }
 
 // ---------- text ----------
@@ -446,8 +524,18 @@ function personalPages(d, f) {
 // ---------- the document ----------
 const two = (n) => String(n).padStart(2, '0');
 
-// guide: the stored Creator Guide (a Buffer). doc: ugcBrief.creatorDoc(model). Returns { pdf, pages, personal, guide_pages }.
-async function render({ guide, doc: input }) {
+// The guide on its own with its video links, for viewing and downloading. Without any it is the stored file, byte for byte.
+async function withLinks(guide, videos) {
+  if (!(videos || []).length) return guide;
+  const pdf = await open(guide);
+  pdf.registerFontkit(fontkit);
+  linkStills(pdf, videos, await pdf.embedFont(assets().bold, { subset: false, features: { calt: false, liga: false, clig: false, dlig: false } }));
+  return Buffer.from(await pdf.save({ updateFieldAppearances: false }));
+}
+
+// guide: the stored Creator Guide (a Buffer). videos: its inspiration links ([{ image, url }]). doc: ugcBrief.creatorDoc(model). Returns { pdf, pages,
+// personal, guide_pages }.
+async function render({ guide, videos = [], doc: input }) {
   const pdf = await open(guide);
   pdf.registerFontkit(fontkit);
   const a = assets();
@@ -499,6 +587,8 @@ async function render({ guide, doc: input }) {
     page.drawText(label, { x, y, size, font: f.regular, color: i === 0 ? grey(0.788) : grey(0.3) });
   });
 
+  linkStills(pdf, videos, f.bold);
+
   draws.forEach((draw, i) => {
     const page = pdf.insertPage(1 + i, [width, pageH]);
     page.drawRectangle({ x: 0, y: 0, width, height: pageH, color: grey(1) });
@@ -516,9 +606,7 @@ async function render({ guide, doc: input }) {
     p.right(`${two(i + 2)} / ${two(total)}`, RIGHT, 25.3, f.regular, 15, grey(0.3));
     page.pushOperators(popGraphicsState());
     if (links.length) {
-      page.node.set(PDFName.of('Annots'), pdf.context.obj(links.map((l) => pdf.context.register(pdf.context.obj({
-        Type: 'Annot', Subtype: 'Link', Rect: l.box, Border: [0, 0, 0], A: { Type: 'Action', S: 'URI', URI: PDFString.of(encodeURI(l.url).replace(/%25/g, '%').replace(/[()\\]/g, '\\$&')) },
-      })))));
+      page.node.set(PDFName.of('Annots'), pdf.context.obj(links.map((l) => annotation(pdf, l))));
     }
   });
 
@@ -530,4 +618,4 @@ async function render({ guide, doc: input }) {
 // "WNDRR Creative Brief - Ben Henaway.pdf": plain letters only, as some mail programs garble anything else in a file name.
 const fileName = pdfName; // the page shows the same name before the PDF is made
 
-module.exports = { GuideError, inspect, render, fileName, wrap, paragraphs, findNumber };
+module.exports = { GuideError, inspect, render, withLinks, stills, stillJpeg, fileName, wrap, paragraphs, findNumber };

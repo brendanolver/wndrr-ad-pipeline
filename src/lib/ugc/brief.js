@@ -4,8 +4,9 @@
 // straight away and shows a suggestion beside a part that already has text, which only changes when someone chooses to use it.
 // v2.9.4: by default Claude drafts a couple of hooks and a few short "What to include" points. A script or caption ideas only when the person
 // has added them to the brief. Never a shot list. The team's "Things not to mention" is passed in as a limit; Claude never writes it.
-// v3.3.1: the simplified builder asks for 'direction' (the one "What should they create?" text) and, only when someone has added them, hooks,
+// v3.3.1: the simplified builder asks for 'direction' (the one "Content direction" text) and, only when someone has added them, hooks,
 // 'scripts' (one written script) and 'include' (specific notes). The Creator Guide covers the brand and how to film, so Claude leaves those out.
+// v3.3.5: a saved audience comes with its whole profile (lib/ugc/audiences.js), which steers the idea, the hooks and the words.
 // The model only knows what is passed in: product names and colours, the creative angle, the team's direction and notes, and the brief's WNDRR
 // Do's & don'ts. It is told not to invent product details, prices, offers, shipping promises or the creator's personal experiences.
 // The Do's & don'ts are WNDRR's own guidelines (saved defaults, edited per brief): Claude follows them but never drafts or rewrites them.
@@ -61,7 +62,18 @@ const bulletList = (a) => (Array.isArray(a) ? a.map((t) => String(t == null ? ''
 // brief: the brief's fields as they are on the page ({ angle, concept, direction, videos_requested, raw_footage }). guidelines: the brief's own
 // Do's & don'ts ({ dos, donts }), passed as rules to follow.
 // mention: the brief's "What to include" points as the team has them (the stored mention_notes).
-function buildMessages({ brief, creator, products, sections, mention, avoid, guidelines }) {
+const PROFILE_LABELS = { who_they_are: 'Who they are', what_they_care_about: 'What they care about', what_stops_buying: 'What stops them buying', what_resonates: 'What resonates with them' };
+function audienceLines(audience, profile) {
+  const name = String(audience || (profile && profile.words) || '').trim().slice(0, 200);
+  const about = Object.entries(PROFILE_LABELS).filter(([k]) => profile && String(profile[k] || '').trim()).map(([k, label]) => `- ${label}: ${String(profile[k]).trim().slice(0, 1200)}`);
+  if (!name && !about.length) return null;
+  if (!about.length) return `Target audience: ${name}.`;
+  return [`Target audience: ${name}. About them:`, ...about,
+    'Choose the idea, the opening lines and the words for this audience: speak to what they care about and settle what stops them buying, using only the product facts given here. This profile is background for you. Never quote it, name the audience or describe them in the brief.'].join('\n');
+}
+
+// profile: the saved audience's profile ({ words, who_they_are, what_they_care_about, what_stops_buying, what_resonates }), or null for a custom one.
+function buildMessages({ brief, creator, products, sections, mention, avoid, guidelines, profile }) {
   const want = pickSections(sections);
   const angle = ugcBriefView.angleOf(brief.angle);
   const hookVariations = Number(brief.hook_variations) || 0;
@@ -72,7 +84,7 @@ function buildMessages({ brief, creator, products, sections, mention, avoid, gui
   const lines = [
     `Write a UGC brief for ${creator && creator.name ? creator.name : 'the creator'}.`,
     `They hand over: ${deliverables}.`,
-    brief.audience ? `Target audience: ${String(brief.audience).slice(0, 200)}.` : null,
+    audienceLines(brief.audience, profile),
     creative ? `The creative direction as the team has it so far (build on it, keep every fact, never contradict it):\n${creative}` : null,
     want.includes('direction') ? "The creator also gets WNDRR's Creator Guide, which already covers the brand, the general do's and don'ts, how to film and the file specs. Leave all of that out and write only what is particular to this video." : null,
     angle ? `Creative angle: ${angle.label}. ${angle.guide}` : brief.concept ? `Concept: ${brief.concept}.` : 'Creative angle: the creator\'s honest first impressions and how they wear it.',
@@ -141,8 +153,8 @@ function parseSuggestion(text, sections) {
 }
 
 // Drafts the asked-for parts (hooks and "What to include" when none is named). Throws copyAi.AiError when Claude isn't set up, can't be reached or answers with something that isn't a brief.
-async function draftBrief({ brief, creator, products, sections, mention, avoid, guidelines }, { call = copyAi.callModel } = {}) {
-  const { system, messages, sections: want } = buildMessages({ brief, creator, products, sections, mention, avoid, guidelines });
+async function draftBrief({ brief, creator, products, sections, mention, avoid, guidelines, profile }, { call = copyAi.callModel } = {}) {
+  const { system, messages, sections: want } = buildMessages({ brief, creator, products, sections, mention, avoid, guidelines, profile });
   // Room for the thinking current models do before they answer, plus a direction, hooks, a script and notes at once (v3.3.1; was 1500).
   const { text, model } = await call({ system, messages, maxTokens: 6000 });
   const suggestion = parseSuggestion(text, want);

@@ -838,6 +838,86 @@ test('check order: found by Customer PO, several flagged, none frees the parcel 
   assert.equal((await gifting.releaseShipping(pool, one.b.id, one.s.id, { userId: fx.admin })).status, 'am_ordered');
 });
 
+test('email: two staff, two mailboxes: each connects, signs, sends and gets replies as themselves, and neither can use the other\'s', { skip }, async () => {
+  const crypto = require('crypto');
+  const briefEmail = require('../src/lib/ugc/briefEmail');
+  const guides = require('../src/lib/ugc/guide');
+  const { makeGuide } = require('./_ugcGuide');
+  const { normaliseBrief } = require('../src/lib/ugc/brief');
+  const PASS = { 'ugc-admin@test.invalid': 'first-password', 'ugc-member@test.invalid': 'second-password' };
+  const sends = []; const copies = [];
+  const mail = {
+    verify: async (o) => { if (o.pass !== PASS[o.user]) { const e = new Error('no'); e.code = 'auth'; throw e; } return true; },
+    send: async (o) => { sends.push(o); return { outcome: 'accepted', reply: '250 OK' }; },
+    saveToSent: async (o) => { copies.push(o); return { saved: true, folder: 'Sent' }; },
+  };
+  const env = { SESSION_SECRET: 'a test secret, not a real one', UGC_MAIL_DOMAINS: 'test.invalid' };
+  const svc = briefEmail.create({ mail, env });
+  const key = briefEmail.secretKey(env);
+  const one = { ...(await q("SELECT id, email FROM users WHERE email = 'ugc-admin@test.invalid'"))[0], name: 'Lucy Example' };
+  const two = { ...(await q("SELECT id, email FROM users WHERE email = 'ugc-member@test.invalid'"))[0], name: 'Sheridan Example' };
+  const c = await store.createCreator(pool, { name: 'Two Senders', email: 'two.senders@example.com' }, fx.admin);
+  const brief = async (hook) => {
+    const b = await store.createBrief(pool, { creator_id: c.id, title: hook }, fx.admin);
+    await store.saveBriefText(pool, b.id, { brief: normaliseBrief({ hooks: [hook] }), sections: ['hooks'] }, fx.admin);
+    return b;
+  };
+  await guides.add(pool, { pdf: await makeGuide(), fileName: 'Guide.pdf', userId: one.id });
+  const b1 = await brief('First hook'); const b2 = await brief('Second hook');
+  const press = (p, k) => ({ to: p.to, subject: p.subject, intro: p.intro, fingerprint: p.attachment.fingerprint, pdf_sha256: p.attachment.sha256, send_key: k });
+
+  // The first person connects. The second still has to connect their own: the composer says so, for their own address, and nothing sends.
+  await svc.connect(pool, one, PASS[one.email]);
+  const p2 = await svc.prepare(pool, b2.id, two);
+  assert.deepEqual([p2.mailbox.email, p2.mailbox.connected, p2.mailbox.can_connect], [two.email, false, true]);
+  await assert.rejects(() => svc.send(pool, b2.id, two, press(p2, 'two-staff-key-000001')), (e) => e.status === 409 && e.field === 'mailbox');
+  // Someone else's mailbox password doesn't connect this person: it is always checked as their own address.
+  await assert.rejects(() => svc.connect(pool, two, PASS[one.email]), (e) => e.status === 400);
+  assert.equal(sends.length, 0);
+  await svc.connect(pool, two, PASS[two.email]);
+  // What the browser gets about a mailbox never carries the password, sealed or not.
+  for (const u of [one, two]) { const s = JSON.stringify(await svc.status(pool, u)); assert.ok(!/secret|password|v2:/.test(s) && !s.includes(PASS[u.email]), s); }
+
+  // Each draft signs off as the person signed in; each email goes from, and replies to, their own address, through their own sign-in.
+  const pa = await svc.prepare(pool, b1.id, one); const pb = await svc.prepare(pool, b2.id, two);
+  assert.match(pa.intro, /Thanks,\nLucy\nWNDRR$/);
+  assert.match(pb.intro, /Thanks,\nShez\nWNDRR$/);
+  // Both at once: neither press picks up the other's sign-in.
+  const [ra, rb] = await Promise.all([svc.send(pool, b1.id, one, press(pa, 'two-staff-key-000002')), svc.send(pool, b2.id, two, press(pb, 'two-staff-key-000003'))]);
+  assert.deepEqual([ra.email.from_email, rb.email.from_email], [one.email, two.email]);
+  for (const u of [one, two]) {
+    const s = sends.find((x) => x.user === u.email); const k = copies.find((x) => x.user === u.email);
+    assert.deepEqual([s.pass, s.from, k.pass], [PASS[u.email], u.email, PASS[u.email]]);
+    assert.ok(s.message.startsWith(`From: "${u.name}" <${u.email}>\r\nReply-To: <${u.email}>\r\n`), s.message.slice(0, 120));
+  }
+  const by = await q('SELECT brief_id, sent_by_user_id FROM ugc_brief_emails WHERE brief_id = ANY($1) ORDER BY brief_id', [[b1.id, b2.id]]);
+  assert.deepEqual(by.map((r) => r.sent_by_user_id), [one.id, two.id]);
+
+  // On the server: a stored password put on somebody else's row can't be opened there, and nothing is sent with it.
+  const held = (await q('SELECT secret FROM ugc_mailboxes WHERE user_id = $1', [two.id]))[0].secret;
+  await q('UPDATE ugc_mailboxes SET secret = (SELECT secret FROM ugc_mailboxes WHERE user_id = $1) WHERE user_id = $2', [one.id, two.id]);
+  const b3 = await brief('Third hook'); const pc = await svc.prepare(pool, b3.id, two); const count = sends.length;
+  await assert.rejects(() => svc.send(pool, b3.id, two, press(pc, 'two-staff-key-000004')), (e) => e.status === 409 && e.field === 'mailbox');
+  assert.equal(sends.length, count);
+  await q('UPDATE ugc_mailboxes SET secret = $2, last_error = NULL WHERE user_id = $1', [two.id, held]);
+  // Their sign-in address changed: the old connection no longer counts, so they connect again.
+  assert.equal((await svc.status(pool, { ...two, email: 'new-address@test.invalid' })).connected, false);
+  // A connection made before v3.3.5 still works, and is sealed to its owner on first use.
+  const iv = crypto.randomBytes(12); const ci = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const enc = Buffer.concat([ci.update(PASS[one.email], 'utf8'), ci.final()]);
+  await q('UPDATE ugc_mailboxes SET secret = $2 WHERE user_id = $1', [one.id, `v1:${Buffer.concat([iv, ci.getAuthTag(), enc]).toString('base64')}`]);
+  const pd = await svc.prepare(pool, b3.id, one);
+  assert.equal((await svc.send(pool, b3.id, one, press(pd, 'two-staff-key-000005'))).email.status, 'accepted');
+  assert.equal(sends[sends.length - 1].pass, PASS[one.email]);
+  assert.match((await q('SELECT secret FROM ugc_mailboxes WHERE user_id = $1', [one.id]))[0].secret, /^v2:/);
+
+  // Disconnecting one leaves the other's alone.
+  await svc.disconnect(pool, one);
+  assert.deepEqual([(await svc.status(pool, one)).connected, (await svc.status(pool, two)).connected], [false, true]);
+  await svc.disconnect(pool, two);
+  for (const t of ['ugc_brief_emails', 'ugc_guides']) await q(`DELETE FROM ${t}`);
+});
+
 test('email brief: from the person\'s own mailbox, only on Send email, with the exact PDF kept; never twice, and never marked sent on a failure', { skip }, async () => {
   const crypto = require('crypto');
   const briefEmail = require('../src/lib/ugc/briefEmail');
@@ -889,7 +969,7 @@ test('email brief: from the person\'s own mailbox, only on Send email, with the 
   assert.equal(verifies[verifies.length - 1].user, admin.email);
   const row = (await q('SELECT * FROM ugc_mailboxes WHERE user_id = $1', [admin.id]))[0];
   assert.ok(!row.secret.includes('right-password'));
-  assert.equal(briefEmail.open(row.secret, briefEmail.secretKey(env)), 'right-password');
+  assert.equal(briefEmail.open(row.secret, briefEmail.secretKey(env), admin), 'right-password');
   // Someone else signed in can't send through it: their own mailbox isn't connected.
   await assert.rejects(() => svc.send(pool, b.id, member, body(prep, { send_key: 'email-key-000000002' })), (e) => e.field === 'mailbox');
   // One real address only.
@@ -1057,6 +1137,157 @@ test('Creator Guide and sent briefs over the web: anyone with the module can rea
     assert.equal(require('crypto').createHash('sha256').update(Buffer.from(await pdf.arrayBuffer())).digest('hex'), e.pdf_sha256);
     assert.deepEqual((await (await call('member', `/creators/${e.creator_id}`)).json()).emails.map((x) => x.id), [e.id]);
   } finally { await new Promise((r) => srv.close(r)); }
+});
+
+test('inspiration videos: an admin sets them, only for the guide in use; every PDF made from it carries them, and a newer guide keeps them for the same pictures', { skip }, async () => {
+  const express = require('express');
+  const guides = require('../src/lib/ugc/guide');
+  const { guideWithStills, readPdf } = require('./_ugcGuide');
+  const users = Object.fromEntries((await q("SELECT id, name, email, role FROM users WHERE email IN ('ugc-admin@test.invalid', 'ugc-member@test.invalid')")).map((u) => [u.role, u]));
+  const app = express();
+  app.use((req, res, next) => { req.user = users[req.get('x-test-user')]; next(); });
+  app.use(express.json());
+  app.use('/api/ugc', require('../src/routes/ugc'));
+  const srv = await new Promise((r) => { const x = app.listen(0, '127.0.0.1', () => r(x)); });
+  const call = (who, url, opts = {}) => fetch(`http://127.0.0.1:${srv.address().port}/api/ugc${url}`, { ...opts, headers: { 'x-test-user': who, 'Content-Type': 'application/json', ...(opts.headers || {}) } });
+  const put = (who, v, videos) => call(who, `/guide/${v}/videos`, { method: 'PUT', body: JSON.stringify({ videos }) });
+  const linksIn = async (r) => (await readPdf(Buffer.from(await r.arrayBuffer()))).reduce((n, p) => n + p.links.length, 0);
+  try {
+    const file = await guideWithStills();
+    const v = (await guides.add(pool, { pdf: file, fileName: 'Stills.pdf', userId: fx.admin }))[0].version;
+    const { videos } = await (await call('member', `/guide/${v}/videos`)).json();
+    assert.deepEqual(videos.map((x) => x.url), [null, null]);
+    const pic = await call('member', `/guide/${v}/stills/${videos[0].image}`);
+    assert.deepEqual([pic.status, pic.headers.get('content-type')], [200, 'image/jpeg']);
+    assert.equal((await call('member', `/guide/${v}/stills/nope`)).status, 404);
+    assert.ok(Buffer.from(await (await call('member', '/guide/pdf')).arrayBuffer()).equals(file), 'no links: the file as it was uploaded');
+
+    const url = 'https://www.example.com/video/1';
+    const want = [{ image: videos[0].image, url }, { image: videos[1].image, url: '' }];
+    assert.equal((await put('member', v, want)).status, 403);
+    const meta = await put('admin', v, [want[0], { image: videos[1].image, url: 'https://adsmanager.facebook.com/adsmanager/manage/ads?act=1' }]);
+    assert.deepEqual([meta.status, (await meta.json()).field], [400, 'video_2']);
+    assert.deepEqual((await guides.videos(pool, v)).map((x) => x.url), [null, null], 'nothing is saved when one link is refused');
+    assert.equal((await put('admin', v, [{ image: 'f'.repeat(40), url }])).status, 409);
+    const saved = await put('admin', v, want);
+    assert.deepEqual((await saved.json()).videos.map((x) => x.url), [url, null]);
+    assert.equal(await linksIn(await call('member', '/guide/pdf?download=1')), 2, 'the guide on its own');
+    assert.equal(await linksIn(await call('member', '/guide/sample')), 2, 'a guide with a creator\'s pages in it');
+    assert.ok((await guides.current(pool)).pdf.equals(file), 'the stored file never changes');
+
+    // a newer guide with one of the two pictures: that one keeps its video
+    const next = (await guides.add(pool, { pdf: await guideWithStills({ marks: ['one', 'new'], words: 'Newer page' }), fileName: 'Stills 2.pdf', userId: fx.admin }))[0].version;
+    assert.deepEqual((await guides.videos(pool, next)).map((x) => x.url), [url, null]);
+    assert.equal((await put('admin', v, want)).status, 409, 'an older version stays as it was sent');
+  } finally { await new Promise((r) => srv.close(r)); }
+});
+
+test('awaiting stock: planned with none, checked again until it is in, said once, and never ordered', { skip }, async () => {
+  const awaiting = require('../src/lib/ugc/awaiting');
+  const stock = require('../src/lib/ugc/stock');
+  await q('UPDATE ugc_brief_products SET stock_checked_at = now()'); // only this test's brief is looked at
+  const c = await store.createCreator(pool, { name: 'Pat Planner', address_line1: '1 Test St', suburb: 'Testville', state: 'VIC', postcode: '3000', top_size: 'M' }, fx.admin);
+  let b = await store.createBrief(pool, { creator_id: c.id, title: 'Upcoming', products: [{ style_code: 'W27TE900BLK', product_name: 'Sample Drop Tee', colour: 'Black', size: 'M', quantity: 2 }, { style_code: 'W27TE901WHT', product_name: 'Sample In Tee', size: 'M', quantity: 1 }] }, fx.admin);
+  b = await store.saveBuilder(pool, b.id, { creative_direction: 'Show the fit.' }, fx.admin);
+  const levels = { W27TE900BLKM: 0, W27TE901WHTM: 9 };
+  const asked = [];
+  const get = async (endpoint, params) => {
+    asked.push(endpoint);
+    if (endpoint === 'inventory') return { status: 200, data: { response: params.sku_alt in levels ? [{ sku_id: `id-${params.sku_alt}`, sku_alt: params.sku_alt, price: '50', weight: '0.3' }] : [] } };
+    if (endpoint === 'sku_warehouse') { const n = String(levels[params.sku_id.slice(3)]); return { status: 200, data: { response: [{ sku_id: params.sku_id, warehouse_id: '1002', qty_avail_sell: n, qty_inventory: n, qty_open_sales: '0' }] } }; }
+    throw new Error(`unexpected ${endpoint}`);
+  };
+  const marks = async () => (await store.getBrief(pool, b.id)).products.map((p) => [Boolean(p.awaiting_since), Boolean(p.stock_ready_at)]);
+  const inList = async () => (await store.listJobs(pool)).find((j) => j.id === b.id).state;
+  stock.clearCache();
+  assert.deepEqual(await awaiting.recheck(pool, { get, canRead: true }), { briefs: 1, arrived: 0 });
+  assert.deepEqual(await marks(), [[true, false], [false, false]]);
+  const waiting = await store.getBrief(pool, b.id);
+  assert.deepEqual([waiting.state.stock.state, waiting.state.next_action.key], ['awaiting', 'await_stock'], 'the brief says so, and doesn\'t offer the warehouse');
+  assert.ok(waiting.state.flags.some((f) => f.label === 'Awaiting stock' && f.tone === 'amber'));
+  assert.equal((await inList()).next_action.key, 'await_stock', 'the list agrees with the brief');
+  assert.match(require('../public/ugcBrief').toText(store.creatorBriefModel(waiting)), /Sample Drop Tee/, 'the creator\'s brief has it');
+  assert.doesNotMatch(require('../public/ugcBrief').toText(store.creatorBriefModel(waiting)), /awaiting|stock/i, 'and says nothing of stock');
+
+  // the warehouse check still refuses it, even with ordering switched on: nothing is posted anywhere
+  const live = { amSettings: am.settings(AM_LIVE, TEST_CUSTOMER), shippitSettings: shippit.settings(SH_LIVE), lookup, amGet: fakeAm({ stock: '0' }), today: TODAY };
+  const p = await gifting.preview(pool, b.id, live);
+  assert.ok(p.problems.some((x) => /Sample Drop Tee \(M\) is out of stock/.test(x)), p.problems.join(' | '));
+  const posted = [];
+  await assert.rejects(() => gifting.send(pool, b.id, { ...live, fingerprint: p.fingerprint, userId: fx.admin, pickPriority: 'no_rush', fetchImpl: async (url) => { posted.push(url); throw new Error('must not be called'); } }), (e) => /out of stock/.test(e.message));
+  assert.deepEqual(posted, []);
+
+  // one of the two wanted isn't enough; ApparelMagic being down changes nothing
+  levels.W27TE900BLKM = 1;
+  assert.equal((await awaiting.recheck(pool, { get, canRead: true })).arrived, 0);
+  await awaiting.recheck(pool, { get: async () => { throw new Error('down'); }, canRead: true });
+  assert.deepEqual(await marks(), [[true, false], [false, false]]);
+  levels.W27TE900BLKM = 5;
+  assert.equal((await awaiting.recheck(pool, { get, canRead: true })).arrived, 1);
+  assert.equal((await awaiting.recheck(pool, { get, canRead: true })).arrived, 0, 'said once');
+  const ready = await store.getBrief(pool, b.id);
+  assert.deepEqual([ready.state.stock.state, ready.state.next_action.key], ['ready', 'send_gift']);
+  assert.ok(ready.state.flags.some((f) => f.label === 'Stock ready to order'));
+  assert.deepEqual(ready.events.filter((e) => e.kind === 'stock_ready').map((e) => e.message), ['Stock is in for Sample Drop Tee, Black, size M. It is ready to order.']);
+  assert.equal(ready.shipments.length, 0, 'nothing was ordered');
+  assert.ok(asked.every((e) => ['inventory', 'sku_warehouse'].includes(e)));
+
+  // another size starts again, and the same size twice becomes one line
+  const [tee, other] = ready.products;
+  await store.updateProduct(pool, b.id, tee.id, { size: 'L' });
+  assert.deepEqual((await marks())[0], [false, false]);
+  await store.addProduct(pool, b.id, { style_code: 'W27TE900BLK', product_name: 'Sample Drop Tee', size: 'S', quantity: 1 }, fx.admin);
+  const extra = (await store.getBrief(pool, b.id)).products.find((p) => p.size === 'S');
+  const merged = await store.updateProduct(pool, b.id, extra.id, { size: 'L' });
+  assert.deepEqual(merged.products.map((p) => [p.style_code, p.size, p.quantity]), [['W27TE900BLK', 'L', 3], [other.style_code, 'M', 1]]);
+  // the size changed while ApparelMagic was being asked: the old size's answer marks nothing
+  const line = merged.products[0];
+  levels.W27TE900BLKL = 0;
+  levels.W27TE900BLKM = 0;
+  stock.clearCache();
+  await awaiting.check(pool, b.id, { canRead: true, get: async (...a) => { await store.updateProduct(pool, b.id, line.id, { size: 'M' }); return get(...a); } });
+  assert.deepEqual((await marks())[0], [false, false]);
+  // fewer pieces than before is not stock arriving
+  levels.W27TE900BLKM = 2;
+  stock.clearCache();
+  await awaiting.check(pool, b.id, { get, canRead: true });
+  assert.deepEqual((await marks())[0], [true, false], 'three wanted, two there');
+  await store.updateProduct(pool, b.id, line.id, { quantity: 2 });
+  assert.deepEqual([(await awaiting.recheck(pool, { get, canRead: true })).arrived, (await marks())[0]], [0, [false, false]]);
+  assert.equal((await store.getBrief(pool, b.id)).events.filter((e) => e.kind === 'stock_ready').length, 1);
+  // no ApparelMagic here: nothing is asked and nothing is claimed
+  assert.deepEqual(await awaiting.recheck(pool, { get, canRead: false }), { briefs: 0, arrived: 0 });
+});
+
+test('who we are targeting: Concept Dev\'s own audiences; a brief keeps its words when one is renamed, switched off or deleted', { skip }, async () => {
+  const audiences = require('../src/lib/ugc/audiences');
+  const name = 'Zed — Test Weekend Buyer';
+  await q("DELETE FROM customer_avatars WHERE name IN ($1, 'parents shopping for their son')", [name]);
+  const before = (await q('SELECT count(*)::int AS n FROM customer_avatars'))[0].n;
+  const first = await audiences.list(pool);
+  assert.equal(first.suggestions.length, 6);
+  assert.equal((await q('SELECT count(*)::int AS n FROM customer_avatars'))[0].n, before, 'suggestions are never written to the library by looking');
+  const a = (await q('INSERT INTO customer_avatars (name, who_they_are, what_resonates, sort_order, enabled) VALUES ($1, $2, $3, 99, true) RETURNING id', [name, 'Made-up people.', 'Made-up things.']))[0].id;
+  try {
+    const mine = (await audiences.list(pool)).saved.find((x) => x.id === a);
+    assert.equal(mine.words, 'Test Weekend Buyer');
+    const b = await store.createBrief(pool, { creator_id: fx.creator.id, audience: mine.words, avatar_id: a }, fx.admin);
+    assert.deepEqual([b.audience, b.avatar_id], ['Test Weekend Buyer', a]);
+    assert.equal((await audiences.resolve(pool, { avatarId: a, audience: 'anything' })).who_they_are, 'Made-up people.');
+    assert.equal((await audiences.resolve(pool, { audience: 'test weekend buyer' })).id, a, 'the same words find the saved one');
+    assert.equal(await audiences.resolve(pool, { audience: 'Skaters over forty' }), null);
+    assert.ok((await audiences.resolve(pool, { audience: 'Parents shopping for their son' })).what_resonates, 'a suggestion brings its profile before it is saved');
+    await q('UPDATE customer_avatars SET enabled = false WHERE id = $1', [a]);
+    assert.ok(!(await audiences.list(pool)).saved.some((x) => x.id === a));
+    assert.ok((await audiences.list(pool, { keep: a })).saved.some((x) => x.id === a), 'the brief using it still shows it');
+    await q("INSERT INTO customer_avatars (name, enabled) VALUES ('parents shopping for their son', false)");
+    assert.equal((await audiences.list(pool)).suggestions.length, 5, 'one saved under the same name isn\'t suggested again');
+    await q('DELETE FROM customer_avatars WHERE id = $1', [a]);
+    const kept = await store.getBrief(pool, b.id);
+    assert.deepEqual([kept.audience, kept.avatar_id], ['Test Weekend Buyer', null]);
+    const again = await store.saveBuilder(pool, b.id, { audience: 'Test Weekend Buyer', avatar_id: a }, fx.admin);
+    assert.equal(again.avatar_id, null, 'saving from a page opened before still works');
+  } finally { await q("DELETE FROM customer_avatars WHERE name IN ($1, 'parents shopping for their son')", [name]); }
 });
 
 test('v3.3.1 brief fields: saved, shown to the creator, kept within limits; a brief sent before keeps its old reading until it goes in the new form', { skip }, async () => {

@@ -20,6 +20,23 @@ async function makeGuide({ pages = 4, numbered = true, portrait = false, words =
   return Buffer.from(await doc.save());
 }
 
+// The same guide with pictures on page 3: two upright 9:16 stills (the second one drawn first) and a 3:4 photo. Nothing here draws them, so a few bytes
+// that start like a JPEG are enough. marks: what tells the stills apart.
+async function guideWithStills({ marks = ['one', 'two'], words = 'Guide page' } = {}) {
+  const doc = await PDFDocument.load(await makeGuide({ pages: 4, words }), { updateMetadata: false });
+  const page = doc.getPages()[2];
+  const pictures = doc.context.obj({});
+  page.node.Resources().set(PDFName.of('XObject'), pictures);
+  const put = (name, mark, w, h) => pictures.set(PDFName.of(name), doc.context.register(doc.context.stream(Buffer.from(`\xff\xd8${mark}`, 'latin1'),
+    { Type: 'XObject', Subtype: 'Image', Width: w, Height: h, ColorSpace: 'DeviceRGB', BitsPerComponent: 8, Filter: 'DCTDecode' })));
+  put('StillA', marks[0], 720, 1280);
+  put('StillB', marks[1], 720, 1280);
+  put('Photo', 'photo', 1200, 1600);
+  page.node.addContentStream(doc.context.register(doc.context.flateStream(
+    'q 329 153 253 450 re W* n q 253 0 0 450 329 153 cm /StillB Do Q Q q 1 0 0 1 64 153 cm q 253 0 0 450 0 0 cm /StillA Do Q Q q 300 0 0 400 700 153 cm /Photo Do Q')));
+  return Buffer.from(await doc.save());
+}
+
 const latin1 = (b) => Buffer.from(b).toString('latin1');
 // The font's own table from the codes in the page to the characters they stand for.
 function toUnicode(doc, font) {
@@ -58,4 +75,4 @@ async function readPdf(buf) {
   });
 }
 
-module.exports = { makeGuide, readPdf, two };
+module.exports = { makeGuide, guideWithStills, readPdf, two };

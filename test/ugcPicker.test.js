@@ -58,41 +58,6 @@ function fakeStock(skus) {
   get.reads = reads;
   return get;
 }
-const style = (code, name, sizeList, category = '') => ({
-  catalogue: { get: (s) => (s === code ? { productName: name, category, imageUrl: null } : null) },
-  sizeRanges: null,
-  stockSizes: { sizes: new Map([[code, new Map(sizeList.map((x) => [x, true]))]]) },
-});
-
-test('stock: every size with its own figure, the usual size preselected only when it can be sent', async () => {
-  stock.clearCache();
-  const get = fakeStock({ TST100HDM: 12, TST100HDS: 0, TST100HDL: 2, TST100HDXL: 'none' });
-  const deps = style('TST100HD', 'Test hoodie', ['S', 'M', 'L', 'XL']);
-  const o = await stock.productOptions('TST100HD', { creator: { top_size: 'M' }, get, deps, canRead: true });
-  assert.deepEqual(o.sizes.map((x) => [x.size, x.state, x.available, x.can_add]), [['S', 'known', 0, false], ['M', 'known', 12, true], ['L', 'known', 2, true], ['XL', 'unknown', null, false]]);
-  assert.deepEqual(o.sizes.map((x) => x.label), ['Out of stock', '12 in stock', 'Only 2 left', 'Unable to check stock'], 'out of stock and unable to check are told apart');
-  assert.equal(o.preselect, 'M');
-  assert.equal(o.usual.state, 'ok');
-
-  stock.clearCache();
-  const out = await stock.productOptions('TST100HD', { creator: { top_size: 'S' }, get, deps, canRead: true });
-  assert.deepEqual([out.usual.state, out.usual.size, out.preselect], ['out_of_stock', 'S', null], 'an out-of-stock usual size is shown, never swapped');
-  const none = await stock.productOptions('TST100HD', { creator: {}, get, deps, canRead: true });
-  assert.deepEqual([none.usual.state, none.preselect], ['none_saved', null], 'no saved size: the page asks');
-});
-
-test('stock: one size (no range, or just OS) starts on its only size; ApparelMagic offline blocks rather than guesses', async () => {
-  stock.clearCache();
-  const hat = await stock.productOptions('TST200HT', { creator: { top_size: 'M' }, get: fakeStock({ TST200HTOS: 4 }), deps: style('TST200HT', 'Test bucket hat', ['OS']), canRead: true });
-  assert.deepEqual([hat.one_size, hat.preselect, hat.usual.state], [true, 'OS', 'na']);
-  stock.clearCache();
-  const bag = await stock.productOptions('TST300BG', { get: fakeStock({ TST300BG: 3 }), deps: { ...style('TST300BG', 'Test tote', []), stockSizes: null }, canRead: true });
-  assert.deepEqual([bag.one_size, bag.preselect, bag.sizes[0].sku_alt], [true, '', 'TST300BG'], 'no size range: the SKU is the style code');
-  const off = await stock.productOptions('TST100HD', { creator: { top_size: 'M' }, get: async () => { throw new Error('must not be asked'); }, deps: style('TST100HD', 'Test hoodie', ['S', 'M']), canRead: false });
-  assert.ok(off.sizes.every((x) => x.state === 'unknown' && !x.can_add));
-  assert.equal(off.preselect, null);
-});
-
 test('stock: a gift\'s lines are checked together, so two lines can\'t both claim the last one', async () => {
   stock.clearCache();
   const get = fakeStock({ TST100HDM: 3, TST100HDL: 0, TST100HDXL: 'down' });
@@ -107,6 +72,9 @@ test('stock: a gift\'s lines are checked together, so two lines can\'t both clai
   assert.deepEqual(r.lines.map((l) => [l.id, l.status, l.wanted]), [[1, 'insufficient', 4], [2, 'insufficient', 4], [3, 'out_of_stock', 1], [4, 'unknown', 1], [5, 'not_found', 1]]);
   assert.match(r.lines[0].message, /only 3 available, and the gift has 4/);
   assert.match(r.lines[3].message, /^Unable to check stock/);
+  assert.deepEqual(r.lines.map((l) => l.awaiting), [true, true, true, false, false], 'short or none is awaiting stock; an unreachable ApparelMagic says nothing either way');
+  const never = await stock.checkLines([{ id: 9, style_code: 'TST900HD', size: 'M', quantity: 1 }], { get: fakeStock({ TST900HDM: 'none' }), canRead: true });
+  assert.deepEqual([never.ok, never.lines[0].awaiting], [false, true], 'a size that has never been in the warehouse is awaiting stock, and can\'t be sent');
   const fine = await stock.checkLines([{ id: 1, style_code: 'TST100HD', size: 'M', quantity: 3 }], { get, canRead: true });
   assert.equal(fine.ok, true);
 });
@@ -218,20 +186,18 @@ test('setup: ready only with both live switches and the production Shippit accou
 
 // ---------- the save gate ----------
 
-test('save gate: a new line, size or bigger quantity is refused when stock is short; unchanged lines are left alone', async () => {
+test('save gate: any size ApparelMagic has can be planned, in stock or not; one it doesn\'t have is refused', async () => {
   stock.clearCache();
-  const get = fakeStock({ TST100HDM: 2, TST100HDL: 0, TST100HDXL: 'down' });
+  const get = fakeStock({ TST100HDM: 2, TST100HDL: 0, TST100HDXL: 'down', TST100HDS: 'none' });
   const opts = { get, canRead: true };
   const have = [{ id: 1, style_code: 'TST100HD', size: 'M', quantity: 2, product_name: 'Test hoodie' }];
   assert.equal(await stock.gate(have, have, opts), null, 'nothing changed, nothing asked');
   assert.equal(get.reads.length, 0);
-  assert.match(await stock.gate([{ ...have[0], quantity: 3 }], have, opts), /^Not saved: Test hoodie \(M\): only 2 available/);
-  assert.equal(await stock.gate([{ ...have[0], quantity: 1 }], have, opts), null, 'fewer is always fine');
-  assert.match(await stock.gate([{ ...have[0], size: 'L' }], have, opts), /out of stock/);
-  assert.match(await stock.gate([...have, { style_code: 'tst100hd', size: 'M', quantity: 1, product_name: 'Test hoodie' }], have, opts), /the gift has 3/, 'a second line of the same SKU counts with the first');
-  assert.match(await stock.gate([{ style_code: 'TST100HD', size: 'XXS', quantity: 1, product_name: 'Test hoodie' }], [], opts), /isn't made in this size/);
-  const unsure = [{ style_code: 'TST100HD', size: 'XL', quantity: 1, product_name: 'Test hoodie' }];
-  assert.equal(await stock.gate(unsure, [], opts), null, 'a draft still saves when stock can\'t be checked');
-  assert.match(await stock.gate(unsure, [], { ...opts, strict: true }), /Unable to check stock/, 'adding from the picker needs a figure');
-  assert.equal(await stock.gate(unsure, [], { get, canRead: false, strict: true }), null, 'no ApparelMagic here: the gift check blocks instead');
+  for (const size of ['L', 'S', 'XL']) assert.equal(await stock.gate([{ ...have[0], size }], have, opts), null, `${size}: saved, and waits for stock`);
+  assert.equal(await stock.gate([{ ...have[0], quantity: 9 }], have, opts), null, 'more than there is can be planned');
+  assert.match(await stock.gate([{ style_code: 'TST100HD', size: 'XXS', quantity: 1, product_name: 'Test hoodie' }], [], opts), /^Not saved: .*isn't made in this size/);
+  const before = get.reads.length;
+  assert.equal(await stock.gate([{ style_code: 'TST100HD', size: 'M', quantity: 1 }], [], { ...opts, known: new Set(['TST100HDM']) }), null);
+  assert.equal(get.reads.length, before, 'a SKU already in the stock list needs no asking');
+  assert.equal(await stock.gate([{ style_code: 'NOPE', size: 'M', quantity: 1 }], [], { get, canRead: false }), null, 'no ApparelMagic here: the gift check blocks instead');
 });

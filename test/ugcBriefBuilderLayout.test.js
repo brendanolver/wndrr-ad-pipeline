@@ -15,9 +15,11 @@ const between = (a, b) => { const i = ugc.indexOf(a); const j = ugc.indexOf(b, i
 
 test('the fields the brief keeps, and none the Creator Guide now covers', () => {
   const builder = between('// ===================== brief builder =====================', 'async function leaveBuilder(to)');
-  for (const f of ['Edited videos', 'Extra hook variations', 'Content due', 'Agreed fee (AUD) · internal', 'Original raw footage', 'Clean edit (no captions)', 'Other', 'Target audience / avatar', 'Concept or angle', 'What should they create?']) assert.ok(builder.includes(f), f);
+  for (const f of ['Edited videos', 'Extra hook variations', 'Content due', 'Agreed fee (AUD) · internal', 'Original raw footage', 'Clean edit (no captions)', 'Other', 'Who are we targeting?', 'Concept or angle', 'Content direction']) assert.ok(builder.includes(f), f);
   assert.match(builder, /productListHtml\('builder'/, 'products come from the same ApparelMagic picker as before');
   for (const gone of ["Do's & don'ts</", 'Brand notes', 'What to include', 'Reset to WNDRR defaults', 'data-guide=', 'data-b="includeBrand"']) assert.ok(!builder.includes(gone), `no "${gone}"`);
+  assert.ok(builder.includes('placeholder="Describe the content, key messages and anything you want the creator to highlight."'), 'the placeholder as asked for');
+  assert.doesNotMatch(ugc, /What should they create|Target audience \/ avatar/, 'the old names are gone everywhere on the page');
   assert.doesNotMatch(ugc, /openDefaults|def-ref-add|loadDefaults/, 'nothing left pointing at the old defaults window');
 });
 

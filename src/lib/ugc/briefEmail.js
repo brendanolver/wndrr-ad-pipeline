@@ -46,15 +46,21 @@ function secretKey(env = process.env) {
   if (!env.SESSION_SECRET) throw new InputError("Email isn't set up on this server yet.", 503);
   return Buffer.from(crypto.hkdfSync('sha256', env.SESSION_SECRET, 'wndrr-ugc-mailbox', 'mailbox-password-v1', 32));
 }
-function seal(text, key) {
+// Sealed to its owner (v2, v3.3.5): the person and their address are part of the seal, so a stored password copied onto somebody else's row can't be
+// opened there. One kept before that (v1) still opens, and is sealed again the next time it is used.
+const ownerOf = (user) => Buffer.from(`ugc-mailbox:${user.id}:${user.email}`, 'utf8');
+function seal(text, key, user) {
   const iv = crypto.randomBytes(12);
   const c = crypto.createCipheriv('aes-256-gcm', key, iv);
+  c.setAAD(ownerOf(user));
   const body = Buffer.concat([c.update(String(text), 'utf8'), c.final()]);
-  return `v1:${Buffer.concat([iv, c.getAuthTag(), body]).toString('base64')}`;
+  return `v2:${Buffer.concat([iv, c.getAuthTag(), body]).toString('base64')}`;
 }
-function open(sealed, key) {
-  const raw = Buffer.from(String(sealed).replace(/^v1:/, ''), 'base64');
+const sealedToOwner = (sealed) => /^v2:/.test(String(sealed));
+function open(sealed, key, user) {
+  const raw = Buffer.from(String(sealed).replace(/^v[12]:/, ''), 'base64');
   const d = crypto.createDecipheriv('aes-256-gcm', key, raw.subarray(0, 12));
+  if (sealedToOwner(sealed)) d.setAAD(ownerOf(user));
   d.setAuthTag(raw.subarray(12, 28));
   return Buffer.concat([d.update(raw.subarray(28)), d.final()]).toString('utf8');
 }
@@ -94,8 +100,9 @@ function draftMessage({ creator, due, sender }) {
 }
 
 // What the creator sees, as a fingerprint: the same parts, words, products and due date give the same fingerprint.
-// `guide` (its checksum) is part of it, so a brief previewed with one Creator Guide is never sent with another.
+// `guide` (its checksum, and its video links) is part of it, so a brief previewed with one Creator Guide is never sent with another.
 const fingerprint = (model, guide = '') => crypto.createHash('sha256').update(JSON.stringify([B.creatorDoc(model), guide])).digest('hex');
+const guideKey = (info) => (info.video_links && info.video_links.length ? `${info.sha256}+${JSON.stringify(info.video_links.map((v) => [v.image, v.url]))}` : info.sha256);
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
 // The whole message (RFC 5322): a short note and the brief as a PDF attachment.
@@ -107,6 +114,7 @@ function mimeMessage({ fromName, from, to, subject, intro, pdf, pdfName, message
   const b64 = (buf) => buf.toString('base64').replace(/.{76}/g, '$&\r\n');
   return [
     `From: ${name ? `${name} <${from}>` : from}`,
+    `Reply-To: <${from}>`, // replies come back to the person who sent it
     `To: <${to}>`,
     `Subject: ${word(subject)}`,
     `Date: ${date.toUTCString().replace('GMT', '+0000')}`,
@@ -170,7 +178,7 @@ function create({ mail = mailClient, settings = defaultSettings, env = process.e
     await db.query(
       `INSERT INTO ugc_mailboxes (user_id, email, secret, smtp_host, smtp_port, connected_at, last_error) VALUES ($1, $2, $3, $4, $5, now(), NULL)
        ON CONFLICT (user_id) DO UPDATE SET email = EXCLUDED.email, secret = EXCLUDED.secret, smtp_host = EXCLUDED.smtp_host, smtp_port = EXCLUDED.smtp_port, connected_at = now(), last_error = NULL`,
-      [user.id, user.email, seal(pass, key), smtp.host, smtp.port]);
+      [user.id, user.email, seal(pass, key, user), smtp.host, smtp.port]);
     return status(db, user);
   }
   async function disconnect(db, user) {
@@ -180,7 +188,13 @@ function create({ mail = mailClient, settings = defaultSettings, env = process.e
   async function credentials(db, user) {
     const row = await mailboxRow(db, user.id);
     if (!row || row.email !== user.email) throw new InputError('Connect your email first: briefs are sent from your own mailbox.', 409, 'mailbox');
-    try { return { user: row.email, pass: open(row.secret, secretKey(env)) }; } catch (e) {
+    try {
+      const key = secretKey(env);
+      const pass = open(row.secret, key, user);
+      // sealed again to its owner; if that write fails the password still opened, and the next send tries again
+      if (!sealedToOwner(row.secret)) await db.query('UPDATE ugc_mailboxes SET secret = $2 WHERE user_id = $1 AND secret = $3', [user.id, seal(pass, key, user), row.secret]).catch((err) => console.error('UGC mailbox: sealing it again failed:', err.message));
+      return { user: row.email, pass };
+    } catch (e) {
       await db.query('UPDATE ugc_mailboxes SET last_error = $2 WHERE user_id = $1', [user.id, 'The saved connection can no longer be read. Connect your email again.']);
       throw new InputError('Your email connection needs to be made again. Connect your email, then send.', 409, 'mailbox');
     }
@@ -192,12 +206,12 @@ function create({ mail = mailClient, settings = defaultSettings, env = process.e
     const model = { ...B.jobModel(job, { today: jobLib.melbourneToday(now()) }), guided: true };
     const info = await guides.currentInfo(db);
     if (!info) throw new InputError(NO_GUIDE, 409, 'guide');
-    const fp = fingerprint(model, info.sha256);
+    const fp = fingerprint(model, guideKey(info));
     const k = `${briefId}:${fp}`;
     const hit = pdfs.get(k);
     if (hit && Date.now() - hit.at < 30 * 60 * 1000) return hit;
     const guide = await guides.byVersion(db, info.version);
-    const out = await creatorPdf.render({ guide: guide.pdf, doc: B.creatorDoc(model) });
+    const out = await creatorPdf.render({ guide: guide.pdf, videos: info.video_links, doc: B.creatorDoc(model) });
     const att = {
       at: Date.now(), model, fingerprint: fp, pdf: out.pdf, pages: out.pages, personal: out.personal, sha256: sha256(out.pdf), name: creatorPdf.fileName(model.creatorName),
       bytes: out.pdf.length, guide: { id: guide.id, version: guide.version, name: guide.file_name },
@@ -274,7 +288,7 @@ function create({ mail = mailClient, settings = defaultSettings, env = process.e
     await settle(db, briefId);
     const job = await loadBrief(db, briefId);
     const att = await attachment(db, briefId, job);
-    if (!B.hasSpecifics(att.model)) throw new InputError('There is nothing in this brief to send yet. Say what they should create, then save.', 409);
+    if (!B.hasSpecifics(att.model)) throw new InputError('There is nothing in this brief to send yet. Add the content direction, then save.', 409);
     if (body.fingerprint !== att.fingerprint || (body.pdf_sha256 && body.pdf_sha256 !== att.sha256)) {
       return { changed: true, attachment: attachmentInfo(att) };
     }

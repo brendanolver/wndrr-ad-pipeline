@@ -139,7 +139,7 @@
       const opts = r.status_options.slice();
       if (r.stage && !opts.some((o) => o.key === r.stage)) opts.push({ key: r.stage, label: r.stage_label });
       const tone = r.status.source === 'brief' ? 'neutral' : r.status.tone;
-      return `<span class="tk-stagewrap"><i class="tk-dot tk-dot-${esc(tone)}" aria-hidden="true"></i><select class="tk-select tk-stage" data-tk="stage" data-id="${r.id}" data-where="${where}" aria-label="Status for ${esc(r.name)}">
+      return `<span class="tk-stagewrap"><i class="tk-dot tk-dot-${esc(tone)}" aria-hidden="true"></i><select class="tk-select tk-stage" data-tk="stage" data-id="${r.id}" data-where="${where}" aria-label="Status for ${esc(r.name)}" title="${esc(r.status.label)}">
         <option value=""${!r.stage ? ' selected' : ''}>${esc(r.status_none_label)}</option>${opts.map((o) => `<option value="${o.key}"${r.stage === o.key ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></span>`;
     }
     // Ads delivered: a retainer's videos this month against the agreed monthly commitment (with a small bar), otherwise videos received on the brief.
@@ -174,7 +174,7 @@
       const derived = na.source !== 'manual';
       const hint = derived ? (na.text ? 'Suggested for this status. Type to write your own.' : 'Write the next action') : `Your action. ${na.suggested && na.suggested !== na.text ? `Suggested for this status: ${na.suggested}.` : ''}`;
       const done = !derived || r.action_due ? `<button type="button" class="tk-done" data-tk="done-action" data-id="${r.id}" title="Mark this action done" aria-label="Mark the action for ${esc(r.name)} done">✓</button>` : '';
-      return `<div class="tk-actwrap"><input type="text" class="tk-text${derived ? ' tk-derived' : ''}" data-tk="next_action" data-id="${r.id}" data-derived="${derived ? esc(na.text) : ''}" value="${esc(na.text)}" maxlength="300" placeholder="Next action" aria-label="Next action for ${esc(r.name)}" title="${esc(hint)}">${done}</div>`;
+      return `<div class="tk-actwrap"><textarea class="tk-text${derived ? ' tk-derived' : ''}" data-tk="next_action" data-id="${r.id}" data-derived="${derived ? esc(na.text) : ''}" rows="${na.text.length > 18 ? 2 : 1}" maxlength="300" placeholder="Next action" aria-label="Next action for ${esc(r.name)}" title="${esc(na.text ? `${na.text}\n${hint}` : hint)}">${esc(na.text)}</textarea>${done}</div>`;
     }
     // The menu: view, log contact, new brief, and the classification changes. A monthly retainer stays Active while the agreement is in place.
     function classifyMenu(r) {
@@ -182,6 +182,8 @@
       if (r.type === 'retained') return '<div class="ugc-menu-note">Monthly retainers stay active while the agreement is in place. End the retainer (change their type) first to make them inactive or archive them.</div>';
       return `<button type="button" data-tk="classify" data-to="inactive" data-id="${r.id}">Make inactive…</button><button type="button" data-tk="classify" data-to="archived" data-id="${r.id}">Archive…</button>`;
     }
+    // Products picked before the drop landed: waiting for stock, or in and ready to order (checked in ApparelMagic every half hour; nothing is ordered).
+    const stockHtml = (state) => (state === 'awaiting' ? '<div class="tk-stock tk-stock-wait" title="Some products on this brief have no stock yet, so they can\'t be picked. Checked automatically.">Awaiting stock</div>' : state === 'ready' ? '<div class="tk-stock tk-stock-ready" title="The stock this brief was waiting for is in. Open the brief to order it.">Stock ready to order</div>' : '');
     function rowHtml(r) {
       const menu = `<details class="ugc-menu tk-menu"><summary class="ugc-dots" aria-label="More for ${esc(r.name)}">⋯</summary><div class="ugc-menu-list">
         <button type="button" data-tk="open" data-id="${r.id}">View profile</button><button type="button" data-tk="contact" data-id="${r.id}">Log contact</button>
@@ -189,10 +191,10 @@
         ${classifyMenu(r)}</div></details>`;
       const review = r.needs_review ? `<div class="tk-review" title="No calls, notes, briefs or content for ${r.idle_days} days. Review whether to keep them active. Nothing changes automatically.">No activity ${r.idle_days} days</div>` : '';
       return `<tr class="tk-row${rel(r) !== 'active' ? ' tk-row-closed' : ''}" data-row="${r.id}">
-        <td><div class="tk-who">${avatarHtml(r)}<div><button type="button" class="tk-name" data-tk="open" data-id="${r.id}">${esc(r.name)}</button>${r.instagram_handle ? `<div class="tk-muted">@${esc(r.instagram_handle)}</div>` : ''}${review}</div></div></td>
+        <td><div class="tk-who">${avatarHtml(r)}<div><button type="button" class="tk-name" data-tk="open" data-id="${r.id}" title="${esc(r.name)}">${esc(r.name)}</button>${r.instagram_handle ? `<div class="tk-muted tk-handle">@${esc(r.instagram_handle)}</div>` : ''}${review}</div></div></td>
         <td>${typeSelect(r, 'row')}</td>
         <td>${statusCell(r)}</td>
-        <td>${r.current_brief ? `<button type="button" class="tk-link" data-tk="open-brief" data-id="${r.current_brief.id}">${esc(r.current_brief.label)}</button>${r.open_briefs > 1 ? `<div class="tk-muted">+${r.open_briefs - 1} more</div>` : ''}` : '<span class="tk-muted">–</span>'}</td>
+        <td>${r.current_brief ? `<button type="button" class="tk-link" data-tk="open-brief" data-id="${r.current_brief.id}" title="${esc(r.current_brief.label)}">${esc(r.current_brief.label)}</button>${stockHtml(r.current_brief.stock)}${r.open_briefs > 1 ? `<div class="tk-muted">+${r.open_briefs - 1} more</div>` : ''}` : '<span class="tk-muted">–</span>'}</td>
         <td>${deliverablesHtml(r)}</td>
         <td>${contentDueHtml(r)}</td>
         <td class="tk-next">${nextActionHtml(r)}</td>
@@ -240,7 +242,8 @@
           <label class="ugc-searchbox tk-search"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><input type="search" id="tk-search" value="${esc(T.search)}" placeholder="Search creators…" aria-label="Search creators"></label>
           <button type="button" class="btn btn-primary btn-sm" data-tk="add-creator">+ Add creator</button></div>
         <div class="tk-filters"><div class="ugc-filters">${chips}</div><div class="ugc-filters tk-subrow" role="group" aria-label="Narrow down"><span class="tk-sublabel">Narrow down</span>${subs}</div></div>
-        <div class="tk-scroll"><table class="ugc-table tk-table">
+        <div class="tk-scroll tk-fit"><table class="ugc-table tk-table tk-main">
+          <colgroup>${COLUMNS.map((c) => `<col class="tk-c-${c.key}">`).join('')}<col class="tk-c-menu"></colgroup>
           <thead><tr>${COLUMNS.map(thHtml).join('')}<th></th></tr></thead>
           <tbody>${body}</tbody></table></div>
         <div class="tk-foot">Showing ${list.length} of ${counts[T.filter]} ${esc(CATEGORIES.find((c) => c.key === T.filter).label.toLowerCase())} · Dates in Australian time</div>
@@ -394,7 +397,7 @@
         document.body.appendChild(el);
         el.addEventListener('click', onClick);
         el.addEventListener('change', onChange);
-        el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input[data-tk="next_action"]')) e.target.blur(); });
+        el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('textarea[data-tk="next_action"]')) { e.preventDefault(); e.target.blur(); } });
       }
       return el;
     }
@@ -527,7 +530,7 @@
           break;
         case 'stage': stageChange(id, t.value); break;
         case 'next_action': {
-          const v = t.value.trim();
+          const v = t.value.replace(/\s+/g, ' ').trim(); // one line, however it wraps
           if (t.dataset.derived !== '' && v === t.dataset.derived) return; // the suggestion, left alone, is not saved as a typed action
           patchTracking(id, { next_action: v });
           break;
@@ -600,7 +603,7 @@
       }, 150);
     }
     function onKey(e) {
-      if (e.key === 'Enter' && e.target.matches && e.target.matches('input[data-tk="next_action"]')) e.target.blur();
+      if (e.key === 'Enter' && e.target.matches && e.target.matches('textarea[data-tk="next_action"]')) { e.preventDefault(); e.target.blur(); }
       if (e.key === 'Escape' && T.drawer && !document.querySelector('#ugc-tk-modal.show, #ugc-modal.show')) closeDrawer();
     }
     function bind(el, headEl) {

@@ -8,19 +8,17 @@
 //   known      ApparelMagic gave a figure (0 = out of stock)
 //   unknown    it couldn't be asked, or its answer can't be trusted (no figure in 1002, a SKU on two records): "Unable to check stock"
 //   not_found  ApparelMagic has no such SKU (the product isn't made in that size)
-// Unknown is never treated as zero or as stock: it blocks the line until a retry reads a figure.
+// Unknown is never treated as stock: a gift can't be sent on it.
 //
-// The picker's readings are kept for a minute so clicking between products doesn't re-ask ApparelMagic; adding a product, the gift check and
-// sending always read again (fresh).
+// Planning and ordering are separate (v3.3.5). Any size ApparelMagic has can go on a brief, in stock or not, so a brief can be written before a drop
+// lands: a line without enough stock is "awaiting stock" (awaiting: true). The gift check and the send still need every line in stock, read fresh.
 
 const am = require('./amOrders');
-const apparelmagic = require('../apparelmagic');
 const sizes = require('./sizes');
 
 const trim = (v) => (v == null ? '' : String(v).trim());
-const DISPLAY_TTL_MS = 60 * 1000;
+const DISPLAY_TTL_MS = 60 * 1000; // a reading is reused for a minute unless a fresh one is asked for
 const LOW_STOCK = 3;
-const MAX_QTY = 10; // a brief product holds 1 to 10 (ugc_brief_products.quantity)
 const cache = new Map(); // sku_alt -> { at, reading }
 
 function stockLabel(r) {
@@ -46,7 +44,8 @@ async function readSku(alt, { get, fresh = false, now = Date.now() } = {}) {
   } else {
     const read = await am.readAvailable(found.sku_id, opts);
     if (!read.ok) reading = { sku_alt: key, sku_id: found.sku_id, state: 'unknown', available: null, reason: "ApparelMagic couldn't be asked for stock just now." };
-    else if (read.available === null) reading = { sku_alt: key, sku_id: found.sku_id, state: 'unknown', available: null, reason: `ApparelMagic has no stock figure for it in warehouse ${am.WAREHOUSE_ID}.` };
+    // no_record: ApparelMagic answered, and holds no figure for the SKU there (it has never been in that warehouse). Never stock; for a brief, not in yet.
+    else if (read.available === null) reading = { sku_alt: key, sku_id: found.sku_id, state: 'unknown', no_record: true, available: null, reason: `ApparelMagic has no stock figure for it in warehouse ${am.WAREHOUSE_ID}.` };
     else reading = { sku_alt: key, sku_id: found.sku_id, state: 'known', available: read.available, reason: null };
     reading.price = found.price;
     reading.grams = found.grams;
@@ -78,61 +77,9 @@ function sortSizes(list) {
   return [...new Set(list.map(trim).filter(Boolean))].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 }
 
-// What the catalogue says about a style, and the sizes it is made in: its size range first, else the sizes its SKUs carry. [] = one size.
-async function describeStyle(styleCode, deps = {}) {
-  const style = trim(styleCode).toUpperCase();
-  const catalogue = deps.catalogue || (apparelmagic.configured() ? await apparelmagic.getStyleCatalogue().catch(() => null) : null);
-  const ranges = deps.sizeRanges !== undefined ? deps.sizeRanges : (apparelmagic.configured() ? await apparelmagic.getSizeRanges().catch(() => null) : null);
-  const d = catalogue ? catalogue.get(style) : null;
-  let list = catalogue ? apparelmagic.resolveStyleSizing(catalogue, ranges, style).sizes : [];
-  if (!list.length) {
-    const stockSizes = deps.stockSizes !== undefined ? deps.stockSizes : (apparelmagic.configured() ? await apparelmagic.getStockSizes().catch(() => null) : null);
-    const bySize = stockSizes && stockSizes.sizes ? stockSizes.sizes.get(style) : null;
-    if (bySize) list = [...bySize.keys()];
-  }
-  return {
-    style_code: style,
-    known: Boolean(d),
-    product_name: d ? d.productName || style : null,
-    colour: d ? apparelmagic.resolveColourName(catalogue, style) || apparelmagic.resolveColourLabel(catalogue, style) : null,
-    image_url: d ? d.imageUrl || null : null,
-    category: d ? d.category || null : null,
-    sizes: sortSizes(list),
-  };
-}
-
-// A product as the picker shows it: every size with its stock, the creator's usual size, and which size to start on.
-//   usual.state: 'ok' (preselected) | 'out_of_stock' | 'unknown' (couldn't check) | 'not_made' (the product isn't made in it)
-//                | 'none_saved' (no size saved for this kind of product) | 'na' (one size, or nothing to go on)
-// Nothing is ever substituted: when the saved size can't be used, no size is preselected and the page says why.
-async function productOptions(styleCode, { creator = null, get, fresh = false, deps = {}, canRead = am.settings().canRead } = {}) {
-  const info = await describeStyle(styleCode, deps);
-  // One size: no size range at all (the SKU is the style code alone), or a range of just "OS" / "One size" (the SKU carries it).
-  const oneSize = info.sizes.length === 0 || (info.sizes.length === 1 && sizes.systemOf(info.sizes[0]) === 'one_size');
-  const list = info.sizes.length ? info.sizes : [''];
-  const readings = canRead
-    ? await mapLimit(list, 4, (size) => readSku(am.skuAlt(info.style_code, size), { get, fresh }))
-    : list.map((size) => ({ sku_alt: am.skuAlt(info.style_code, size), state: 'unknown', available: null, reason: "ApparelMagic isn't connected here." }));
-  const sizeRows = list.map((size, i) => {
-    const r = readings[i];
-    return { size, sku_alt: r.sku_alt, state: r.state, available: r.available, label: stockLabel(r), reason: r.reason || null, can_add: r.state === 'known' && r.available > 0 };
-  });
-  const u = sizes.usualSizeFor({ name: info.product_name, category: info.category, sizes: info.sizes }, creator || {});
-  let usual;
-  if (oneSize || !u.group) usual = { state: 'na', group: null, saved: '', size: null };
-  else if (!u.saved) usual = { state: 'none_saved', group: u.label, saved: '', size: null };
-  else if (!u.size) usual = { state: 'not_made', group: u.label, saved: u.saved, size: null };
-  else {
-    const row = sizeRows.find((r) => r.size === u.size);
-    usual = { state: row.can_add ? 'ok' : row.state === 'known' ? 'out_of_stock' : 'unknown', group: u.label, saved: u.saved, size: u.size };
-  }
-  const preselect = oneSize ? (sizeRows[0].can_add ? sizeRows[0].size : null) : usual.state === 'ok' ? usual.size : null;
-  return { ...info, one_size: oneSize, sizes: sizeRows, usual, preselect, can_check: canRead, checked_at: new Date().toISOString() };
-}
-
 // The brief's products against stock, fresh. lines: [{ id, style_code, size, quantity, product_name }]. Lines for the same SKU count together,
 // so two lines of the same tee in M can't each claim the last one. Returns { ok, lines: [{ id, sku_alt, state, available, wanted, status, message }] }
-//   status: 'ok' | 'insufficient' | 'out_of_stock' | 'unknown' | 'not_found'
+//   status: 'ok' | 'insufficient' | 'out_of_stock' | 'unknown' | 'not_found'. awaiting: ApparelMagic has the SKU but not enough of it (or none in 1002 yet).
 async function checkLines(lines, { get, fresh = true, canRead = am.settings().canRead } = {}) {
   const alts = [...new Set(lines.map((l) => am.skuAlt(l.style_code, l.size)))];
   const readings = new Map();
@@ -151,32 +98,30 @@ async function checkLines(lines, { get, fresh = true, canRead = am.settings().ca
     else if (r.available <= 0) { status = 'out_of_stock'; message = `${name} is out of stock.`; }
     else if (r.available < need) { status = 'insufficient'; message = `${name}: only ${r.available} available, and the gift has ${need}.`; }
     else { status = 'ok'; message = null; }
-    return { id: l.id == null ? null : l.id, sku_alt: alt, state: r.state, available: r.available, wanted: need, status, label: stockLabel(r), message };
+    const awaiting = status === 'out_of_stock' || status === 'insufficient' || Boolean(r.no_record);
+    return { id: l.id == null ? null : l.id, sku_alt: alt, state: r.state, available: r.available, wanted: need, status, awaiting, label: stockLabel(r), message };
   });
   return { ok: out.every((l) => l.status === 'ok'), lines: out, checked_at: new Date().toISOString(), can_check: canRead };
 }
 
-// Products about to be saved on a brief, against fresh stock in warehouse 1002. A new line, a new size or a bigger quantity is refused when
-// ApparelMagic says there isn't enough (lines of the same SKU count together) or the product isn't made in that size, and nothing is saved.
-// strict (adding one product from the picker): stock that can't be checked right now refuses it too. Otherwise (saving the builder) that line is
-// saved, a draft can always be saved, and it shows "Unable to check stock" until it can be: the gift check never sends it unchecked.
-// wanted / have: [{ id, style_code, size, quantity, product_name }] (have: what the brief holds now). Returns why it can't be saved, or null.
+// Products about to be saved on a brief. Only a size ApparelMagic doesn't have at all is refused (nothing is saved then): a size with no stock, or one that
+// can't be checked right now, is saved and waits for its stock. This never says a gift can be sent: gifting.js checks every line again, fresh.
+// wanted / have: [{ id, style_code, size, product_name }] (have: what the brief holds now). known: SKUs already seen in ApparelMagic's stock list, which
+// need no asking. Returns why it can't be saved, or null.
 const normStyle = (v) => trim(v).toUpperCase().replace(/\s+/g, '');
-async function gate(wanted, have = [], { strict = false, get, canRead = am.settings().canRead } = {}) {
+async function gate(wanted, have = [], { known = null, get, canRead = am.settings().canRead } = {}) {
   if (!canRead || !wanted.length) return null;
-  const lines = wanted.map((p) => ({ ...p, style_code: normStyle(p.style_code), size: trim(p.size), quantity: Number(p.quantity) || 1 }));
   const byId = new Map(have.map((p) => [Number(p.id), p]));
-  const changed = lines.filter((p) => {
+  const changed = wanted.map((p) => ({ ...p, style_code: normStyle(p.style_code), size: trim(p.size) })).filter((p) => {
     const cur = p.id != null && p.id !== '' ? byId.get(Number(p.id)) : null;
-    return !cur || trim(cur.size) !== p.size || Number(cur.quantity) < p.quantity || normStyle(cur.style_code) !== p.style_code;
+    return (!cur || trim(cur.size) !== p.size || normStyle(cur.style_code) !== p.style_code) && !(known && known.has(am.skuAlt(p.style_code, p.size)));
   });
   if (!changed.length) return null;
-  const alts = new Set(changed.map((p) => am.skuAlt(p.style_code, p.size)));
-  const r = await checkLines(lines.filter((p) => alts.has(am.skuAlt(p.style_code, p.size))), { get, fresh: true, canRead });
-  const bad = r.lines.filter((l) => l.status !== 'ok' && (strict || l.status !== 'unknown'));
+  const r = await checkLines(changed, { get, fresh: false, canRead });
+  const bad = r.lines.filter((l) => l.status === 'not_found');
   return bad.length ? `Not saved: ${[...new Set(bad.map((l) => l.message))].join(' ')}` : null;
 }
 
 const clearCache = () => cache.clear();
 
-module.exports = { readSku, productOptions, describeStyle, checkLines, gate, normStyle, stockLabel, sortSizes, clearCache, MAX_QTY, LOW_STOCK };
+module.exports = { readSku, checkLines, gate, normStyle, stockLabel, sortSizes, clearCache };

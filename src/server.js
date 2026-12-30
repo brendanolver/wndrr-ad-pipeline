@@ -293,6 +293,8 @@ async function start() {
     // v3.2.9: what the caption writer learns from: the reference sheet, read again every day, and the words on the best-selling ads (both read-only).
     require('./lib/copyLibrary').startScheduler(require('./db').pool);
     require('./lib/liveCaptions').startScheduler(require('./db').pool);
+    // v3.3.5: UGC brief products waiting for stock are looked at again every 30 minutes (ApparelMagic read-only; it never orders anything).
+    require('./lib/ugc/awaiting').startScheduler(require('./db').pool);
     // v2.2.5: a team example whose Meta ad isn't in the app yet (e.g. one that only starts running at a drop's launch) is tried again every 3 hours.
     setInterval(() => {
       require('./lib/exampleAds').applyTeamExamples(require('./db').pool)

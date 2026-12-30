@@ -481,8 +481,12 @@ function rowFor(c, jobs, monthReceived, today, { reviewDays = DEFAULT_REVIEW_DAY
 
   // The action suggested for the status. It follows the status as it changes, and only shows while nobody has written an action of their own: a typed action
   // is never replaced by it (the page asks first when the status changes under one). Marking an action done clears it, and the suggestion shows again.
+  // A finished brief that only waits for its gift says whether the stock is in yet; one still being written says that first.
   let suggested = '';
-  if (relationship === 'active') suggested = brief ? (briefMap ? briefMap.action : brief.state.next_action.label) : stageKey ? STAGE_STATUS[stageKey].action : none.action;
+  const stock = brief && brief.state.stock ? brief.state.stock.state : null;
+  const toOrder = Boolean(stock) && ['send_gift', 'await_stock'].includes((brief.state.next_action || {}).key);
+  if (relationship === 'active' && toOrder) suggested = stock === 'ready' ? 'Order the stock: it is in' : 'Wait for the stock to arrive';
+  else if (relationship === 'active') suggested = brief ? (briefMap ? briefMap.action : brief.state.next_action.label) : stageKey ? STAGE_STATUS[stageKey].action : none.action;
   let nextAction;
   if (c.next_action) nextAction = { text: c.next_action, source: 'manual', suggested };
   else if (!suggested) nextAction = { text: '', source: 'none', suggested };
@@ -502,7 +506,7 @@ function rowFor(c, jobs, monthReceived, today, { reviewDays = DEFAULT_REVIEW_DAY
     type, type_label: TYPE_LABEL[type], stage: stageKey, stage_label: stageKey ? STAGE_LABEL[stageKey] : null, status_none_label: none.label,
     relationship, relationship_label: RELATIONSHIP_LABEL[relationship], relationship_note: c.relationship_note || null, relationship_changed_at: c.relationship_changed_at || null,
     archived, monthly_commitment: c.monthly_commitment || null, trial_approved: Boolean(c.trial_approved_at),
-    current_brief: brief ? { id: brief.id, label: brief.short_label || brief.label || 'Brief', due_date: brief.due_date ? String(brief.due_date).slice(0, 10) : null } : null,
+    current_brief: brief ? { id: brief.id, label: brief.short_label || brief.label || 'Brief', due_date: brief.due_date ? String(brief.due_date).slice(0, 10) : null, stock } : null,
     open_briefs: open.length,
     deliverables,
     content_due: brief && brief.due_date ? { date: String(brief.due_date).slice(0, 10), overdue: Number(brief.state.overdue_days) > 0, brief_id: brief.id } : null,

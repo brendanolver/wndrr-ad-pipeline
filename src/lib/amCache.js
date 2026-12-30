@@ -43,6 +43,8 @@ function getCached(key, ttlMs, fetchFn) {
     });
 
   entries.set(key, { data: entry?.data ?? null, fetchedAt: entry?.fetchedAt ?? 0, inFlight: fetchPromise });
+  // A refresh behind old data has nobody waiting on it. Without a handler of its own a failed one is an unhandled rejection, which stops the whole server.
+  if (entry?.data) fetchPromise.catch((err) => console.error(`Refreshing ${key} failed; still using the last good copy: ${err.message}`));
   return entry?.data ? Promise.resolve(entry.data) : fetchPromise;
 }
 

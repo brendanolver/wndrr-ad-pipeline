@@ -464,3 +464,17 @@ BEGIN
     INSERT INTO app_one_time_changes (change_key) VALUES ('ugc-tracker-retained-start-v1');
   END IF;
 END $$;
+
+-- =====================================================================
+-- v3.3.5: planning before new stock lands, saved audiences, and the Creator Guide's video links. Additive only.
+-- =====================================================================
+-- A product on a brief can be waiting for stock (lib/ugc/awaiting.js). Written only by stock checks; none of these ever orders anything.
+ALTER TABLE ugc_brief_products ADD COLUMN IF NOT EXISTS awaiting_since TIMESTAMPTZ;
+ALTER TABLE ugc_brief_products ADD COLUMN IF NOT EXISTS stock_ready_at TIMESTAMPTZ;
+ALTER TABLE ugc_brief_products ADD COLUMN IF NOT EXISTS stock_checked_at TIMESTAMPTZ;
+-- Who we are targeting: the saved audience from Concept Dev's library (customer_avatars) this brief was given, when it was. "audience" stays the words
+-- the creator reads, so a brief keeps them if the library changes.
+ALTER TABLE ugc_briefs ADD COLUMN IF NOT EXISTS avatar_id INTEGER REFERENCES customer_avatars(id) ON DELETE SET NULL;
+-- The guide's example videos: which still opens which public link ([{ "image": "<sha1 of the still>", "url": "https://..." }]). Added by an admin; kept
+-- here, not in the public code repository. A still with no link stays a plain picture.
+ALTER TABLE ugc_guides ADD COLUMN IF NOT EXISTS video_links JSONB NOT NULL DEFAULT '[]';
