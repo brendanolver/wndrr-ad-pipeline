@@ -2,6 +2,22 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "3.3.5",
+      "date": "2026-12-30",
+      "title": "UGC: plan with upcoming products, faster picking, shared audiences and clickable guide videos",
+      "changes": [
+        "The Creator Tracker fits the screen with no sideways scrolling, on laptops and large monitors",
+        "Products and sizes with no stock can go on a brief, marked Awaiting Stock. Stock is checked again every 30 minutes and the brief shows Stock ready to order when it lands. Nothing is ever ordered on its own",
+        "Picking products: each colour shows its sizes and stock, the creator's usual size is marked, and one click on a size adds it. Sizes and quantities change in the list, and the search stays open",
+        "Find products by ApparelMagic collection, newest first",
+        "Target audience is now Who are we targeting?, using Concept Dev's customer avatars. Claude writes from the full profile; the creator never sees it",
+        "What should they create? is now Content direction",
+        "Each person's connected email is locked to them on the server, and replies go back to the sender",
+        "Creator Guide: an admin can link the inspiration pictures to their public videos, and they open from every PDF with a Watch video label",
+        "A failed ApparelMagic refresh can no longer stop the app, and changes made while a brief is saving are kept"
+      ]
+    },
+    {
       "version": "3.3.4",
       "date": "2026-12-30",
       "title": "Styling ads follow the example ad whatever the product is",
