@@ -1,5 +1,19 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## v3.3.4: "filmed like the example ad" goes by the kinds of shots
+
+The check for a template marked `only_when_fits` (Styling; video maker `ai.mjs` `templateFits`). It gave a free yes or no, and shorts filmed just like the example were a no about 1 time in 5, as the example's shots are written for long-sleeve tees. Now Claude sorts the template's shots into 1 to 4 kinds (held up on a hanger, worn...) and says which clips show each; `fitFrom` works out the answer: the opening's kind has a usable clip, and so do two thirds of the shots. Measured on real clip descriptions: 160 of 160 right, yes and no.
+
+## v3.3.3: the words stay off the print in every opening shot
+
+WNDRR, 30 Dec 2026, on a Concrete Drop ad whose words touched the print for its second shot: "Yes, fix it". All in the video maker (`textSpot.mjs`), for every style that uses the usual text spot; a Mixed edit already places its words shot by shot.
+
+* `framesUnderHook` looks at every shot the words are shown over, near its start and its end (it was four moments spread over the hook, so quick shots were missed).
+* Each picture has a numbered ruler (`rulerFilter`). The print's edges were read up to 9% out before, 0.4% out on average now.
+* `middleTextY`: the clear spot nearest the middle, in 1% steps, between 32% and 62% down. It has to be clear in every picture, not on average. None clear: where it touches the print least.
+* `spotAndEnd`: with none clear for as long as the words are up, they go at an earlier cut if that leaves a clear spot (2 seconds at least, about 3 words a second). Only for an edit template's own text length: `TEXT_TRIM` is off when a note set it.
+* Song & hook keeps the ad's own spot, as before.
+
 ## v3.3.2: a whole folder at once
 
 WNDRR, 30 Dec 2026: "would be good if you can just upload a folder and then it knows to make what ever video types are in the folder with the footage".

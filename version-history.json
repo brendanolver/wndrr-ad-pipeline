@@ -2,6 +2,26 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "3.3.4",
+      "date": "2026-12-30",
+      "title": "Styling ads follow the example ad whatever the product is",
+      "changes": [
+        "Before a Styling ad is made, the AI checks the clips were filmed the way the example ad was. It now goes only by the kinds of shots (held up on a hanger, then worn), not by the product. Shorts were sometimes turned down because the example shows long-sleeve tees, and the ad then wasn't cut like the example.",
+        "Clips that really were filmed another way (never held up, or never worn) are still turned down, as before."
+      ]
+    },
+    {
+      "version": "3.3.3",
+      "date": "2026-12-30",
+      "title": "Words stay off the print in every opening shot",
+      "changes": [
+        "The words on an ad are now kept off the print in every shot they're shown over. Before, the spot was picked from a few moments and could still touch the print for one of them. This is for every edit style, in Upcoming Drops and the AI Ads Builder.",
+        "The middle of the screen is still the first choice. When the print is there, the words go to the nearest clear spot above or below it, never right up at the top or bottom, and not over a face when that can be helped.",
+        "When no spot is clear for the whole time (close-ups, say), the words go a shot or two early, as long as there's still time to read them. If that isn't enough, they sit where they touch the print the least. A note about how long the words stay up always wins.",
+        "A spot you pick yourself, or ask for in a note, is used as it is."
+      ]
+    },
+    {
       "version": "3.3.2",
       "date": "2026-12-30",
       "title": "AI Ads Builder: upload a whole folder and get an ad for each video type in it",
