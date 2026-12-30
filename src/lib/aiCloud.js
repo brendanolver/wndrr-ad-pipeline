@@ -288,17 +288,26 @@ const textUntilOf = (v) => {
   const m = s.match(/^shot (\d{1,2})$/);
   return m && Number(m[1]) >= 2 && Number(m[1]) <= 14 ? `shot ${Number(m[1])}` : null;
 };
+// v3.3.0: start: the second of the song an ad's cuts were fitted to begins at (only when the ad has one), so another version keeps its place
 function cleanSongSource(s) {
   if (!s || typeof s !== 'object') return null;
-  if (Number.isInteger(s.library) && s.library > 0 && s.library < 100000) return { library: s.library };
+  const start = typeof s.start === 'number' && Number.isFinite(s.start) && s.start >= 0 && s.start < 3600 ? { start: Math.round(s.start * 100) / 100 } : {};
+  if (Number.isInteger(s.library) && s.library > 0 && s.library < 100000) return { library: s.library, ...start };
   if (typeof s.dropbox === 'string' && s.dropbox.startsWith('/') && s.dropbox.length <= 400 && !/[\r\n]/.test(s.dropbox)) {
-    return { dropbox: s.dropbox, ...(typeof s.name === 'string' ? { name: s.name.slice(0, 100) } : {}) };
+    return { dropbox: s.dropbox, ...(typeof s.name === 'string' ? { name: s.name.slice(0, 100) } : {}), ...start };
   }
   // v2.5.5: the song of an edit template's reference ad (the video maker keeps it with the template)
   if (typeof s.reference === 'string' && /^(meta:\d{6,30}|dropbox:\/[^\r\n]{1,400})$/.test(s.reference)) {
-    return { reference: s.reference, ...(typeof s.name === 'string' ? { name: s.name.slice(0, 100) } : {}) };
+    return { reference: s.reference, ...(typeof s.name === 'string' ? { name: s.name.slice(0, 100) } : {}), ...start };
   }
   return null;
+}
+// v3.3.0: how one shot of a mixed edit is framed: zoomed in (1 = as filmed) around x, y (shares of the picture), a slow push in, mirrored. null: as filmed
+function cleanFrame(f) {
+  if (!f || typeof f !== 'object') return null;
+  const n = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? Math.round(v * 1000) / 1000 : null);
+  const out = { zoom: n(f.zoom, 1, 2), x: n(f.x, 0, 1), y: n(f.y, 0, 1), push: n(f.push, 1, 1.2) };
+  return Object.values(out).some((v) => v === null) ? null : { ...out, flip: f.flip === true };
 }
 function cleanRecipe(r) {
   if (!r || typeof r !== 'object' || !Array.isArray(r.shots)) return null;
@@ -333,6 +342,12 @@ function cleanRecipe(r) {
     ...(Array.isArray(r.zooms) && r.zooms.length === shots.length && Array.isArray(r.starts) && r.starts.length === shots.length
       && r.zooms.every((n) => Number(n) >= 1 && Number(n) <= 1.3) && r.zooms.some((n) => Number(n) > 1)
       ? { zooms: r.zooms.map((n) => Math.round(Number(n) * 1000) / 1000) } : {}),
+    // v3.3.0: a mixed edit (the video maker's own cut of uploaded clips): how each shot is framed, its logo ending, and that its cuts sit on the
+    // song's hits. Only when the ad has them.
+    ...(Array.isArray(r.framing) && r.framing.length === shots.length && r.framing.some((f) => cleanFrame(f)) ? { framing: r.framing.map(cleanFrame) } : {}),
+    ...(r.ending && r.ending.kind === 'logo' && Number(r.ending.seconds) > 0 && Number(r.ending.seconds) <= 5 ? { ending: { kind: 'logo', seconds: Math.round(Number(r.ending.seconds) * 100) / 100 } } : {}),
+    ...(r.cuts === 'exact' ? { cuts: 'exact' } : {}),
+    ...(r.mixed === true ? { mixed: true } : {}),
   };
 }
 function cleanEngine(e) {
@@ -395,6 +410,12 @@ function beforeFor(prev, videos) {
       ...(r.text_color ? { text_color: r.text_color } : {}), // v2.6.3
       ...(r.text_position ? { text_position: r.text_position } : {}), // v2.9.8
       ...(r.text_y != null ? { text_y: r.text_y } : {}), // v3.0.0: so "a little higher" starts from where the text was
+      // v3.3.0: a mixed edit's font, framing, ending and cuts, so a note changes only what it's about
+      ...(r.mixed ? { mixed: true, ...(r.text_font ? { text_font: r.text_font, text_weight: r.text_weight } : {}) } : {}),
+      ...(r.zooms ? { zooms: r.zooms } : {}),
+      ...(r.framing ? { framing: r.framing } : {}),
+      ...(r.ending ? { ending: r.ending } : {}),
+      ...(r.cuts ? { cuts: r.cuts } : {}),
       text_until: r.text_until,
       seconds: Number(v.seconds) > 0 ? Number(v.seconds) : null,
       path: folder && file && !/[\r\n]/.test(file) ? `${folder}/${file}` : null,

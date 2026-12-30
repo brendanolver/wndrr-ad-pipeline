@@ -69,10 +69,19 @@ function cleanDetails(b) {
   const text = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
   const d = b && typeof b === 'object' ? b : {};
   const song = d.song && typeof d.song === 'object' && typeof d.song.path === 'string' && d.song.path ? { name: text(d.song.name, 200), path: text(d.song.path, 500) } : null;
-  return { name: text(d.name, MAX_NAME), kind: kindOf(d.kind) ? d.kind : null, style: text(d.style, 100), hook: text(d.hook, 150), notes: text(d.notes, 2000), song };
+  return { name: text(d.name, MAX_NAME), kind: kindOf(d.kind) ? d.kind : null, style: text(d.style, 100), hook: text(d.hook, 150), notes: text(d.notes, 2000), song, count: takesOf(d.count) };
 }
 
+// v3.3.0: how many different videos to make from an ad's clips
+const MAX_TAKES = 5; // asked for at once
+const MAX_TAKES_EVER = 12; // from the same clips, with Make another
+const takesOf = (n) => Math.min(MAX_TAKES, Math.max(1, Math.round(Number(n)) || 1));
+
 const cleanName = (text) => String(text == null ? '' : text).replace(/\s+/g, ' ').trim().slice(0, MAX_NAME);
+
+// v3.3.0: the style for clips of different kinds put together (worn in one place, worn in another, laid flat, dropped): cut the way the team's own videos
+// were in the chat (the video maker's director.mjs). Not an edit template, so it isn't in Settings.
+const MIXED = 'Mixed Edit';
 
 // What the video maker reads as the concept (its name, and what the team wrote about it).
 function teamConcept({ name, style }) {
@@ -81,7 +90,8 @@ function teamConcept({ name, style }) {
     concept_name: style || AI_PICK,
     product_name: name,
     angle: null,
-    execution: style ? null
+    execution: style === MIXED ? 'The clips are a mix of places and kinds of shot, cut together on the big hits of the song.'
+      : style ? null
       : "The team hasn't picked a concept for these clips. Look at what was filmed and plan the edit that suits it best: a piece dropped or laid flat is a "
         + 'flat lay or rug drop edit, someone wearing it out and about is in the wild, someone posing or trying it on is model, an outfit or mirror shot is styled.',
     hook_variations: [],
@@ -89,7 +99,7 @@ function teamConcept({ name, style }) {
 }
 
 // The brief of one uploaded ad: like a product concept's (routes/aiCloud.js createProductJob), with no drop, product or concept row behind it.
-function briefFor({ base, footagePath, setId, clipCount, kind, name, style, hook, musicPaths, notes, training }) {
+function briefFor({ base, footagePath, setId, clipCount, kind, name, style, hook, musicPaths, notes, training, take = 1 }) {
   const concept = teamConcept({ name, style });
   const brief = ab.buildBrief({ concepts: [concept], allowNewIdeas: false, notes });
   cloud.withHook(brief.team_concepts[0], hook);
@@ -107,6 +117,8 @@ function briefFor({ base, footagePath, setId, clipCount, kind, name, style, hook
     upload_kind: kind.label,
     upload_set: setId, // kept by Make again and Song & hook, so every version stays with these clips
     clip_count: clipCount,
+    ...(style === MIXED ? { mixed: true } : {}),
+    ...(take > 1 ? { take } : {}), // v3.3.0: Video 2, 3... from the same clips
   };
   return brief;
 }
@@ -131,6 +143,6 @@ function withStyle(brief, { base, style, training }) {
 }
 
 module.exports = {
-  CLIP_EXTENSIONS, MAX_CLIPS, MAX_CLIP_BYTES, MAX_TOTAL_BYTES, MAX_NAME, MAX_ADS, FOLDER, KINDS, NOT_USED, AI_PICK,
+  CLIP_EXTENSIONS, MAX_CLIPS, MAX_CLIP_BYTES, MAX_TOTAL_BYTES, MAX_NAME, MAX_ADS, FOLDER, KINDS, NOT_USED, AI_PICK, MIXED, MAX_TAKES, MAX_TAKES_EVER, takesOf,
   clipProblem, setProblem, kindOf, root, waitingFolder, homeFolder, outFolder, removedPath, standingFolders, cleanDetails, cleanName, teamConcept, briefFor, withStyle,
 };

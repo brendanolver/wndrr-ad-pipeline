@@ -1,5 +1,24 @@
 # AI Ads Builder (v2.0.4, Upcoming Drops in v2.0.5, cloud in v2.0.7, Send to Meta in v2.0.9, feedback and dropdowns in v2.1.6, arrow, ✕ and own page in v2.1.7, tidied in v2.1.9, Example / Generated Ads / Action columns in v2.2.0, 1 ad or 5 in v2.2.1, Meta ad examples in v2.2.3, hook copy in v2.3.8, AI switch = sidebar page only in v2.3.9, lessons / zoomed-in Concrete Drops / Make my ads in v2.4.1, Make all ads in v2.4.2, What the AI couldn't do in v2.4.5, Creative Production dashboard in v2.6.8)
 
+## v3.3.0: Mixed edits, several videos from one set of clips
+
+WNDRR, 30 Dec 2026: "ads builder needs work, i found it was just easier to do it in this chat ... look through the sessions and try make the improvements on the ai ads builder
+section". What the hand-made videos were kept or sent back for is now how the video maker works.
+
+* **Mixed** (`clipUploads.MIXED`, `cloud.mixed`): first in the style list, not an edit template. The video maker also uses it when "Let the AI pick" finds none of the team's
+  styles fits. It's in the worker: `scripts/mixed.mjs` (the steps), `director.mjs` (the plan, the team's rules, the check, and two looks at its own storyboard), `hits.mjs` (the
+  song's heavy hits, and where in the song the ad sits), `pickSong.mjs` (which song). If it fails, the ad is planned the usual way.
+* **Words**: `scripts/hook-lines.json` (approved lines) and the best-selling ads of that kind of product (`freshAd.bestLines`: read off the ads already, 3 sales or more, no
+  prices or sales in them).
+* **Songs**: the library, `music-library/team-songs.json` (17 of the team's own, listened to first: no slurs) and anything in 3. MUSIC.
+* **Different every time** (`src/lib/freshAd.js`): added to the job as the video maker takes it, never saved: `songs_recent` (the last 40 ads), `other_ads` (the newest of each
+  other video from the same clips) and `proven_hooks`.
+* **How many videos?** `count` 1 to 5 on a card: a job each, `cloud.take` 2, 3... A hook line or song given goes on the first. `POST /api/ai-uploads/another` `{ job_id }` makes one
+  more (up to 12 from the same clips). The page lists them as Video 1, 2, 3, each with its own earlier versions.
+* **The recipe** keeps a mixed edit's `framing`, `ending`, `cuts: "exact"`, `mixed` and the song's `start`, so Edit ads changes only what the note is about, and a new hook or song
+  keeps the same shots (the cuts move to the new song's hits).
+* **Cost**: about US$0.35 to US$0.50 of AI for a mixed edit (it looks at its own work), about US$0.15 to US$0.30 for the others.
+
 ## v3.2.9: ad text written by AI for every ad
 
 WNDRR, 30 Dec 2026: "feel like it isnt reading Shez's reference sheet well enough, or the copy in the live ads we have".

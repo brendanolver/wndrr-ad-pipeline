@@ -38,7 +38,7 @@ async function jobsWithVideos(where, params, limit) {
     `SELECT j.id, j.folder_name, j.status, j.brief, j.remake, j.progress, j.error, j.result, j.drop_id, j.product_code, j.runner, j.drop_creative_id,
             j.created_at, j.started_at, j.finished_at, u.name AS requested_by
      FROM ai_builder_jobs j LEFT JOIN users u ON u.id = j.requested_by_user_id
-     ${where} ORDER BY j.created_at DESC LIMIT ${Number(limit)}`, params
+     ${where} ORDER BY j.created_at DESC, j.id DESC LIMIT ${Number(limit)}`, params
   )).rows;
   const ids = jobs.map((j) => j.id);
   const videos = ids.length
@@ -342,9 +342,10 @@ machineRouter.post('/heartbeat', safe(async (req, res) => {
     );
     // The Mac only takes jobs from the AI Ads Builder page; the cloud video maker only takes Generate jobs.
     const next = working ? null : (await pool.query(
-      `SELECT * FROM ai_builder_jobs WHERE status = 'queued' AND runner = $1 ORDER BY created_at ASC LIMIT 1`, [cloud ? 'cloud' : 'mac']
+      `SELECT * FROM ai_builder_jobs WHERE status = 'queued' AND runner = $1 ORDER BY created_at ASC, id ASC LIMIT 1`, [cloud ? 'cloud' : 'mac']
     )).rows[0];
-    res.json({ job: next || null });
+    // v3.3.0: an ad from uploaded clips hears about the ones before it (lib/freshAd.js)
+    res.json({ job: next ? await require('../lib/freshAd').handOver(pool, next).catch(() => next) : null });
   } catch (err) {
     console.error('ai-builder heartbeat failed', err);
     res.status(500).json({ error: 'Server error' });

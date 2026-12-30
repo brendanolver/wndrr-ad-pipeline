@@ -18,9 +18,9 @@ const plain = (v) => JSON.parse(JSON.stringify(v)); // out of the page's own wor
 // ---------- The server ----------
 test("what's typed for an ad is kept as it was, and nothing else is", () => {
   const song = { name: 'My tune.mp3', path: '/WNDRR/AI ADS BUILDER/3. MUSIC/My tune.mp3' };
-  const typed = { name: 'Rodeo Cap ', kind: 'ugc', style: 'Rug Drop', hook: 'Summer\nsorted', notes: 'Start on the logo', song };
+  const typed = { name: 'Rodeo Cap ', kind: 'ugc', style: 'Rug Drop', hook: 'Summer\nsorted', notes: 'Start on the logo', song, count: 3 };
   assert.deepEqual(cu.cleanDetails({ ...typed, id: 9, used_at: 'now' }), typed, 'a space at the end stays while someone is still typing');
-  const none = { name: '', kind: null, style: '', hook: '', notes: '', song: null };
+  const none = { name: '', kind: null, style: '', hook: '', notes: '', song: null, count: 1 };
   for (const bad of [null, undefined, 'x', 4, [], { name: {}, kind: 'nope', song: 'x' }, { song: { name: 'a' } }]) assert.deepEqual(cu.cleanDetails(bad), none);
   assert.equal(cu.cleanDetails({ notes: 'n'.repeat(9000) }).notes.length, 2000);
 });

@@ -75,12 +75,22 @@ async function load(db) {
 }
 
 // A few minutes after start-up, then once a day. A deploy inside the day only asks Meta about ads it hasn't read.
+// v3.3.0: Meta was busy at that one moment on 30 Dec 2026, so nothing was read until the next day. Now it looks again every ten minutes until it can.
+const LOOK_AGAIN_MS = 10 * 60 * 1000;
 function startScheduler(db) {
+  let said = '';
+  const again = (why) => {
+    if (why !== said) console.log(`Best-selling captions: waiting (${why}), looking again every ${LOOK_AGAIN_MS / 60000} minutes`);
+    said = why;
+    setTimeout(run, LOOK_AGAIN_MS).unref();
+  };
   const run = async () => {
     try {
+      if (!autoSync.enabled() || !metaAds.configured()) return; // switched off or not set up: nothing to wait for
       const why = blocked();
-      if (why) return;
+      if (why) { again(why); return; }
       const r = await refresh(db);
+      if (r.stopped) again(r.stopped); else said = '';
       if (r.read || r.stopped) console.log(`Best-selling captions: ${r.read} read, ${r.top} in all${r.stopped ? ` (stopped: ${r.stopped})` : ''}`);
     } catch (e) { console.error('Best-selling captions: reading failed:', e.message); }
   };

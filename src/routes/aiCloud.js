@@ -26,6 +26,7 @@ const copyAi = require('../lib/copyAi');
 const { jobsWithVideos } = require('./aiBuilder');
 const { songsHad } = require('../lib/songsHad'); // v3.1.1: "change the song" never goes back to one the ad has had
 const uploadTraining = require('../lib/uploadTraining');
+const { takeOf } = require('../lib/freshAd'); // v3.3.0
 const regenerate = require('../lib/regenerate'); // v2.8.1: Generate New Version in the View Ads workspace
 
 const router = express.Router();
@@ -531,7 +532,8 @@ async function makeAgainProblem(prev) {
   let busy;
   const uploadSet = ab.positiveId(prev.brief.cloud.upload_set);
   if (uploadSet) { // v3.1.0: clips uploaded on the AI Ads Builder page: no drop, product or concept row to check
-    busy = await pool.query(`SELECT id FROM ai_builder_jobs WHERE runner = 'cloud' AND status IN ('queued', 'working') AND brief->'cloud'->>'upload_set' = $1`, [String(uploadSet)]);
+    busy = await pool.query(`SELECT id FROM ai_builder_jobs WHERE runner = 'cloud' AND status IN ('queued', 'working') AND brief->'cloud'->>'upload_set' = $1
+         AND COALESCE((brief->'cloud'->>'take')::int, 1) = $2`, [String(uploadSet), takeOf(prev.brief.cloud)]); // v3.3.0: Video 2 can be changed while Video 1 is made
   } else if (prev.drop_creative_id) {
     const c = (await pool.query('SELECT id, format FROM drop_creatives WHERE id = $1', [prev.drop_creative_id])).rows[0];
     if (!c) return { status: 404, error: "That concept isn't on the drop any more." };

@@ -2,6 +2,21 @@
   "scheme": "Three digits, each 0-9, counting up like an odometer: 1.0.0, 1.0.1 ... 1.0.9, then 1.1.0 ... 1.9.9, then 2.0.0. Every change bumps the last digit.",
   "entries": [
     {
+      "version": "3.3.0",
+      "date": "2026-12-30",
+      "title": "AI Ads Builder: edits like the ones made by hand, several videos from one set of clips",
+      "changes": [
+        "New edit style, Mixed: clips of different kinds (worn in different places, laid flat, dropped) are cut together the way the approved shorts and tee videos were. Colours take turns, every shot is framed on the product, prints read the right way round, and it ends on the WNDRR logo. \"Let the AI pick\" uses it when none of your own edit styles suits the clips.",
+        "The cuts land on the song's heavy hits, not the little quick ones. There are 17 more of the team's own songs to pick from, and a song on a recent ad isn't used again.",
+        "The AI looks its own edit over, shot by shot, and fixes what's wrong (a cut-off print, a hand in the way, the same pose twice) before the video is made.",
+        "The words come from past WNDRR ads that sold, for that kind of product, instead of being made up. They sit in the middle of the screen, off the print, for the first few shots.",
+        "How many videos? Pick 1 to 5 on a card. Each has its own opening, song and words, and can be changed, picked or sent without the others.",
+        "\"Make another video from these clips\" under any finished ad makes one more that's different from the ones you have.",
+        "Asking for a change to a Mixed edit changes only what you ask for: the other shots, their framing and the words stay as they were.",
+        "The words of the best-selling ads (for the AI ad text) are looked for again every ten minutes when Meta is busy, instead of the next day."
+      ]
+    },
+    {
       "version": "3.2.9",
       "date": "2026-12-30",
       "title": "Better ad text: written by AI for every ad, from the caption sheet and the best-selling ads",

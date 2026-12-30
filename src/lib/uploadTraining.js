@@ -92,6 +92,10 @@ async function typeOf(name, { stock = apparelmagic, waitMs = CATALOGUE_WAIT_MS }
 // ---------- What an ad of one style gets (spread into brief.cloud), the same as createProductJob gives a product's ad ----------
 // templateFor: routes/aiCloud.js's own. hook: the hook typed on the page, if any.
 async function trainingFor(db, { style, productName, hook = '', videos = 1, templateFor, stock }) {
+  if (style === cu.MIXED) { // v3.3.0: no edit template: the lessons, and the product's type for the words of its best sellers (lib/freshAd.js)
+    const [lessons, productType] = await Promise.all([aiLessons.loadFor(db, style), typeOf(productName, stock ? { stock } : {})]);
+    return { lessons, ...(productType ? { product_type: productType } : {}) };
+  }
   const productType = await typeOf(productName, stock ? { stock } : {});
   const names = { conceptName: style, playbookName: style };
   const [lessons, template, example, proven] = await Promise.all([
